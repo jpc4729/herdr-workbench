@@ -5,8 +5,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, machines, hc, home, appHome, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
-import { agentTree, checkoutGroups, checkoutsOf, rowText, stateWords } from "./model.js";
-import { readyRows, reports, stateDetail, topStatus, urgency } from "../../shared/live.js";
+import { agentTree, checkoutGroups, checkoutsOf, rowText } from "./model.js";
+import { readyRows, reports, stateDetail, stateWords, topStatus, urgency } from "../../shared/live.js";
 import { terminalTitle } from "../../shared/place.js";
 import { dot, logo, machineRows, number, stateIcon, symbol, total } from "../../shared/status.js";
 import { RowFocus, RING } from "../../shared/focus.js";

@@ -1,5 +1,5 @@
 // Shared process and file operations for Git, worktrees and submodules.
-import { exec, home, notify, readTextFile, writeTextFile } from "herdr";
+import { exec, notify, readTextFile, writeTextFile } from "herdr";
 import {
   appendLog, CONFLICT_ARGS, GIT_DIRS_ARGS, GIT_READS, gitArgv, gitDirs, gitError, gitState, incomingArgs, newestStash,
   STASH_ARGS, stashMoved, STATUS_ARGS, trackArgs,
@@ -17,8 +17,6 @@ export const GH_TIMEOUT = 20_000;
 
 /** @param {unknown} error @returns {import("herdr").ExecResult} */
 export const failedCommand = (error) => ({ code: -1, stdout: "", stderr: errorText(error) });
-/** @param {string} path */
-export const tilde = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 /** @param {string} title @param {string} [body] @param {Toast["action"]} [action] */
 export const warnToast = (title, body, action) => notify(withWarningIcon({ title, body, level: "warning", ...(action ? { action } : {}) }));
 

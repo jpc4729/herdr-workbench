@@ -5,7 +5,7 @@ import { EDITOR, baseName, keyPath, keyPlace } from "./open.js";
 /** @import { PaneInfo, TabInfo } from "herdr" */
 /** `folder` tells files with the same name apart. @typedef {{ name: string, place: string, folder?: string }} TabFile */
 
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
+// Drops a status glyph and any emoji, which clean() in place.js keeps; keeps a leading bracket or quote.
 /** @param {string | null | undefined} s */
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 

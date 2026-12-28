@@ -31,15 +31,16 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
 import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify, shared, setShared, settings } from "herdr";
-import { workbenchRoot, workbenchPath, worktreeFolder } from "../../shared/paths.js";
+import { branchError } from "../../shared/branch-name.js";
+import { tilde, workbenchRoot, workbenchPath, worktreeFolder } from "../../shared/paths.js";
 import { overlaySize, START_SIZE } from "../../shared/popup.js";
 import {
   firstStep, enterAt, hasActions, targetsBranch, lineAt, listLines, startAt, keyHints, ACTIONS_KEY, RUN_KEY,
   profiles, cursorAt, withPins, expandHome, choices, loadingText, failedText,
 } from "./model.js";
-import { stateHint, actionHints, mergedCount, mergedWithChanges, branchError, newWorktreeArgs } from "./branches.js";
+import { stateHint, actionHints, mergedCount, mergedWithChanges, newWorktreeArgs } from "./branches.js";
 import {
-  sessionsAt, sessionsIn, busyIn, gitLine, sessionsLine, submoduleText, tildePath, lossOf, lossText, worktreeRequest, cleanupRequest,
+  sessionsAt, sessionsIn, busyIn, gitLine, sessionsLine, submoduleText, lossOf, lossText, worktreeRequest, cleanupRequest,
 } from "./actions.js";
 import { repoDir, dropStale, openPr, errorMessage } from "./git.js";
 import { loadStep, newHints } from "./loading.js";
@@ -427,7 +428,7 @@ export default class RepoStart extends View {
     const path = facts ? facts.path : this.subject.path;
     const git = facts ? fact(gitLine(facts, input), t.muted) : unreadFact("actions", this.failures.actions, t);
     return v_flex().flex_none().px(8).pb(4)
-      .child(fact(path ? tildePath(path, home()) : "A local branch with no worktree", t.dim))
+      .child(fact(path ? tilde(path, home()) : "A local branch with no worktree", t.dim))
       .child(git)
       .when(Boolean(facts?.submodules?.length), (el) => el.child(fact(submoduleText(facts.submodules), t.muted)))
       .when(input.sessions.length > 0, (el) => el.child(fact(sessionsLine(input.sessions), t.dim)))
@@ -922,7 +923,7 @@ export default class RepoStart extends View {
   branchField(t) {
     const branch = this.branchInput.value().trim();
     const help = this.branchMessage
-      ?? (branch ? `In ${tildePath(worktreeFolder(repoDir(this.repo.key), branch), home())}` : "<type>/<slug>, then Enter for a profile");
+      ?? (branch ? `In ${tilde(worktreeFolder(repoDir(this.repo.key), branch), home())}` : "<type>/<slug>, then Enter for a profile");
     return v_flex().flex_none().gap(4).px(3).py(2)
       .child(h_flex().h(36).px(8).gap(9).items_center().rounded(9).border_1()
         .border_color(this.branchMessage ? t.blocked : this.focusedInput === this.branchInput ? t.accent : t.input).bg(t.background)

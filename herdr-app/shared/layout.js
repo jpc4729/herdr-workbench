@@ -3,6 +3,12 @@ export const ROW_HEIGHT = 26;
 export const SESSION_HEIGHT = 48;
 export const HIT_HEIGHT = 64;
 
+// The rightmost button of the Spaces and Agents headers centers on the rows'
+// "…" column, which every container row shows: the list's and a row's 8 px
+// padding and half of the 20 px "…" put that center 26 px from the right edge,
+// so the 26 px header button has 13 px after it.
+export const HEADER_RIGHT = 13;
+
 /** @param {number} width */
 export const railed = (width) => width < 200;
 

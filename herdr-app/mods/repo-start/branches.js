@@ -1,7 +1,6 @@
 // Checkout discovery and branch rules. The command runner in git.js supplies
 // git, wt and gh output. Parsing and ranking need no Herdr host.
 import { worktreeFolder } from "../../shared/paths.js";
-export { branchError } from "../../shared/branch-name.js";
 
 /** @typedef {{path: string, branch: string | null}} Subject */
 /** @typedef {ReturnType<typeof checkouts>[number]} Checkout */

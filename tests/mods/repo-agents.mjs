@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { agentTree, checkoutGroups, checkoutsOf, withoutPlace, rowText, HEADER_RIGHT } from "../../herdr-app/mods/repo-agents/model.js";
+import { agentTree, checkoutGroups, checkoutsOf, rowText } from "../../herdr-app/mods/repo-agents/model.js";
+import { withoutPlace } from "../../herdr-app/shared/place.js";
 // Herdr isolates mods. The tests can import them together to compare sidebar behavior.
 import * as spaces from "../../herdr-app/mods/repo-spaces/model.js";
-import * as menus from "../../herdr-app/mods/repo-spaces/menus.js";
 
 const home = "/Users/me";
 const root = "/Volumes/Test Disk/Private Workbench";
@@ -125,22 +125,6 @@ test("a title drops a final | and the branch or folder of its checkout, as in re
   assert.equal(withoutPlace(" | main", placeOf(dotfiles()).names), " | main");
 });
 
-test("withoutPlace and repo-spaces' sessionLabel shorten the same titles", () => {
-  const sessions = [
-    dotfiles(), paper(),
-    session("r1", "box", `${src}/kit/aspen/main`, { machine: "box", branch: "dev" }),
-    session("n1", "scratch", null, { folder: "", branch: null }),
-    session("h1", "~", home, { branch: null }),
-    session("w1", "notes", `${home}/work/notes/drafts`, { named: true, branch: "wip" }),
-  ];
-  const at = checkouts(sessions);
-  for (const x of spaces.build(spacesOf(sessions), sessions.map(({ pane }) => pane), [], home, appDir).items)
-    for (const place of x.group?.places ?? [x.place])
-      for (const e of place.entries)
-        for (const title of [`T | ${place.branch}`, `T | ${place.label}`, "x | other", ` | ${place.label}`, "T"])
-          assert.equal(withoutPlace(title, at.get(e.terminal).names), spaces.sessionLabel(title, place), `${place.key}: ${title}`);
-});
-
 const text = (over = {}) => rowText({ label: "Analyze paper design | feat-paper-designs-match", programName: "Claude Code", status: "blocked", ageText: "36m", place: placeOf(paper()), grouped: false, ...over });
 
 test("a row names its agent first, with its checkout after it in Priority and Pinned only", () => {
@@ -152,10 +136,6 @@ test("a row names its agent first, with its checkout after it in Priority and Pi
 test("a title that is only a number shows the program's name", () => {
   assert.equal(text({ label: "1" }).title, "Claude Code");
   assert.equal(text({ label: "1", programName: undefined }).title, "1");
-});
-
-test("the header button matches repo-spaces'", () => {
-  assert.equal(HEADER_RIGHT, menus.HEADER_RIGHT);
 });
 
 // The Agents list as the app draws it, with stand-ins for the app's modules: the

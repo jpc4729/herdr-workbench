@@ -8,6 +8,9 @@ export const projects = (appDir) => `${PROJECTS || `${workbenchRoot(appDir)}/pro
 /** @param {string} appDir */
 export const workbenchPath = (appDir) => `${workbenchRoot(appDir)}/bin/workbench`;
 
+/** @param {string} path @param {string} homeDir */
+export const tilde = (path, homeDir) => (path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path);
+
 // Match the IDs accepted by the Workbench account launcher. Only Claude and
 // Codex can have names in addition to the default and numbered accounts.
 /** @param {string} tool @param {unknown} id */

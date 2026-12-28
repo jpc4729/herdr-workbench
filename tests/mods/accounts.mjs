@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { registerHooks } from "node:module";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -741,14 +741,6 @@ await testAsync("the wait for a removal ends when its lock is free, or no remova
     for (const child of children) child.kill();
     rmSync(root, { recursive: true });
   }
-});
-
-// Check the render methods as well as those the dialog tests call.
-test("the dialog defines each method that it calls on itself", () => {
-  const source = readFileSync(new URL("../../herdr-app/mods/accounts/main.js", import.meta.url), "utf8");
-  const defined = new Set([...source.matchAll(/^ {2}(?:async )?(\w+)\(/gm)].map((m) => m[1]));
-  const called = new Set([...source.matchAll(/this\.(\w+)\(/g)].map((m) => m[1]));
-  assert.deepEqual([...called].filter((name) => !defined.has(name)), []);
 });
 
 console.log(`herdr-app accounts: ${cases} cases passed`);

@@ -6,16 +6,17 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  firstStep, listLines, startAt, keyHints, ACTIONS_KEY, hasActions, lineAt, enterAt, profiles, otherClaudeProfiles,
-  cursorAt, repos, withPins, expandHome, choices, loadingText, failedText,
+  firstStep, listLines, startAt, hasActions, lineAt, enterAt, profiles, otherClaudeProfiles,
+  cursorAt, repos, withPins, expandHome, choices,
 } from "../../herdr-app/mods/repo-start/model.js";
 import {
   checkouts, branchList, worktreeFacts, pullRequests, stateHint, branchFacts, actionHints,
-  pruneCandidates, mergedWithChanges, mergedCount, newWorktreeArgs, branchError,
+  pruneCandidates, mergedWithChanges, mergedCount, newWorktreeArgs,
 } from "../../herdr-app/mods/repo-start/branches.js";
 import {
-  sessionsAt, busyIn, gitLine, sessionsLine, submoduleText, tildePath, lossOf, lossText, worktreeRequest, cleanupRows, cleanupRequest,
+  sessionsAt, busyIn, gitLine, sessionsLine, submoduleText, lossOf, lossText, worktreeRequest, cleanupRows, cleanupRequest,
 } from "../../herdr-app/mods/repo-start/actions.js";
+import { branchError } from "../../herdr-app/shared/branch-name.js";
 // The engine's own checks of a request, to hold the popup to the contract.
 import { worktreeRequestError, seenChanged, removeArgs, cleanupRemovals, remoteDeleteBlock, submoduleLoss } from "../../herdr-app/mods/repo-spaces/worktree.js";
 import { icon } from "../../herdr-app/mods/repo-spaces/menus.js";
@@ -37,6 +38,10 @@ test("the popup opens at the step requested by each sidebar button", () => {
   assert.equal(firstStep({ repo, path: folder, step: "branch" }), "branch");
   assert.equal(firstStep({ repo, folder }), "profiles");
   assert.equal(firstStep({ step: "continue", folder }), "continue");
+  // A worktree's actions also open for a repo outside managed projects.
+  assert.equal(firstStep({ step: "actions", repo: null, path: folder, worktree: "/tmp/aspen/feat-x" }), "actions");
+  assert.equal(firstStep({ step: "actions", repo, path: folder, worktree: null, branch: "feat/x" }), "actions");
+  assert.equal(firstStep({ step: "actions", repo: null }), "repos");
 });
 
 test("a first connection needs neither a repo nor an existing account", () => {
@@ -61,7 +66,6 @@ test("Esc stays on Connect account when the list arrives during provider selecti
   assert.equal(cursorAt(projects, connect, 0), 2);
   assert.equal(cursorAt(projects, { repo: { key: "acme/api" } }, 0), 1);
 });
-
 
 test("Start explains which part of a new branch name needs to change", () => {
   const valid = [
@@ -247,17 +251,6 @@ test("each branch row shows one state hint, by priority", () => {
   assert.equal(stateHint(checkout("solo"), {}), null);
 });
 
-test("the footer names the keys of each step", () => {
-  assert.deepEqual(keyHints("checkouts", false), ["↵ open", "⌘K actions", "esc close"]);
-  assert.equal(ACTIONS_KEY.keystroke, "cmd-k");
-  assert.deepEqual(keyHints("actions", false), ["↵ run", "esc close"]);
-  assert.deepEqual(keyHints("actions", true), ["↵ run", "esc back"]);
-  assert.deepEqual(keyHints("loss", true), ["↵ choose", "esc back"]);
-  assert.deepEqual(keyHints("repos", false), ["↵ open", "⌃S pin", "esc close"]);
-  assert.deepEqual(keyHints("profiles", true), ["↵ open", "esc back"]);
-  assert.deepEqual(keyHints("cleanup", true), ["space toggle", "⌘↵ run", "esc back"]);
-});
-
 test("agy's second quota belongs to the selected profile", () => {
   const list = profiles([
     "codex-default\tCodex\tcodex\t\t\t\t",
@@ -350,11 +343,6 @@ test("only existing folders offer Terminal and Saved sessions", () => {
   assert.deepEqual(choices("profiles", { rows: [profile] }, "", { branch: "fix/bug-one" }), [{ profile }, connect]);
 });
 
-test("each step names what it loads and what it couldn't load", () => {
-  assert.deepEqual(["repos", "checkouts", "profiles", "continue"].map(loadingText), ["Loading repos…", "Loading branches…", "Loading profiles…", "Loading profiles…"]);
-  assert.equal(failedText("checkouts", "fatal: not a git repository"), "Couldn't load branches: fatal: not a git repository");
-});
-
 test("wt uses the managed project path and keeps templates and quotes out of the shell", () => {
   const bin = "/home/me's {{ branch }}/Private Workbench/bin/workbench";
   assert.deepEqual(newWorktreeArgs({ branch: "feat/token-refresh" }, "grok-1", `${src}demo/aspen`, bin), [
@@ -383,12 +371,6 @@ const idle = { path: featPath, title: "fix login", status: "idle", pane: "p1", s
 const rowsOf = (input) => choices("actions", { subject: { path: featPath, branch: "feat/x" }, facts: facts(), sessions: [], busy: [], merged: false, pr: null, gh: "ok", ...input });
 const labels = (rows) => rows.map((r) => r.label ?? `session ${r.session.title}`);
 const removal = (rows) => rows.filter((r) => r.act === "remove" || r.act === "delete-remote");
-
-test("the sidebar opens the popup at a worktree's actions, also for a repo outside managed projects", () => {
-  assert.equal(firstStep({ step: "actions", repo: null, path: primary, worktree: featPath }), "actions");
-  assert.equal(firstStep({ step: "actions", repo: "kit/aspen", path: primary, worktree: null, branch: "feat/x" }), "actions");
-  assert.equal(firstStep({ step: "actions", repo: null }), "repos");
-});
 
 test("only linked worktrees and local branches have actions", () => {
   assert.equal(hasActions({ checkout: { path: primary, branch: "main", primary: true } }), false);
@@ -436,9 +418,7 @@ test("an agent in the worktree or a folder in it is busy there", () => {
   assert.deepEqual(busyIn(undefined, featPath), []);
 });
 
-test("the facts of the actions step: the folder, one git line and the sessions there", () => {
-  assert.equal(tildePath(featPath, root), "~/projects/kit/aspen/feat-x");
-  assert.equal(tildePath("/tmp/x", "/Users/me"), "/tmp/x");
+test("the facts of the actions step: one git line and the sessions there", () => {
   const pr = { number: 131, state: "OPEN" };
   assert.equal(gitLine(facts(), { merged: false, pr, gh: "ok" }), "Clean · pushed to origin · 6 commits not in main · PR #131 open");
   assert.equal(gitLine(facts({ status: " M a.js\n?? b.js\n", upstream: { remote: "origin", gone: false, ahead: 2 } }), { merged: false, pr: null, gh: "ok" }),
@@ -802,8 +782,6 @@ const div = () => new Proxy({}, {
     if (key === "aria_selected") node.selected = arg;
     if (key === "track_scroll") node.scroll = arg;
     if (key === "tooltip") node.tip = arg;
-    if (key === "gap") node.spacing = arg;
-    if (key === "w") node.width = arg;
     if (key === "child") (node.parts ??= []).push(arg);
     if (key === "children") (node.parts ??= []).push(...arg);
     if (key.startsWith("on_")) node[key] = fn ?? arg;
@@ -1496,46 +1474,6 @@ await startLoads("opening many repos evicts old hints before they expire", async
   assert.deepEqual(count("wt", "prs"), [34, 34]);
 });
 
-test("a long branch hint leaves the action name visible and the full text in its tooltip", () => {
-  const label = "Remove and delete unmerged branch…";
-  const meta = "1 not in release/long-term-support-2026-12";
-  const view = popup({
-    step: "actions", at: 0, rows: [{ act: "remove", label, meta }], trail: [], scroll: { scroll_to_item() {} },
-    repo: { key: "kit/a" }, subject: { branch: "topic" }, lists: {}, hints: { done: new Set() }, failures: {},
-    openingSize: { width: 184, height: 84 },
-  });
-  view.render();
-  const row = elements.get("rs-actions-0");
-  assert.ok(row.parts.at(-1).maxWidth <= 62);
-  assert.equal(row.tip, `${label}, ${meta}`);
-});
-
-test("narrow profile rows leave room for the name and keep the usage columns aligned", () => {
-  const profile = { label: "Profile 1", tool: "claude", fiveHour: 100, week: 23, resets: "2d" };
-  const view = popup({
-    step: "profiles", at: 0, agents: [], target: { label: "main" }, lists: { profiles: { rows: [profile] } },
-    rows: [{ profile }], trail: [], scroll: { scroll_to_item() {} }, openingSize: { width: 420, height: 440 },
-  });
-  try {
-    app.viewport = { width: 780, height: 620 };
-    app.zoom = 3;
-    const root = view.render();
-    const row = elements.get("rs-profiles-0");
-    const widths = (line) => line.parts.slice(-3).map((part) => part.width);
-    assert.deepEqual(widths(row), [34, 34, 52]);
-    assert.deepEqual(widths(root.parts[0]), widths(row));
-    assert.deepEqual(widths(view.pool(profile, {})), widths(row));
-    assert.equal(row.spacing, 4);
-    app.viewport = { width: 600, height: 300 };
-    view.render();
-    const tiny = elements.get("rs-profiles-0");
-    assert.equal(tiny.parts.length, 4, "keep the name and percentages when the reset column cannot fit");
-  } finally {
-    app.zoom = 1;
-    delete app.viewport;
-  }
-});
-
 test("a long branch list shrinks above its actions and scrolls them into view in a short window", () => {
   const branches = Array.from({ length: 15 }, (_, i) => ({ branch: `topic-${i}` }));
   const checkouts = { local: [{ branch: "main", path: "/r", primary: true }], branches, remote: [] };
@@ -1626,21 +1564,16 @@ test("filtering replaces the branch rows and their click handlers", () => {
 });
 
 await testAsync("branch discovery excludes case-insensitive collisions in git order", async () => {
-  class Output extends String {
-    reads = 0;
-    split(separator) { this.reads++; return super.split(separator); }
-  }
-  const refs = new Output([
+  const refs = [
     "refs/remotes/team/fork/z", "refs/remotes/origin/TRACKED", "refs/remotes/origin/feat/work",
     "refs/remotes/origin/Release", "refs/remotes/origin/solo/x", "refs/remotes/origin/a",
     "refs/remotes/origin/v1", "refs/remotes/origin/alias\trefs/remotes/origin/a",
     "refs/heads/MAIN\t\trefs/remotes/origin/tracked\t[ahead 1]", "refs/heads/Solo",
     "refs/heads/release/v2", "refs/heads/feat-WORK", "refs/tags/Origin/V1",
-  ].join("\n"));
-  const names = new Output("origin\nteam\nteam/fork\n");
+  ].join("\n");
   const output = {
     worktree: `worktree /r\nbranch refs/heads/main\n\nworktree ${src}kit/a/FEAT-work\ndetached\n`,
-    "for-each-ref": refs, remote: names, config: "true\n",
+    "for-each-ref": refs, remote: "origin\nteam\nteam/fork\n", config: "true\n",
   };
   const { exec } = globalThis.herdrStandIn;
   globalThis.herdrStandIn.exec = async (_command, args) => ({ code: 0, stdout: output[args[2]] });
@@ -1649,7 +1582,6 @@ await testAsync("branch discovery excludes case-insensitive collisions in git or
     assert.deepEqual(list.branches.map((b) => b.branch), ["Solo", "release/v2"]);
     assert.deepEqual(list.remote.map((r) => [r.remote, r.branch]), [["team/fork", "z"], ["origin", "a"]]);
     assert.deepEqual(list.upstreams.get("MAIN"), { remote: "origin", head: "tracked", gone: false, ahead: 1 });
-    assert.deepEqual([refs.reads, names.reads], [1, 1]);
   } finally {
     globalThis.herdrStandIn.exec = exec;
   }

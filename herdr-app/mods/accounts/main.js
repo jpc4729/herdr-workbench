@@ -1,5 +1,5 @@
 // The Accounts dialog, over `workbench --list accounts`: the accounts of each tool
-// with the usage that Workbench saved, of any age. model.js has its data. It shows
+// with the usage that Workbench saved, of any age. shared/accounts.js has its data. It shows
 // cached limits at once, then refreshes the due accounts. Workbench isolates login,
 // status and usage probes in each managed home.
 // A removal goes on when the dialog closes, and holds a lock until its end, for
@@ -8,12 +8,12 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Button, ScrollHandle, InputState, Input } from "gpui-base";
 import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify } from "herdr";
-import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { tilde, workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { overlaySize } from "../../shared/popup.js";
 import {
   TOOLS, ACTIONS, STATUS_TEXT, accounts, withStatus, installedTools, sections, cursorRows, firstCursor, nearLimit, percentText, resetText, ageText,
   detailLine, shareNote, emptyNote, missingTip, rowLabel, historyLine, keyOf, removable, due, ageState, failTip, refreshTip, actionOf,
-  statusArgv, loginStatus, loginSpace, connecting, newAccount, nameError, listedRow, removalFacts, removalText, choices, waitArgv, tilde,
+  statusArgv, loginStatus, loginSpace, connecting, newAccount, nameError, listedRow, removalFacts, removalText, choices, waitArgv,
 } from "../../shared/accounts.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */

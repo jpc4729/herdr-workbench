@@ -1,7 +1,8 @@
 // Coordinate Git operations and confirmation dialogs across copies of the sidebar.
 // All mutations, including worktree removal and finish, share these locks.
-import { spaces, exec, notify, closeOverlay, appHome, checking, window, layout, shared, setShared, watchFolder } from "herdr";
+import { spaces, exec, notify, closeOverlay, home, appHome, checking, window, layout, shared, setShared, watchFolder } from "herdr";
 import { findNode } from "../../shared/layout.js";
+import { logPath, repoLabel, srcRepo, tilde } from "../../shared/paths.js";
 import { activeTerminal } from "../../shared/last-terminal.js";
 import { reviewFinish, runFinish } from "./finish.js";
 import { duePrs, openPr, prTarget, refreshPrs } from "../../shared/prs.js";
@@ -11,12 +12,12 @@ import {
   capital, errorText, agentLines, gitActions, confirmText, doneToast, offWarning, cantTitle, copiedToast,
 } from "./menus.js";
 import {
-  gitArgv, GIT_READS, fetchArgs, CONFIG_ARGS, repoConfig, autoFetchDue, logPath, logLine, repoLabel, gitError,
+  gitArgv, GIT_READS, fetchArgs, CONFIG_ARGS, repoConfig, autoFetchDue, logLine, gitError,
   opArgs, GIT_DIR_ARGS, ago, configDue, stashMoved, failureAfterRead, fsmonitorOnly, MAIN_WORKTREE_ARGS,
-  mainWorktree, srcRepo,
+  mainWorktree,
 } from "../../shared/git-state.js";
 import {
-  absolute, checkStash, commitsIn, failedCommand, factsOf, gitOf, headOf, runGit, settled, tilde, warnToast,
+  absolute, checkStash, commitsIn, failedCommand, factsOf, gitOf, headOf, runGit, settled, warnToast,
   worktreeRoot, writeLog, GH_TIMEOUT, GIT_TIMEOUT, NET_TIMEOUT,
 } from "./git-io.js";
 import { GitReads, readStatus } from "./git-reads.js";
@@ -109,7 +110,7 @@ function finishReceipt(source, action, result) {
   const { path, branch, url, backup } = result;
   const title = url ? `Opened PR #${url.split("/").pop()} from ${branch} into ${source.branch}`
     : action === "push" ? `Committed and pushed to ${source.target}` : `Committed staged changes locally on ${branch}`;
-  const body = [tilde(path), url, result.warning, backup && `Stash backup ${backup}`].filter(Boolean).join("\n");
+  const body = [tilde(path, home()), url, result.warning, backup && `Stash backup ${backup}`].filter(Boolean).join("\n");
   return { title, body };
 }
 
@@ -621,7 +622,7 @@ export class GitEngine {
       // Do not send the effective remote URL, blob IDs or index to the dialog.
       const { entries, files, staged, untracked, partial, ahead, remote, target, pushBlock, prBlock } = source;
       this.showOverlay({ mod: "workbench-finish", kind: "dialog", width: 560, height: 600, props: {
-        command: { name: "workbench-spaces." + command }, expires, path: tilde(source.path), branch,
+        command: { name: "workbench-spaces." + command }, expires, path: tilde(source.path, home()), branch,
         entries, files, staged, untracked, partial, all: Boolean(source.all), ahead, upstream: source.upstream, remote, target, pushBlock, prBlock,
       } });
     } catch (e) {
@@ -791,7 +792,7 @@ export class GitEngine {
     if (agents.length || (ALWAYS_ASKS.has(name) && !selected.command)) {
       const command = this.confirmation(name);
       this.pending = { op: name, path, command, expires: Date.now() + CONFIRM_TTL, git, stashSha: facts?.stashSha };
-      const text = confirmText(op, { label, shownPath: tilde(path), git, config, agents });
+      const text = confirmText(op, { label, shownPath: tilde(path, home()), git, config, agents });
       const height = CONFIRM_HEIGHT + CONFIRM_LINE * text.lines.length;
       this.showOverlay({ mod: "workbench-confirm", kind: "dialog", width: 460, height, props: { ...text, command: { name: `workbench-spaces.${command}` } } });
       return;

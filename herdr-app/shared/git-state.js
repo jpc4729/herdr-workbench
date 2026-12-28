@@ -110,8 +110,6 @@ export function autoFetchDue(preferences, last, now) {
   return now - last >= interval * 60_000;
 }
 
-export { logPath, srcRepo, repoLabel } from "./paths.js";
-
 const LOG_OUTPUT = 8192;
 const LOG_LINES = 500;
 // readTextFile reads at most 1 MiB, and a character is at most 4 bytes.
@@ -216,7 +214,7 @@ export const incomingArgs = (before) => ["rev-list", "--count", before ? `${befo
 // What a read of a checkout's git must change for an action's failure there
 // to go: its branch, upstream, counts and stopped pull.
 /** @param {Git} git */
-export const gitStamp = (git) => JSON.stringify(git && [git.branch, git.upstream, git.gone, git.behind, git.ahead, git.conflict]);
+const gitStamp = (git) => JSON.stringify(git && [git.branch, git.upstream, git.gone, git.behind, git.ahead, git.conflict]);
 
 // A checkout's failed action { op, error, at, stamp } after a read of its git
 // `git` that started at `readAt`: the first read after the failure takes its

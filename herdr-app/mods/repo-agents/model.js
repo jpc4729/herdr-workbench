@@ -1,10 +1,8 @@
 // Group agents by checkout and format their rows.
 
-import { emptySummary, liveTree, stateDetail, stateWords, tally, topStatus } from "../../shared/live.js";
+import { emptySummary, liveTree, stateDetail, tally, topStatus } from "../../shared/live.js";
 import { addSpaceRoot, folderLabel, placeOf, withoutPlace } from "../../shared/place.js";
 import { projects } from "../../shared/paths.js";
-export { stateWords, withoutPlace };
-export { railed } from "../../shared/layout.js";
 
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
 /** @import { Helper, Terminal } from "../../shared/live.js" */
@@ -13,9 +11,6 @@ export { railed } from "../../shared/layout.js";
 /** @typedef {import("../../shared/place.js").Space} AgentSpace */
 /** @typedef {{ agent: AgentInfo, state: Status | null, kids: Helper[] }} Item */
 /** @typedef {{ id: string, label: string, members: Item[], state?: Status | null, isCheckout?: boolean }} Group */
-
-// Keep the header button aligned with HEADER_RIGHT in repo-spaces/menus.js.
-export const HEADER_RIGHT = 13;
 
 // Each space's first terminal pane, by the order of `ps`.
 /** @param {SpaceInfo[]} sp @param {PaneInfo[]} ps */

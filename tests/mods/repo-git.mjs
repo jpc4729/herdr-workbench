@@ -1,24 +1,14 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import {
   TABS, tabAfter, configChange,
-  fieldWrites, strategyOf, otherStrategy, fieldValue, writeArgs, writeFailed, logPath, parseConfig,
-  settings, originLabel, repoLabel, checkoutCount, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
+  fieldWrites, strategyOf, otherStrategy, fieldValue, writeArgs, writeFailed, parseConfig,
+  settings, originLabel, checkoutCount, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
 } from "../../herdr-app/mods/repo-git/model.js";
+import { logPath, repoLabel } from "../../herdr-app/shared/paths.js";
 // Read the log in the same format as the sidebar writes it.
-import { logLine, appendLog, gitArgv, fetchArgs, repoLabel as writerRepoLabel } from "../../herdr-app/shared/git-state.js";
-
-const root = "/Volumes/Test Disk/Private Workbench";
-const appDir = `${root}/herdr-app`;
-const repo = `${root}/projects/kit/aspen`;
-const main = `${repo}/main`;
-let cases = 0;
-function test(name, fn) {
-  fn();
-  cases++;
-  if (process.env.VERBOSE) console.log(`ok ${name}`);
-}
+import { logLine, appendLog, gitArgv, fetchArgs } from "../../herdr-app/shared/git-state.js";
+import { app, appDir, aspen, cases, getRow, main, test } from "./support/repo-spaces-host.mjs";
 
 test("a settings write identifies its repository even when two saves share a timestamp", () => {
   const first = configChange("/r/.git", 123, 124);
@@ -143,10 +133,9 @@ test("Output shows each command as typed, its duration and age, and its text in 
   assert.equal(outputMarkdown({ stdout: "", stderr: " \n" }), null);
 });
 
-test("Output reads the log as workbench-spaces writes it, and both copies of repoLabel agree", () => {
-  const home = "/Users/me";
+test("Output reads the log as workbench-spaces writes it", () => {
   const fetch = { at: "2026-12-18T10:00:00.000Z", repo: "kit/aspen", path: main, argv: ["env", ...gitArgv(fetchArgs(false))], code: 0, ms: 850, stdout: "", stderr: "From /r\n" };
-  const pull = { ...fetch, path: `${repo}/feat`, argv: ["env", ...gitArgv(["pull"])], code: 1, stderr: "x".repeat(9000) };
+  const pull = { ...fetch, path: `${aspen}/feat`, argv: ["env", ...gitArgv(["pull"])], code: 1, stderr: "x".repeat(9000) };
   const text = appendLog(appendLog(null, logLine(fetch)), logLine(pull));
   const [newest, oldest] = logEntries(text);
   assert.deepEqual(oldest, fetch);
@@ -154,20 +143,11 @@ test("Output reads the log as workbench-spaces writes it, and both copies of rep
   assert.deepEqual(shownEntries([newest, oldest], fetch.path), [oldest]);
   assert.equal(commandLine(oldest.argv), "git -c 'core.sshCommand=ssh -o BatchMode=yes' fetch --all");
   assert.equal(commandLine(newest.argv), "git pull");
-  const folders = [
-    [main, `${main}/.git`],
-    [repo, `${repo}/.git`],
-    [`${root}/projects/kit`, `${root}/projects/kit/.git`],
-    [`${home}/.dotfiles/sub`, `${home}/.dotfiles/.git/`],
-    ["/tmp/wt", "/tmp/proj.git"],
-    ["/tmp/wt", "/tmp/proj"],
-  ];
-  for (const [path, common] of folders) assert.equal(writerRepoLabel(path, common, appDir), repoLabel(path, common, appDir), `${path} ${common}`);
 });
 
 // Hold a config read while a second setting changes, with the host and Git in memory.
 const tasks = [], commands = [], changed = [];
-const preferences = new Map();
+const preferences = new Map(), saved = new Map();
 const key = `workbench-git.autofetch:${main}/.git`;
 const cx = {
   timer: { after() {}, every() {} },
@@ -176,41 +156,30 @@ const cx = {
   spawn(fn) { tasks.push(fn(cx)); },
   async sleep() {},
 };
-globalThis.gitHost = {
-  changes: new Map(),
-  reads: [],
+const reads = [];
+let holdRead = null;
+app.props = { path: main };
+Object.assign(globalThis.herdrStandIn, {
+  appHome: () => appDir,
   shared: (name) => preferences.get(name),
-  notify: (name, value) => { changed.push(name); preferences.set(name, value); },
+  setShared: (name, value) => { changed.push(name); preferences.set(name, value); },
+  readTextFile: async (path) => { reads.push(path); return null; },
   async exec(command, args) {
     commands.push([command, ...args]);
     const reply = (stdout) => ({ code: 0, stdout, stderr: "" });
     if (args.includes("rev-parse")) return reply(`${main}\n${main}/.git\n`);
     if (args.includes("worktree")) return reply(`worktree ${main}\n`);
-    if (args.includes("--replace-all")) this.changes.set(args.at(-2), args.at(-1));
-    if (args.includes("--unset-all")) this.changes.delete(args.at(-1));
+    if (args.includes("--replace-all")) saved.set(args.at(-2), args.at(-1));
+    if (args.includes("--unset-all")) saved.delete(args.at(-1));
     if (!args.includes("--show-origin")) return reply("");
-    const config = [...this.changes].map(([k, v]) => "local\0file:.git/config\0" + k.toLowerCase() + "\n" + v + "\0").join("");
-    if (this.holdRead) {
-      this.holdRead.resolve();
-      this.holdRead = null;
+    const config = [...saved].map(([k, v]) => "local\0file:.git/config\0" + k.toLowerCase() + "\n" + v + "\0").join("");
+    if (holdRead) {
+      holdRead.resolve();
+      holdRead = null;
       await release.promise;
     }
     return reply(config);
   },
-};
-globalThis.window = { viewport_size: () => ({ width: 1200, height: 900 }) };
-const host = `
-  export class View {}
-  export const Tabs = null, Tab = null, settings = () => ({ zoom: 1 });
-  export const div = null, svg = null, v_flex = null, h_flex = null, Button = null, Radio = null, RadioGroup = null, Switch = null, TextView = null;
-  export const run = null, closeOverlay = null, theme = null, home = () => "/h", appHome = () => "${appDir}", focused = null, window = null;
-  export const readTextFile = async (path) => { globalThis.gitHost.reads.push(path); return null; };
-  export const shared = globalThis.gitHost.shared;
-  export const props = () => ({ path: "${main}" }), checking = () => false, setShared = globalThis.gitHost.notify, exec = (...args) => globalThis.gitHost.exec(...args);
-`;
-registerHooks({
-  resolve: (name, ctx, next) => ["gpui-kit", "gpui-base", "herdr"].includes(name)
-    ? { url: `data:text/javascript,${encodeURIComponent(host)}`, shortCircuit: true } : next(name, ctx),
 });
 const { default: WorkbenchGit } = await import("../../herdr-app/mods/repo-git/main.js");
 const dialog = new WorkbenchGit();
@@ -227,10 +196,10 @@ test("opening Git settings for a checkout defaults to its repo and has no side e
   assert.ok(commands.every((args) => args.includes("rev-parse") || args.includes("worktree") || args.includes("--get-regexp")));
   assert.deepEqual(changed, []);
   assert.equal(logPath(appDir), `${appDir}/git.log`);
-  assert.deepEqual(globalThis.gitHost.reads, [`${appDir}/git.log`]);
+  assert.deepEqual(reads, [`${appDir}/git.log`]);
 });
 const started = Promise.withResolvers(), release = Promise.withResolvers();
-globalThis.gitHost.holdRead = started;
+holdRead = started;
 dialog.apply("prune", true, cx);
 await started.promise;
 dialog.apply("strategy", "merge", cx);
@@ -273,6 +242,29 @@ test("resetting auto-fetch disables it and preserves its interval without touchi
   assert.equal(commands.length, before);
   assert.deepEqual(preferences.get(key), { minutes: 30 });
   assert.equal(settings(dialog.entries, preferences.get(key)).autofetch.value, false);
+});
+
+test("in a short Git dialog the toolbar scrolls with the output and leaves space below the tabs", () => {
+  app.viewport = { width: 600, height: 300 };
+  app.zoom = 3;
+  try {
+    const view = Object.assign(new WorkbenchGit(), { tab: "output", checkout: "/example", log: [] });
+    const root = view.render();
+    const list = getRow(root, "rg-log");
+    assert.equal(list.overflow, "overflow_y_scrollbar");
+    assert.ok(getRow(list, "rg-filter"));
+    assert.ok(getRow(list, "rg-terminal"));
+    assert.ok(getRow(root, "rg-tabs"));
+    assert.equal(getRow(root, "rg-esc"), undefined);
+    view.tab = "settings";
+    Object.assign(view, { status: {}, commonDir: "/example/.git", checkouts: 1, unlocked: new Set(), entries: [], repo: "example" });
+    const settings = getRow(view.render(), "rg-settings");
+    assert.equal(settings.overflow, "overflow_y_scrollbar");
+    assert.ok(getRow(settings, "rg-minutes-4"));
+  } finally {
+    delete app.viewport;
+    delete app.zoom;
+  }
 });
 
 console.log(`herdr-app workbench-git: ${cases} cases passed`);

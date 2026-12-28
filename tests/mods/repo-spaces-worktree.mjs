@@ -1,12 +1,127 @@
 #!/usr/bin/env node
-// The worktree and branch removals of the sidebar, with real Git and wt.
+// The worktree and branch removals of the sidebar: their requests, then with real Git and wt.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  space, cases, warningIcon, working, app, GitEngine, withStandIn, testAsync, engineRepos, duringFirstScan, withSpaces, confirmFinish,
+  worktreeRequestError, seenChanged, removeArgs, deleteRemoteArgs, prArgs, remoteDeleteBlock, removeOutcome, removedToast, wtError,
+  spacesIn, cleanupRemovals, cleanupToast,
+} from "../../herdr-app/mods/repo-spaces/worktree.js";
+import {
+  space, cases, test, warningIcon, working, app, GitEngine, withStandIn, testAsync, engineRepos, duringFirstScan, withSpaces, confirmFinish,
 } from "./support/repo-spaces-host.mjs";
+
+const removal = (fields = {}) => ({
+  at: 1, primary: "/r", branch: "feat/x", path: "/r-x", action: "remove", deleteBranch: false, remote: "origin",
+  accept: { changes: false, unmerged: false }, seen: { head: "a1", status: "" }, ...fields,
+});
+
+test("a worktree request with a name that a command could read as an option, or without what the popup saw, is refused", () => {
+  assert.equal(worktreeRequestError(removal()), null);
+  assert.equal(worktreeRequestError(removal({ path: null, deleteBranch: true, seen: { head: "a1" } })), null);
+  assert.equal(worktreeRequestError(removal({ action: "delete-remote", path: null, seen: { remoteHead: "a1" } })), "no GitHub repository seen");
+  assert.equal(worktreeRequestError(removal({ action: "delete-remote", path: null, seen: { remoteHead: "a1", repo: "kit/aspen" } })), null);
+  for (const [fields, why] of [
+    [{ branch: "-D" }, "not a branch name"], [{ branch: "--yes" }, "not a branch name"], [{ branch: "a..b" }, "not a branch name"], [{ branch: "x y" }, "not a branch name"],
+    [{ action: "prune" }, "unknown action"], [{ primary: "r" }, "no primary checkout"], [{ path: "../x" }, "not a folder"], [{ path: "/r/../x" }, "not a folder"],
+    [{ path: null }, "nothing to remove"], [{ seen: { head: "a1" } }, "no status seen"], [{ seen: { status: "" } }, "no commit seen"],
+    [{ action: "delete-remote", remote: "--all", seen: { remoteHead: "a1" } }, "not a remote name"], [{ action: "delete-remote" }, "no remote commit seen"],
+  ]) assert.equal(worktreeRequestError(removal(fields)), why, JSON.stringify(fields));
+  assert.equal(worktreeRequestError(null), "no request");
+});
+
+// A cleanup request of the popup: one merged worktree and one branch with none.
+const cleanup = (branches = [{ branch: "feat/x", path: "/r-x", seen: { head: "a1", status: "" } }, { branch: "topic", path: null, seen: { head: "b2", status: null } }]) =>
+  ({ at: 1, primary: "/r", action: "cleanup", branches });
+
+test("a cleanup's remove request deletes its branch with no -f or -D, and is checked as a remove is", () => {
+  const smuggled = cleanup([{ branch: "feat/x", path: "/r-x", seen: { head: "a1", status: " M f\n" }, accept: { changes: true, unmerged: true }, deleteBranch: false }]);
+  const [only] = cleanupRemovals(smuggled);
+  assert.deepEqual(removeArgs("/r", only, true), ["-C", "/r", "remove", "--delete-branch", "--foreground", "--format", "json", "--", "/r-x"], "a branch's own accept never reaches wt");
+  assert.equal(worktreeRequestError(cleanup()), null);
+  for (const [req, why] of [
+    [{ ...cleanup(), primary: "r" }, "no primary checkout"],
+    [cleanup([]), "no branches"], [{ ...cleanup(), branches: "feat/x" }, "no branches"],
+    [cleanup([{ branch: "-D", path: null, seen: { head: "a1" } }]), "not a branch name"],
+    [cleanup([{ branch: "feat/x", path: "../x", seen: { head: "a1", status: "" } }]), "not a folder"],
+    [cleanup([{ branch: "feat/x", path: "/r-x", seen: { head: "a1" } }]), "no status seen"],
+    [cleanup([{ branch: "feat/x", path: null }]), "no commit seen"],
+    [cleanup([null]), "not a branch name"],
+  ]) assert.equal(worktreeRequestError(req), why, JSON.stringify(req));
+});
+
+test("a cleanup's toast names a branch that wt kept after it removed the worktree", () => {
+  assert.deepEqual(cleanupToast([{ branch: "feat/a", path: "/r-a", outcome: "retained_unmerged" }]),
+    { title: "Removed 1 worktree, kept 1", body: "Kept feat/a: its worktree is removed, Worktrunk says unmerged", level: "warning" });
+});
+
+test("wt removes with -f only for changes the request accepts and -D only for an unmerged branch it accepts, never with --yes or --no-hooks", () => {
+  const tail = ["--foreground", "--format", "json", "--"];
+  assert.deepEqual(removeArgs("/r", removal(), true), ["-C", "/r", "remove", "--no-delete-branch", ...tail, "/r-x"], "changes without accept.changes take no -f");
+  assert.deepEqual(removeArgs("/r", removal({ accept: { changes: true, unmerged: true } }), false), ["-C", "/r", "remove", "--no-delete-branch", ...tail, "/r-x"], "no -f without changes, no -D while the branch stays");
+  assert.deepEqual(removeArgs("/r", removal({ deleteBranch: true, accept: { changes: true, unmerged: true } }), true), ["-C", "/r", "remove", "--delete-branch", "-f", "-D", ...tail, "/r-x"]);
+  assert.deepEqual(removeArgs("/r", removal({ path: null, deleteBranch: true, accept: { changes: "yes", unmerged: 1 } }), true), ["-C", "/r", "remove", "--delete-branch", ...tail, "feat/x"], "only true accepts");
+  assert.deepEqual(deleteRemoteArgs(false, "origin", "feat/x", "a1").slice(0, 2), ["-c", "core.sshCommand=ssh -o BatchMode=yes"]);
+});
+
+test("a request runs only while the engine's fresh read matches what the popup showed and accepts its changes", () => {
+  assert.equal(seenChanged(removal(), { head: "a1", status: "" }), false);
+  assert.equal(seenChanged(removal(), { head: "b2", status: "" }), true, "a moved head");
+  assert.equal(seenChanged(removal(), { head: "", status: "" }), true, "a deleted branch");
+  assert.equal(seenChanged(removal(), { head: "a1", status: " M f\n" }), true, "new changes");
+  assert.equal(seenChanged(removal({ seen: { head: "a1", status: " M f\n" } }), { head: "a1", status: " M f\n" }), true, "changes that accept.changes does not name");
+  assert.equal(seenChanged(removal({ seen: { head: "a1", status: " M f" }, accept: { changes: true } }), { head: "a1", status: " M f\n" }), false);
+  assert.equal(seenChanged(removal({ seen: { head: "a1", status: " M f" }, accept: { changes: true } }), { head: "a1", status: " M f\n?? g\n" }), true, "more changes than accepted");
+  const seen = { head: "a1", status: "", submodules: [{ name: "lib", ids: ["abc"] }] };
+  const approved = removal({ seen, accept: { submodules: true } });
+  assert.equal(seenChanged(removal(), seen), true, "a submodule commit on no remote that the popup did not show");
+  assert.equal(seenChanged(removal({ seen }), seen), true, "one that accept.submodules does not name");
+  assert.equal(seenChanged(approved, { ...seen, submodules: [{ name: "lib", ids: ["def"] }] }), true, "same submodule and count with another commit");
+  assert.equal(seenChanged(approved, { ...seen, submodules: [...seen.submodules, { name: "web", ids: ["def"] }] }), true, "more than accepted");
+  assert.equal(worktreeRequestError(removal({ seen: { head: "a1", status: "", submodules: "lib" } })), "no submodules seen");
+  for (const invalid of ["lib", { name: "lib" }, { name: "lib", ids: [] }, { name: "lib", ids: [1] }]) {
+    assert.equal(worktreeRequestError(removal({ seen: { ...seen, submodules: [invalid] } })), "no submodules seen");
+  }
+  const remote = removal({ action: "delete-remote", seen: { remoteHead: "a1" } });
+  assert.equal(seenChanged(remote, { remoteHead: "a1" }), false);
+  assert.equal(seenChanged(remote, { remoteHead: "b2" }), true);
+  assert.equal(seenChanged(remote, { remoteHead: "" }), true);
+});
+
+test("an unmerged remote branch goes only when a merged or closed PR of its own repository ends at its commit", () => {
+  const sameRepo = { number: 3, state: "CLOSED", headRefOid: "a1", isCrossRepository: false };
+  for (const state of ["CLOSED", "MERGED"]) {
+    assert.equal(remoteDeleteBlock([{ ...sameRepo, state, isCrossRepository: true }], false, "a1"), "it is not merged and has no closed PR at its commit", "a fork cannot authorize deletion");
+    assert.equal(remoteDeleteBlock([{ number: 3, state, headRefOid: "a1" }], false, "a1"), "it is not merged and has no closed PR at its commit", "the head repository must be known");
+    assert.equal(remoteDeleteBlock([{ ...sameRepo, state }], false, "a1"), null);
+  }
+  assert.deepEqual(prArgs("feat/x", "kit/aspen"), ["pr", "list", "--head", "feat/x", "--state", "all", "--json", "number,state,headRefOid,isCrossRepository", "--limit", "100", "--repo", "github.com/kit/aspen"]);
+  assert.equal(remoteDeleteBlock([{ ...sameRepo, state: "MERGED", headRefOid: "old" }], false, "a1"), "it is not merged and has no closed PR at its commit", "a reused branch name: the PR ended at an older commit");
+  assert.equal(remoteDeleteBlock([{ ...sameRepo, headRefOid: undefined }], false, "a1"), "it is not merged and has no closed PR at its commit", "a PR without its head commit is not sure");
+  assert.equal(remoteDeleteBlock([sameRepo, { ...sameRepo, number: 4, state: "OPEN" }], true, "a1"), "PR #4 is open");
+});
+
+test("unreadable wt output has no outcome, a branch that wt kept is a warning, and wt's error line is its reason", () => {
+  assert.equal(removeOutcome("not json"), null);
+  assert.deepEqual(removedToast(removal({ deleteBranch: true }), "deleted"), { title: "Removed feat/x and its branch", level: "success" });
+  assert.equal(removedToast(removal({ path: null, deleteBranch: true }), "retained_unmerged").level, "warning");
+  assert.equal(wtError({ stderr: "▲ x\n✗ Cannot remove worktree: feat/z has uncommitted changes\n  ?? u\n", stdout: "" }), "Cannot remove worktree: feat/z has uncommitted changes");
+});
+
+test("a remove closes the spaces whose terminals are all in the worktree, and none when one also has a terminal elsewhere", () => {
+  const sp = [
+    { id: "s1", name: "Fix", machine: null, tabs: [{ id: "s1-t" }] },
+    { id: "s2", name: "Other", machine: null, tabs: [{ id: "s2-t" }] },
+    { id: "s3", name: "Far", machine: "box", tabs: [{ id: "s3-t" }] },
+  ];
+  const ps = [
+    { tab: "s1-t", terminal: "t1", cwd: "/r-x" }, { tab: "s1-t", terminal: "t2", cwd: "/r-x/web" }, { tab: "s1-t", terminal: null, cwd: null },
+    { tab: "s2-t", terminal: "t3", cwd: "/r-xy" }, { tab: "s3-t", terminal: "t4", cwd: "/r-x" },
+  ];
+  assert.deepEqual(spacesIn(sp, ps, "/r-x"), { close: [{ id: "s1", terminals: ["t1", "t2"] }], blocker: null });
+  assert.deepEqual(spacesIn(sp, [...ps, { tab: "s1-t", terminal: "t5", cwd: "/r" }], "/r-x"), { close: [], blocker: { space: "Fix", cwd: "/r" } });
+});
 
 // The worktree engine runs real wt; without it on PATH its cases say so and skip.
 const hasWt = (() => {

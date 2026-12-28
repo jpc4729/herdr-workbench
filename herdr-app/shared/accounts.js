@@ -22,6 +22,8 @@
  * @typedef {ReturnType<typeof ageState> | "refreshing"} RefreshState
  */
 
+import { tilde } from "./paths.js";
+
 // Claude Code and Codex accept a name, and `placeholder` is the one that their
 // name step suggests. Workbench numbers the other accounts.
 export const TOOLS = [
@@ -253,9 +255,6 @@ export function ageText(saved, now) {
   if (s < DAY) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / DAY)}d`;
 }
-
-/** @param {string} path @param {string} homeDir */
-export const tilde = (path, homeDir) => (path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path);
 
 // The row's second line: its account and plan, or what keeps it from showing them.
 /** @param {Account} a @param {string} homeDir @param {LoginResult} [login] */

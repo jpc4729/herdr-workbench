@@ -16,14 +16,14 @@ import {
   build, reorder, moves, nextWaiting, freshProfiles, sessionLabel, revealTarget, hasKid,
   toggleHerds, keepShutAfter, startContext, sessionId, placeName, waitingIn, waitingJump, sessionsIn, sessionCounts,
 } from "./model.js";
-import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, SidebarWidth } from "../../shared/layout.js";
+import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, HEADER_RIGHT, SidebarWidth } from "../../shared/layout.js";
 import { orderedRows, railRows, resultId, searchRows, sessionRows } from "./outline.js";
 import { SessionSearch } from "../../shared/search.js";
 import { RowViewport } from "../../shared/viewport.js";
 import {
   capital, errorText, countParts, placeLabel, menuHeader, sidebarLayout, rowLanes, placeKind, factsPath,
   repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, checkoutItems, withActions, menuRows, checkoutParts,
-  copiedToast, placeTip, chromeIcon, spacesIcon, MENU_WIDTH, HEADER_RIGHT,
+  copiedToast, placeTip, chromeIcon, spacesIcon, MENU_WIDTH,
 } from "./menus.js";
 import { closedItems, withClosed } from "./closed.js";
 import { IDS_EVERY, SessionHistory, resumeSaved, terminalList } from "./sessions.js";
@@ -661,7 +661,6 @@ export default class RepoSpaces extends View {
   // Runs the item `id` of the checkout or folder menu of `x`, whose starts
   // are `starts` (see placeActions). A folder outside git copies its own
   // path and name; a checkout copies its worktree's.
-
   /** @param {string} id @param {Place} x @param {Buttons} starts @param {Context} cx @param {Pr} pr @param {Git} git @param {string} [stashSha] */
   choosePlace(id, x, starts, cx, pr, git, stashSha) {
     if (id === "new" || id === "terminal") return starts[id].start(cx);

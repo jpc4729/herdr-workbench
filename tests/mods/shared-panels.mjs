@@ -76,7 +76,7 @@ test("a panel of the stack takes the place of the open one, and a block beside i
   assert.deepEqual(act(openPanel, "sharpen"), [], "an open panel stays as it is");
 });
 
-test("C4: a click on the button of an open panel hides only that panel, and the last one hides the column", () => {
+test("a click on the button of an open panel hides only that panel, and the last one hides the column", () => {
   for (const [first, last] of [["checks", "files"], ["files", "checks"]]) {
     act(togglePanel, "files");
     act(togglePanel, "checks");
@@ -87,7 +87,7 @@ test("C4: a click on the button of an open panel hides only that panel, and the 
   }
 });
 
-test("C5: after a space switch each space gets back its own panels, also a block with a stack panel", () => {
+test("after a space switch each space gets back its own panels, also a block with a stack panel", () => {
   const { draw, go } = window();
   const click = (id) => { act(togglePanel, id); draw(); };
   click("sharpen");

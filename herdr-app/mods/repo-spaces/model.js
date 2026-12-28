@@ -2,8 +2,7 @@
 
 import { managedId, projects } from "../../shared/paths.js";
 import { emptySummary, liveTree, reports, stateDetail, tally, topStatus, urgency } from "../../shared/live.js";
-import { addSpaceRoot, clean, folderLabel, placeOf, terminalTitle, withoutPlace } from "../../shared/place.js";
-export { clean };
+import { addSpaceRoot, folderLabel, placeOf, terminalTitle, withoutPlace } from "../../shared/place.js";
 
 /** @import { PaneInfo, Program, SpaceInfo, Status } from "herdr" */
 /** @import { Helper, Summary } from "../../shared/live.js" */
@@ -27,7 +26,7 @@ export { clean };
 /** @typedef {ReturnType<typeof liveAgents>[number]} LiveAgent */
 
 /** @param {PaneInfo} p */
-export function sessionTitle(p) {
+function sessionTitle(p) {
   return terminalTitle(p.title, p.terminal) || p.program?.name || "agent";
 }
 

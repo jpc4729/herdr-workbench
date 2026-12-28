@@ -58,10 +58,6 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** @param {string[]} parts */
 const listed = (parts) => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
-// `path` with the home folder `homeDir` as ~.
-/** @param {string} path @param {string} homeDir */
-export const tildePath = (path, homeDir) => (path === homeDir || path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path);
-
 // The lines of `git status --porcelain`, one per changed file.
 /** @param {string} status */
 const changedFiles = (status) => (status ?? "").split("\n").filter(Boolean);

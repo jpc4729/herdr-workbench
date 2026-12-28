@@ -11,8 +11,9 @@ import { v_flex, h_flex, Button, Radio, RadioGroup, Switch, Tabs, Tab, TextView 
 import { exec, run, props, closeOverlay, theme, home, appHome, focused, checking, shared, setShared, readTextFile, window } from "herdr";
 import {
   TABS, tabAfter, INTERVALS, gitArgs, readArgs, writeArgs, writeFailed, fieldWrites, parseConfig, settings, otherStrategy,
-  configChange, originLabel, repoLabel, checkoutCount, logPath, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
+  configChange, originLabel, checkoutCount, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
 } from "./model.js";
+import { logPath, repoLabel, tilde } from "../../shared/paths.js";
 import { overlaySize } from "../../shared/popup.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
@@ -45,8 +46,6 @@ function errorMessage(error) {
 const git = (args) => exec("env", args, { timeout: TIMEOUT }).catch((e) => ({ code: -1, stdout: "", stderr: errorMessage(e) }));
 /** @param {string} text */
 const firstLine = (text) => (text ?? "").trim().split("\n")[0];
-/** @param {string} path */
-const tilde = (path) => (path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 
 export default class RepoGit extends View {
   /** @param {unknown} _props @param {Context} cx */
@@ -365,7 +364,7 @@ export default class RepoGit extends View {
 
   footer() {
     const scope = this.checkouts === 1 ? "its only checkout" : `all ${this.checkouts} checkouts`;
-    return `Pull and prune changes write to ${tilde(this.commonDir)}/config, shared by ${scope} of ${this.repo}.`;
+    return `Pull and prune changes write to ${tilde(this.commonDir, home())}/config, shared by ${scope} of ${this.repo}.`;
   }
 
   settingsTab(t) {
@@ -398,7 +397,7 @@ export default class RepoGit extends View {
         .child(meta(`exit ${e.code ?? "?"}`, ok ? t.dim : t.blocked))
         .child(meta(typeof e.ms === "number" ? duration(e.ms) : ""))
         .child(meta(ago(e.at, now))))
-      .child(div().pl(20).truncate().text_size(11.5).text_color(t.dim).child(tilde(e.path ?? "")))
+      .child(div().pl(20).truncate().text_size(11.5).text_color(t.dim).child(tilde(e.path ?? "", home())))
       .when(Boolean(text), (el) => el.child(div().pl(20).text_size(12).child(TextView.markdown(`rg-out-${e.at}-${i}`, text).selectable(true))));
   }
 
@@ -410,7 +409,7 @@ export default class RepoGit extends View {
     /** @param {string} text */
     const line = (text, color = t.dim) => div().py(8).text_size(12.5).text_color(color).child(text);
     let list;
-    if (this.logError) list = [line(`Couldn't read ${tilde(logPath(appHome()))}: ${this.logError}`, t.blocked)];
+    if (this.logError) list = [line(`Couldn't read ${tilde(logPath(appHome()), home())}: ${this.logError}`, t.blocked)];
     else if (!rows) list = [line("Loading git commands…")];
     else if (!rows.length) list = [line(here ? "No git commands in this checkout yet." : "No git commands yet.")];
     else list = rows.map((e, i) => this.logEntry(t, e, i, now));

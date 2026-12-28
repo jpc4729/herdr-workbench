@@ -1,7 +1,8 @@
 // The fake Herdr app and the scratch Git repos that the repo-spaces tests share.
+// The dialogs of repo-confirm and repo-git are drawn in it too.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,6 +16,11 @@ export const src = `${root}/projects/`;
 export const bin = `${root}/bin/workbench`;
 export const aspen = `${src}kit/aspen`;
 export const main = `${aspen}/main`;
+export const feat = `${aspen}/feat-x`;
+export const setup = `${src}kit/setup/main`;
+// Pins of two repos, as StartData gives them.
+export const aspenPin = { key: "kit/aspen", path: main };
+export const setupPin = { key: "kit/setup", path: setup };
 
 // Herdr reports a space's tabs and its terminal panes separately.
 export function space(id, tabList, { activeTab = 0, ...props } = {}) {
@@ -37,6 +43,20 @@ export function space(id, tabList, { activeTab = 0, ...props } = {}) {
 export function agent(id, cwd, { branch = "main", status = null, ...props } = {}) {
   return space(id, [[{ cwd, branch, status, title: id, agent: true }]], props);
 }
+
+// A Claude session in its own space, in `terminal`.
+export const claudeIn = (id, cwd, terminal, props = {}) =>
+  space(id, [[{ cwd, branch: "main", title: id, agent: true, terminal, program: { agent: true, key: "claude", name: "Claude Code" } }]], props);
+
+// A Codex session in its own space, in `terminal`.
+export const codexIn = (id, cwd, terminal, props = {}) =>
+  space(id, [[{ cwd, branch: "main", title: id, agent: true, terminal, program: { agent: true, key: "codex", name: "Codex" } }]], props);
+
+// A recently closed record of the session `id`, closed at `at`.
+export const closedRec = (id, at, { repo = "kit/aspen", path = main } = {}) => ({
+  id, kind: "r", target: `${root}/accounts/claude-default/.claude/projects/x/${id}.jsonl`, tool: "claude", profile: "claude-default",
+  title: id, folder: path, path, repo, checkout: path.split("/").pop(), at,
+});
 
 export const sidebar = (list, ts = [], order, pins) => build(list.map((x) => x.s), list.flatMap((x) => x.ps), ts, home, appDir, order, pins);
 export const run = (list, ts) => sidebar(list, ts).items;
@@ -134,12 +154,9 @@ const host = `
       if (key === "h") row.height = arg;
       if (key === "w") row.width = arg;
       if (key === "max_h") row.maxHeight = arg;
-      if (key === "max_w") row.maxWidth = arg;
-      if (key === "text_ellipsis_middle") row.ellipsis = "middle";
       if (key === "mode") row.scrollMode = arg;
       if (key === "overflow_y_scroll" || key === "overflow_y_scrollbar") row.overflow = key;
       if (key === "track_scroll") row.scroll = arg;
-      if (key === "flex_initial" || key === "flex_1" || key === "flex_none") row.flexRule = key;
       if (key === "bg") row.fillColor = arg;
       if (key === "on_mouse_down") row.presses = { ...row.presses, [arg]: [...(row.presses?.[arg] ?? []), handler] };
       return self;
@@ -223,6 +240,12 @@ export function panelOf(copyId = "c1") {
   return panel;
 }
 
+export const drawPanel = () => Object.assign(panelOf(), {
+  startData: { pins: [], refreshPins() {} }, folded: new Set(), herds: new Set(), eyes: new Set(),
+  scroll: { scroll_to_item() {}, offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }) },
+  engine: { git: new Map(), show() {} },
+});
+
 export function* nodes(row) {
   if (!Array.isArray(row)) return;
   yield row;
@@ -230,7 +253,20 @@ export function* nodes(row) {
   if (row.popup) yield* nodes(row.popup);
 }
 
+export const images = (row) => [...nodes(row)].filter((x) => typeof x.file === "string").map((x) => x.file.split("/").at(-1).slice(0, -4));
+
+export function assertSpacesIcon(path) {
+  assert.match(path, /^mods\/workbench-spaces\/icons\/[^/]+\.svg$/);
+  assert.ok(existsSync(new URL(`../../../herdr-app/${path.replace("workbench-spaces", "repo-spaces")}`, import.meta.url)), path);
+}
+
 export const getRow = (tree, id) => [...nodes(tree)].find((r) => r.id === id);
+
+// The cx of a press, whose 0 ms timers run when the test calls `cx.timers.run()`.
+export function pressContext() {
+  const timers = [];
+  return { notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => timers.push(fn) }, timers: { run: () => timers.splice(0).forEach((fn) => fn()) } };
+}
 
 export function frameContext(events) {
   const timers = new Set();

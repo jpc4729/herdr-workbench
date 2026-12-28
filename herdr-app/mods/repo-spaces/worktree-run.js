@@ -1,9 +1,10 @@
 // Read the worktree and submodule state again under GitEngine's lock before a removal.
-import { exec, notify, panes, run, spaces } from "herdr";
-import { absolute, failedCommand, gitOf, runGit, tilde, warnToast, GH_TIMEOUT, GIT_TIMEOUT, NET_TIMEOUT } from "./git-io.js";
+import { exec, home, notify, panes, run, spaces } from "herdr";
+import { absolute, failedCommand, gitOf, runGit, warnToast, GH_TIMEOUT, GIT_TIMEOUT, NET_TIMEOUT } from "./git-io.js";
 import { gitArgv, gitError, GIT_READS, MAIN_WORKTREE_ARGS } from "../../shared/git-state.js";
 import { capital, errorText, withWarningIcon } from "./menus.js";
 import { githubRemote } from "../../shared/github.js";
+import { tilde } from "../../shared/paths.js";
 import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../../shared/removal.js";
 import { terminalList } from "./sessions.js";
 import {
@@ -98,7 +99,7 @@ async function selectedTarget(req) {
   // wt deletes the branch of a worktree whose folder is gone, and prunes it.
   if (!req.path && req.action === "remove") {
     for (const w of list.filter((w) => w.branch === req.branch)) {
-      if (!w.prunable) throw new Refusal(`it is checked out in ${tilde(w.path)}`);
+      if (!w.prunable) throw new Refusal(`it is checked out in ${tilde(w.path, home())}`);
       await checkStaleWorktree(primary, w.path);
     }
   }
@@ -108,7 +109,7 @@ async function selectedTarget(req) {
 /** @param {string} path */
 function spacesToClose(path) {
   const { close, blocker } = spacesIn(spaces(), panes(), path);
-  if (blocker) throw new Refusal(`its space ${blocker.space} also has a terminal in ${blocker.cwd ? tilde(blocker.cwd) : "another folder"}`);
+  if (blocker) throw new Refusal(`its space ${blocker.space} also has a terminal in ${blocker.cwd ? tilde(blocker.cwd, home()) : "another folder"}`);
   return close;
 }
 

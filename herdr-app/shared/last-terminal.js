@@ -26,7 +26,7 @@ function lastTerminal(space) {
   const terminals = tabs.flatMap((tab) => all.filter((p) => p.tab === tab.id && p.terminal && p.cwd));
   const shown = tabs.find((tab) => tab.active)?.id;
   const file = all.find((p) => p.tab === shown && p.mod === EDITOR)?.name ?? "";
-  const path = file.slice(file.indexOf("/")); // as keyPath() in workbench-editor/open.js
+  const path = file.slice(file.indexOf("/")); // as keyPath() in open.js
   return terminals.find((p) => p.pane === last.get(space.id))
     ?? terminals.sort((a, b) => commonFolders(path, b.cwd) - commonFolders(path, a.cwd))[0];
 }

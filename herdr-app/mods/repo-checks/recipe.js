@@ -3,7 +3,7 @@
 // skill gives it to the agents. The panel shows it and is its editor.
 import { TextareaState } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
-import { repoLabel } from "../../shared/git-state.js";
+import { repoLabel } from "../../shared/paths.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Shown } from "../../shared/session.js" */

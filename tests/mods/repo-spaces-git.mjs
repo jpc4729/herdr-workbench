@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { shownPlace } from "../../herdr-app/mods/repo-spaces/model.js";
 import { menuRows } from "../../herdr-app/mods/repo-spaces/menus.js";
 import {
-  main, space, agent, sidebar, run, cases, test, warningIcon, working, app, storage, GitEngine, RepoSpaces, context, withStandIn, testAsync,
+  main, space, agent, sidebar, run, cases, warningIcon, working, app, storage, GitEngine, RepoSpaces, context, withStandIn, testAsync,
   panelOf, getRow, frameContext, refreshSidebar, engineRepos, duringFirstScan, answer, withSpaces, confirmFinish,
 } from "./support/repo-spaces-host.mjs";
 
@@ -1447,11 +1447,5 @@ await testAsync("Remove worktree… opens the popup at a linked worktree's actio
     [`Can't remove ${dir.split("/").pop()}: this folder is not in a git repo`, "warning"],
   ]);
 }));
-
-test("Open git settings… opens the Git dialog at 560 × 600", () => {
-  app.overlays = [];
-  new GitEngine(() => ({ items: [], shown: null }), () => {}, () => {}, (spec) => app.overlays.push(spec)).openGitFor("settings", "/nowhere");
-  assert.deepEqual(app.overlays.map(({ mod, width, height }) => [mod, width, height]), [["workbench-git", 560, 600]]);
-});
 
 console.log(`herdr-app workbench-spaces-git: ${cases} cases passed`);

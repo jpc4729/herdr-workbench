@@ -1,10 +1,9 @@
 // The data of the workbench-git dialog, with no UI and no herdr import, so that
 // node can test it. Settings combines Git config and Workbench preferences.
-// Output reads the log that workbench-spaces
-// writes, one JSON object per line: at, repo, path, argv, code, ms, stdout and
-// stderr.
+// Output reads the log that workbench-spaces writes, one JSON object per line:
+// at, repo, path, argv, code, ms, stdout and stderr.
 
-export { logPath, repoLabel } from "../../shared/paths.js";
+import { tilde } from "../../shared/paths.js";
 
 /**
  * @typedef {keyof Choices} Field
@@ -181,8 +180,7 @@ export function originLabel(entry, homeDir) {
   if (entry.scope === "local") return "Set for this repo";
   if (entry.scope === "worktree") return "Set for this checkout only (worktree config)";
   if (entry.scope === "command") return "Set on git's command line";
-  const path = entry.origin.replace(/^file:/, "");
-  const shown = path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path;
+  const shown = tilde(entry.origin.replace(/^file:/, ""), homeDir);
   if (entry.scope === "system") return `Set for this computer in ${shown}`;
   return `Set in ${shown}`;
 }
@@ -210,7 +208,7 @@ export function logEntries(text) {
   return rows.reverse();
 }
 
-export const MAX_SHOWN = 100;
+const MAX_SHOWN = 100;
 
 // The entries to show: those of the checkout `path`, or all for null.
 /** @param {LogEntry[]} entries @param {string | null} path */

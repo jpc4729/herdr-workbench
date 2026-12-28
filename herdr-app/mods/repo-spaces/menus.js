@@ -85,12 +85,6 @@ export const factsPath = (x, git) => (git === null ? null : x.path);
 // Compact row menus have no Git caption or status hints.
 export const MENU_WIDTH = 260;
 
-// The header's rightmost button centers on the rows' "…" column, which every
-// container row shows: the list's and a row's 8 px padding and half of the
-// 20 px "…" put that center 26 px from the right edge, so the 26 px header
-// button has 13 px after it.
-export const HEADER_RIGHT = 13;
-
 /** @param {string} name */
 export const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 /** @param {string} name */
@@ -282,7 +276,6 @@ export function countTip(git) {
 // The tooltip of the place row `x`: its folder, else its label. A `local`
 // one, on this computer, also names its branch when that differs from its
 // label and says that a held press copies its path.
-
 /** @param {Place} x @param {boolean} local @param {{number: number}} [pr] */
 export function placeTip(x, local, pr) {
   const where = x.path ?? x.label;
@@ -293,7 +286,6 @@ export function placeTip(x, local, pr) {
 // What a screen reader announces for a local checkout or folder row: its
 // label, its branch when that differs and its git summary, such as "main, 1
 // to push, 3 to pull, uncommitted changes". Enter folds it, as a click does.
-
 /** @param {string} label @param {string} branch @param {Git} git @param {{number: number}} [pr] */
 export function placeLabel(label, branch, git, pr) {
   const parts = [label];
