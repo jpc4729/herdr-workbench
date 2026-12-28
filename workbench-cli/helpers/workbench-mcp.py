@@ -3,31 +3,42 @@
 usage: workbench-mcp.py list FOLDER
        workbench-mcp.py services FOLDER
        workbench-mcp.py check ACCOUNT FOLDER
+       workbench-mcp.py icons HOST...
        workbench-mcp.py change ACCOUNT FOLDER remove|on|off|logout NAME [SCOPE [FILE]]
        workbench-mcp.py change ACCOUNT FOLDER add NAME SCOPE TARGET
        workbench-mcp.py terminal ACCOUNT FOLDER login NAME [SCOPE [FILE]]
        workbench-mcp.py terminal ACCOUNT FOLDER add NAME SCOPE TARGET
 
 `list` reads files only: it starts no server and calls no tool of a provider. `check` runs the
-health check of the tool, which can start the servers. No output has a header, a token, a value
+health check of the tool, which can start the servers. `icons` asks the website of each host for
+its icon, without a sign-in, a cookie or the rest of the address, and keeps it. No output has a header, a token, a value
 of a variable or an argument that could be one. So the error text of a tool never shows either.
 """
 
 import configparser
 import fnmatch
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
 import runpy
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = runpy.run_path(str(Path(__file__).with_name("workbench-sources.py")))
@@ -130,6 +141,137 @@ def link(spec):
 def servers(value, key):
     found = table(value, key)
     return {re.sub(r"[\x00-\x1f\x7f\ud800-\udfff]", "�", str(name)): spec for name, spec in found.items() if isinstance(spec, dict)}
+
+
+# ---- The icon of a website -------------------------------------------------------
+# The panel has the logos of well-known services. This gets the icon of another one, only with a check.
+
+HOST = re.compile(r"(?=.{4,250}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]")  # with .png, a longer one is no file name
+ICONS = "data/workbench-connections"  # in the app home, because the app draws only the pictures in it
+SERVICE = {"api", "app", "docs", "gateway", "mcp", "remote", "server", "sse", "www"}
+# Below these, each name belongs to another customer.
+HOSTING = re.compile(r"(co|com|net|org|ac|gov|edu)\.[a-z]{2}|(fly|pages|workers|deno|lovable)\.dev|(vercel|netlify|(up\.)?railway|web|run|replit|ngrok|ngrok-free|streamlit|zeabur)\.app|(onrender|herokuapp|amazonaws)\.com|(github|gitlab)\.io|trycloudflare\.com|supabase\.co|hf\.space|azurewebsites\.net")
+# A connector has no address here, so these names give the website of a service that has no logo in the panel.
+SITES = {r"superwall\b": "superwall.com", r"clinical ?trials\b": "clinicaltrials.gov"}
+PICTURES = (b"\x89PNG\r\n\x1a\n", b"\x00\x00\x01\x00", b"\xff\xd8\xff", b"GIF8", b"RIFF")
+MOST = 512 * 1024
+PATIENCE = 12  # seconds for one answer with its redirects
+NO_ANSWER = (OSError, ValueError, http.client.HTTPException)
+ICON_SIZE = 28  # the pixels of an icon of 14 on a sharp screen
+
+
+def saved_icon(url):
+    """The saved icon of the host, relative to the app home, or ""."""
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+    path = f"{ICONS}/{host}.png"
+    return path if HOST.fullmatch(host) and (ROOT / "herdr-app" / path).is_file() else ""
+
+
+def website(host):
+    """mcp.acme.com belongs to acme.com. Another first part, such as a customer of a shared domain, stays."""
+    parts = host.split(".")
+    while len(parts) > 2 and parts[0] in SERVICE and not HOSTING.fullmatch(".".join(parts[1:])):
+        parts = parts[1:]
+    return ".".join(parts)
+
+
+def public(host):
+    """Whether each address of the host is on the internet, and not on this computer or its network."""
+    found = {entry[4][0].partition("%")[0] for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    return bool(found) and all(ipaddress.ip_address(entry).is_global for entry in found)
+
+
+def ours(url, site):
+    """Whether an address is HTTPS on the website or a part of it. An icon elsewhere would tell a third party."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    return parts.scheme == "https" and parts.port in (None, 443) and (host == site or host.endswith(f".{site}")) and public(host)
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    """Python reads the whole body of a redirect before it follows it, with no limit. So read_url follows it."""
+
+    def redirect_request(self, *_args):
+        return None
+
+
+class Links(HTMLParser):
+    """The icons that a page names. The large ones for a phone come first."""
+
+    def __init__(self):
+        super().__init__()
+        self.found = []
+
+    def handle_starttag(self, tag, attrs):
+        named = dict(attrs)
+        kinds = (named.get("rel") or "").lower().split()
+        if tag == "link" and named.get("href") and ("icon" in kinds or "apple-touch-icon" in kinds):
+            self.found.append((0 if "apple-touch-icon" in kinds else 1, named["href"]))
+
+
+def read_url(url, site):
+    end = time.monotonic() + PATIENCE
+    for _ in range(5):
+        if not ours(url, site):
+            return b""
+        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html,image/*;q=0.9"})
+        try:
+            with urllib.request.build_opener(Stay()).open(request, timeout=6) as answer:
+                found = b""
+                while len(found) <= MOST and time.monotonic() < end and (part := answer.read1(MOST)):
+                    found += part
+                return found if time.monotonic() < end else b""
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code not in (301, 302, 303, 307, 308) or not error.headers.get("Location") or time.monotonic() > end:
+                return b""
+            url = urljoin(url, error.headers["Location"])
+    return b""
+
+
+def picture(found, path):
+    """Save a picture as a small PNG. An SVG from a website can have a program in it, so it does not count."""
+    if not found.startswith(PICTURES) or len(found) > MOST:
+        return False
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".") as folder:
+        source, small = Path(folder) / "source", Path(folder) / "small.png"
+        source.write_bytes(found)
+        if shutil.which("sips"):
+            size = str(ICON_SIZE)
+            run(["sips", "-s", "format", "png", "--resampleHeightWidth", size, size, str(source), "--out", str(small)], timeout=10)
+        elif found.startswith(PICTURES[0]):
+            small = source
+        if not small.is_file() or not small.read_bytes().startswith(PICTURES[0]):
+            return False
+        small.replace(path)
+    return True
+
+
+def icon(host):
+    """Get and save the icon of a host. A website without one, or an error, gives ""."""
+    site, path = website(host), ROOT / "herdr-app" / ICONS / f"{host}.png"
+    home_page = f"https://{site}/"
+    links = Links()
+    try:
+        links.feed(read_url(home_page, site).decode("utf-8", "replace"))
+    except (*NO_ANSWER, NotImplementedError, AssertionError):  # the last two are from a page that the parser cannot read
+        pass
+    for _, link_ in [*sorted(links.found, key=lambda entry: entry[0])[:4], (2, "/favicon.ico")]:
+        try:
+            if picture(read_url(urljoin(home_page, link_), site), path):
+                return f"{ICONS}/{host}.png"
+        except NO_ANSWER:  # the next one can still work
+            pass
+    return ""
+
+
+def icons(hosts):
+    with ThreadPoolExecutor(4) as pool:
+        return dict(zip(hosts, pool.map(icon, hosts)))
 
 
 # ---- The source in chezmoi -------------------------------------------------------
@@ -282,14 +424,17 @@ class Reader:
         self.main = main_checkout(self.top) if self.repo else folder
         self.managed = Managed()
         self.keychain = {}
+        self.links = {"": 0}
 
     def server(self, name, spec, path, key, where, **more):
         url = link(spec)
         remote = bool(url) or "url" in spec or "serverUrl" in spec
         managed, why = self.managed.server(path, key, name)
         found = {
-            "name": name, "remote": remote, "target": address(url) if remote else command(spec), "source": str(path), "shown": short(Path(path)), "where": where,
+            "name": name, "remote": remote, "target": address(url) if remote else command(spec), "icon": saved_icon(url) if remote else "", "source": str(path), "shown": short(Path(path)), "where": where,
             "managed": managed, "on": True, "note": "", "scope": "",
+            # The shown address leaves parts out, such as the project. This number is the same only for the same whole address.
+            "link": self.links.setdefault(url, len(self.links)),
             # none: a local program. key: a header or a variable of the file. The rest is what the tool saved.
             "auth": "none" if not remote else "key" if any(spec.get(key) for key in KEYS) else "unknown",
         }
@@ -329,9 +474,9 @@ class Reader:
             if on and isinstance(entry, list) and entry and isinstance(entry[0], dict) and entry[0].get("installPath"):
                 for name, spec, source in plugin_servers(Path(entry[0]["installPath"]), ".claude-plugin"):
                     add(f"plugin:{plugin.split('@')[0]}:{name}", spec, source, f"Plugin {plugin}", why={"remove": PLUGIN})
-        for name in strings(state.get("claudeAiMcpEverConnected")):
-            name = name if name.startswith("claude.ai ") else f"claude.ai {name}"
-            entry = self.server(name, {"url": "https://claude.ai"}, path, "", "Connector of claude.ai", managed="")
+        for name in dict.fromkeys(name if name.startswith("claude.ai ") else f"claude.ai {name}" for name in strings(state.get("claudeAiMcpEverConnected"))):
+            site = next((site for known, site in SITES.items() if re.match(known, name[len("claude.ai "):], re.IGNORECASE)), "")
+            entry = self.server(name, {"url": "https://claude.ai"}, path, "", "Connector of claude.ai", managed="", site=site, icon=saved_icon(f"https://{site}/") if site else "")
             entry["why"] = {"switch": CLAUDE_SWITCH, "remove": "Remove a connector at claude.ai.", "logout": "Disconnect a connector at claude.ai."}
             if name in off:
                 entry.update(on=False, note="Off in this repository")
@@ -866,6 +1011,14 @@ def find(folder, account, name, scope, source=""):
     return next((server for server in rows if server["name"] == name and scope in ("", server["scope"]) and source in ("", server["source"])), None)
 
 
+def links(folder, account, name):
+    """The numbers of the whole addresses of all servers with this name that the account can load here."""
+    found = listing(folder)
+    own = [server for entry in found["accounts"] if entry["id"] == account for server in entry["servers"]]
+    shared = [server for file in found["repo"]["files"] for server in file["servers"] if any(use["account"] == account for use in server["uses"])]
+    return {server["link"] for server in own + shared if server["name"] == name}
+
+
 SCOPES = {"claude": ("user", "local", "project"), "grok": ("user", "project"), "codex": ("user",), "agy": ("user",)}
 
 
@@ -879,6 +1032,8 @@ def plan(account, tool, folder, action, rest):
             raise Failed(f"{TOOLS[tool]} has no command that adds a server there.")
         reader = Reader(folder)
         path = written(next(config for entry, _, config in accounts() if entry == account), tool, scope, reader.top)
+        if error := next((entry["error"] for entry in listing(folder)["accounts"] if entry["id"] == account), ""):
+            raise Failed(error)
         # The same name in another file, such as one above the repository, is no reason to stop.
         if find(folder, account, name, scope, str(path)):
             raise Failed(f"{name} already exists there.")
@@ -904,6 +1059,9 @@ def plan(account, tool, folder, action, rest):
         return ["enable" if action == "on" else "disable", name], server["scope"]
     if not server["remote"]:
         raise Failed("A local program has no sign-in.")
+    # These commands take only a name, so the tool would choose the server.
+    if len(links(folder, account, name)) > 1:
+        raise Failed(f"Two servers of this account have the name {name}, and {TOOLS[tool]} would choose one. Remove or rename the other one first.")
     return [action, name], server["scope"]
 
 
@@ -940,7 +1098,11 @@ def change(account, tool, folder, action, rest):
 
 def terminal(account, tool, folder, action, rest):
     """Run the tool for the user, who signs in with the browser."""
-    args, scope = plan(account, tool, folder, action, rest)
+    try:
+        args, scope = plan(account, tool, folder, action, rest)
+    except Failed as error:
+        input(f"{error}\n\nPress Enter to close.")  # the terminal closes with this program
+        return 1
     print(f"{TOOLS[tool]}, account {account}: {'sign in to' if action == 'login' else 'add'} {rest[0]}\n", flush=True)
     done = subprocess.run(helper(account, "mcp", *args), cwd=folder if action == "login" else place(account, folder, scope), check=False)
     if done.returncode:
@@ -961,6 +1123,8 @@ def main(args):
         if mode == "list":
             return listing(folder)
         return {kind: who(kind) for kind in dict.fromkeys(entry["id"] for entry in services(Reader(folder)))}
+    if mode == "icons" and 0 < len(rest) <= 20 and all(HOST.fullmatch(host) for host in rest):
+        return icons(rest)
     if mode in ("check", "change", "terminal") and len(rest) >= 2 and os.path.isabs(rest[1]):
         account, folder, tool = rest[0], Path(os.path.realpath(rest[1])), rest[0].split("-", 1)[0]
         if account not in [entry[0] for entry in accounts()]:

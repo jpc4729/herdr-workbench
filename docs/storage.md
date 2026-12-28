@@ -20,6 +20,7 @@ Keep this directory and its backups private. Workbench stores the following data
 
 - [Search](sessions.md#history-and-privacy) stores messages, titles and feedback in `<root>/cache/workbench-search/`. Each connected machine builds its own index. Search sends the query to the selected machines.
 - [Insights](sessions.md#insights) keeps daily counts and session details in `<root>/state/workbench/insights/`. A disconnected account can still contribute to historical counts. Workbench hides the linked sessions until all accounts that supplied their details are available. This includes a removed account.
+- [Connections](connections.md#logos) keeps the icons of websites in `<root>/herdr-app/data/workbench-connections/`.
 - [Checks](checks.md#saved-data-and-privacy) and [Visuals](visuals.md#saved-data-and-privacy) use `work.sqlite3` in the search cache. Saved pictures and claims go in `<root>/herdr-app/data/session-visuals/`.
 - [Sharpen](sharpen.md#history-and-privacy) keeps up to 200 prompts and results in `<root>/state/workbench/sharpen/`.
 - [Plans](workflows.md#plan-files) of large work are in `<root>/state/plans/`. They hold your request, your approvals and the results.

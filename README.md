@@ -137,7 +137,7 @@ Open [Files](docs/files.md) or Changes beside the tabs. Click a file to edit it 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
 - [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session.
 - [Sources](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
-- [Connections](docs/connections.md) shows the MCP servers of each account and of the repository, their sign-in, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
+- [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 

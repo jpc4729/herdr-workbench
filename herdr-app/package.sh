@@ -59,7 +59,15 @@ package_files() {
   package_mod "$emit" repo-sharpen {model,picker,source}.js pencil.svg \
     shared/{last-terminal,layout,panels,paths,place,search,target}.js
   package_mod "$emit" repo-sources model.js layers.svg shared/{last-terminal,layout,lines,open,panels,paths,viewport}.js
-  package_mod "$emit" repo-connections model.js plug.svg shared/{last-terminal,layout,lines,open,panels,paths,viewport}.js
+  package_mod "$emit" repo-connections {brands,model}.js plug.svg shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,viewport}.js \
+    logos/LICENSES.md \
+    logos/{airtable,antigravity,asana,atlassian,aws,azure,brave,canva,chrome,claude,claude-code,clerk,clickup}.svg \
+    logos/{cloudflare,codex,context7,convex,cursor,datadog,digitalocean,docker,dropbox,elasticsearch,elevenlabs,exa}.svg \
+    logos/{expo,figma,firecrawl,gemini,git,github,gitlab,gmail,google,googlecalendar,googlecloud}.svg \
+    logos/{googledocs,googledrive,googlesheets,googleslides,grafana,grok,hubspot,huggingface,intercom,kubernetes,linear}.svg \
+    logos/{microsoft,mintlify,miro,mongodb,mysql,n8n,neon,netlify,nextdotjs,notion,obsidian,openai,paper,paypal,perplexity}.svg \
+    logos/{planetscale,playwright,postgresql,posthog,prisma,pubmed,puppeteer,qdrant,railway,raycast,redis,render,resend,salesforce}.svg \
+    logos/{sanity,sentry,shadcn,shopify,slack,sqlite,square,stripe,supabase,tavily,terraform,todoist,tradingview,trello,twilio,upstash,vercel,webflow,wix,zapier}.svg
   checks=(
     shared/{checkout-tree,checks,git-state,github,last-terminal,layout,lines,panels,parts,paths}.js
     shared/{place,pr,prompts,prs,read-pr,refresh,search,send,session,target,viewport}.js shared/LICENSE

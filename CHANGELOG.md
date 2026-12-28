@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The new Connections panel shows the MCP servers of each account and of the repository, and the services that the repository uses through a CLI. It can add, remove, switch and sign in where the tool has a command for it.
+- The new Connections panel shows each MCP server once, with its real logo and a column for each account, and what needs you first. It also shows the servers of the repository and the services that it uses through a CLI. It can add, remove, switch and sign in where the tool has a command for it.
 - Sharpen has three scopes. Session continues the Claude Code or Codex session of the terminal from its transcript, and never changes that session. Repo writes a prompt for a new session in the repo, from its instructions and file names. Global gives a prompt that stands alone. The list shows only the prompts of the chosen scope, and each space keeps its own unsent text.
 - The Sharpen history shows each older prompt as one line with a short title. A click opens it.
 - The README shows how to open the spaces of Workbench in the Herdr phone app.

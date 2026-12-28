@@ -1,11 +1,15 @@
 """List, check and change MCP servers in fake homes, with fake tools that answer as the real ones do."""
 
 import hashlib
+import importlib.util
+import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 CLI = Path(__file__).resolve().parents[1]
@@ -111,6 +115,90 @@ def put(path, words=""):
     return path
 
 
+def png(size):
+    def part(kind, words):
+        return struct.pack(">I", len(words)) + kind + words + struct.pack(">I", zlib.crc32(kind + words))
+
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + b"\x10\x80\x30" * size) * size)) + part(b"IEND", b"")
+
+
+def icons(helper):
+    """The icon of a website, with no network: only its own public HTTPS address counts."""
+    spec = importlib.util.spec_from_file_location("workbench_mcp", helper)
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    names = {"acme.com": ["8.8.8.8"], "cdn.acme.com": ["8.8.4.4", "2001:4860:4860::8888"], "in.acme.com": ["8.8.8.8", "10.0.0.1"], "meta.acme.com": ["169.254.169.254"], "me.acme.com": ["::1"], "evil.com": ["1.1.1.1"]}
+    asked = []
+
+    def look_up(host, *_args, **_more):
+        if host not in names:
+            raise OSError("no such host")
+        return [(0, 0, 0, "", (entry, 443)) for entry in names[host]]
+
+    module.socket.getaddrinfo = look_up
+    assert [module.website(host) for host in ("mcp.acme.com", "api.docs.acme.com", "shop.acme.com", "mcp.com", "app.fly.dev", "server.up.railway.app", "mcp.co.uk", "mcp.acme.co.uk")] == ["acme.com", "acme.com", "shop.acme.com", "mcp.com", "app.fly.dev", "server.up.railway.app", "mcp.co.uk", "acme.co.uk"]
+    assert module.saved_icon(f"https://{'a.' * 125}com/") == "", "a name that is too long for a file"
+    urls = {"https://acme.com/": True, "https://cdn.acme.com/a.png": True, "http://acme.com/": False, "https://acme.com:8443/": False, "file:///etc/passwd": False, "https://evil.com/acme.com": False,
+            "https://in.acme.com/": False, "https://meta.acme.com/": False, "https://me.acme.com/": False}
+    assert {url: module.ours(url, "acme.com") for url in urls} == urls
+
+    pages = {}
+
+    def read(url, site):
+        asked.append(url)
+        if not module.ours(url, site):
+            return b""
+        found = pages.get(url, OSError("404"))
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    module.read_url, real = read, module.read_url
+    saved = module.ROOT / "herdr-app/data/workbench-connections/mcp.acme.com.png"
+    pages["https://acme.com/"] = b'<link rel="shortcut icon" href="/a.svg"><link rel=icon href=//evil.com/b.png><link rel="apple-touch-icon" href="https://cdn.acme.com/big.png"><link rel="icon">'
+    pages["https://acme.com/a.svg"] = b"<svg onload=x></svg>"
+    pages["https://cdn.acme.com/big.png"] = png(600)
+    assert module.icons(["mcp.acme.com", "gone.test.com"]) == {"mcp.acme.com": "data/workbench-connections/mcp.acme.com.png", "gone.test.com": ""}
+    assert saved.read_bytes().startswith(b"\x89PNG") and [entry.name for entry in saved.parent.iterdir()] == [saved.name]
+    if module.shutil.which("sips"):
+        assert struct.unpack(">II", saved.read_bytes()[16:24]) == (28, 28)
+    saved.unlink()
+    # An SVG, an icon elsewhere, a huge file and a page that breaks are no icon. The last chance is /favicon.ico.
+    pages["https://cdn.acme.com/big.png"] = png(8) + b"x" * module.MOST
+    assert module.icon("mcp.acme.com") == "" and not saved.exists()
+    pages["https://acme.com/"] = module.http.client.IncompleteRead(b"")
+    pages["https://acme.com/favicon.ico"] = png(16)
+    assert module.icon("mcp.acme.com") and saved.is_file()
+    # A page that the parser cannot read stops neither this host nor the others.
+    for page in (b"<![foo[x]]>", b"<![\n"):
+        saved.unlink()
+        pages["https://acme.com/"] = page
+        assert module.icon("mcp.acme.com") and saved.is_file()
+    module.read_url = real
+
+    class Body(io.BytesIO):
+        def read(self, *_args):
+            sys.exit("read the body of a redirect")
+
+    turns = {"https://acme.com/": "/a", "https://acme.com/a": "https://cdn.acme.com/b", "https://acme.com/out": "https://evil.com/", "https://acme.com/plain": "http://acme.com/", "https://acme.com/loop": "/loop"}
+    opened = []
+
+    class Web(module.urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            opened.append(req.full_url)
+            to = turns.get(req.full_url)
+            answer = module.urllib.request.addinfourl(Body() if to else io.BytesIO(b"icon"), {"Location": to} if to else {}, req.full_url, 302 if to else 200)
+            answer.msg, answer.read1 = "", answer.fp.read1
+            return answer
+
+    build = module.urllib.request.build_opener
+    module.urllib.request.build_opener = lambda *handlers: build(Web(), *handlers)
+    assert real("https://acme.com/", "acme.com") == b"icon" and opened == ["https://acme.com/", "https://acme.com/a", "https://cdn.acme.com/b"]
+    assert [real(url, "acme.com") for url in ("https://acme.com/out", "https://acme.com/plain", "https://acme.com/loop", "https://evil.com/b.png")] == [b""] * 4
+    assert not any("evil" in url or url.startswith("http:") for url in opened) and opened.count("https://acme.com/loop") == 5
+
+
 def main(tmp):
     root, home, repo = tmp / "root", tmp / "home", tmp / "home/code/repo"
     tools = tmp / "tools"
@@ -172,7 +260,7 @@ def main(tmp):
             "shapes": {"command": "npx", "args": [{"a": SECRET}, "server"]},
         },
         "projects": {str(repo): {"hasTrustDialogAccepted": True, "mcpServers": {"local": {"command": "node", "args": [SECRET]}}, "disabledMcpServers": ["keyed"], "enabledMcpjsonServers": ["shared"]}},
-        "claudeAiMcpEverConnected": ["claude.ai Slack"],
+        "claudeAiMcpEverConnected": ["claude.ai Slack", "claude.ai Superwall Editor", "claude.ai Superwallet", "Slack"],
     })
     put(home / ".claude/settings.json", {"enabledPlugins": {"docs@market": True, "gone@market": True, "off@market": False}, "deniedMcpServers": [{"serverUrl": "HTTPS://NO.test/*"}]})
     put(home / ".claude/mcp-needs-auth-cache.json", {"sentry": {"timestamp": 1}})
@@ -180,7 +268,7 @@ def main(tmp):
     put(home / ".claude/plugins/installed_plugins.json", {"plugins": {"docs@market": [{"installPath": str(plugin)}], "off@market": [{"installPath": str(plugin)}]}})
     put(plugin / ".mcp.json", {"docs": {"type": "http", "url": "https://docs.test/mcp"}})
     mine = listing()[1]["claude-default"]
-    assert set(mine) == {"sentry", "keyed", "pkg", "odd", "denied", "line", "shapes", "local", "plugin:docs:docs", "claude.ai Slack"}
+    assert set(mine) == {"sentry", "keyed", "pkg", "odd", "denied", "line", "shapes", "local", "plugin:docs:docs", "claude.ai Slack", "claude.ai Superwall Editor", "claude.ai Superwallet"}
     assert (mine["sentry"]["target"], mine["sentry"]["auth"]) == ("mcp.sentry.dev/mcp/…", "needed")
     assert (mine["keyed"]["auth"], mine["keyed"]["on"], mine["keyed"]["note"]) == ("key", False, "Off in this repository")
     assert (mine["pkg"]["target"], mine["odd"]["target"], mine["local"]["target"]) == ("npx @scope/server@1.2.0", "npx", "node")
@@ -188,7 +276,9 @@ def main(tmp):
     assert not mine["denied"]["on"] and "deniedMcpServers" in mine["denied"]["note"]
     assert (mine["local"]["scope"], mine["sentry"]["scope"]) == ("local", "user") and "/mcp" in mine["sentry"]["why"]["switch"]
     assert "plugin" in mine["plugin:docs:docs"]["why"]["remove"] and mine["claude.ai Slack"]["where"] == "Connector of claude.ai"
+    assert [(mine[name]["site"], mine[name]["icon"]) for name in ("claude.ai Slack", "claude.ai Superwall Editor", "claude.ai Superwallet")] == [("", ""), ("superwall.com", ""), ("", "")]
     assert not listing(home)[1]["claude-default"].get("local"), "a local server is only in its repository"
+    assert sum(server["name"] == "claude.ai Slack" for entry in ask("list", str(repo))["accounts"] if entry["id"] == "claude-default" for server in entry["servers"]) == 1
     settings = (home / ".claude/settings.json").read_text()
     for rule, stops in (("https://no.test", True), ("https://*", True), ("https://no.test:*", False), ("https://no.test/mcp", True), ("https://no.test/m", False), ("http://no.test/*", False)):
         put(home / ".claude/settings.json", {"deniedMcpServers": [{"serverUrl": rule}]})
@@ -378,6 +468,21 @@ trust_level = "trusted"
     ):
         change(account, *args, error=reason)
     assert not calls()
+    # A sign-in or sign-out takes only a name, so it does not run if two servers have it.
+    shared_file = repo / ".mcp.json"
+    before = shared_file.read_text()
+    # The second address looks the same in the panel, which leaves out the query.
+    for url in ("https://other.test/mcp", json.loads((home / ".claude.json").read_text())["mcpServers"]["sentry"]["url"] + "?project_ref=b"):
+        put(shared_file, {"mcpServers": {"sentry": {"type": "http", "url": url}}})
+        change("claude-default", "logout", "sentry", "user", error="Two servers of this account have the name sentry")
+    shared_file.write_text(before)
+    # A file that Workbench cannot read gets nothing new.
+    state = home / ".claude.json"
+    before = state.read_text()
+    state.write_text("{")
+    change("claude-default", "add", "n", "user", "node", error="Workbench cannot read ~/.claude.json")
+    state.write_text(before)
+    assert not calls()
     # If chezmoi or a source cannot be read, each change could be one that the next apply undoes.
     overlays, codex_source = home / "source/overlays/managed.json", home / "source/overlays/codex.toml.in"
     for path, words, account, name, reason in ((home / "chezmoi-fails", "", "claude-default", "sentry", "cannot read what chezmoi manages"), (overlays, "{,}", "codex-default", "cx", "cannot read what chezmoi manages"),
@@ -434,6 +539,15 @@ trust_level = "trusted"
     found = listing()[0]
     assert [entry["error"] for entry in found["accounts"] if entry["error"]] == ["Workbench cannot read ~/.codex/config.toml."]
     assert not any(SECRET in words for words in said), "a key shows"
+
+    # A saved icon shows with its server. The mode takes only names of hosts.
+    config.write_text('[mcp_servers.acme]\nurl = "https://mcp.acme.com/mcp"\n')
+    assert listing()[1]["codex-default"]["acme"]["icon"] == ""
+    icons(root / "bin/workbench-mcp.py")
+    assert listing()[1]["codex-default"]["acme"]["icon"] == "data/workbench-connections/mcp.acme.com.png"
+    for host in ("localhost", "127.0.0.1", "../a.com", "a.com/x", "me@a.com", "A.com", "-a.com", "a.com:80", ""):
+        ask("icons", "acme.com", host, error="usage:")
+    ask("icons", error="usage:")
 
 
 if __name__ == "__main__":
