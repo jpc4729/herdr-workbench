@@ -65,6 +65,7 @@ TOOL is claude, codex, grok or agy, and ROLE is worker or reviewer.
 """
 
 import argparse
+import base64
 import fcntl
 import hashlib
 import json
@@ -87,8 +88,7 @@ ROLES = ("worker", "reviewer")
 # hc allows 32 characters in a name, and the hc name adds `-` and the run hash.
 RUN_HASH_LENGTH = 6
 NAME_LENGTH = 32 - 1 - RUN_HASH_LENGTH
-# Workers started before the run hash was added can use all 32 characters.
-NAME = re.compile(r"[a-z0-9_-]{1,32}")
+NAME = re.compile(rf"[a-z0-9_-]{{1,{NAME_LENGTH}}}")
 RUN_ID = re.compile(r"[A-Za-z0-9._-]+")
 # A model or an effort goes into a label.
 CHOICE = re.compile(r"[A-Za-z0-9._:/\[\]-]{1,64}")
@@ -189,17 +189,15 @@ TEMP_ROOT = Path(os.environ.get("TMPDIR") or "/tmp")
 RUN_ROOTS = (TEMP_ROOT / "agents", TEMP_ROOT.resolve() / "agents")
 # The name of a run folder that `scratch herd-<slug>` makes.
 RUN_NAME = re.compile(r"herd-[A-Za-z0-9._-]+\.[A-Za-z0-9]{6}")
-# Cleanup accepts only Workbench files, including reports from older workers.
+# Cleanup accepts only Workbench files.
 LOG_NAME = re.compile(
-    r"[a-z0-9_-]{1,32}\.(?:"
-    r"brief\.md|progress\.md|report(?:\.[1-9][0-9]*)?\.md|msg\.[1-9][0-9]*\.md"
+    rf"{NAME.pattern}\.(?:"
+    r"brief\.md|progress\.md|msg\.[1-9][0-9]*\.md"
     r"|rounds\.json|turns\.json|a[0-9]+\.(?:owns\.json|resume|last-stall|silent-start|brief-told|interrupt-ignored"
     r"|r[1-9][0-9]*\.(?:md|unconfirmed)))"
 )
 # The task line's model or effort when the start gives none.
 DEFAULT_SETTING = "template default"
-# A worker started before report rounds has no attempt label.
-LEGACY_ATTEMPT = 0
 # A line of a report starts with a head of the role's report format.
 REPORT_HEADS = {
     "worker": re.compile(r"(Done|Partly done|Blocked)\b|(Answer|Waiting):"),
@@ -309,29 +307,29 @@ DELIVERY = {
 HC_ID = r"t[1-9][0-9bcdfghjkmnpqrstvwxyz]*"
 # A run may already be gone. Match the scratch path and the same task across files.
 HISTORY_RUN = rf"(?:{'|'.join(map(re.escape, map(str, RUN_ROOTS)))})/(?:(?!\.\.?/){RUN_ID.pattern}/){{2}}{RUN_NAME.pattern}"
-HISTORY_TASK = rf"[a-z0-9_-]{{1,{NAME_LENGTH}}}"
 HISTORY_REPORT = r"\.a[1-9][0-9]*\.r[1-9][0-9]*\.md"
-# In report_path, attempt zero uses .report.md for round one, then .a0.r2.md and up.
+# Before 0.1.0, a worker without an attempt used .report.md for round one, then .a0.r2.md and up.
+# A prompt history can still have these notes.
 ROUND_REPORT = rf"(?:{HISTORY_REPORT}|\.a0\.r(?:[2-9]|[1-9][0-9]+)\.md)"
 # A Codex reviewer can start a finding with a file and line instead of a severity.
 REVIEW_PATH_PART = r"\.?[A-Za-z0-9_][A-Za-z0-9._-]*"
 REVIEW_LOCATION = rf"{REVIEW_PATH_PART}(?:/{REVIEW_PATH_PART})*:[1-9][0-9]*"
 MESSAGE_NOTICE = (
-    rf"Message (?P<number>[1-9][0-9]*): (?P<base>{HISTORY_RUN}/logs/{HISTORY_TASK})\.msg\.(?P=number)\.md"
+    rf"Message (?P<number>[1-9][0-9]*): (?P<base>{HISTORY_RUN}/logs/{NAME.pattern})\.msg\.(?P=number)\.md"
     rf"\. Report: (?P=base){ROUND_REPORT}\."
 )
 HC_NOTE = re.compile(
-    rf"(?:<hc>(?P<ended>{HC_ID}) {HISTORY_TASK}-[0-9a-f]{{{RUN_HASH_LENGTH}}} "
+    rf"(?:<hc>(?P<ended>{HC_ID}) {NAME.pattern}-[0-9a-f]{{{RUN_HASH_LENGTH}}} "
     r"(?:(?:exited|is blocked) \([^()<>\n]+\)|hit an error(?:: [^<>\n]+)?)\. "
     r"(?:Last lines:\n(?:(?!</hc>).)*\n)?(?:See|Read): hc read (?P=ended)"
     rf'|<hc from="(?P<sender>{HC_ID})(?: (?P<terminal>[a-z0-9][a-z0-9._-]{{0,31}}))?"'
     rf'(?: reach="hc send (?P=sender) when done or stuck")?>(?:{MESSAGE_NOTICE}'
     rf"|(?:Done|Partly done|Blocked|Answer:?|P1|P2|SUSPECT|FLOW|FIXED|OPEN|NONE:?|VERDICT:?|{REVIEW_LOCATION})\. Report: "
-    rf"(?P<run>{HISTORY_RUN})/logs/(?P<task>{HISTORY_TASK})(?:{ROUND_REPORT}|\.report\.md)))</hc>(?:\n|\Z)",
+    rf"(?P<run>{HISTORY_RUN})/logs/(?P<task>{NAME.pattern})(?:{ROUND_REPORT}|\.report\.md)))</hc>(?:\n|\Z)",
     re.DOTALL,
 )
 AGENT_PROMPT = re.compile(
-    rf"Workbench (?:worker|reviewer) task: (?P<task>{HISTORY_TASK})\.\n\n"
+    rf"Workbench (?:worker|reviewer) task: (?P<task>{NAME.pattern})\.\n\n"
     rf"Brief: (?P<brief>{HISTORY_RUN}/logs/(?P=task))\.brief\.md\. "
     rf"(?:Report: (?P=brief){HISTORY_REPORT}\. Coordinator: {HC_ID}\. Mode: (?:quiet|send)\. )?"
     rf"(?:Workbench depth: [12]\. )?Model: (?:template default|{CHOICE.pattern})\. Effort: (?:template default|{CHOICE.pattern})\."
@@ -522,10 +520,6 @@ def terminal_info(address):
     raise SnapshotError(f"hc events has no terminal {address}")
 
 
-def workbench_labels(labels):
-    return "herd" in labels or "depth" in labels
-
-
 def workbench_ancestor(info):
     """The nearest terminal above the caller with Workbench labels, or None.
 
@@ -547,7 +541,7 @@ def workbench_ancestor(info):
         if not shown:
             return None
         ancestor = shown[0]
-        if workbench_labels(ancestor["labels"]):
+        if "herd" in ancestor["labels"]:
             return parent
         parent = ancestor.get("parent")
     if not parent:
@@ -560,9 +554,8 @@ def workbench_ancestor(info):
 
 def check_main(info):
     """Only a main session can start or resume agents, including handoffs."""
-    labels = info["labels"]
     # Only the launcher of a Workbench agent sets WORKBENCH_HERD_CONFIG.
-    if {"HERD_WORKER", "WORKBENCH_HERD_CONFIG"} & os.environ.keys() or workbench_labels(labels) or released(info):
+    if {"HERD_WORKER", "WORKBENCH_HERD_CONFIG"} & os.environ.keys() or "herd" in info["labels"] or released(info):
         fail("a Workbench agent cannot start workers", "Only the main session can delegate.")
     ancestor = workbench_ancestor(info)
     if ancestor:
@@ -577,7 +570,7 @@ def workbench_children(address):
     return [
         child
         for child in events_snapshot("--children-of", address)
-        if child.get("parent") == address and "herd" in child.get("labels", {})
+        if child["parent"] == address and "herd" in child["labels"]
     ]
 
 
@@ -587,8 +580,7 @@ def released(terminal):
     The user owns such a worker. It takes no slot, and status, wait, send, stop
     and resume skip it.
     """
-    labels = terminal.get("labels", {})
-    return next((label for label in RELEASE_LABELS if label in labels), None)
+    return next((label for label in RELEASE_LABELS if label in terminal["labels"]), None)
 
 
 def holds_slot(child):
@@ -714,10 +706,8 @@ def inside(path, folder):
 
 def terminal_owns(terminal):
     """The paths that a worker's attempt owns, from its run folder."""
-    run, name = terminal["labels"].get("herd"), task_name(terminal)
-    if not isinstance(run, str) or not os.path.isabs(run):
-        return []
-    if not isinstance(name, str) or not NAME.fullmatch(name):
+    run, name = terminal["labels"]["herd"], task_name(terminal)
+    if not os.path.isabs(run) or not NAME.fullmatch(name or ""):
         return []
     return read_owns(Path(run) / "logs", name, attempt_of(terminal))
 
@@ -912,17 +902,13 @@ def report_mode(info):
 def wait_step(info, run):
     """How this coordinator waits for the news of a run: only in its own mode
     and with its own tool."""
-    end = "end the turn"
-    # An older worker may still be waiting for an existing child.
-    if info["labels"].get("depth") == "1":
-        end += " with a `Waiting:` report"
     tool = quiet_tool(info)
     if not tool:
-        return f"Start no wait. Go on or {end}: the worker's line arrives by itself."
+        return "Start no wait. Go on or end the turn: the worker's line arrives by itself."
     how = WAIT_TOOLS.get(tool, "your tool for background commands")
     return (
         f"If no wait runs, start herd.py wait --run {run} with {how}. Then go on or"
-        f" {end}: the end of the wait wakes you."
+        " end the turn: the end of the wait wakes you."
     )
 
 
@@ -973,12 +959,12 @@ def role_prompt(tool, role):
     # The command-line value overrides developer_instructions in config.toml.
     try:
         config = tomllib.loads(read(account_config(tool) / "config.toml", required=False)).get("developer_instructions", "")
-        instructions = tomllib.loads(read(setup / f"codex/{role}.toml")).get("developer_instructions") if role else ""
+        instructions = tomllib.loads(read(setup / f"codex/{role}.toml")).get("developer_instructions")
     except tomllib.TOMLDecodeError:
         fail(f"invalid TOML in the managed Codex config or {role} role")
     if not isinstance(config, str) or not isinstance(instructions, str):
         fail(f"expected developer_instructions in the managed Codex {role} role")
-    if role and not instructions.strip():
+    if not instructions.strip():
         fail(f"the managed Codex {role} role is empty")
     return "\n\n".join(part.strip() for part in (config, instructions) if part.strip())
 
@@ -1006,12 +992,11 @@ def read_template(name):
         )
     body = parts[2].strip()
     marker = "<!-- managed role -->\n"
-    # Older templates already tell the worker where to read its role.
-    if tool == "codex" or (tool == "grok" and body.startswith(marker)):
-        prompt = role_prompt(tool, role if body.startswith(marker) else None)
-        if not prompt and body.startswith(marker):
+    if body.startswith(marker):
+        prompt = role_prompt(tool, role)
+        if not prompt:
             fail(f"the managed {name} role is empty")
-        body = "\n\n".join(filter(None, (prompt, body.removeprefix(marker).lstrip())))
+        body = f"{prompt}\n\n{body.removeprefix(marker).lstrip()}"
     return tool, role, words, body
 
 
@@ -1074,11 +1059,15 @@ def untested_step(version):
 def check_core_root():
     """The core resolves workbench on its own PATH, even for a nested worker."""
     found = hc_json("exec", "--json", "--", "workbench", "--root")
-    root = found.get("stdout")
+    try:
+        # hc gives the output of a program in Base64.
+        root = base64.b64decode(found.get("stdout"), validate=True).decode()
+    except (TypeError, ValueError):
+        root = None
     if (
         found.get("code") != 0
         or found.get("timed_out")
-        or not isinstance(root, str)
+        or root is None
         or Path(root.rstrip("\n")) / "config" != shared_config()
     ):
         fail(
@@ -1124,7 +1113,7 @@ def task_head(brief, report):
 
 def settings_part(model, effort, owns):
     """The end of a task line, from the labels and the owned paths of a worker."""
-    part = f"Model: {model}. Effort: {effort}."
+    part = f"Model: {model or DEFAULT_SETTING}. Effort: {effort or DEFAULT_SETTING}."
     return f"{part} Owns: {', '.join(owns)}." if owns else part
 
 
@@ -1140,20 +1129,9 @@ def handoff_task_line(brief, settings):
 
 def worker_rules(tool, body, mode, task, handoff=False):
     """The rules of a worker: the template body, then what only herd.py knows.
-    No report step marker stays in them.
-
-    A template from before the markers still gives a worker all its rules. It
-    cannot give a handoff, whose worker would then follow the report steps.
-    """
+    No report step marker stays in them."""
     if handoff:
-        kept, sections = REPORT_STEPS.subn("", body)
-        if not sections:
-            fail(
-                "the template does not mark its report steps, so a handoff worker would"
-                " follow them: the template is older than herd.py",
-                "Tell the user to update the Workbench templates and try again.",
-            )
-        parts = [kept.strip(), HANDOFF_RULE]
+        parts = [REPORT_STEPS.sub("", body).strip(), HANDOFF_RULE]
     else:
         parts = [REPORT_STEPS.sub(r"\1", body).strip(), DELIVERY[mode]]
     if tool in SYSTEM_PROMPT_ARGS:
@@ -1167,6 +1145,13 @@ def kickoff_message(tool, role, name, rules, context, task):
     head = f"Workbench {role} task: {name}."
     parts = (head, None if tool in SYSTEM_PROMPT_ARGS else rules, context, task)
     return "\n\n".join(part for part in parts if part)
+
+
+def run_options(folder, name, cwd, mode, labels, *more):
+    """The options of hc run for a worker."""
+    quiet = ["--no-notify"] if mode == "quiet" else []
+    named = [part for label in labels for part in ("--label", label)]
+    return ["--bg", "--json", *quiet, "--name", hc_name(folder, name), "--cwd", cwd, *more, *named, "--"]
 
 
 def hc_name(folder, name):
@@ -1253,18 +1238,12 @@ def user_turns(logs, terminal):
     A person who types in its terminal adds turns. So do turns that the agent
     starts itself, such as after a background wait ends, a dialog answered
     mid-turn and a queued send that ends two rounds in one turn. Thus the hint
-    changes no next step, slot or stop. A worker from before rounds has no
-    record of its turns.
+    changes no next step, slot or stop.
     """
-    turn = terminal.get("turn")
-    if (
-        terminal.get("state") != "live"
-        or not isinstance(turn, int)
-        or "attempt" not in terminal["labels"]
-    ):
+    if terminal["state"] != "live":
         return False
     attempt, round_number = current_round(logs, terminal)
-    return turn > expected_turn(logs, task_name(terminal), attempt, round_number)
+    return terminal["turn"] > expected_turn(logs, task_name(terminal), attempt, round_number)
 
 
 def told_brief_file(logs, name, attempt):
@@ -1281,16 +1260,12 @@ def record_message(logs, name, attempt, round_number):
 def report_path(logs, name, attempt, round_number):
     """The report file of one round. hc does not tell when a turn started, so
     each round has its own file, and an old report never looks like a new one."""
-    if attempt == LEGACY_ATTEMPT and round_number == 1:
-        return logs / f"{name}.report.md"
     return logs / f"{name}.a{attempt}.r{round_number}.md"
 
 
 def attempt_of(terminal):
-    label = terminal["labels"].get("attempt")
-    if label is None:
-        return LEGACY_ATTEMPT
-    if not isinstance(label, str) or not re.fullmatch(r"[0-9]+", label):
+    label = terminal["labels"].get("attempt", "")
+    if not re.fullmatch(r"[0-9]+", label):
         raise SnapshotError("invalid attempt label in hc events snapshot")
     return int(label)
 
@@ -1321,9 +1296,7 @@ def unconfirmed_message(logs, terminal):
         ).splitlines()
     except OSError:
         return None
-    if not lines or lines[1:] not in ([], [str(terminal["turn"])]):
-        return None
-    return lines[0]
+    return lines[0] if lines[1:] == [str(terminal["turn"])] else None
 
 
 def write_message(logs, name, text):
@@ -1406,9 +1379,9 @@ def agent_prompt(line, folder):
         return False
 
 
-def history_locked(file, tries):
+def history_locked(file):
     """Take the lock that Codex takes before it writes or trims its history."""
-    for _ in range(tries):
+    for _ in range(HISTORY_LOCK_TRIES):
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
@@ -1417,7 +1390,7 @@ def history_locked(file, tries):
     return False
 
 
-def erase_agent_rows(file, folder, tries, *, join_rows):
+def erase_agent_rows(file, folder, *, join_rows):
     """Overwrite the prompts of agents in one prompt history with spaces.
 
     No other byte moves and the file keeps its length, so an append at the same
@@ -1433,7 +1406,7 @@ def erase_agent_rows(file, folder, tries, *, join_rows):
         else:
             join_previous = join_rows
         start += len(line)
-    if not rows or not history_locked(file, tries) or os.fstat(fd).st_nlink != 1:
+    if not rows or not history_locked(file) or os.fstat(fd).st_nlink != 1:
         return 0
     changed = 0
     for start, row in rows:
@@ -1466,61 +1439,43 @@ def private_folder(fd):
     return stat.S_IMODE(info.st_mode) == 0o700 and info.st_uid == os.geteuid()
 
 
-def clean_history(path, tries, home=None):
-    """Open only a connected, private account below a marked Workbench root.
-    With `home`, the history is in a folder of the user that this account uses."""
-    folder = path.parent
-    linked = home is not None
-    home = home or folder.parent
+def clean_account(accounts, home):
+    """Clean the prompt history of one account and return the number of prompts that it removed.
+    Skip an account that is not connected and private, and a history that is missing or locked."""
     account = HISTORY_ACCOUNT.fullmatch(home.name)
-    if not account or BACKUP_HOME.search(home.name) or not (linked or folder.name == f".{account[1]}"):
-        return
-    if path.name != "history.jsonl" or home.parent.name != "accounts":
-        return
-    # Skip missing or inaccessible histories.
+    if not account or BACKUP_HOME.search(home.name):
+        return 0
     with suppress(OSError), ExitStack() as stack:
-        root = home.parent.parent
-        if not root.is_absolute() or root.resolve() != root:
-            return
-        base = stack.enter_context(directory(root))
-        if not private_folder(base) or not private_marker(base, ".workbench-root"):
-            return
-        for name in ("accounts", home.name):
-            base = stack.enter_context(directory(name, base))
-            if not private_folder(base):
-                return
-        if not private_marker(base, ".ready") or ".pending" in os.listdir(base):
-            return
-        config = stack.enter_context(directory(folder) if linked else directory(folder.name, base))
+        base = stack.enter_context(directory(home.name, accounts))
+        if not private_folder(base) or not private_marker(base, ".ready") or ".pending" in os.listdir(base):
+            return 0
+        linked = linked_folder(home)
+        folder = linked or home / f".{account[1]}"
+        config = stack.enter_context(directory(linked) if linked else directory(folder.name, base))
         info = os.fstat(config)
         if info.st_uid != os.geteuid() or info.st_mode & (0o022 if linked else 0o077):
-            return
+            return 0
         flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(path.name, flags, dir_fd=config), "r+b") as file:
+        with os.fdopen(os.open("history.jsonl", flags, dir_fd=config), "r+b") as file:
             info = os.fstat(file.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
-                return
-            return erase_agent_rows(file, folder, tries, join_rows=account[1] == "claude")
+                return 0
+            return erase_agent_rows(file, folder, join_rows=account[1] == "claude")
+    return 0
 
 
 def clean_histories(args):
-    """Explicit maintenance of the accounts of the shared install, with the folders that they link to.
-    Leave locked and unreadable histories alone."""
+    """Explicit maintenance of the accounts of a marked install, with the folders that they link to."""
     config = shared_config()
     if config.name != "config":
         fail("set XDG_CONFIG_HOME to the absolute Workbench config directory")
     root, removed = config.parent, 0
-    with suppress(OSError):
-        with directory(root) as base:
-            if private_folder(base) and private_marker(base, ".workbench-root"):
-                with directory("accounts", base) as accounts:
-                    for name in sorted(os.listdir(accounts)) if private_folder(accounts) else ():
-                        account = HISTORY_ACCOUNT.fullmatch(name)
-                        if account:
-                            home = root / "accounts" / name
-                            folder = linked_folder(home)
-                            history = (folder or home / f".{account[1]}") / "history.jsonl"
-                            removed += clean_history(history, HISTORY_LOCK_TRIES, folder and home) or 0
+    with suppress(OSError), directory(root) as base:
+        if private_folder(base) and private_marker(base, ".workbench-root"):
+            with directory("accounts", base) as accounts:
+                if private_folder(accounts):
+                    for name in sorted(os.listdir(accounts)):
+                        removed += clean_account(accounts, root / "accounts" / name)
     return outcome("No further action.", "applied" if removed else "none", removed=removed), 0
 
 
@@ -1579,7 +1534,7 @@ def terminal_lock():
 def start(args):
     folder = run_folder(args.run)
     logs = folder / "logs"
-    if len(args.name) > NAME_LENGTH or not NAME.fullmatch(args.name):
+    if not NAME.fullmatch(args.name):
         fail(f"the name is not 1 to {NAME_LENGTH} of a-z 0-9 - _: {args.name}")
     tool, role, command, body = read_template(args.template)
     model, effort = choice("model", args.model), choice("effort", args.effort)
@@ -1599,9 +1554,9 @@ def start(args):
     check_core_root()
     untested = hc_untested()
 
-    attempt = max(rounds(logs, args.name), default=LEGACY_ATTEMPT) + 1
+    attempt = max(rounds(logs, args.name), default=0) + 1
     report = report_path(logs, args.name, attempt, 1)
-    settings = settings_part(model or DEFAULT_SETTING, effort or DEFAULT_SETTING, owns)
+    settings = settings_part(model, effort, owns)
     if args.handoff:
         task = handoff_task_line(brief, settings)
     else:
@@ -1625,13 +1580,8 @@ def start(args):
         labels.append(f"session={session}")
     if args.handoff:
         labels.append("handoff=1")
-    options = ["--name", hc_name(folder, args.name), "--cwd", str(cwd)]
-    if mode == "quiet":
-        options.insert(0, "--no-notify")
-    if args.handoff:
-        options.append("--outlive-parent")
-    for label in labels:
-        options += ["--label", label]
+    outlive = ["--outlive-parent"] if args.handoff else []
+    options = run_options(folder, args.name, str(cwd), mode, labels, *outlive)
     rules = worker_rules(tool, body, mode, task, args.handoff)
     message = kickoff_message(tool, role, args.name, rules, context, task)
     shown_report = None if args.handoff else str(report)
@@ -1640,7 +1590,7 @@ def start(args):
     if not args.handoff:
         session_args += subagent_args(tool)
     argv = worker_argv(tool, command, model, effort, rules, message, session_args)
-    run_args = ["--bg", "--json", *options, "--", *argv]
+    run_args = [*options, *argv]
     # A handoff takes no slot, so the limit does not apply.
     check_start(
         info, folder, args.name, record=not args.dry_run, limited=not args.handoff
@@ -1745,12 +1695,9 @@ def snapshot(folder):
     label = f"herd={folder}"
     workers = []
     for t in events_snapshot("--label", label, "--children-of", parent):
-        if t.get("labels", {}).get("herd") != str(folder) or t.get("parent") != parent:
+        if t["labels"].get("herd") != str(folder) or t["parent"] != parent:
             continue
-        if not isinstance(t.get("address"), str) or not t["address"]:
-            raise SnapshotError("missing worker address in hc events snapshot")
-        name = task_name(t)
-        if not isinstance(name, str) or not NAME.fullmatch(name):
+        if not NAME.fullmatch(task_name(t) or ""):
             raise SnapshotError("invalid worker name in hc events snapshot")
         workers.append(t)
     return workers
@@ -1765,8 +1712,7 @@ def first_line(path):
 
 
 def task_name(terminal):
-    # Before run hashes, hc's terminal name was the task name.
-    return terminal["labels"].get("name", terminal.get("name"))
+    return terminal["labels"].get("name")
 
 
 def turn_status(terminal):
@@ -1792,25 +1738,12 @@ def turn_ended(terminal):
 def silent_start(terminal, now):
     """Whether a live worker still shows no status and no first turn when each
     worker should."""
-    age = age_s(terminal["created_ms"], now)
     return (
         terminal["state"] == "live"
         and not terminal["turn"]
         and turn_status(terminal) is None
-        and age is not None
-        and age >= START_CHECK_SECONDS
+        and age_s(terminal["created_ms"], now) >= START_CHECK_SECONDS
     )
-
-
-def dependent_children(terminal):
-    """The children that were already running before delegation was removed.
-    Keeping a child frees its slot but it still exits with its parent."""
-    if terminal.get("state") != "live" or terminal["labels"].get("depth") != "1":
-        return []
-    return [
-        child for child in workbench_children(terminal["address"])
-        if child.get("state") != "finished" and released(child) != "handoff"
-    ]
 
 
 def text_lines(path):
@@ -1925,12 +1858,9 @@ def brief_hash(logs, name):
 
 def brief_changed(logs, terminal):
     """Whether the brief file changed after the start and the last message."""
-    label = terminal["labels"].get("brief")
-    if label is None:
-        return False
     name = task_name(terminal)
     told = first_line(told_brief_file(logs, name, attempt_of(terminal)))
-    return brief_hash(logs, name) != (told or label)
+    return brief_hash(logs, name) != (told or terminal["labels"].get("brief"))
 
 
 def exit_step(row, run, stop_step):
@@ -2087,7 +2017,6 @@ def worker(terminal, folder, handled, now, compare_work=True):
     report = report_path(logs, name, attempt, round_number)
     live = terminal.get("state") == "live"
     status_age = age_s(terminal.get("status_ms"), now)
-    start_age = age_s(terminal.get("created_ms"), now)
     progress, progress_age = progress_note(logs, name, now)
     ended = turn_ended(terminal)
     clean_end = (ended and turn_status(terminal) != ERROR) if live else terminal["exit_code"] == 0
@@ -2117,15 +2046,8 @@ def worker(terminal, folder, handled, now, compare_work=True):
     owns = read_owns(logs, name, attempt)
     if owns:
         row["owns"] = owns
-    child = ended and bool(dependent_children(terminal))
-    row["needs_report"] = ended and not row["report_ok"] and not child
-    row["reclaimable"] = (
-        live
-        and ended
-        and row["report_ok"]
-        and not row["waiting"]
-        and not child
-    )
+    row["needs_report"] = ended and not row["report_ok"]
+    row["reclaimable"] = live and ended and row["report_ok"] and not row["waiting"]
     if owns:
         # The hash reads the data of each file below the paths. So only a
         # worker that the coordinator could stop now gets one, and only after
@@ -2140,9 +2062,8 @@ def worker(terminal, folder, handled, now, compare_work=True):
         live
         and not ended
         and row["status"] != "working"
-        and not terminal.get("turn")
-        and start_age is not None
-        and start_age >= START_SECONDS
+        and not terminal["turn"]
+        and age_s(terminal["created_ms"], now) >= START_SECONDS
     )
     row["silent_start"] = silent_start(terminal, now)
     row["stalled"] = (
@@ -2163,7 +2084,6 @@ def worker(terminal, folder, handled, now, compare_work=True):
         live
         and ended
         and row["waiting"]
-        and not child
         and status_age is not None
         and status_age > WAITING_IDLE_SECONDS
     )
@@ -2681,20 +2601,6 @@ def skip_reason(terminal):
     return released(terminal)
 
 
-def child_row(parent, child):
-    """A live child of a worker that a stop ends, and the step to clean its run."""
-    run = child["labels"]["herd"]
-    return {
-        "name": task_name(child),
-        "terminal": child.get("address"),
-        "parent": parent,
-        "state": child.get("state"),
-        "status": turn_status(child),
-        "run": run,
-        "next": f"herd.py clean --run {shlex.quote(run)}",
-    }
-
-
 def open_turns(terminals):
     return [t for t in terminals if t["state"] == "live" and not turn_ended(t)]
 
@@ -2702,9 +2608,7 @@ def open_turns(terminals):
 def after_open_turns(folder, terminals):
     """The terminals again when each open turn ended, or as they are at the time
     limit. A turn that waits for a person or has not started is no open turn
-    that is about to end, and a live child stops the stop anyway."""
-    if any(dependent_children(terminal) for terminal in terminals):
-        return terminals
+    that is about to end."""
     addresses = {terminal["address"] for terminal in terminals}
     deadline = time.monotonic() + seconds("HERD_TURN_END_SECONDS", TURN_END_SECONDS)
     while (
@@ -2753,20 +2657,6 @@ def stop(args):
             " write its report before its last message: wait for the turn to end,"
             " or pass --force to stop it anyway"
         )
-    children = []
-    for terminal in terminals:
-        for child in dependent_children(terminal):
-            if released(child):
-                fail(
-                    f"The user owns a child of {task_name(terminal)}.",
-                    "Wait for the user to close the child before stopping its parent.",
-                )
-            if not args.force:
-                fail(
-                    f"{task_name(terminal)} still has a live Workbench child."
-                    " Wait for it to finish or use --force to stop both."
-                )
-            children.append(child_row(terminal["address"], child))
     # The count of failed starts must stay after the terminal is removed.
     for name, key, kind in exit_failures(logs, terminals):
         record_failed_start(logs, name, kind, key)
@@ -2779,7 +2669,7 @@ def stop(args):
             if excerpt := review_excerpt(path):
                 reviews[name] = excerpt
     stopped = [stop_one(terminal) for terminal in terminals]
-    result = {"run": folder.name, "stopped": stopped, "skipped": skipped, "children": children}
+    result = {"run": folder.name, "stopped": stopped, "skipped": skipped}
     if reviews:
         result["reviews"] = reviews
     if any(not row["removed"] for row in stopped):
@@ -2794,11 +2684,6 @@ def stop(args):
     )
     if not stopped:
         next_step = "herd.py stopped and removed no worker."
-    if children:
-        next_step += (
-            " Each child in `children` ends with its parent. When hc shows it"
-            " finished, clean its run with its next step."
-        )
     if skipped:
         next_step += (
             " The user owns each worker in `skipped`. Do not stop it. Only the"
@@ -2873,7 +2758,7 @@ def runs(args):
     found = {}
     for child in terminals:
         run = child["labels"].get("herd")
-        if child["parent"] == address and isinstance(run, str):
+        if child["parent"] == address and run is not None:
             found.setdefault(run, []).append(child)
     rows = [run_row(run, children) for run, children in sorted(found.items())]
     next_step = (
@@ -3043,8 +2928,7 @@ def find_sessions(tool, terminal, head):
         found = terminal["labels"].get("session")
         return [found] if isinstance(found, str) and SESSION_ID.fullmatch(found) else []
     folder, pattern = SESSION_FILES[tool]
-    created = terminal.get("created_ms")
-    since = created / 1000 if isinstance(created, int) else 0
+    since = terminal["created_ms"] / 1000
     first_message = codex_first_message if tool == "codex" else agy_first_message
     found = set()
     sessions = account_config(tool).parent / folder
@@ -3111,8 +2995,8 @@ def resume(args):
     labels = old["labels"]
     tool, role = labels.get("tool"), labels.get("role")
     _, _, command, body = read_template(f"{tool}-{role}")
-    cwd = labels.get("cwd") or old.get("cwd")
-    if not isinstance(cwd, str) or not Path(cwd).is_dir():
+    cwd = labels.get("cwd")
+    if not cwd or not Path(cwd).is_dir():
         fail(f"the folder of {args.name} is unknown or gone: {cwd}", new_attempt_step())
     address = coordinator()
     info = coordinator_terminal(address)
@@ -3128,8 +3012,8 @@ def resume(args):
     head = task_head(brief, report_path(logs, args.name, attempt, 1))
     new_round = round_number + 1
     report = report_path(logs, args.name, attempt, new_round)
-    model, effort = known_model(tool, labels.get("role"), labels.get("model")), labels.get("effort")
-    settings = settings_part(model or DEFAULT_SETTING, effort or DEFAULT_SETTING, owns)
+    model, effort = known_model(tool, role, labels.get("model")), labels.get("effort")
+    settings = settings_part(model, effort, owns)
     task = task_line(brief, report, address, mode, settings)
     claim = claim_resume(logs, args.name, attempt, old["address"])
     message = None
@@ -3145,11 +3029,7 @@ def resume(args):
         number, message = write_message(logs, args.name, text)
         notice = message_notice(number, message, report)
         carried = [f"{key}={labels[key]}" for key in RESUME_LABELS if key in labels]
-        options = ["--name", hc_name(folder, args.name), "--cwd", cwd]
-        if mode == "quiet":
-            options.insert(0, "--no-notify")
-        for label in [*carried, f"session={session}"]:
-            options += ["--label", label]
+        options = run_options(folder, args.name, cwd, mode, [*carried, f"session={session}"])
         argv = worker_argv(
             tool,
             resume_command(tool, command),
@@ -3164,7 +3044,7 @@ def resume(args):
         raise
 
     record = partial(record_resume, logs, args.name, attempt, new_round)
-    started = deliver("run", ["--bg", "--json", *options, "--", *argv], record, lambda _: release())
+    started = deliver("run", [*options, *argv], record, lambda _: release())
     record_after_hc(partial(claim.write_text, f"resumed from {old['address']}", encoding="utf-8"))
     result = outcome(
         f"{wait_step(info, shlex.quote(str(folder)))} Report: {report}.{unguarded_step(unguarded)}",
@@ -3185,8 +3065,8 @@ def resume(args):
 
 
 def holds(folder, run):
-    """Protect live runs, their parents and any shared logs from older workers."""
-    if not isinstance(run, str) or not os.path.isabs(run):
+    """Whether a run is the folder, lies in it or shares its logs."""
+    if not run or not os.path.isabs(run):
         return False
     path = Path(run)
     logs = path / "logs"

@@ -55,7 +55,7 @@ class Recipe(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")
         (file,) = self.files()
         self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (file, file.parent)], [0o600, 0o700])
-        # herdr-app-repo-checks.mjs expects the same name from the panel.
+        # tests/mods/repo-checks.mjs expects the same name from the panel.
         self.assertTrue(file.name.endswith("%2Fmy%20r%C3%A9po%20(1)%2F.git.md"), file.name)
 
     def test_only_replace_changes_the_text_of_the_user(self):

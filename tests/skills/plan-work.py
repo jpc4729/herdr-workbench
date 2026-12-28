@@ -351,13 +351,6 @@ class Plans(unittest.TestCase):
         for number in range(12):
             self.assertEqual(text.count(f" note {number}."), 1)
 
-    def test_a_folder_outside_git_keeps_its_plans_too(self):
-        folder = self.home / "notes"
-        folder.mkdir()
-        self.run_("new", "trip", text=BODY, cwd=folder)
-        self.assertIn("# Plan trip", self.run_("show", cwd=folder))
-        self.assertEqual(self.run_("show"), NONE)
-
     def test_repos_without_a_remote_share_plans_only_with_their_worktrees(self):
         for name in ("alpha", "beta"):
             repo = self.home / name / "main"

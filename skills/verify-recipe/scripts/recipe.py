@@ -36,7 +36,7 @@ def recipe_path():
                   stdout=sp.PIPE, stderr=sp.DEVNULL, encoding="utf-8", check=False)
     if done.returncode:
         sys.exit("This folder is not in a Git checkout.")
-    name = quote(done.stdout.removesuffix(chr(10)), safe="!*'()")
+    name = quote(done.stdout.removesuffix("\n"), safe="!*'()")
     return recipes() / f"{name}.md"
 
 

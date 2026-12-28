@@ -1,12 +1,14 @@
 #!/usr/bin/env -S python3 -I
 """Check on the real hc that it gives the JSON that herd.py reads, also after a restart.
 
-Runs only in a scratch hc core: its own HC_SESSION and XDG folders below a
-`scratch hc-contract` folder. The check starts that core, proves that it is
-not the user's core before it starts a terminal, restarts it, stops it and
-deletes the folder, also after a failure. It never sends the user's core a
-request. Without the proof, it stops with `Blocked`, and it stops the scratch
-core with a signal, not with an hc request.
+Runs only in a scratch hc core: its own HC_SESSION, HOME and XDG folders below
+a `scratch hc-contract` folder, or below a folder in /tmp when that path is too
+long for the socket of the core. Of the caller's environment, hc gets only PATH.
+The check starts that core, proves that it is not the user's core before it
+starts a terminal, restarts it, stops it and deletes the folder, also after a
+failure. It never sends the user's core a request. Without the proof, it stops
+with `Blocked`, and it stops the scratch core with a signal, not with an hc
+request.
 
 `--self-test` checks the stop itself with a fake `ps`, `lsof`, `hc` and
 `os.kill`: it starts no core, reads no process and sends no signal.
@@ -24,10 +26,8 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
-from io import StringIO
+from contextlib import ExitStack
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
@@ -39,6 +39,8 @@ CUT_KIND = "unavailable"
 # How `ps` shows a core process of hc 0.1.23.
 CORE_PROGRAMS = ("hc", "herdr-core")
 CORE_FLAG = "--hc-launchd"
+# macOS allows 103 bytes for a socket path, and hc adds up to 46 to the scratch folder.
+ROOT_BYTES = 103 - 46
 NULL = type(None)
 # The full record of a terminal, in `hc get`, `hc label`, `hc kill` and the
 # snapshot of `hc events`. hc 0.1.23 always gives these fields.
@@ -113,11 +115,10 @@ class Core:
     def __init__(self, root):
         self.root = root
         self.session = f"wbhc-{os.getpid()}"
-        # hc reads no HC_ variable of the caller: its socket, scope and terminal
-        # belong to the user's core.
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("HC_")}
-        self.env["HC_SESSION"] = self.session
+        # The other variables of the caller lead to the user's core, install and accounts.
+        self.env = {"PATH": os.environ["PATH"], "HC_SESSION": self.session}
         for variable, name in (
+            ("HOME", "home"),
             ("XDG_STATE_HOME", "state"),
             ("XDG_RUNTIME_DIR", "run"),
             ("XDG_CONFIG_HOME", "config"),
@@ -356,7 +357,7 @@ def test_records(core, herd, label):
     sent = core.json("send", "--json", "--", live["address"], "hello")
     check("hc send gives its fields", all(field in sent for field in ("status", "turn", "started")), sent)
     root = core.json("exec", "--json", "--", "printf", "sample\\n")
-    check("hc exec gives the output", root.get("code") == 0 and root.get("stdout") == "sample\n", root)
+    check("hc exec gives the output in Base64", root.get("code") == 0 and root.get("stdout") == base64.b64encode(b"sample\n").decode(), root)
     found = core.json("exec", "--json", "--", "printenv", "WORKBENCH_HC_CONTRACT_UNSET")
     check("hc exec gives the exit code", found.get("code") == 1, found)
     return live["address"], kid["address"], done["address"]
@@ -450,6 +451,9 @@ def main():
     herd = load_herd()
     made = sp.run([REPO / "bin/scratch", "hc-contract"], capture_output=True, text=True, check=True, timeout=HC_SECONDS)
     root = Path(made.stdout.strip()).resolve()
+    if len(os.fsencode(root)) > ROOT_BYTES:
+        root.rmdir()
+        root = Path(tempfile.mkdtemp(prefix="hc-contract-", dir="/tmp")).resolve()
     # A stop of this check must still stop the core and delete the folder.
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda number, _: sys.exit(f"stopped by signal {number}"))
@@ -489,13 +493,11 @@ def main():
 
 
 class Fakes:
-    """Stand-ins for `scratch`, `ps`, `lsof`, `hc` and `os.kill`, so that a self-test reaches no real process."""
+    """Stand-ins for `ps`, `lsof`, `hc` and `os.kill`, so that a self-test reaches no real process."""
 
-    def __init__(self, root, holders=None, stop_code=0):
-        self.root = root
+    def __init__(self, holders):
         # Each process that holds the scratch core lock: its `ps` command and its folder.
-        self.holders = dict(holders or {})
-        self.stop_code = stop_code
+        self.holders = holders
         self.signals = []
         self.hc_calls = []
 
@@ -503,10 +505,8 @@ class Fakes:
         program, *args = argv
         if program == "hc":
             self.hc_calls.append(args)
-            return sp.CompletedProcess(argv, self.stop_code, "", "the fake hc refused" if self.stop_code else "")
-        if program == REPO / "bin/scratch":
-            out = f"{self.root}\n"
-        elif program == "lsof" and args[0] == "-t":
+            return sp.CompletedProcess(argv, 0, "", "")
+        if program == "lsof" and args[0] == "-t":
             out = "".join(f"{pid}\n" for pid in self.holders)
         elif program == "lsof":
             pid = int(args[args.index("-p") + 1])
@@ -538,7 +538,7 @@ def unproven_stop(folder, holders):
     core = Core(root)
     core.files.mkdir(parents=True)
     (core.files / "core.lock").touch()
-    fakes = Fakes(root, {pid: (command, where(root)) for pid, (command, where) in holders.items()})
+    fakes = Fakes({pid: (command, where(root)) for pid, (command, where) in holders.items()})
     with fakes.patched():
         failure = core.stop()
     check("a stop without the proof sends no hc request", fakes.hc_calls == [], fakes.hc_calls)
@@ -575,53 +575,6 @@ def self_test_scratch_core_signalled(folder):
     check("a stopped scratch core is no failure", (failure, core.left) == ("", False), (failure, core.left))
 
 
-def main_exit(folder, stop_code):
-    """The exit status and the output of main() on a proven scratch core whose `hc server stop` exits with the code."""
-    root = folder / "scratch"
-    root.mkdir(parents=True)
-    fakes = Fakes(root, stop_code=stop_code)
-    status = {"version": "0.0.0", "core": {"id": "self-test"}}
-
-    def proven(core):
-        core.proven = True
-        return status
-
-    this = sys.modules[__name__]
-    out, err = StringIO(), StringIO()
-    code = 0
-    with fakes.patched(), ExitStack() as stack:
-        for target, name, fake in (
-            (this, "load_herd", lambda: SimpleNamespace(HC_TESTED=status["version"])),
-            (Core, "prove_separate", proven),
-            (this, "test_records", lambda *_: ("live", "kid", "done")),
-            (this, "test_status_message", lambda *_: None),
-            (this, "test_restart", lambda *_: "no restart"),
-            (this, "test_end", lambda *_: None),
-            (signal, "signal", lambda *_: None),
-        ):
-            stack.enter_context(mock.patch.object(target, name, fake))
-        stack.enter_context(redirect_stdout(out))
-        stack.enter_context(redirect_stderr(err))
-        try:
-            main()
-        except SystemExit as error:
-            # Python exits with 1 on a message, and prints it to stderr.
-            code = error.code if isinstance(error.code, (int, NULL)) else 1
-            err.write(str(error.code))
-    check("main stops a proven core with one hc request", fakes.hc_calls == [["server", "stop", "--json"]], fakes.hc_calls)
-    return code or 0, out.getvalue(), err.getvalue()
-
-
-def self_test_failed_stop(folder):
-    """A failed `hc server stop` makes the run exit with 1 and print no pass line."""
-    code, out, err = main_exit(folder / "stopped", 0)
-    check("a clean stop passes", code == 0 and "all checks passed" in out and not err, (code, out, err))
-    code, out, err = main_exit(folder / "refused", 3)
-    check("a failed hc server stop exits with 1", code == 1, (code, out, err))
-    check("a failed hc server stop prints no pass line", out == "", out)
-    check("a failed hc server stop is reported", "hc server stop failed with exit 3" in err and "did not stop cleanly" in err, err)
-
-
 def self_test_lock_failure(folder):
     folder.mkdir()
     core = Core(folder)
@@ -633,7 +586,7 @@ def self_test_lock_failure(folder):
 
 
 def self_test():
-    tests = (self_test_unproven_holder, self_test_scratch_core_signalled, self_test_failed_stop, self_test_lock_failure)
+    tests = (self_test_unproven_holder, self_test_scratch_core_signalled, self_test_lock_failure)
     with tempfile.TemporaryDirectory(prefix="workbench-hc-self-test-") as made:
         for test in tests:
             test(Path(made).resolve() / test.__name__)

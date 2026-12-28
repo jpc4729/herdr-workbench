@@ -175,8 +175,6 @@ class Visuals(unittest.TestCase):
     def files(self):
         return {str(path): path.read_bytes() for path in self.sets.rglob("*") if path.is_file()}
 
-    # C32
-
     def test_refuses_an_invalid_document_and_keeps_the_old_set(self):
         self.save({"visuals": [self.picture()]})
         before = self.files()
@@ -228,8 +226,6 @@ class Visuals(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertNotIn(SECRET, done.stderr)
         self.assertEqual(self.files(), before)
-
-    # C33
 
     def test_folders_and_files_are_private(self):
         folder, _ = self.save({"visuals": [self.picture()]})
@@ -302,13 +298,11 @@ class Visuals(unittest.TestCase):
             file.truncate(size)
         return folder
 
-    def test_the_sweep_keeps_200_sets_and_90_days(self):
+    def test_the_sweep_keeps_200_sets(self):
         now = time.time_ns() // 1_000_000
         sets = [self.old_set(now - 1000 - n, n) for n in range(210)]
-        expired = self.old_set(now - 91 * DAY, 999)
         new, _ = self.save({"claims": [{"text": "a"}]})
         self.assertEqual({path.name for path in self.sets.glob("[0-9]*")}, {path.name for path in (new, *sets[:199])})
-        self.assertFalse(expired.exists())
 
     def test_the_sweep_removes_a_set_after_90_days(self):
         now = time.time_ns() // 1_000_000
@@ -367,8 +361,6 @@ class Visuals(unittest.TestCase):
                          [(1600, 800), (720, 360), (200, 100), (200, 100)])
         self.assertEqual((first["files"], first["source"]), ([str(self.repo / "src/a.py")], str(self.wide)))
 
-    # C34
-
     def test_the_exit_code_and_time_come_from_the_reader(self):
         steps = {"pass": STEP, "fail\nnow": {**STEP, "id": "call-2", "agent": "a1", "exit": 1},
                  "pass | tail": {**STEP, "masked": True}, "stop": {**STEP, "exit": None, "state": "stopped"}}
@@ -408,8 +400,6 @@ class Visuals(unittest.TestCase):
             _, content = self.save({"claims": [{"text": "a", "command": "test"}]})
             self.assertIsNone(content["claims"][0]["run"])
 
-    # C35
-
     def test_the_same_command_works_in_claude_and_codex_and_below_another_shell(self):
         for tool in ("claude", "codex"):
             self.show(tool)
@@ -442,8 +432,6 @@ class Visuals(unittest.TestCase):
         (self.home / "bin/workbench-search").unlink()
         refused("could not identify")
 
-    # C36
-
     def test_private_text_comes_only_on_stdin_and_each_set_names_its_session(self):
         started = time.time_ns() // 1_000_000
         tree = self.home / "tree"
@@ -467,8 +455,6 @@ class Visuals(unittest.TestCase):
         self.assertEqual([saved[key] for key in ("repo", "checkout", "branch", "commit")], [None] * 4)
         work = json.loads((self.home / "log").read_text().splitlines()[-1])
         self.assertEqual(json.loads(work["stdin"])["folder"], str(self.home))
-
-    # D6
 
     def test_the_example_in_the_help_is_a_valid_document(self):
         text = self.run_("--help").stdout
