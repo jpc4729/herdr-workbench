@@ -51,7 +51,8 @@ transform <<< "$layout" | jq -e '
       {"id":"other","content":{"mod":"other"}},
       {"id":"sharpen","type":"block","content":{"mod":"workbench-sharpen"}},
       {"id":"visuals","type":"block","content":{"mod":"workbench-visuals"}},
-      {"id":"sources","type":"block","content":{"mod":"workbench-sources"}}
+      {"id":"sources","type":"block","content":{"mod":"workbench-sources"}},
+      {"id":"connections","type":"block","content":{"mod":"workbench-connections"}}
     ]}
   ] and
   .children[4] == {"id":"rail","type":"block","size":{"px":36},"content":{"mod":"workbench-notes","props":{"part":"rail"}}}' > /dev/null
@@ -63,7 +64,7 @@ for change in empty '., .' 'del(.children[0].children[0])' 'del(.children[0].chi
   '.children[3].children[0].children += [.children[3].children[0].children[0]]' \
   'del(.children[4])' '.children[4].children += [{"id":"keep"}]' '.children += [.children[4]]' \
   '.children += [{"id":"rail"}]' '.children += [{"id":"sharpen"}]' \
-  '.children += [{"id":"checks"}]' '.children += [{"id":"visuals"}]' '.children += [{"id":"sources"}]' \
+  '.children += [{"id":"checks"}]' '.children += [{"id":"visuals"}]' '.children += [{"id":"sources"}]' '.children += [{"id":"connections"}]' \
   '.children += [{"id":"workbench-vitals"}]' '.children += [{"id":"repo-tools"}]' \
   '.children += [{"id":"workbench-tabs"}]' '.children += [{"id":"notes"}]' '.children += [{"id":"stickies"}]'; do
   invalid=$(jq "$change" <<< "$layout")

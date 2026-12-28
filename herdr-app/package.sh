@@ -4,7 +4,7 @@ package_files() {
   # Bash 3.2 of macOS does not expand braces in a list after `local`.
   local emit=$1 file tab_files checks
   for file in workbench-{accounts,data,discovery,keys,render,sessions,shell,usage}.zsh \
-    workbench-{agy,codex,insights,limits,recovery,setup,sharpen,sources}.py agent-stats.py; do
+    workbench-{agy,codex,insights,limits,mcp,recovery,setup,sharpen,sources}.py agent-stats.py; do
     "$emit" "workbench-cli/helpers/$file" "bin/$file"
   done
   for file in {demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
@@ -56,11 +56,13 @@ package_files() {
     icons/{sublime,svelte,svg,swift,terraform,tex,todo,tsconfig,twig,typescript,vala,video,vite,vue,wasm}.svg \
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
   package_mod "$emit" repo-changes LICENSE shared/{last-terminal,layout,panels,refresh,tree}.js
-  package_mod "$emit" repo-sharpen model.js picker.js pencil.svg shared/{last-terminal,layout,panels,paths}.js
+  package_mod "$emit" repo-sharpen {model,picker,source}.js pencil.svg \
+    shared/{last-terminal,layout,panels,paths,place,search,target}.js
   package_mod "$emit" repo-sources model.js layers.svg shared/{last-terminal,layout,lines,open,panels,paths,viewport}.js
+  package_mod "$emit" repo-connections model.js plug.svg shared/{last-terminal,layout,lines,open,panels,paths,viewport}.js
   checks=(
     shared/{checkout-tree,checks,git-state,github,last-terminal,layout,lines,panels,parts,paths}.js
-    shared/{place,pr,prompts,prs,read-pr,refresh,search,send,session,viewport}.js shared/LICENSE
+    shared/{place,pr,prompts,prs,read-pr,refresh,search,send,session,target,viewport}.js shared/LICENSE
   )
   package_mod "$emit" repo-checks checks.svg recipe.js "${checks[@]}"
   package_mod "$emit" repo-visuals {claims,diagram,lanes,map,pictures,proof,record,sets,steps,store,ui}.js \

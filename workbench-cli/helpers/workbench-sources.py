@@ -45,7 +45,7 @@ def data(path):
             found = json.loads(words)
         else:
             found = toml(path, words)
-    except (OSError, ValueError):
+    except (OSError, RecursionError, ValueError):
         return None
     return found if isinstance(found, dict) else None
 

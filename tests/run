@@ -19,6 +19,10 @@ done < <(ls -S tests/*.sh tests/mods/*.mjs tests/skills/*.py workbench-cli/tests
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 failed=0
+# The app can start the helpers with the old Python of macOS, so test them with it there.
+old=python3
+if [[ $(uname) == Darwin && -x /usr/bin/python3 ]]; then old=/usr/bin/python3; fi
+export old
 # shellcheck disable=SC2016 # The inner bash expands these.
 printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
   log="$0/${1//\//-}"
@@ -26,6 +30,9 @@ printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
     *.mjs) run=(node "$1") ;;
     # Its other tests start a real Herdr Core.
     */workbench-hc.py) run=(python3 -I "$1" --self-test) ;;
+    # These two tests need Python 3.11 themselves.
+    */accounts.py | */workbench-setup.py) run=(python3 -I "$1") ;;
+    workbench-cli/tests/*.py) run=("$old" -I "$1") ;;
     *.py) run=(python3 -I "$1") ;;
     *.sh) run=(bash "$1") ;;
     *) run=(cargo test --quiet --locked --manifest-path "$1") ;;

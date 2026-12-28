@@ -627,6 +627,8 @@ def test(root):
     run("--here", "--start", "claude-default", "--config", str(home), error=True)
     run("--account-helper", "grok-1", "sessions", str(notes), error=True)
     run("--account-helper", "codex-default", "exec", "codex", error=True)
+    run("--account-helper", "codex-default", "mcp", error=True)
+    run("--account-helper", "grok-1", "app-server", error=True)
     run("--account-helper", "codex-default", "recover", "--bad", error=True)
     run("--account-helper", "codex-default", "export", THREAD, error=True)
     run("--account-helper", "grok-1", "export", "--bad", error=True)

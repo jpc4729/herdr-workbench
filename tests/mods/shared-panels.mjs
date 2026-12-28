@@ -166,12 +166,12 @@ test("only an opening by the user gives the keyboard, once and after the frame",
 
 test("the shared list hides only Files and Changes, and the command brings both back", () => {
   const list = () => app.shared["workspace.panels"];
-  assert.deepEqual(enabledPanels(), ["files", "changes", "visuals", "checks", "sharpen", "sources"]);
+  assert.deepEqual(enabledPanels(), ["files", "changes", "visuals", "checks", "sharpen", "sources", "connections"]);
   app.shared["workspace.panels"] = ["changes", "notes"];
   enablePanels();
-  assert.deepEqual(list(), ["changes", "visuals", "checks", "sharpen", "sources"]);
+  assert.deepEqual(list(), ["changes", "visuals", "checks", "sharpen", "sources", "connections"]);
   enablePanels(PANELS.map((panel) => panel.id));
-  assert.deepEqual(list().toSorted(), ["changes", "checks", "files", "sharpen", "sources", "visuals"]);
+  assert.deepEqual(list().toSorted(), ["changes", "checks", "connections", "files", "sharpen", "sources", "visuals"]);
 });
 
 console.log(`herdr-app right panels: ${cases} cases passed`);

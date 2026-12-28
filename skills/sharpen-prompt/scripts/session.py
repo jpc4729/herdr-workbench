@@ -1,7 +1,8 @@
 #!/usr/bin/env -S python3 -I
 """Find a saved session, or print it in a compact form.
 
-Reads Claude transcripts of ready Workbench accounts only.
+Reads transcripts of ready Workbench accounts only. `find` and `read` know
+Claude Code, and `context` also knows Codex.
 The transcript format is internal to its tool, so a record of an unknown shape
 is skipped and counted, and a transcript with no message is an error.
 
@@ -10,7 +11,10 @@ Usage:
                                            without the current one
   session.py read ID [--part N]            one part of the session
   session.py read ID --item N [--part N]   one clipped piece, whole
-The ID `current` is the session that runs the command.
+  session.py context ACCOUNT ID [--check]  the newest part of a Claude or Codex
+                                           session as one text, for a reader that
+                                           cannot ask for more
+The ID `current` is the session that runs the command. Nothing here writes.
 """
 
 import argparse
@@ -18,6 +22,7 @@ import json
 import os
 import re
 import runpy
+import shlex
 import subprocess
 import sys
 from collections import defaultdict
@@ -32,6 +37,10 @@ TOOL_CLIP = 400
 # What the user and the agents said, and why a call failed, is worth more than
 # tool output.
 LONG_CLIP = 4_000
+# What `context` gives: about 50,000 tokens, of which a part is for older prompts.
+CONTEXT_CHARS = 200_000
+OLDER_CHARS = 50_000
+TURN_CLIP = 20_000
 LONG_TOOLS = {"Agent", "Task", "SendMessage", "AskUserQuestion", "ExitPlanMode"}
 PATH_ONLY = {"Read", "Edit", "Write"}
 USER_QUEUED = "USER (queued):"
@@ -44,9 +53,14 @@ NOTICE_TEXT = (
     "[Request interrupted by user",
 )
 PASTED = re.compile(r"(<pasted_content[^>]*>)(.*?)(</pasted_content>)", re.DOTALL)
-# Common shapes only. The skill still tells the model to copy no secret.
+# A command that only Claude Code handles, such as /copy, starts with its name. A skill starts with its message.
+LOCAL_COMMAND = "<command-name>"
+COMMAND = re.compile(r"<command-name>(.*?)</command-name>(?:.*?<command-args>(.*?)</command-args>)?", re.DOTALL)
+PROMPT_TAG = re.compile(r"</?(?:pasted_content|hc)\b[^>]*>")
+# Common shapes only. The skill still tells the model to copy no secret. A command
+# can hold text that is already escaped, so \n can come before a key and \ before a quote.
 SECRET = re.compile(
-    r"(?<![A-Za-z0-9_-])(?:sk-(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}"
+    r"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt]))(?:sk-(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}"
     r"|gh[pousr]_[A-Za-z0-9]{30,}"
     r"|github_pat_[A-Za-z0-9_]{30,}"
     r"|xox[abprs]-[A-Za-z0-9-]{10,}"
@@ -56,7 +70,7 @@ SECRET = re.compile(
     r"|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,}"
     r"|(?i:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token"
     r"|auth[_-]?token|client[_-]?secret)"
-    r"[\"']?\s*[:=]\s*[\"']?[^\s\"',;]{8,}"
+    r"\\*[\"']?\s*[:=]\s*\\*[\"']?[^\s\"',;]{8,}"
 )
 MASKED = "[secret masked]"
 # Queued text shorter than this can match a user record by chance.
@@ -71,6 +85,26 @@ FIND_MARKS = (
 READ_MARKS = (*FIND_MARKS, b'"type":"assistant"', b'"compact_boundary"')
 TOOL_RESULT_MARK = b'"tool_use_id":'
 BAD_SHAPE = (AttributeError, KeyError, TypeError)
+# Codex names a file by its start and its thread. After a rewind, the thread goes on
+# in a new file, which also has an ID of its own.
+UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+ROLLOUT = re.compile(rf"rollout-[\dT-]{{19}}-({UUID})(?:_({UUID}))?\.jsonl(?:\.zst)?")
+# Checked on the start of a raw line. The other records repeat these or hold no turn.
+CODEX_MARKS = (
+    b'"type":"session_meta"',
+    b'"type":"item_completed"',
+    b'"type":"user_message"',
+    b'"type":"agent_message"',
+    b'"type":"message"',
+    b'"type":"turn_aborted"',
+    b'"type":"thread_name_updated"',
+)
+CODEX_HEAD = 300
+CODEX_MESSAGES = (b'"UserMessage"', b'"AgentMessage"', b'"user_message"', b'"agent_message"', b'"type":"message"')
+LAST_CHARS = 80
+# The exit code of `context` for a session with no reply yet.
+NO_REPLY = 4
+CODEX_QUIET = {"Reasoning", "ContextCompaction", "ImageView", "SubAgentActivity"}
 CURRENT = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
 
@@ -199,8 +233,10 @@ def repeats(text, later):
     return len(text) >= MIN_REPEAT and any(text[:200] in other for other in later)
 
 
-def rewinds(records):
+def rewinds(records, cancelled=False):
     """{start index: end index} of each branch that the user went back from.
+
+    With `cancelled`, also of each prompt that the user took back before a reply.
 
     Two typed prompts with one parent, with a reply between them, are a rewind.
     Tool results also share parents, so only typed prompts count. The first
@@ -217,10 +253,23 @@ def rewinds(records):
             and isinstance(record["parentUuid"], (str, type(None)))
         ):
             parent = record["parentUuid"]
-            if parent in latest and latest[parent][1] < replies:
+            if parent in latest and (cancelled or latest[parent][1] < replies):
                 spans[latest[parent][0]] = index
             latest[parent] = (index, replies)
     return spans
+
+
+def as_json(value):
+    """JSON with each string masked first: an escape such as \\n before a key would hide its shape."""
+
+    def masked(part):
+        if isinstance(part, str):
+            return SECRET.sub(MASKED, part)
+        if isinstance(part, dict):
+            return {key: masked(inner) for key, inner in part.items()}
+        return [masked(inner) for inner in part] if isinstance(part, list) else part
+
+    return json.dumps(masked(value), ensure_ascii=False)
 
 
 def gutter(text):
@@ -315,13 +364,56 @@ def locate(prefix):
     return hits[0], sessions[hits[0]]
 
 
-def render(session, copies):
-    """(the whole session in file order as text, the full text of each clip)."""
-    path = copies[0][2]
-    try:
-        records = list(load(path, READ_MARKS))
-    except OSError as error:
-        sys.exit(f"cannot read {path}: {error}")
+class Turns:
+    """The turns of a session as text: masked, clipped and marked."""
+
+    def __init__(self, whole=True):
+        self.body = []
+        self.items = []
+        self.prompts = self.messages = self.skipped = 0
+        self.folder = self.branch = self.title = ""
+        self.whole = whole  # Else no later call can read what a clip leaves out.
+
+    def clip(self, text, limit):
+        """Keep the head and the tail: what ran, and how it ended."""
+        if len(text) <= limit:
+            return text
+        self.items.append(text)
+        half = limit // 2
+        gone = len(text) - 2 * half
+        more = f", whole text: --item {len(self.items)}" if self.whole else ""
+        return f"{text[:half]}\n[... {gone} characters clipped{more} ...]\n{text[-half:]}"
+
+    def mark(self, text):
+        self.body.append(text)
+
+    def add(self, label, text, limit=0):
+        """Add one turn."""
+        text = SECRET.sub(MASKED, text)
+        limit = limit or (0 if self.whole else TURN_CLIP)
+        if limit:
+            text = self.clip(text, limit)
+        self.body.append(f"{label}\n{gutter(text)}")
+
+    def add_prompt(self, label, text):
+        self.prompts += 1
+        text = SECRET.sub(MASKED, text)
+        self.add(label, PASTED.sub(lambda m: m[1] + self.clip(m[2], LONG_CLIP) + m[3], text))
+
+    def add_path(self, name, path, args):
+        """Add an edit with its path only."""
+        self.items.append(SECRET.sub(MASKED, args))
+        more = f", whole text: --item {len(self.items)}" if self.whole else ""
+        self.add(f"TOOL {one_line(name)}:", f"{path}\n[body not shown{more}]")
+
+
+def read_claude(path, turns):
+    """Add the turns of a Claude transcript, in file order."""
+    records = list(load(path, READ_MARKS))
+    if not turns.whole:
+        # The user discarded these, and a cut could lose the marks around them.
+        gone = {at for start, end in rewinds(records, cancelled=True).items() for at in range(start, end)}
+        records = [record for at, record in enumerate(records) if at not in gone]
     typed = [
         (index, user_text(record))
         for index, record in enumerate(records)
@@ -329,48 +421,23 @@ def render(session, copies):
     ]
     rewound = rewinds(records)
     ends = set(rewound.values())
-    body, items, names, titles = [], [], {}, {}
-    folder = branch = ""
-    prompts = messages = skipped = 0
-
-    def clip(text, limit):
-        """Keep the head and the tail: what ran, and how it ended."""
-        if len(text) <= limit:
-            return text
-        items.append(text)
-        half = limit // 2
-        gone = len(text) - 2 * half
-        mark = f"[... {gone} characters clipped, whole text: --item {len(items)} ...]"
-        return f"{text[:half]}\n{mark}\n{text[-half:]}"
-
-    def add(label, text, limit=0):
-        """Add one turn."""
-        text = SECRET.sub(MASKED, text)
-        if limit:
-            text = clip(text, limit)
-        body.append(f"{label}\n{gutter(text)}")
-
-    def add_prompt(label, text):
-        nonlocal prompts
-        prompts += 1
-        text = SECRET.sub(MASKED, text)
-        add(label, PASTED.sub(lambda m: m[1] + clip(m[2], LONG_CLIP) + m[3], text))
+    names, titles = {}, {}
+    add, add_prompt = turns.add, turns.add_prompt
 
     def add_call(block):
         name, args = block.get("name") or "?", block.get("input") or {}
         names[block.get("id")] = name
-        as_json = json.dumps(args, ensure_ascii=False)
+        whole = as_json(args)
         if name in PATH_ONLY and "file_path" in args:
-            note = ""
-            if name != "Read":
-                items.append(SECRET.sub(MASKED, as_json))
-                note = f"\n[body not shown, whole text: --item {len(items)}]"
-            add(f"TOOL {one_line(name)}:", args["file_path"] + note)
+            if name == "Read":
+                add("TOOL Read:", args["file_path"])
+            else:
+                turns.add_path(name, args["file_path"], whole)
         elif name == "Bash" and "command" in args:
             add("TOOL Bash:", args["command"], TOOL_CLIP)
         else:
             limit = LONG_CLIP if name in LONG_TOOLS else TOOL_CLIP
-            add(f"TOOL {one_line(name)}:", as_json, limit)
+            add(f"TOOL {one_line(name)}:", whole, limit)
 
     def add_result(block):
         failed = block.get("is_error")
@@ -382,11 +449,10 @@ def render(session, copies):
         )
 
     def handle(record, index):
-        nonlocal messages, folder, branch
         note_title(record, titles)
         kind = record.get("type")
         if kind == "system" and record.get("subtype") == "compact_boundary":
-            body.append("[context compacted here]")
+            turns.mark("[context compacted here]")
         elif kind == "attachment":
             arrived = queued(record)
             later = (text for at, text in typed if at > index)
@@ -396,9 +462,9 @@ def render(session, copies):
                 else:
                     add(NOTICE, arrived[1], LONG_CLIP)
         elif is_conversation(record):
-            messages += 1
-            folder = record.get("cwd") or folder
-            branch = record.get("gitBranch") or branch
+            turns.messages += 1
+            turns.folder = record.get("cwd") or turns.folder
+            turns.branch = record.get("gitBranch") or turns.branch
             for block in blocks(record):
                 if block.get("type") == "text":
                     text = block.get("text") or ""
@@ -411,7 +477,7 @@ def render(session, copies):
                 elif block.get("type") == "tool_result":
                     add_result(block)
         elif kind == "assistant":
-            messages += 1
+            turns.messages += 1
             for block in blocks(record):
                 if block.get("type") == "text" and block.get("text"):
                     add("ASSISTANT:", block["text"])
@@ -420,17 +486,181 @@ def render(session, copies):
 
     for index, record in enumerate(records):
         if index in ends:
-            body.append("[end of the rewound branch]")
+            turns.mark("[end of the rewound branch]")
         if index in rewound:
-            body.append(
+            turns.mark(
                 "[rewound branch: the user went back and discarded everything"
                 " from here to the end mark]"
             )
         try:
             handle(record, index)
         except BAD_SHAPE:
-            skipped += 1
-    if not messages and not prompts:
+            turns.skipped += 1
+    turns.title = title_from(titles)
+
+
+def rollouts(home, session):
+    """[(path, bytes to read)] of a Codex thread as it is now, oldest file first.
+
+    The first record of the file after a rewind names the file and the byte
+    where it left, so what the user went back from is not in the list.
+    """
+    files, current = {}, None
+    for folder in ("sessions", "archived_sessions"):
+        for path in STATS["transcripts"](home, folder):
+            name = ROLLOUT.fullmatch(path.name)
+            if not name:
+                continue
+            try:
+                changed = path.lstat().st_mtime
+            except OSError:
+                continue  # Deleted during the scan.
+            key = name[2] or name[1]
+            if key not in files or changed > files[key][0]:
+                files[key] = (changed, path)
+            if name[1] == session and (current is None or changed > files[current][0]):
+                current = key
+    chain, end, seen = [], None, set()
+    while current in files and current not in seen:
+        seen.add(current)
+        path = files[current][1]
+        chain.append((path, end))
+        with STATS["rollout_lines"](str(path)) as lines:
+            first = next(iter(lines), b"")
+            for _ in lines:  # zstd reports an error if nobody reads to the end.
+                if path.suffix != ".zst":
+                    break
+        try:
+            base = json.loads(first)["payload"].get("history_base") or {}
+            current, end = base.get("thread_id"), base.get("end_byte_offset")
+        except (ValueError, *BAD_SHAPE):
+            break
+        if current and not isinstance(end, int):
+            break  # Without the byte, the discarded turns could come back.
+    return chain[::-1]
+
+
+def codex_records(files, only=()):
+    """Yield the records of the turns in the files of one thread, or only those whose line holds a word."""
+    for path, end in files:
+        at = 0
+        with STATS["rollout_lines"](str(path)) as lines:
+            for line in lines:
+                at += len(line)
+                head = line[:CODEX_HEAD]
+                if end is not None and at > end:
+                    continue
+                if b'"type":"compacted"' in head:
+                    yield {"type": "compacted"}  # It holds a copy of the context.
+                elif any(mark in head for mark in CODEX_MARKS) and (not only or any(word in line for word in only)):
+                    try:
+                        record = json.loads(line.decode("utf-8", "replace"))
+                    except ValueError:
+                        continue  # A line that is still being written.
+                    if isinstance(record, dict) and isinstance(record.get("payload"), dict):
+                        yield record
+
+
+def codex_message(record):
+    """(role, text) of a message, else None. Injected context has no text."""
+    payload = record["payload"]
+    kind, source = record.get("type"), payload
+    if kind == "event_msg" and payload.get("type") == "item_completed":
+        source = payload["item"]
+        role = {"UserMessage": "user", "AgentMessage": "assistant"}.get(source.get("type"))
+        content = source.get("content")
+    elif kind == "event_msg":
+        role = {"user_message": "user", "agent_message": "assistant"}.get(payload.get("type"))
+        content = payload.get("message")
+    elif kind == "response_item" and payload.get("type") == "message":
+        role, content = payload.get("role"), payload.get("content")
+    else:
+        return None
+    if role == "user":
+        return role, STATS["message_text"](content, STATS["CODEX_CONTEXT"]) or ""
+    if role == "assistant":
+        return role, text_of(content)
+    return None
+
+
+def read_codex(files, turns):
+    """Add the turns of a Codex thread."""
+    last, formats = None, set()
+
+    def message(record, found):
+        """Codex can write one message in up to three formats, one after the other."""
+        nonlocal last
+        role, text = found
+        kind = record["type"], record["payload"].get("type")
+        key = role, text.strip()
+        if not key[1]:
+            return
+        if key == last and kind not in formats:
+            formats.add(kind)
+            return
+        last = key
+        formats.clear()
+        formats.add(kind)
+        turns.messages += 1
+        if role == "user":
+            turns.add_prompt("USER:", text)
+        else:
+            turns.add("ASSISTANT:", text)
+
+    def call(item):
+        kind, failed = item.get("type"), item.get("status") == "failed"
+        label, limit = "ERROR:" if failed else "RESULT:", LONG_CLIP if failed else TOOL_CLIP
+        if kind == "CommandExecution":
+            command = [str(word) for word in item.get("command") or []]
+            shell = len(command) == 3 and command[1] in ("-c", "-lc")
+            turns.add("TOOL Bash:", command[2] if shell else shlex.join(command), TOOL_CLIP)
+            code = f"exit code {item.get('exit_code')}\n" if failed else ""
+            turns.add(label, code + (item.get("aggregated_output") or ""), limit)
+        elif kind == "FileChange":
+            for path, change in (item.get("changes") or {}).items():
+                turns.add_path(f"File {change.get('type')}", path, as_json(change))
+            if failed:
+                turns.add(label, item.get("stderr") or "", limit)
+        elif kind == "McpToolCall":
+            args = as_json(item.get("arguments"))
+            turns.add(f"TOOL {one_line(item.get('server'))}.{one_line(item.get('tool'))}:", args, TOOL_CLIP)
+            turns.add(label, text_of((item.get("result") or {}).get("content")), limit)
+        elif kind not in CODEX_QUIET:
+            kept = {key: value for key, value in item.items() if key not in ("type", "id", "results")}
+            limit = LONG_CLIP if kind == "CollabAgentToolCall" else TOOL_CLIP
+            turns.add(f"TOOL {one_line(kind)}:", as_json(kept), limit)
+
+    for record in codex_records(files):
+        try:
+            if record["type"] == "compacted":
+                turns.mark("[context compacted here]")
+                continue
+            payload = record["payload"]
+            found = codex_message(record)
+            if found:
+                message(record, found)
+            elif record["type"] == "session_meta":
+                turns.folder = payload.get("cwd") or turns.folder
+                turns.branch = (payload.get("git") or {}).get("branch") or turns.branch
+            elif payload.get("type") == "item_completed":
+                call(payload["item"])
+            elif payload.get("type") == "turn_aborted":
+                turns.mark("[the turn was interrupted here]")
+            elif payload.get("type") == "thread_name_updated":
+                turns.title = payload.get("thread_name") or turns.title
+        except BAD_SHAPE:
+            turns.skipped += 1
+
+
+def render(session, copies):
+    """(the whole session in file order as text, the full text of each clip)."""
+    path = copies[0][2]
+    turns = Turns()
+    try:
+        read_claude(path, turns)
+    except OSError as error:
+        sys.exit(f"cannot read {path}: {error}")
+    if not turns.messages and not turns.prompts:
         sys.exit(f"no message found in {path}: the transcript format may have changed")
 
     head = [
@@ -441,14 +671,7 @@ def render(session, copies):
             for size, mtime, other in copies[1:]
             if size != copies[0][0]
         ),
-        f"Folder: {one_line(display(folder))}",
-        f"Branch: {one_line(branch)}",
-        f"Title: {one_line(title_from(titles))}",
-        f"Prompts: {prompts}",
-        (
-            "Format: a label starts a line, and each content line starts with '| ',"
-            " so text inside content that looks like a label is only content."
-        ),
+        *about(turns),
         "Not shown: thinking, injected context, the steps inside subagents.",
         (
             f"Clipped: tool output to {TOOL_CLIP} characters; reports, errors and"
@@ -457,14 +680,141 @@ def render(session, copies):
             " Common secret shapes are masked, and a mask can hit an ordinary name."
         ),
     ]
-    if not messages:
+    if not turns.messages:
         head.append(
             "Warning: only queued prompts were parsed. If the session held more,"
             " the transcript format may have changed."
         )
-    if skipped:
-        head.append(f"Records skipped because their shape is unknown: {skipped}")
-    return "\n".join(head) + "\n\n" + "\n\n".join(body) + "\n", items
+    if turns.skipped:
+        head.append(f"Records skipped because their shape is unknown: {turns.skipped}")
+    return "\n".join(head) + "\n\n" + "\n\n".join(turns.body) + "\n", turns.items
+
+
+def about(turns):
+    """The header lines that `read` and `context` share."""
+    return [
+        f"Folder: {one_line(display(turns.folder))}",
+        f"Branch: {one_line(turns.branch)}",
+        f"Title: {one_line(turns.title)}",
+        f"Prompts: {turns.prompts}",
+        (
+            "Format: a label starts a line, and each content line starts with '| ',"
+            " so text inside content that looks like a label is only content."
+        ),
+    ]
+
+
+def newest(body):
+    """The newest turns that fit, after the older prompts of the user that fit."""
+    # Each turn also takes the empty line after it.
+    if sum(len(turn) + 2 for turn in body) <= CONTEXT_CHARS:
+        return body
+    start, room = len(body), CONTEXT_CHARS - OLDER_CHARS
+    while start and len(body[start - 1]) + 2 <= room:
+        start -= 1
+        room -= len(body[start]) + 2
+    older, room = [], OLDER_CHARS
+    for turn in reversed(body[:start]):
+        if turn.startswith(("USER", "[context compacted")) and len(turn) + 2 <= room:
+            older.append(turn)
+            room -= len(turn) + 2
+    note = (
+        f"[{start - len(older)} older turns are left out here. Above this line are only"
+        " prompts of the user, and the newest turns are below it]"
+    )
+    return [*older[::-1], note, *body[start:]]
+
+
+def claude_file(home, session):
+    """The transcript of a session in one account, else None."""
+    if (home / "projects").is_symlink():
+        return None
+    found = [path for path in home.glob(f"projects/*/{session}.jsonl") if not path.parent.is_symlink()]
+    return max(found, key=lambda path: path.lstat().st_mtime, default=None)
+
+
+def context(account, session, check):
+    tool = account.partition("-")[0]
+    try:
+        homes = STATS["managed_homes"]().get(tool, {})
+    except (OSError, subprocess.SubprocessError):
+        sys.exit("Could not list Workbench accounts.")
+    home = next((path for path, name in homes.items() if name == account), None)
+    if home is None or not re.fullmatch(UUID, session):
+        sys.exit("This session is not in a connected Claude Code or Codex account.")
+    turns = Turns(whole=False)
+    try:
+        path = claude_file(home, session) if tool == "claude" else None
+        files = rollouts(home, session) if tool == "codex" else []
+        replied, last = claude_state(path) if path else codex_state(files)
+        if not replied:
+            return NO_REPLY  # There is nothing to continue.
+        if check:
+            # Half of a character pair cannot be encoded by the caller.
+            last = clipped(one_line(last), LAST_CHARS).encode("utf-8", "replace").decode()
+            print(json.dumps({"last": last}))
+            return 0
+        if path:
+            read_claude(path, turns)
+        else:
+            read_codex(files, turns)
+    except (OSError, subprocess.SubprocessError):
+        sys.exit("The transcript of this session cannot be read.")
+    head = [
+        f"Session: {session} in {'Claude Code' if tool == 'claude' else 'Codex'}",
+        *about(turns),
+        "Not shown: thinking, injected context, the steps inside subagents and what the user went back from."
+        " If the user went back and wrote nothing since, a Claude Code transcript does not say so.",
+        "Long output, reports and pasted text are clipped, and edits show only the path. Common secret shapes are masked.",
+    ]
+    if turns.skipped:
+        head.append(f"Records skipped because their shape is unknown: {turns.skipped}")
+    print("\n".join(head) + "\n\n" + "\n\n".join(newest(turns.body)))
+    return 0
+
+
+def clipped(line, most):
+    return line if len(line) <= most else line[:most].rstrip() + "…"
+
+
+def words(text):
+    """What the user wrote, with no markup, or nothing for a command that is not a prompt."""
+    text = text.lstrip()
+    if text.startswith(LOCAL_COMMAND):
+        return ""
+    if text.startswith("<command-message>") and (command := COMMAND.search(text)):
+        return f"{command[1]} {command[2] or ''}".strip()
+    return PROMPT_TAG.sub(" ", text).strip()
+
+
+def claude_state(path):
+    """(if there is a reply, the last prompt of the user)"""
+    replied, last = False, ""
+    for record in load(path, READ_MARKS, skip_tool_results=True):
+        try:
+            replied = replied or record.get("type") == "assistant"
+            arrived = queued(record)
+            if arrived and arrived[0] == USER_QUEUED:
+                last = words(arrived[1]) or last
+            elif is_typed(record):
+                last = words(user_text(record)) or last
+        except BAD_SHAPE:
+            continue
+    return replied, last
+
+
+def codex_state(files):
+    """As claude_state(). Only the messages are parsed, so a large thread stays fast."""
+    replied, last = False, ""
+    for record in codex_records(files, CODEX_MESSAGES):
+        try:
+            role, text = (record["type"] != "compacted" and codex_message(record)) or ("", "")
+        except BAD_SHAPE:
+            continue
+        replied = replied or role == "assistant"
+        if role == "user":
+            last = words(text) or last
+    return replied, last
 
 
 def split_parts(text):
@@ -522,7 +872,13 @@ def main():
     read_cmd.add_argument("id")
     read_cmd.add_argument("--part", type=int, default=1)
     read_cmd.add_argument("--item", type=int, help="print one clipped piece, whole")
+    context_cmd = commands.add_parser("context")
+    context_cmd.add_argument("account")
+    context_cmd.add_argument("id")
+    context_cmd.add_argument("--check", action="store_true", help="only print the last prompt, or exit 4 if there is no reply to read")
     args = parser.parse_args()
+    if args.command == "context":
+        return context(args.account, args.id, args.check)
     if args.command == "find":
         return find(args.words, args.skip)
     if args.id == "current" and not CURRENT:

@@ -1,20 +1,18 @@
 // The work of the session that the user sees: what the reader says of it and the
 // changes in its checkout. All panels share one result and one running read. A
 // read starts only for a panel on screen, and only if something can have changed.
-import { agents, checking, machines, terminals, window } from "herdr";
-import { shownTerminal } from "./last-terminal.js";
+import { agents, checking, machines, window } from "herdr";
 import { panelShown } from "./panels.js";
-import { clean } from "./place.js";
 import { pullOf, refreshPull } from "./read-pr.js";
 import { request } from "./search.js";
+import { shownTarget, targetKey } from "./target.js";
 import { readTree } from "./checkout-tree.js";
 
 /** @import { Context, Task } from "gpui-kit" */
-/** @import { Status } from "herdr" */
 /** @import { Tree, Unknown, Work } from "./checks.js" */
 /** @import { Pull } from "./pr.js" */
 /** @import { Pulls } from "./read-pr.js" */
-/** A terminal with a program, such as an agent. `machine` is "" for this computer. @typedef {{ name: string, title: string, terminal: string, machine: string, status: Status | null, live: { tool: string, pid: number, cwd: string } }} Target */
+/** @typedef {import("./target.js").Target} Target */
 /** `target` is null with no agent in the terminal, `work` before the first reply, and `pull` with no checkout. @typedef {{ version: number, target: Target | null, work: Work | Unknown | null, tree: Tree | null, pull: Pull | null }} Shown */
 
 const TICK = 500;
@@ -34,22 +32,6 @@ const store = (/** @type {any} */ (globalThis))[Symbol.for("workbench-checks.ses
 
 /** Draw all panels again at their next tick. */
 export const redrawPanels = () => { store.version++; };
-
-/** @returns {Target | null} */
-function shownTarget() {
-  const shown = shownTerminal();
-  if (!shown) return null;
-  const { pane, name } = shown, terminal = terminals().find((t) => t.address === pane.terminal);
-  const program = pane.program ?? terminal?.program;
-  if (!program?.key || program.shell) return null;
-  return {
-    name: clean(name) || program.name, title: pane.title, terminal: pane.terminal, machine: pane.terminal.includes("/") ? pane.terminal.split("/")[0] : "", status: pane.status,
-    live: { tool: program.key, pid: terminal?.foreground?.pid ?? 0, cwd: pane.cwd },
-  };
-}
-
-/** @param {Target} target */
-const targetKey = ({ terminal, live }) => JSON.stringify([terminal, live]);
 
 // /clear and /resume can change a session without changing the terminal,
 // process or folder. Never use the displayed report alone to authorize a send.

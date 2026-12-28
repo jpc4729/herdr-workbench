@@ -3,12 +3,17 @@
 /** @typedef {{ id: string, name: string, efforts: string[] }} Model */
 /** @typedef {{ tool: string, name: string, models: Model[] }} Group */
 /** @typedef {{ tool: string, model: string, name: string, effort: string }} Choice */
-/** @typedef {Choice & { id: string, at: number, prompt: string, state: "queued" | "running" | "done" | "failed", result?: string, note?: string, error?: string, unsaved?: boolean }} Entry */
+/** A session by its account and ID. `name` is what its terminal showed. @typedef {{ profile: string, id: string, name: string }} Session */
+/** `path` is the common Git folder, the same in each worktree. `root` is the checkout. @typedef {{ path: string, root: string, name: string }} Repo */
+/** What the model gets and which prompts the list shows. @typedef {"session" | "repo" | "global"} Mode */
+/** With a `session`, the model gets that, and `repo` only says where the prompt belongs. With neither, the run is Global. An entry from before the modes has none, and one from before the titles has no `title`. @typedef {Choice & { session?: Session | null, repo?: Repo | null, id: string, at: number, prompt: string, state: "queued" | "running" | "done" | "failed", result?: string, note?: string, title?: string, error?: string, unsaved?: boolean }} Entry */
 /** @typedef {{ head: string } | { group: Group, open: boolean } | { model: Model, tool: string, detail: string }} Row */
 
 export const RECENT = "workbench-sharpen.recent";
 /** As in the helper, which refuses a longer one. */
 export const PROMPT_CHARACTERS = 50_000;
+/** Who gets the text of a run with this tool. @type {Record<string, string>} */
+const PROVIDERS = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", agy: "Google" };
 /** @type {Choice} */
 const FIRST = { tool: "claude", model: "opus", name: "Opus", effort: "low" };
 
@@ -39,6 +44,16 @@ export const modelName = (choice, groups = []) => findModel(choice, groups)?.nam
 
 /** @param {Choice} choice @param {Group[]} [groups] */
 export const label = (choice, groups) => [modelName(choice, groups), choice.effort].filter(Boolean).join(" · ");
+
+/** @param {{ tool: string }} choice */
+export const provider = ({ tool }) => PROVIDERS[tool] ?? tool;
+
+/** @param {Entry} entry */
+export const modeName = ({ session, repo }) => session ? `Session: ${session.name}` : repo ? `Repo: ${repo.name}` : session === null ? "Global" : "";
+
+/** Whether the list shows an entry: Session has the prompts for that session, Repo all from that repo, and Global all. @param {Entry} entry @param {Mode} mode @param {Session | null} session @param {Repo | null} repo */
+export const inScope = (entry, mode, session, repo) => mode === "global"
+  || (mode === "session" ? Boolean(session && entry.session?.id === session.id && entry.session.profile === session.profile) : Boolean(repo && entry.repo?.path === repo.path));
 
 /** @param {string} effort */
 export const effortName = (effort) => effort ? effort[0].toUpperCase() + effort.slice(1) : "Default";
@@ -94,6 +109,13 @@ export function when(at, now) {
 export function preview(text, most) {
   const line = text.trim().replace(/\s+/g, " ");
   return line.length > most ? `${line.slice(0, most).trimEnd()}…` : line;
+}
+
+/** An entry in a few words: the title that the model gave, else the first words of the result or of the rough prompt. @param {Entry} entry */
+export function titleOf({ title, result, prompt }) {
+  if (title) return title;
+  const words = (result?.trim() || prompt).replace(/^[#>*\s-]+/, "").split(/\s+/), few = words.slice(0, 7).join(" ");
+  return preview(words.length > 7 ? `${few}…` : few, 60);
 }
 
 /** The text without the line break that Enter itself puts at the cursor of a text area. @param {string} value @param {number} cursor @param {string} earlier the text before the last change */

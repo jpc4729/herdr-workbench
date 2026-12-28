@@ -494,6 +494,19 @@ impl Account {
                         .args(args),
                 )
             }
+            // For workbench-mcp.py: the MCP commands of the tool, in the folder of the caller.
+            Some((action, args)) if action == "mcp" && !args.is_empty() => exec(
+                self.command(self.tool)
+                    .env("PWD", env::current_dir()?)
+                    .arg("mcp")
+                    .args(args),
+            ),
+            // Codex has no MCP command that turns a server on or off, but its server has a method.
+            Some((action, [])) if action == "app-server" && self.tool == "codex" => exec(
+                self.command("codex")
+                    .env("PWD", env::current_dir()?)
+                    .arg("app-server"),
+            ),
             Some((action, args)) if action == "herd" => {
                 self.verify_identity()?;
                 let mut cmd = self.command(self.tool);

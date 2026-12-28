@@ -39,7 +39,7 @@ elif ([node("main")] | length != 1) or ([terminal] | length != 1) then
   error("expected one active terminal block named main with sheet-pane headers")
 elif ([node("sheet-right-margin")] | length != 1) or ([margin] | length != 1) then
   error("expected one empty sheet-right-margin row")
-elif [node("workbench-tabs"), node("repo-tools"), node("rail"), node("sharpen"), node("visuals"), node("sources"),
+elif [node("workbench-tabs"), node("repo-tools"), node("rail"), node("sharpen"), node("visuals"), node("sources"), node("connections"),
       node("checks"), node("notes"), node(vitals.id), node("stickies")] | length != 0 then
   error("layout already uses a Workbench id")
 else
@@ -61,7 +61,8 @@ else
       map(if .id == "files" or .id == "changes" then .content.mod = ("workbench-" + .id) else . end)
       + [{id: "sharpen", type: "block", content: {mod: "workbench-sharpen"}},
          {id: "visuals", type: "block", content: {mod: "workbench-visuals"}},
-         {id: "sources", type: "block", content: {mod: "workbench-sources"}}]
+         {id: "sources", type: "block", content: {mod: "workbench-sources"}},
+         {id: "connections", type: "block", content: {mod: "workbench-connections"}}]
     )
   | (terminal | .floating) += [{id: "stickies", edge: "right", align: "start",
       content: {mod: "workbench-notes", props: {part: "stickies"}}}]

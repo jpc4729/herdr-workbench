@@ -1,5 +1,6 @@
 """Run the Sharpen helper with fake CLIs, a temp home and a temp PATH. It calls no model."""
 
+import hashlib
 import json
 import os
 import runpy
@@ -36,7 +37,20 @@ READTEXT: make at most 8 reads.
 
 Give the prompt in one code block.
 """
-REPLY = "```text\nFind the cause.\n\nFix it.\n```\n\nAssumed: it runs in this repo.\n"
+REPLY = "```text\nFind the cause.\n\nFix it.\n```\n\nAssumed: it runs in this repo.\nTitle: Fix the cause\n"
+
+USE = """# Read it
+
+READSESSION: run a command.
+
+# Use it
+
+USETEXT: later turns win.
+"""
+CLAUDE_ID, CODEX_ID, NEW_ID = (f"{n}" * 8 + "-0000-4000-8000-000000000001" for n in "abc")
+SAID = "TRANSCRIPTTEXT: we chose the second plan for orders.ts"
+# Built in parts, so a secret scan does not match this file.
+KEY = "sk-" + "k1" * 15
 
 # Each fake logs how it was called, then does what the file `plan` says.
 FAKE = r'''#!@PYTHON@ -I
@@ -83,6 +97,11 @@ def main(home):
     skill = home / "skills/sharpen-prompt/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text(SKILL)
+    for name in ("references", "scripts"):
+        (skill.parent / name).mkdir()
+    (skill.parent / "references/session.md").write_text(USE)
+    shutil.copy(CLI.parent / "skills/sharpen-prompt/scripts/session.py", skill.parent / "scripts")
+    shutil.copy(CLI / "helpers/agent-stats.py", bin_)
     env = {"HOME": str(home.parent), "PATH": f".:{bin_}:/bin:/usr/bin", "XDG_STATE_HOME": str(home.parent / "other"), "TMPDIR": "/wrong",
            "CLAUDE_CONFIG_DIR": "/wrong", "CODEX_HOME": "/wrong", "GROK_HOME": "/wrong", "ANTHROPIC_API_KEY": "wrong",
            "CLAUDE_CODE_OAUTH_TOKEN": "wrong", "CLAUDE_CODE_USE_BEDROCK": "1"}
@@ -139,6 +158,22 @@ def main(home):
             return True
         return False
 
+    def transcript(account, key, records):
+        folder = home / "accounts" / account / (".claude/projects/-work" if account.startswith("claude") else ".codex/sessions/2026/12/28")
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{key}.jsonl" if account.startswith("claude") else f"rollout-2026-12-28T10-00-00-{key}.jsonl"
+        (folder / name).write_text("".join(json.dumps(record, separators=(",", ":")) + "\n" for record in records))
+
+    def sessions():
+        """Each file of the sessions with its content, times and inode, but not when it was read."""
+        found = {}
+        for account in ("claude-default/.claude", "claude-team/.claude", "codex-default/.codex"):
+            for path in sorted((home / "accounts" / account).rglob("*")):
+                info = path.lstat()
+                content = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else sorted(os.listdir(path))
+                found[str(path)] = (content, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        return found
+
     def json_result(text=REPLY, **more):
         return json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text, **more})
 
@@ -160,7 +195,7 @@ def main(home):
         plan(out=out, init=AGY_ID if tool == "agy" else None)
         entry = go(tool)
         assert (entry["state"], entry["result"], entry["note"]) == ("done", "Find the cause.\n\nFix it.", "Assumed: it runs in this repo."), entry
-        assert (entry["prompt"], entry["name"], entry["effort"]) == (SECRET, "Opus 5.6", "low")
+        assert (entry["prompt"], entry["name"], entry["effort"], entry["title"]) == (SECRET, "Opus 5.6", "low", "Fix the cause")
         call, *after = calls()
         args = call["args"]
         assert SECRET not in " ".join(args) and "RULETEXT" not in " ".join(args)
@@ -172,8 +207,10 @@ def main(home):
         assert text.index("Turn the rough prompt") < text.index(RULE) < text.index("Give the prompt in one code block") < text.index(SECRET)
         for absent in ("READTEXT", 'name: "sharpen-prompt"'):
             assert absent not in text, absent
-        for added in ("Use no tools.", "Ask no questions.", 'Keep references such as "the plan"'):
+        for added in ("Use no tools.", "Ask no questions.", "starts with `Title: `", "Make the prompt stand alone", "knows nothing of the user's work"):
             assert added in text, added
+        for absent in ("Keep references", "already knows the repo", "# Session", "USETEXT"):
+            assert absent not in text, absent
         assert call["files"] == [] and call["mode"] == 0o700 and not Path(call["cwd"]).exists()
         account = home / "accounts" / f"{tool}-default"
         if tool == "agy":
@@ -208,6 +245,115 @@ def main(home):
         path = folder / f"{entry['id']}.json"
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert all(path.suffix == ".json" for path in folder.iterdir()), "no lock, marker or temp file stays"
+
+    # With a session, each CLI gets its transcript, and nothing else changes or keeps it.
+    transcript("claude-team", CLAUDE_ID, [
+        {"type": "user", "cwd": "/work/shop", "message": {"role": "user", "content": f"my key is {KEY}"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": SAID}]}}])
+    transcript("codex-default", CODEX_ID, [
+        {"type": "session_meta", "payload": {"id": CODEX_ID, "cwd": "/work/shop"}},
+        {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": f"my key is {KEY}"}]}}},
+        {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "AgentMessage", "content": [{"type": "Text", "text": SAID}]}}}])
+    transcript("claude-default", NEW_ID, [{"type": "user", "message": {"role": "user", "content": "hello"}}])
+    of_claude = {"profile": "claude-team", "id": CLAUDE_ID, "name": "Orders"}
+    of_codex = {"profile": "codex-default", "id": CODEX_ID, "name": "Orders"}
+    before = sessions()
+    assert any(CLAUDE_ID in path for path in before) and any(CODEX_ID in path for path in before)
+    for tool, out in outputs.items():
+        for session in (of_claude, of_codex):
+            plan(out=out, init=AGY_ID if tool == "agy" else None)
+            entry = go(tool, session={**session, "transcript": SAID})
+            assert (entry["state"], entry["result"], entry["session"]) == ("done", "Find the cause.\n\nFix it.", session), entry
+            call = calls()[0]
+            text = json.loads(call["stdin"])["message"]["content"] if tool == "agy" else call["stdin"]
+            assert text.index("Use no tools.") < text.index("USETEXT") < text.index(f"| {SAID}") < text.index("# Rough prompt") < text.index(SECRET)
+            for added in ("The prompt is the next message in the session below", 'Keep references that it knows, such as "the plan"', "| my key is [secret masked]"):
+                assert added in text, added
+            for absent in (KEY, "READSESSION", "Make the prompt stand alone"):
+                assert absent not in text, absent
+            words = " ".join(call["args"])
+            assert not any(word in words for word in (session["id"], "resume", "fork", "--continue", "TRANSCRIPTTEXT")), words
+            assert call["files"] == []
+    kept = [path for path in state.rglob("*") if path.is_file()] + list((home / "tmp").iterdir())
+    assert kept and not any("TRANSCRIPTTEXT" in path.read_text(errors="replace") for path in kept)
+    # An error that repeats the transcript is not kept either.
+    for error, expected in (
+        ('bad input: "orders.ts"', "Codex failed. Its error can repeat the session, so it is not shown."),
+        (f"Prompt is too long: {SAID}", "The text is too long for this model."),
+        ("input length and `max_tokens` exceed context limit: 9 > 8", "The text is too long for this model."),
+        ("request_too_large", "The text is too long for this model."),
+        ("The request took too long to complete", "Codex failed. Its error can repeat the session, so it is not shown."),
+        ("context deadline exceeded", "Codex failed. Its error can repeat the session, so it is not shown."),
+        ("usage limit reached", "This Codex account is at its limit."),
+    ):
+        plan(err=error, code=1)
+        assert go("codex", session=of_claude)["error"] == expected
+    # A session that cannot be read fails before any call, and the panel can ask first.
+    for profile, key, why in (
+        ("claude-default", NEW_ID, "This session has no reply to continue yet."),
+        ("claude-default", CLAUDE_ID, "This session has no reply to continue yet."),
+        ("claude-gone", CLAUDE_ID, "This session is not in a connected Claude Code or Codex account."),
+        ("grok-default", CLAUDE_ID, "The request has no valid session."),
+        ("claude-team", "../" + CLAUDE_ID, "The request has no valid session."),
+    ):
+        plan(out=json_result())
+        assert json.loads(helper("session", profile, key).stdout) == {"readable": False, "reason": why, "last": ""}
+        assert go(session={"profile": profile, "id": key, "name": "x"})["error"] == why
+        assert not (home / "log").exists()
+    for session in (of_claude, of_codex):
+        assert json.loads(helper("session", session["profile"], session["id"]).stdout) == {"readable": True, "reason": "", "last": "my key is [secret masked]"}
+    assert go(session="all of it")["error"] == "The request has no valid session."
+    assert sessions() == before, "a run leaves the sessions as they were"
+
+    # With a repo, the model gets its tracked instructions and file names, and no other text of it.
+    repo, outside = home.parent / "shop", home.parent / "private.md"
+    outside.write_text("OUTSIDE")
+    (repo / "src").mkdir(parents=True)
+    (repo / "AGENTS.md").write_text(f"Run {{make}} test.\ntoken {KEY}\n")
+    (repo / "CLAUDE.md").symlink_to("AGENTS.md")
+    (repo / "README.md").symlink_to(outside)
+    (repo / "src/app.py").write_text("CODETEXT")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    sp.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    sp.run([*git, "add", "."], check=True)
+    (repo / "notes.txt").write_text("untracked")
+    shop = {"path": str(repo / ".git"), "root": str(repo), "name": "me/shop"}
+    for tool, out in outputs.items():
+        plan(out=out, init=AGY_ID if tool == "agy" else None)
+        entry = go(tool, session=None, repo={**shop, "more": "x"})
+        assert (entry["state"], entry["repo"], entry["session"]) == ("done", shop, None), entry
+        call = calls()[0]
+        text = json.loads(call["stdin"])["message"]["content"] if tool == "agy" else call["stdin"]
+        assert text.index("starts a new session in the repo below") < text.index("Name: me/shop\nBranch: main") < text.index("AGENTS.md:\n| Run {make} test.\n| token [secret masked]") \
+            < text.index("Files:\n| AGENTS.md\n| CLAUDE.md\n| README.md\n| src/app.py\n") < text.index("# Rough prompt") < text.index(SECRET)
+        for absent in (KEY, "CODETEXT", "OUTSIDE", "notes.txt", "Make the prompt stand alone", "# Session", "CLAUDE.md:\n"):
+            assert absent not in text, absent
+        assert not any("me/shop" in word or str(repo) in word for word in call["args"])
+    # With a session, the repo only says where the prompt belongs.
+    plan(out=json_result())
+    assert go(session=of_claude, repo=shop)["repo"] == shop
+    assert f"| {SAID}" in calls()[0]["stdin"] and "Name: me/shop" not in calls()[0]["stdin"]
+    for bad, why in (({**shop, "path": "/other/.git"}, "This folder has another repo now."), ({**shop, "root": str(home / "gone")}, "Sharpen could not read the repo."),
+                     ({**shop, "root": "relative"}, "The request has no valid repo."), ("all", "The request has no valid repo.")):
+        plan(out=json_result())
+        assert go(repo=bad)["error"] == why, bad
+        assert not (home / "log").exists()
+    # The cut never splits a key before the mask sees it, and a conflict does not repeat a file.
+    (repo / "AGENTS.md").write_text("x" * 19_990 + f" {KEY}\n")
+    sp.run([*git, "commit", "-qam", "one"], check=True)
+    for branch in ("a", "b"):
+        sp.run([*git, "checkout", "-q", "-b", branch, "main"], check=True)
+        (repo / "src/app.py").write_text(branch)
+        sp.run([*git, "commit", "-qam", branch], check=True)
+    assert sp.run([*git, "merge", "-q", "a"], capture_output=True, check=False).returncode
+    plan(out=json_result())
+    go(repo=shop)
+    text = calls()[0]["stdin"]
+    assert KEY[:8] not in text and "[the rest is cut]" in text and text.count("| src/app.py") == 1
+    names = runpy.run_path(str(script))["file_names"]
+    assert names(["a", "b/c"]) == "a\nb/c"
+    many = names(["top.md", *(f"src/part{n % 9}/file{n}.py" for n in range(3000))])
+    assert many.startswith("top.md\nsrc/part0/ (334 files)") and len(many) < 300
 
     # Keep the launcher’s checks for all providers and on cleanup.
     plan(out=json_result())
@@ -250,7 +396,9 @@ def main(home):
     real = CLI.parent / "skills/sharpen-prompt/SKILL.md"
     module = runpy.run_path(str(script))
     module["rules"].__globals__["SKILL"] = real
+    module["rules"].__globals__["SESSION_RULES"] = real.parent / "references/session.md"
     assert "Use at most" in module["rules"]() and "at most 8 reads" not in module["rules"]()
+    assert "Later turns win." in module["rules"]("text") and "session.py" not in module["rules"]("text")
 
     # C15: Stop ends the CLI and its child, also one that ignores SIGTERM, but no other process.
     other = sp.Popen(["sleep", "60"], start_new_session=True)
@@ -332,6 +480,19 @@ def main(home):
         assert not (home / "log").exists(), bad
     for args in (["run", "../x"], ["run"], ["stop", "x"], ["clear", "all"], []):
         assert helper(*args, check=False).returncode != 0, args
+
+    # The title never stays in the prompt or the note, and a prompt can have a title line of its own.
+    titled = module["titled"]
+    block = "```\nFix it.\nTitle: mine\n```"
+    for reply, expected in (
+        (f"{block}\nAssumed: a.\n\n**Title:** “Fix it.”\n", (f"{block}\nAssumed: a.", "Fix it")),
+        (f"{block}\nTitle: `Fix`\nAssumed: a.", (f"{block}\nAssumed: a.", "Fix")),
+        ("Fix it.\n\nTitle: Fix", ("Fix it.", "Fix")),
+        (f"{block}\nTitle: {'long ' * 40}", (block, ("long " * 16).strip())),
+        (block, (block, "")),
+        ("Title: mine\nFix it.", ("Title: mine\nFix it.", "")),
+    ):
+        assert titled(reply) == expected, titled(reply)
 
     # The reply: one block is the prompt, and anything else stays whole.
     split = module["split"]

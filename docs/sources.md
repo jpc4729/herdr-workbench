@@ -22,7 +22,7 @@ The switch of a skill, or of the rules of your profile, turns it off for new ses
 ## Limits
 
 - The panel reads folders with the rules that each tool documents. It cannot see what a tool does with a setting of its own, such as the Project instructions setting of Claude Code. Use `/context` or `/memory` in Claude Code to see its own list.
-- It leaves out MCP servers, hooks, bundled skills of a tool, and what a rules file imports.
+- It leaves out hooks, bundled skills of a tool, and what a rules file imports. MCP servers are in [Connections](connections.md).
 - It shows only sessions on this computer.
 - For a session that you start yourself, it shows the usual folder of the tool, such as `~/.claude`, also if you set another one with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 - A resumed Claude Code session keeps the rules of its first start until it is compacted. Start a new session to use changed rules at once.

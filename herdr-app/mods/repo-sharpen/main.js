@@ -1,21 +1,26 @@
 // The Sharpen panel: a rough prompt goes to a headless agent CLI, and the thread
-// keeps each result. workbench-sharpen.py runs the CLIs and owns the history, so a
+// keeps each result. Session, Repo or Global says what the model gets and which
+// results the thread shows. workbench-sharpen.py runs the CLIs and owns the history, so a
 // run goes on when this panel or the app closes. The prompt goes there in a file
 // that this panel creates, never in an argument.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, focused, nextCommand, notify, run, setShared, settings, shared, theme, writeTextFile } from "herdr";
 import { workbenchRoot } from "../../shared/paths.js";
-import { shownTerminal } from "../../shared/last-terminal.js";
-import { PROMPT_CHARACTERS, RECENT, beforeEnter, choices, choose, isLive, label, modelName, otherChoice, preview, when, withChoice } from "./model.js";
+import { location, shownTerminal } from "../../shared/last-terminal.js";
+import { PROMPT_CHARACTERS, RECENT, beforeEnter, choices, choose, inScope, isLive, label, modeName, modelName, otherChoice, preview, provider, titleOf, when, withChoice } from "./model.js";
 import { Opening } from "../../shared/panels.js";
 import { ModelPicker } from "./picker.js";
+import { RepoSource, SessionSource, paneOf } from "./source.js";
 
 /** @import { Color, Context } from "gpui-kit" */
-/** @import { Choice, Entry, Group } from "./model.js" */
+/** @import { Choice, Entry, Group, Mode, Repo, Session } from "./model.js" */
+/** What a run reads, and where its prompt belongs. @typedef {{ session?: Session | null, repo?: Repo | null }} Reads */
 
 const PAGE = 30;
 const POLL = 1000;
+const MOVED = "This terminal has another session now, so nothing was sent. Look at its last prompt, then press Enter again.";
+const CHANGED = "The terminal changed, so nothing was sent. Look at what Enter sends, then press it again.";
 
 /** @param {unknown} error */
 const message = (error) => error instanceof Error ? error.message : String(error);
@@ -55,7 +60,20 @@ export default class Sharpen extends View {
     this.limit = PAGE;
     /** IDs of the finished prompts shown when the user asked to clear history. @type {string[] | null} */
     this.confirm = null;
+    /** The prompts that the user opened or closed, if that is not how they show by default. @type {Map<string, boolean>} */
+    this.toggled = new Map();
     this.polling = this.loadingModels = this.closed = this.typing = false;
+    this.source = new SessionSource(async (profile, id) => JSON.parse(await helper("session", profile, id)));
+    this.repo = new RepoSource();
+    /** The space on screen, and the text that the user left in the others. @type {string | undefined} */
+    this.space = undefined;
+    /** @type {Map<string, string>} */
+    this.drafts = new Map();
+    this.scope = ""; // what the thread showed in the last frame
+    /** The mode that the user chose for a terminal. @type {Map<string, Mode>} */
+    this.modes = new Map();
+    /** What the line under the text says that Enter sends: the mode and the session. */
+    this.drawn = "";
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write it rough…" });
@@ -84,7 +102,7 @@ export default class Sharpen extends View {
   }
 
   close() {
-    this.closed = true;
+    this.closed = this.source.closed = true;
     this.picker.release();
     this.input.release();
     this.scroll.release();
@@ -113,8 +131,10 @@ export default class Sharpen extends View {
     });
   }
 
+  /** The prompts of the shown session or repo, or all of them. */
   thread() {
-    return [...this.entries, ...this.sent.values()].sort((a, b) => a.at - b.at);
+    const mode = this.mode(), { session } = this.source.found, { repo } = this.repo.found;
+    return [...this.entries, ...this.sent.values()].filter((entry) => inScope(entry, mode, session, repo)).sort((a, b) => a.at - b.at);
   }
 
   /** Read the history. @returns {Promise<boolean>} if the thread changed */
@@ -174,17 +194,75 @@ export default class Sharpen extends View {
     });
   }
 
+  /** The mode of the shown terminal: Session, unless there is nothing to read in it. Then Repo, or Global outside a repo. @returns {Mode} */
+  mode() {
+    const { state } = this.source.found;
+    return this.modes.get(this.place()) ?? (state !== "none" && state !== "new" ? "session" : this.repo.found.state === "none" ? "global" : "repo");
+  }
+
+  /** What a chosen mode belongs to: the terminal, or a space with none. */
+  place() {
+    return shownTerminal()?.pane.terminal ?? location().space ?? "";
+  }
+
+  /** Each space keeps its own text. @param {string} space */
+  swap(space) {
+    this.drafts.set(this.space, this.input.value());
+    this.space = space;
+    const text = this.drafts.get(space) ?? "";
+    this.texts = ["", text];
+    this.input.set_value(text);
+    this.error = "";
+  }
+
+  /** @param {Mode} mode @param {Context} cx */
+  setMode(mode, cx) {
+    this.modes.set(this.place(), mode);
+    this.error = "";
+    this.input.focus();
+    cx.notify();
+  }
+
+  /** The mode, and the session or the repo of the next Enter. */
+  sending() {
+    const mode = this.mode();
+    return `${mode} ${{ session: this.source.found.session?.id, repo: this.repo.found.repo?.root, global: "" }[mode] ?? ""}`;
+  }
+
+  /** Why Enter sends nothing in this mode, or "". @param {Mode} mode */
+  blocked(mode) {
+    const { state, reason } = this.source.found;
+    if (mode === "global") return "";
+    // The prompt of a session belongs to a repo too, so wait for it.
+    if (this.repo.found.state === "looking" || mode === "repo") return this.repo.found.reason;
+    return { none: "This terminal has no session.", looking: "Looking for the session of this terminal…", ready: "", new: reason, closed: reason }[state];
+  }
+
   /** @param {Context} cx */
   submit(cx) {
     const value = this.input.value();
     const text = beforeEnter(value, this.input.selected_range().start, value === this.texts[1] ? this.texts[0] : this.texts[1]);
-    if (!this.send(text, this.recent()[0], cx, true)) return;
+    if (!text.trim()) return;
+    this.source.now(cx);
+    this.repo.now(cx);
+    const mode = this.mode(), session = mode === "session" ? this.source.found.session : null, repo = mode === "global" ? null : this.repo.found.repo;
+    const space = location().space ?? "", moved = this.space !== undefined && this.space !== space;
+    const unseen = moved || this.drawn && this.drawn !== this.sending(), blocked = this.blocked(mode);
+    if (unseen || blocked) {
+      this.texts = ["", text];
+      this.input.set_value(text); // without the line break of Enter
+      if (moved) this.swap(space);
+      this.fail(unseen ? CHANGED : `${blocked} Nothing was sent.`, cx);
+      if (this.source.found.state === "closed") this.source.forget();
+      return;
+    }
+    if (!this.send(text, this.recent()[0], { session, repo }, cx, true)) return;
     this.texts = ["", ""];
     this.input.set_value("");
   }
 
-  /** @param {string} text @param {Choice} choice @param {Context} cx */
-  send(text, choice, cx, fromInput = false) {
+  /** With `check`, only if the shown terminal still has the session. @param {string} text @param {Choice} choice @param {Reads} reads @param {Context} cx */
+  send(text, choice, { session = null, repo = null }, cx, fromInput = false, check = fromInput) {
     const prompt = text.trim();
     if (!prompt) return false;
     if (prompt.length > PROMPT_CHARACTERS) {
@@ -192,8 +270,8 @@ export default class Sharpen extends View {
       return false;
     }
     const at = Date.now(), id = `${at}-${Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, "0")}`;
-    const { tool, model, effort } = choice;
-    const request = { state: /** @type {const} */ ("queued"), prompt, tool, model, name: modelName(choice, this.groups), effort };
+    const { tool, model, effort } = choice, { space } = this;
+    const request = { state: /** @type {const} */ ("queued"), prompt, tool, model, name: modelName(choice, this.groups), effort, session, repo };
     this.sent.set(id, { ...request, id, at });
     this.error = "";
     this.confirm = null;
@@ -203,13 +281,18 @@ export default class Sharpen extends View {
     let started;
     this.starting.set(id, new Promise((resolve) => { started = () => resolve(undefined); }));
     cx.spawn(async (cx) => {
-      let saved = false;
+      let saved = false, moved = false, ran = false;
       try {
         try {
+          if (check && session) {
+            moved = !await this.source.confirm(session);
+            if (moved) throw Error(MOVED);
+          }
           if (!this.folder) await this.load();
           await writeTextFile(`${this.folder}/${id}.json`, JSON.stringify(request), null);
           saved = true;
           await helper("run", id);
+          ran = true;
         } finally {
           this.starting.delete(id);
           started();
@@ -217,12 +300,24 @@ export default class Sharpen extends View {
         await this.load();
       } catch (e) {
         const entry = this.sent.get(id);
-        if (!saved && fromInput && !this.closed && !this.input.value()) {
+        if (moved) this.source.forget();
+        if (!saved && fromInput && this.space !== space) {
+          if (!this.drafts.get(space)) this.drafts.set(space, text);
+        } else if (!saved && fromInput && !this.closed && !this.input.value()) {
           this.input.set_value(text);
           this.texts = ["", text];
+          if (moved) {
+            this.sent.delete(id);
+            return this.fail(e, cx);
+          }
         }
-        if (entry) this.sent.set(id, { ...entry, state: "failed", unsaved: !saved, error: `Sharpen could not start: ${message(e)}` });
-        else this.fail(e, cx);
+        if (entry && !ran) { // else only the history could not be read, and Retry reads it again
+          this.sent.set(id, { ...entry, state: "failed", unsaved: !saved, error: `Sharpen could not start: ${message(e)}` });
+          // The list can show another session or repo now, and not this prompt.
+          if (moved || !this.thread().some((shown) => shown.id === id)) {
+            this.fail(`“${preview(prompt, 40)}” was not sent. ${moved ? "The terminal has another session now." : message(e)} Global shows the prompt.`, cx);
+          }
+        } else this.fail(e, cx);
       }
       if (this.closed) return;
       cx.notify();
@@ -268,60 +363,104 @@ export default class Sharpen extends View {
     cx.write_to_clipboard(result.replace(/[\r\n]+$/, ""));
   }
 
-  /** Paste without Enter, only when the terminal has the keyboard. @param {Entry} entry @param {Context} cx */
+  /** Paste without Enter, only when the terminal has the keyboard. The result of a session goes only to that session. @param {Entry} entry @param {Context} cx */
   paste(entry, cx) {
-    const to = shownTerminal();
-    if (!to) return cx.notify(); // the terminal has closed: draw only Copy
+    const { session } = entry, to = session ? null : shownTerminal();
+    if (!session && !to) return cx.notify(); // the terminal has closed: draw only Copy
     this.copy(entry, cx);
-    const { pane } = to.pane;
-    run("pane.focus", { pane });
+    const name = session?.name ?? to.name;
+    /** @param {string} body */
+    const copied = (body) => notify({ level: "warning", title: "The prompt is copied", body });
     cx.spawn(async (cx) => {
+      let pane = to?.pane.pane;
+      if (session) {
+        try { pane = await paneOf(session); }
+        catch { return copied(`Sharpen could not look for “${name}”. Paste it there.`); }
+        if (!pane) return copied(`No open terminal has the session “${name}” now. Open it, then paste.`);
+      }
+      run("pane.focus", { pane });
       for (let tries = 0; tries < 20; tries++) {
         if (focused()?.pane === pane) return run("terminal.paste");
         await cx.sleep(50);
       }
-      notify({ level: "warning", title: "The prompt is copied", body: `${to.name} did not take the keyboard. Paste it there.` });
+      copied(`${name} did not take the keyboard. Paste it there.`);
     });
   }
 
-  /** @param {Entry[]} thread @param {Record<string, Color>} t */
-  header(thread, t) {
+  /** The scope: what a run reads and what the thread shows. @param {Entry[]} thread @param {Mode} mode @param {Record<string, Color>} t */
+  header(thread, mode, t) {
     const ids = this.confirm ?? thread.filter((entry) => !isLive(entry)).map(({ id }) => id);
-    const ended = ids.length;
-    const row = h_flex().h(44).flex_none().pl(18).pr(14).gap(8).items_center().border_b_1().border_color(t.border);
-    if (this.confirm && ended) {
-      return row.child(div().flex_1().min_w(0).truncate().child(`Delete ${ended === 1 ? "this prompt" : `these ${ended} prompts`}?`))
-        .child(button("sharpen-keep", "Cancel", "Keep the history").px(8).text_color(t.muted).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { this.confirm = null; cx.notify(); }))
-        .child(button("sharpen-delete", "Delete", "Delete the Sharpen history").px(8).text_color(t.blocked).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-          .on_click((_e, cx) => this.clear(cx)));
-    }
-    return row.child(div().flex_1().font_semibold().child("Sharpen"))
-      .when(ended > 0, (el) => el.child(button("sharpen-clear", "Clear history", "Clear the Sharpen history…").text_size(12).text_color(t.muted)
-        .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
-        .on_click((_e, cx) => { this.confirm = ids; cx.notify(); })));
+    const ended = ids.length, of = { session: "of this session", repo: "of this repo", global: "" }[mode];
+    const name = { session: this.source.found.session?.name ?? "No session", repo: this.repo.found.repo?.name ?? "No repo", global: "All prompts on this Mac" }[mode];
+    const row = h_flex().h(28).gap(8).items_center().text_size(12);
+    return v_flex().flex_none().pl(18).pr(14).pt(8).pb(4).gap(2).border_b_1().border_color(t.border)
+      .child(h_flex().h(28).gap(8).items_center().justify_between().child(div().font_semibold().child("Sharpen")).child(this.modeButtons(mode, t)))
+      .child(this.confirm && ended
+        ? row.child(div().flex_1().min_w(0).truncate().child(`Delete ${ended === 1 ? `${of ? "the" : "this"} prompt` : `${of ? "the" : "these"} ${ended} prompts`}${of && ` ${of}`}?`))
+          .child(button("sharpen-keep", "Cancel", "Keep the history").h(24).px(8).text_color(t.muted).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
+            .on_click((_e, cx) => { this.confirm = null; cx.notify(); }))
+          .child(button("sharpen-delete", "Delete", `Delete the prompts ${of || "of all repos"}`).h(24).px(8).text_color(t.blocked).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
+            .on_click((_e, cx) => this.clear(cx)))
+        : row.text_color(t.muted).child(div().id("sharpen-scope").min_w(0).truncate().child(name))
+          .child(div().flex_1().child(thread.length ? String(thread.length) : "No prompts yet"))
+          .when(ended > 0, (el) => el.child(button("sharpen-clear", "Clear", `Clear the prompts ${of || "of all repos"}…`).h(24).text_size(12).text_color(t.muted)
+            .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
+            .on_click((_e, cx) => { this.confirm = ids; cx.notify(); }))));
+  }
+
+  /** If an entry shows all of itself. By default, only the newest one does, and one that exists only here. @param {Entry} entry @param {boolean} newest */
+  isOpen(entry, newest) {
+    return isLive(entry) || (this.toggled.get(entry.id) ?? (newest || Boolean(entry.unsaved)));
+  }
+
+  /** @param {Entry} entry @param {boolean} newest @param {number} child its place in the thread @param {Context} cx */
+  toggle(entry, newest, child, cx) {
+    const open = !this.isOpen(entry, newest);
+    this.toggled.delete(entry.id);
+    if (this.isOpen(entry, newest) !== open) this.toggled.set(entry.id, open);
+    if (open) this.scroll.scroll_to_item(child);
+    cx.notify();
+  }
+
+  /** The one line of a finished entry. A click opens or closes the rest. @param {Entry} entry @param {boolean} open @param {(cx: Context) => void} toggle @param {Record<string, Color>} t */
+  line(entry, open, toggle, t) {
+    const title = titleOf(entry), failed = entry.state === "failed";
+    return Button.new(`sharpen-line-${entry.id}`).flex().flex_none().w_full().h(28).px(6).gap(8).items_center().rounded(7).cursor_pointer()
+      .accessibility_label(`${title}${failed ? ", failed" : ""}, ${open ? "open" : "closed"}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => toggle(cx))
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_color(open ? t.foreground : t.muted).child(title))
+      .when(failed, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Failed")))
+      .when(this.mode() === "global" && Boolean(entry.repo), (el) => el.child(div().max_w("35%").min_w(0).truncate().text_size(12).text_color(t.muted).child(entry.repo.name.split("/").at(-1))))
+      .child(div().flex_none().text_size(12).text_color(t.muted).child(when(entry.at, Date.now())));
   }
 
   /** @param {Entry} entry @param {string} model @param {Record<string, Color>} t */
   about(entry, model, t) {
     return h_flex().gap(8).text_size(12).text_color(t.muted)
-      .child(div().flex_1().child(when(entry.at, Date.now()))).child(div().min_w(0).truncate().child(model));
+      .when(isLive(entry), (el) => el.child(div().flex_none().child(when(entry.at, Date.now())))).child(div().flex_1().min_w(0).truncate().child(modeName(entry)))
+      .child(div().max_w("50%").min_w(0).truncate().child(model));
   }
 
-  /** @param {Entry} entry @param {Record<string, Color>} t */
-  older(entry, t) {
-    return v_flex().id(`sharpen-${entry.id}`).flex_none().gap(8).child(this.about(entry, entry.name, t))
-      .child(div().truncate().text_color(t.muted).child(preview(entry.prompt, 200)))
-      .child(h_flex().gap(12).items_center()
-        .child(div().flex_1().min_w(0).font_family(this.font).text_size(12).line_height("19px").text_color(t.muted).child(preview(entry.result, 130)))
-        .child(button(`sharpen-copy-${entry.id}`, "Copy", `Copy the result of ${preview(entry.prompt, 60)}`).text_size(12).text_color(t.accent)
-          .hover((s) => s.opacity(0.8)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.copy(entry, cx))));
+  /** What a click on a button that runs an entry again does. @param {string} start @param {Entry} entry @param {Choice} choice */
+  again(start, { session, repo }, choice) {
+    const reads = session ? `the session “${session.name}”` : repo ? `the instructions, README and file names of ${repo.name}` : "";
+    return `${start} with ${label(choice)}${reads ? `, and send ${reads} to ${provider(choice)}` : ""}`;
+  }
+
+  /** @param {Entry} entry @param {boolean} newest @param {number} child @param {ReturnType<typeof shownTerminal>} to @param {Record<string, Color>} t */
+  entry(entry, newest, child, to, t) {
+    const open = this.isOpen(entry, newest);
+    return v_flex().id(`sharpen-${entry.id}`).flex_none()
+      .when(!isLive(entry), (el) => el.child(this.line(entry, open, (cx) => this.toggle(entry, newest, child, cx), t)))
+      .when(open, (el) => el.child(this.details(entry, to, t)));
   }
 
   /** @param {Entry} entry @param {ReturnType<typeof shownTerminal>} to @param {Record<string, Color>} t */
-  entry(entry, to, t) {
+  details(entry, to, t) {
     const { id } = entry, soft = t.raised;
-    const row = v_flex().id(`sharpen-${id}`).flex_none().gap(10).child(this.about(entry, label(entry), t))
+    const row = v_flex().px(6).pt(6).pb(16).gap(10).child(this.about(entry, label(entry), t))
       .child(h_flex().justify_end().child(div().max_w(360).min_w(0).px(12).py(9).rounded(10).rounded_br(3).bg(t.raised).line_height("19px").child(entry.prompt)));
     if (isLive(entry)) {
       const stopping = this.stopping.has(id);
@@ -336,32 +475,81 @@ export default class Sharpen extends View {
       return row.child(v_flex().py(6).pl(14).gap(10).border_l(2).border_color(t.blocked)
         .child(div().id(`sharpen-error-${id}`).role("alert").line_height("19px").text_color(t.blocked).child(`${entry.error} ${entry.unsaved ? "Prompt not saved. Copy it before closing this panel." : "Your prompt is saved."}`))
         .child(h_flex().flex_wrap().gap(8)
-          .when(Boolean(other), (el) => el.child(button(`sharpen-other-${id}`, `Use ${other.name}`, `Try again with ${label(other)}`).px(12).bg(soft)
+          .when(Boolean(other), (el) => el.child(button(`sharpen-other-${id}`, `Use ${other.name}`, this.again("Try again", entry, other)).tooltip(this.again("Try again", entry, other)).px(12).bg(soft)
             .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-            .on_click((_e, cx) => { this.setChoice(other, cx); this.send(entry.prompt, other, cx); })))
-          .child(button(`sharpen-again-${id}`, "Try again", `Try again with ${label(entry)}`).px(8).text_color(t.muted)
-            .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, cx); }))));
+            .on_click((_e, cx) => { this.setChoice(other, cx); this.send(entry.prompt, other, entry, cx, false, entry.unsaved); })))
+          .child(button(`sharpen-again-${id}`, "Try again", this.again("Try again", entry, entry)).tooltip(this.again("Try again", entry, entry)).px(8).text_color(t.muted)
+            .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx, false, entry.unsaved); }))));
     }
+    const into = entry.session ?? to;
     return row.child(div().pl(14).py(4).border_l(2).border_color(t.accent).font_family(this.font).text_size(12).line_height("19px").child(entry.result))
       .when(Boolean(entry.note), (el) => el.child(div().text_size(12).line_height("16px").text_color(t.muted).child(entry.note)))
       .child(h_flex().gap(8).items_center()
-        .when(Boolean(to), (el) => el.child(button(`sharpen-paste-${id}`, `Paste into ${preview(to.name, 28)}`, `Paste into ${to.name}, without Enter`).px(12)
-          .bg(t.accent).text_color(t.accent_foreground).font_semibold().tooltip(to.name).hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.8))
+        .when(Boolean(into), (el) => el.child(button(`sharpen-paste-${id}`, `Paste into ${preview(into.name, 28)}`, `Paste into ${into.name}, without Enter`).px(12)
+          .bg(t.accent).text_color(t.accent_foreground).font_semibold().tooltip(into.name).hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.8))
           .on_click((_e, cx) => this.paste(entry, cx))))
         .child(button(`sharpen-copy-${id}`, "Copy", "Copy the result").px(12).bg(soft).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
           .on_click((_e, cx) => this.copy(entry, cx)))
-        .child(button(`sharpen-again-${id}`, "Run again", `Run again with ${label(entry)}`).px(8).text_color(t.muted)
-          .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, cx); })));
+        .child(button(`sharpen-again-${id}`, "Run again", this.again("Run again", entry, entry)).tooltip(this.again("Run again", entry, entry)).px(8).text_color(t.muted)
+          .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx); })));
+  }
+
+  /** What Enter sends, before the user presses it. @param {Mode} mode @param {Record<string, Color>} t */
+  sends(mode, t) {
+    const { state, session, reason, last } = this.source.found, { repo } = this.repo.found, to = provider(this.recent()[0]), blocked = this.blocked(mode);
+    this.drawn = this.sending();
+    const first = state === "new" && mode !== "session" ? `${reason} ` : "";
+    const said = blocked || {
+      session: `Enter sends the session “${session?.name}” and your text to ${to}.${last ? ` Its last prompt: “${last}”` : ""}`,
+      repo: `${first}Enter sends the instructions, README and file names of ${repo?.name} and your text to ${to}. The result is for a new session there.`,
+      global: `${first}Enter sends only your text to ${to}. The result stands alone.`,
+    }[mode];
+    const stuck = blocked && state !== "looking" && this.repo.found.state !== "looking";
+    return h_flex().gap(8).items_center().text_size(12).line_height("16px").text_color(t.muted)
+      .child(div().id("sharpen-sends").role("status").flex_1().min_w(0).child(said))
+      .when(Boolean(stuck), (el) => el.child(button("sharpen-use-global", "Use Global", "Use Global, with no session").h(24).px(8).bg(t.raised).text_size(12).text_color(t.foreground)
+        .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.setMode("global", cx))));
+  }
+
+  /** @param {Mode} mode @param {Record<string, Color>} t */
+  modeButtons(mode, t) {
+    /** @param {Mode} id @param {string} name @param {string} said */
+    const one = (id, name, said) => button(`sharpen-mode-${id}`, name, `${name}: ${said}${id === mode ? ", selected" : ""}`).h(22).px(10).rounded(5).text_size(12).tooltip(said)
+      .bg(id === mode ? t.selected : t.raised).text_color(id === mode ? t.foreground : t.muted).when(id === mode, (el) => el.font_semibold())
+      .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover)).on_click((_e, cx) => this.setMode(id, cx));
+    return h_flex().id("sharpen-modes").flex_none().p(2).gap(2).rounded(7).bg(t.raised)
+      .child(one("session", "Session", "continue this session, and show its prompts"))
+      .child(one("repo", "Repo", "start a new session in this repo, and show its prompts"))
+      .child(one("global", "Global", "use no session or repo, and show all prompts"));
   }
 
   /** @param {Record<string, Color>} t */
   composer(t) {
+    const mode = this.mode();
     return div().flex_none().px(12).pb(12).child(v_flex().id("sharpen-composer").pt(12).pb(8).pl(14).pr(12).gap(10).rounded(10).bg(t.canvas)
       .border_1().border_color(this.typing ? t.accent : t.border)
       .child(Textarea.new(this.input).accessibility_label("Rough prompt. Enter sharpens it, Shift Enter adds a line").w_full().text_size(13).line_height("18px").text_color(t.foreground))
+      .child(this.sends(mode, t))
       .child(h_flex().gap(8).items_center().justify_between()
         .child(this.picker.render(t, { recent: this.recent(), groups: this.groups, loading: this.loadingModels }))
         .child(div().flex_none().text_size(12).text_color(t.muted).child("Enter to sharpen"))));
+  }
+
+  /** Call it in `render`. Another space has its own text, and another scope its own thread. @param {Context} cx */
+  follow(cx) {
+    const space = location().space ?? "", scope = `${space} ${this.sending()}`;
+    this.space ??= space;
+    if (scope === this.scope) return;
+    this.scope = scope;
+    this.limit = PAGE;
+    this.confirm = null;
+    cx.timer.after(0, (cx) => {
+      const now = location().space ?? "";
+      if (this.closed) return;
+      if (now !== this.space) this.swap(now);
+      this.reveal();
+      cx.notify();
+    });
   }
 
   /** @param {Context} cx */
@@ -372,7 +560,13 @@ export default class Sharpen extends View {
       this.input.focus();
       this.reveal();
       this.refresh(cx);
+      this.source.forget();
+      this.repo.forget();
+      cx.notify();
     });
+    this.source.now(cx);
+    this.repo.now(cx);
+    this.follow(cx);
     const thread = this.thread(), shown = thread.slice(-this.limit), last = thread.at(-1), to = shownTerminal();
     return v_flex().id("sharpen").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
@@ -383,14 +577,14 @@ export default class Sharpen extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(this.header(thread, t))
-      .child(v_flex().id("sharpen-thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(18).py(16).gap(22)
+      .child(this.header(thread, this.mode(), t))
+      .child(v_flex().id("sharpen-thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(12).py(12).gap(2)
         .child(div().flex_1())
         .child(thread.length > shown.length
           ? button("sharpen-earlier", "Show earlier", "Show earlier prompts").text_color(t.muted).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
             .on_click((_e, cx) => { this.limit += PAGE; cx.notify(); })
           : div().flex_none())
-        .children(shown.map((entry) => entry === last || entry.state !== "done" ? this.entry(entry, to, t) : this.older(entry, t))))
+        .children(shown.map((entry, i) => this.entry(entry, entry === last, i + 2, to, t))))
       .when(Boolean(this.error), (el) => el.child(h_flex().flex_none().px(18).pb(8).gap(8).items_center().text_size(12).text_color(t.blocked)
         .child(div().id("sharpen-problem").role("alert").flex_1().min_w(0).child(this.error))
         .child(button("sharpen-retry", "Retry", "Read the history again").px(8).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))

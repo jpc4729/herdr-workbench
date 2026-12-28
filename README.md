@@ -137,6 +137,7 @@ Open [Files](docs/files.md) or Changes beside the tabs. Click a file to edit it 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
 - [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session.
 - [Sources](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
+- [Connections](docs/connections.md) shows the MCP servers of each account and of the repository, their sign-in, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
@@ -180,6 +181,24 @@ To resume a session, use its folder and copy the target from column 2 and the ac
 
 Codex starts and resumes with `--ask-for-approval=on-request`, unless you set [start options](#set-start-options), and adds `--no-daemon` inside Herdr. Focusing a live pane keeps its current settings.
 
+## Use the Herdr phone app
+
+Workbench has its own Herdr Core. The phone app connects over SSH and reaches the core of plain Herdr, so it does not show the spaces of Workbench. If your login shell is Zsh, add this to `~/.zshenv` on the computer that runs Workbench:
+
+```sh
+if [[ -n "${SSH_CONNECTION:-}" && -z "${HC_SOCKET:-}" ]]; then
+  () {
+    local REPLY sock="$HOME/.local/share/herdr-workbench/run/hc.sock"
+    [[ -S "$sock" ]] && zmodload zsh/net/socket 2> /dev/null &&
+      zsocket "$sock" 2> /dev/null || return 0
+    exec {REPLY}>&-
+    export HC_SOCKET="$sock"
+  }
+fi
+```
+
+Then close and reopen the app on the phone. All `hc` commands in an SSH login reach Workbench while it runs, and plain Herdr when it does not. If `"$workbench" --root` prints another folder, change the path.
+
 ## Files and removal
 
 Run `"$workbench" --root` to check the installed folder. Each launcher stays with its own installation. The installer builds from the lockfile under `workbench-cli/target/` in the checkout. Its install record is `bin/.workbench-install`. `"$workbench" --help` lists the options.
@@ -192,7 +211,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   accounts/               private tool folders, credentials, history and usage
     claude-default/
     codex-1/
-  herdr-app/              settings, 20 mods, layouts, notes, drafts and git.log
+  herdr-app/              settings, 21 mods, layouts, notes, drafts and git.log
   setup.json              your projects and profile folders, and what is off
   setup/                  what each session loads, built from the next two and your profile
   roles/                  worker and reviewer
@@ -216,7 +235,7 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
 
 1. Copy what you want to keep out of the folder that `"$workbench" --root` prints, such as notes, plans, projects and the history of accounts that you connected.
 2. Run `"$workbench" --list accounts` to see the account IDs, then `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](#remove-an-account). For an account that you added with `--use`, this only removes the record and the link `plugins/cache/workbench` in a Codex folder.
-3. If you added them, remove the [login agent](docs/sessions.md#reopen-at-macos-login) and the Zsh startup line.
+3. If you added them, remove the [login agent](docs/sessions.md#reopen-at-macos-login), the Zsh startup line and the [rule for the phone app](#use-the-herdr-phone-app) in `~/.zshenv`.
 4. Close the Workbench window. Stop its core, which ends the sessions in it:
 
    ```sh
@@ -276,7 +295,7 @@ cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- 
 tests/run
 ```
 
-`tests/run` runs all test files, or only those whose path contains one of the words that you give it, such as `tests/run mods/repo-git accounts`. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/herdr-app.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/local-src.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them. See [Contributing](CONTRIBUTING.md).
+`tests/run` runs all test files, or only those whose path contains one of the words that you give it, such as `tests/run mods/repo-git accounts`. On macOS it tests the helpers with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/herdr-app.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/local-src.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them. See [Contributing](CONTRIBUTING.md).
 
 `python3 -I tests/skills/workbench-hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
 

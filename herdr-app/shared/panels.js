@@ -17,6 +17,7 @@ export const PANELS = [
   { id: "checks", name: "Checks", icon: "mods/workbench-checks/checks.svg" },
   { id: "sharpen", name: "Sharpen", icon: "mods/workbench-sharpen/pencil.svg" },
   { id: "sources", name: "Sources", icon: "mods/workbench-sources/layers.svg" },
+  { id: "connections", name: "Connections", icon: "mods/workbench-connections/plug.svg" },
 ];
 
 const COLUMN = "panel", STACK = "panel-body";
