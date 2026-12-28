@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
-fn local_preview_has_no_release_send_path_or_transcript_reservation() {
+fn a_preview_is_local_and_cannot_be_sent() {
     let dir = helper::new();
     let home = dir.path();
     let logs = home.join("accounts/claude-default/.claude/projects/demo");
@@ -50,16 +50,18 @@ fn local_preview_has_no_release_send_path_or_transcript_reservation() {
     let file = cache.join("reviews.sqlite3");
     assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     assert!(!String::from_utf8_lossy(&fs::read(file).unwrap()).contains("PRIVATE"));
+    let refused = |op: &str| request(home, json!({"op":op,"reference":reference}))["code"].clone();
+    assert_eq!(refused("assess-consent"), "unavailable");
+    assert_eq!(refused("assess-run"), "cancelled");
+    assert_eq!(refused("assess-lease"), "cancelled");
     let db = Connection::open(cache.join("index.sqlite3")).unwrap();
     db.execute_batch("BEGIN EXCLUSIVE").unwrap();
-    for op in ["assess-run", "assess-consent", "assess-lease"] {
-        assert!(request(home, json!({"op":op,"reference":reference}))["error"].is_string());
-    }
+    // Stop works while the index is locked.
     for _ in 0..2 {
         assert_eq!(
             request(home, json!({"op":"assess-cancel","reference":reference})),
             json!({"cancelled":true})
         );
     }
-    assert!(request(home, json!({"op":"assess-run","reference":reference}))["error"].is_string());
+    assert_eq!(refused("assess-consent"), "cancelled");
 }

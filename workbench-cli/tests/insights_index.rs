@@ -54,7 +54,7 @@ fn prompt(id: &str) -> Value {
 }
 
 #[test]
-fn inconsistent_split_order_is_not_reviewable_even_after_an_upgrade() {
+fn splits_that_disagree_on_the_order_have_unknown_order() {
     let dir = helper::new();
     let home = dir.path();
     let sessions = home.join("accounts/codex-default/.codex/sessions");
@@ -70,11 +70,6 @@ fn inconsistent_split_order_is_not_reviewable_even_after_an_upgrade() {
     let cache = db(home);
     let ordered = || number(&cache, "SELECT ordered FROM insight_sessions");
     assert_eq!(number(&cache, "SELECT prompts FROM insight_sessions"), 2);
-    assert_eq!(ordered(), 0);
-    cache
-        .execute_batch("UPDATE insight_state SET version=2; UPDATE insight_sessions SET ordered=1;")
-        .unwrap();
-    refresh(home);
     assert_eq!(ordered(), 0);
     assert_eq!(refresh(home)["changed"], false);
     let mut edited = prompt("b");

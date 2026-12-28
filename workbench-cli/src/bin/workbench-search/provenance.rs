@@ -1,5 +1,5 @@
 use crate::history::Lineage;
-use crate::{index, patterns, scoring};
+use crate::{index, patterns};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashSet;
@@ -24,7 +24,6 @@ pub(super) fn generation(db: &Connection) -> Result<Option<String>> {
 }
 
 pub(super) fn reset(db: &Connection) -> Result<()> {
-    scoring::reset(db)?;
     db.execute_batch(
         "DROP TABLE IF EXISTS insight_feedback;
          DROP TABLE IF EXISTS insight_patterns;
@@ -40,21 +39,6 @@ pub(super) fn prepare(db: &Connection) -> Result<()> {
     if db.table_exists(None, "insight_state")? {
         let current: i64 = db.query_row("SELECT version FROM insight_state", [], |r| r.get(0))?;
         if current == VERSION {
-            return Ok(());
-        }
-        if current == 2 {
-            // Recheck cached splits without discarding unrelated feedback
-            // or rereading any source files.
-            let mut splits = db.prepare("SELECT key FROM parts GROUP BY key HAVING count(*)>1")?;
-            for key in splits.query_map([], |r| r.get::<_, String>(0))? {
-                let key = key?;
-                let parts = index::parts(db, &key)?;
-                let (_, ordered) = index::merged(&parts);
-                if !ordered {
-                    db.execute("INSERT OR IGNORE INTO insight_changes VALUES(?)", [key])?;
-                }
-            }
-            db.execute("UPDATE insight_state SET version=?", [VERSION])?;
             return Ok(());
         }
         reset(db)?;
@@ -294,7 +278,6 @@ pub(super) fn reconcile(
     if !patterns::refresh(db)? && dirty.is_empty() && previous == current {
         return Ok(false);
     }
-    scoring::purge(db)?;
     // A rule version depends on every supporting session. Invalidate all of
     // its feedback together, including when a fork loses its verified parent.
     db.execute_batch(

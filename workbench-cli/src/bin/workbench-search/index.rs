@@ -562,11 +562,12 @@ impl Update<'_> {
                 let Some(source) = path.to_str() else {
                     continue;
                 };
+                let uid = rustix::process::getuid().as_raw();
                 let meta = match path.symlink_metadata() {
-                    Ok(m) if m.is_file() && m.nlink() == 1 => m,
-                    Ok(_) => continue,
+                    Ok(m) if !m.is_file() || m.nlink() != 1 => continue,
+                    Ok(m) if m.mode() & 0o444 != 0 && m.uid() == uid => m,
                     Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                    Err(_) => {
+                    _ => {
                         self.report.unread(
                             source.to_owned(),
                             format!("A {profile} file is unavailable."),
@@ -574,13 +575,6 @@ impl Update<'_> {
                         continue;
                     }
                 };
-                if meta.mode() & 0o444 == 0 || meta.uid() != rustix::process::getuid().as_raw() {
-                    self.report.unread(
-                        source.to_owned(),
-                        format!("A {profile} file is unavailable."),
-                    );
-                    continue;
-                }
                 let mark = stamp(&meta);
                 let matching = self.old.get(source).filter(|old| old.mark == mark);
                 if matching.is_some_and(|old| !recheck.contains(&old.key)) {

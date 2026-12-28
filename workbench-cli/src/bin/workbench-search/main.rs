@@ -7,9 +7,7 @@ mod patterns;
 mod provenance;
 mod query;
 mod review;
-mod scoring;
 mod targets;
-mod watchdog;
 mod work;
 
 use accounts::{Workbench, profile_tool};
@@ -228,9 +226,6 @@ fn run() -> Result<Value> {
 }
 
 fn main() -> std::io::Result<()> {
-    if watchdog::entry() {
-        return Ok(());
-    }
     // Parsing and database errors can include prompt fragments. Keep both streams private.
     let result = run().unwrap_or_else(|_| {
         json!({"error":"Session history is unavailable. Check the private cache and try again."})

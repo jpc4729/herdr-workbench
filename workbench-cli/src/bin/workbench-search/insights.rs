@@ -1,4 +1,4 @@
-use crate::{patterns, provenance, query, scoring};
+use crate::{patterns, provenance, query};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Row, Rows, Statement, params};
 use serde::{Deserialize, Serialize};
@@ -111,20 +111,16 @@ struct Summary {
     selected: Vec<Selection>,
 }
 
-fn matching_turns(fts: &str) -> &'static str {
-    if fts.is_empty() {
-        ""
-    } else {
-        "JOIN docs ON docs.rowid=m.rowid AND docs MATCH ?1"
-    }
-}
-
 fn analyze(db: &Connection, scope: &Scope, fts: &str) -> Result<patterns::Analysis> {
     if !scope.grouped() && scope.view != "examples" || fts.is_empty() && !scope.q.trim().is_empty()
     {
         return Ok(patterns::Analysis::default());
     }
-    let filter = matching_turns(fts);
+    let filter = if fts.is_empty() {
+        ""
+    } else {
+        "JOIN docs ON docs.rowid=m.rowid AND docs MATCH ?1"
+    };
     let mut stmt = db.prepare(&format!(
         "WITH RECURSIVE unavailable(key) AS (
             SELECT key FROM insight_sessions WHERE stale=1
@@ -138,53 +134,6 @@ fn analyze(db: &Connection, scope: &Scope, fts: &str) -> Result<patterns::Analys
          WHERE m.role='user' AND {FILTER}"
     ))?;
     patterns::scan(db, scope.rows(&mut stmt, fts)?, scope.view, scope.pattern)
-}
-
-fn ratings(
-    db: &Connection,
-    scope: &Scope,
-    fts: &str,
-    examples: &patterns::Examples,
-) -> Result<Vec<Value>> {
-    if fts.is_empty() && !scope.q.trim().is_empty() || !db.table_exists(None, "insight_reviews")? {
-        return Ok(Vec::new());
-    }
-    let filter = matching_turns(fts);
-    let mut stmt = db.prepare(&format!(
-        "SELECT r.model,r.rubric,r.score,r.key,r.at FROM insight_reviews r
-         JOIN insight_sessions i USING(key,revision) JOIN sessions s USING(key)
-         JOIN messages m USING(key,at) {filter}
-         WHERE r.kind='prompt' AND r.score IS NOT NULL AND i.stale=0 AND i.ordered=1
-             AND m.role='user' AND {FILTER}"
-    ))?;
-    let mut rows = scope.rows(&mut stmt, fts)?;
-    let mut histograms = BTreeMap::new();
-    while let Some(row) = rows.next()? {
-        if scope.view == "examples" {
-            let key = row.get_ref("key")?.as_str()?;
-            let at = row.get::<_, usize>("at")?;
-            if !examples
-                .get(key)
-                .is_some_and(|items| items.binary_search_by_key(&at, |item| item.at).is_ok())
-            {
-                continue;
-            }
-        }
-        let version = (
-            row.get::<_, String>("model")?,
-            row.get::<_, String>("rubric")?,
-        );
-        let counts = histograms.entry(version).or_insert([0usize; 101]);
-        let score = row.get::<_, usize>("score")?;
-        *counts.get_mut(score).context("invalid score")? += 1;
-    }
-    Ok(histograms
-        .into_iter()
-        .map(|((model, rubric), counts)| {
-            let (rated, median) = scoring::median(&counts);
-            json!({"model":model,"rubric":rubric,"rated":rated,"median":median})
-        })
-        .collect())
 }
 
 // Stream one total per session. Only the selected range needs turn data.
@@ -335,18 +284,13 @@ fn page(
     if scope.grouped() {
         reply["counts"]["patterns"] = json!(total);
     }
-    let mut show_scores = false;
+    // No program version has saved a rating.
     if scope.ratings {
-        let versions = ratings(db, scope, fts, &analysis.examples)?;
-        show_scores = scope.prompts() && !versions.is_empty();
-        reply["ratings"] = Value::Array(versions);
+        reply["ratings"] = json!([]);
     }
     let mut bytes = serde_json::to_vec(&reply)?.len();
     let mut rows = Vec::new();
-    let mut append = |mut item: Value| -> Result<bool> {
-        if show_scores && item["stale"] == false && item["ordered"] == true {
-            scoring::label(db, &mut item)?;
-        }
+    let mut append = |item: Value| -> Result<bool> {
         let end = offset + rows.len() + 1;
         let next = if end < total {
             scope.cursor(revision, end)

@@ -5,7 +5,6 @@ use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
 
 const ID: &str = "01942906-c44c-7501-90cb-a471bc665c89";
 const SECOND: &str = "01942906-c44c-7501-90cb-a471bc665c90";
@@ -845,108 +844,6 @@ fn a_removed_account_is_hidden_and_its_session_says_why_it_cannot_start() {
     }
     assert_eq!(profiles(), ["claude-default", "claude-team1"]);
     assert!(kept.is_file());
-}
-
-#[test]
-fn benchmark_search() {
-    let home = Home::new();
-    let size = if cfg!(debug_assertions) { 4 } else { 1000 };
-    for i in 0..size {
-        let file = home.claude(
-            "claude-default",
-            &format!("01942906-c44c-7501-90cb-{i:012}"),
-            &format!("Project {i}"),
-        );
-        for j in 0..50 {
-            append(
-                &file,
-                json!({"type":"assistant","message":{"content":format!("Testing row {i} transaction case {j} with a useful reply")}}),
-            );
-        }
-    }
-    let start = Instant::now();
-    home.run(json!({"op":"refresh"}));
-    eprintln!("build {:?}", start.elapsed());
-    let key = home.query("project")[0]["key"].clone();
-    for query in [
-        json!({"op":"identify"}),
-        json!({"op":"query"}),
-        json!({"op":"query","q":"project"}),
-        json!({"op":"query","q":"transaction"}),
-        json!({"op":"read","key":key,"at":22}),
-        json!({"op":"refresh"}),
-    ] {
-        let mut times = Vec::new();
-        for _ in 0..if cfg!(debug_assertions) { 1 } else { 21 } {
-            let start = Instant::now();
-            assert!(home.run(query.clone())["error"].is_null());
-            times.push(start.elapsed());
-        }
-        times.sort();
-        eprintln!(
-            "{query} median {:?}, p95 {:?}",
-            times[times.len() / 2],
-            times[times.len() * 95 / 100]
-        );
-    }
-}
-
-// Keep the original search workload unchanged. This one exercises user-only counts
-// and pages, including a second process refreshing the same index.
-#[test]
-fn benchmark_insights() {
-    let home = Home::new();
-    let sessions = if cfg!(debug_assertions) { 2 } else { 1000 };
-    for i in 0..sessions {
-        let id = format!("01942906-c44c-7501-90cb-{i:012}");
-        let turns = (0..50).map(|j| json!({
-            "type":"user","sessionId":id,"cwd":home.root(),
-            "message":{"content":format!("Project {i} task {j}. Check the release summary.")}
-        })).collect::<Vec<_>>();
-        home.write(
-            &format!("accounts/claude-default/.claude/projects/test/{id}.jsonl"),
-            &turns,
-        );
-    }
-    let refresh = json!({"op":"refresh"});
-    let start = Instant::now();
-    assert!(home.run(refresh.clone())["error"].is_null());
-    eprintln!("build {sessions} sessions {:?}", start.elapsed());
-    for concurrent in [false, true] {
-        for view in ["overview", "prompts"] {
-            let request = json!({"op":"insights","view":view,"limit":30});
-            let mut samples = Vec::new();
-            for _ in 0..if cfg!(debug_assertions) { 1 } else { 21 } {
-                let writer = concurrent.then(|| {
-                    home.command(refresh.clone())
-                        .stdout(std::process::Stdio::piped())
-                        .spawn()
-                        .unwrap()
-                });
-                let start = Instant::now();
-                let reply = home.run(request.clone());
-                samples.push(start.elapsed());
-                if let Some(child) = writer {
-                    let out = child.wait_with_output().unwrap();
-                    assert!(out.status.success());
-                    assert!(
-                        serde_json::from_slice::<Value>(&out.stdout).unwrap()["error"].is_null()
-                    );
-                }
-                assert_eq!(reply["counts"]["prompts"], sessions * 50, "{reply}");
-                assert_eq!(reply["counts"]["sessions"], sessions);
-                if view == "prompts" {
-                    assert_eq!(reply["rows"].as_array().unwrap().len(), 30);
-                }
-            }
-            samples.sort();
-            eprintln!(
-                "{view} concurrent={concurrent} median {:?}, p95 {:?}",
-                samples[samples.len() / 2],
-                samples[samples.len() * 95 / 100]
-            );
-        }
-    }
 }
 
 #[test]

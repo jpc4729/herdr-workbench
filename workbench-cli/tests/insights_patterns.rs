@@ -357,9 +357,6 @@ fn appending_an_unrelated_grok_session_preserves_project_feedback() {
     assert_eq!(saved["feedback"], "useful");
     lines.push_str(&line(4, "Different task"));
     fs::write(&log, lines).unwrap();
-    index(home)
-        .execute("UPDATE insight_state SET version=2", [])
-        .unwrap();
     refresh(home);
     assert_eq!(patterns(home)["rows"][0]["feedback"], "useful");
     let replacement = home.join("replacement");

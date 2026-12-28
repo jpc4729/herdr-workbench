@@ -1,7 +1,7 @@
 #[path = "support/insights.rs"]
 mod helper;
 use helper::run;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -62,6 +62,11 @@ fn scoped_counts_include_title_only_but_never_live_turns_or_replies() {
         3
     );
     assert_eq!(run(home, json!({"to":1000}))["counts"]["sessions"], 0);
+    assert_eq!(all["ratings"], Value::Null);
+    let rated = json!({"view":"prompts","ratings":true});
+    assert_eq!(run(home, rated)["ratings"], json!([]));
+    let remote = json!({"ratings":true,"machine":"remote"});
+    assert_eq!(run(home, remote)["ratings"], Value::Null);
     assert_eq!(
         run(home, json!({"project":"/app"}))["counts"]["sessions"],
         2
