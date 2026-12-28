@@ -39,7 +39,7 @@ struct Message {
     text: String,
 }
 
-pub(super) struct Session {
+struct Session {
     target: usize,
     count: usize,
     ordered: bool,
@@ -136,7 +136,7 @@ impl Selection {
             "bodyBytes":coverage.bytes,"inputBytes":input.len(),"outputLimit":OUTPUT_LIMIT,
             "instructionBytes":instructions.len(),
             "framingBytes":input.len()-instructions.len()-coverage.bytes,
-            "allowed":false,"reason":reasons.join(" "),
+            "reason":reasons.join(" "),
             "recipient":"Unverified","provider":"Unavailable","model":"Unverified",
             "account":"Unverified","organization":"Unverified","billing":"Unverified"
         });

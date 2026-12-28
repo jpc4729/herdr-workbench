@@ -160,7 +160,7 @@ function reviewData(overrides = {}) {
     if (overrides[input.op]) return overrides[input.op](input);
     if (input.op === "assess-prepare") return {
       reference: "one", expires, recipient: "Unverified", provider: "Unavailable", model: "Unverified",
-      organization: "Unverified", account: "Unverified", billing: "Unverified", allowed: false, reason: "No verified provider",
+      organization: "Unverified", account: "Unverified", billing: "Unverified", reason: "No verified provider",
       usage: "Test usage", included: 5, omitted: 1, omittedAt: 5, gaps: "One omitted for size",
       input: input.cursor ? "second part" : "secret\n  exact text", next: input.cursor ? null : "page2",
       inputBytes: 180, bodyBytes: 20, instructionBytes: 100, framingBytes: 60, outputLimit: 2048,

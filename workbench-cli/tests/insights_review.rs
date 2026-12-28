@@ -31,7 +31,6 @@ fn a_preview_is_local_and_cannot_be_sent() {
         "role":hit["role"], "at":hit["at"], "anchor":hit["anchor"], "turn":hit["turn"]
     });
     let first = request(home, prepare.clone());
-    assert_eq!(first["allowed"], false);
     assert!(first["reason"].as_str().unwrap().contains("provider"));
     let reference = &first["reference"];
     let mut page = first.clone();

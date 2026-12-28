@@ -109,7 +109,6 @@ fn whole_turn_budgets_and_exact_pages() {
         let text = "🐦".repeat(limit / 4);
         let f = Fixture::new(&[&text, "The reply"], 0, kind);
         let first = f.prepare();
-        assert_eq!(first["allowed"], false);
         assert_eq!(first["included"], 1);
         assert_eq!(first["omittedAt"], 1);
         assert_eq!(first["bodyBytes"], limit);

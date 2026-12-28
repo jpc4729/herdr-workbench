@@ -108,10 +108,10 @@ function kidStatus(k, pane) {
 /** @param {Record<string, string> | undefined} labels */
 const workbenchLabels = (labels) => labels?.herd ? labels : null;
 
-// One tooltip part, such as "reviewer · claude · opus · high · depth 2 · attempt 2".
+// One tooltip part, such as "reviewer · claude · opus · high · attempt 2".
 /** @param {Record<string, string>} labels */
-function workbenchSettings({ role, tool, model, effort, depth, attempt }) {
-  const parts = [role, tool, model, effort, depth && `depth ${depth}`, attempt && `attempt ${attempt}`];
+function workbenchSettings({ role, tool, model, effort, attempt }) {
+  const parts = [role, tool, model, effort, attempt && `attempt ${attempt}`];
   return parts.filter(Boolean).join(" · ") || null;
 }
 

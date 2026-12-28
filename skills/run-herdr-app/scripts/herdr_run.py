@@ -22,7 +22,7 @@ import tempfile
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]
+REPO = Path(__file__).resolve().parents[3]
 SOURCE = REPO / "herdr-app"
 APP = "/Applications/Herdr.app"
 # In the user's home, because `fs/promises` of a mod reads nothing outside it.

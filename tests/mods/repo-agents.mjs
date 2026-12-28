@@ -703,7 +703,7 @@ test("a Workbench child shows its task name and puts its settings in the tooltip
   app.sessions = [session("lead", "main", `${src}/kit/aspen/main`)];
   app.terminals = [
     { address: "wb-1a2b", name: "w-1a2b", parent: "lead-t", state: "live", status: "working", labels: {
-      herd: "/tmp/run", name: "fix-login", role: "reviewer", tool: "claude", model: "opus", effort: "high", depth: "2", attempt: "3",
+      herd: "/tmp/run", name: "fix-login", role: "reviewer", tool: "claude", model: "opus", effort: "high", attempt: "3",
     } },
     { address: "wb-short", parent: "lead-t", state: "live", status: "working", labels: { herd: "/tmp/run", name: "docs", tool: "codex" } },
     { address: "plain", name: "plain-name", parent: "lead-t", state: "live", status: "working", labels: { name: "not-workbench", role: "worker" } },
@@ -712,7 +712,7 @@ test("a Workbench child shows its task name and puts its settings in the tooltip
   const rows = new AgentList(null, false).rows({}, false);
   const [full, short, plain] = ["wb-1a2b", "wb-short", "plain"].map((child) => rows.find((r) => r.id === `helper-lead-t-${child}`));
   assert.ok(content(full).includes("fix-login"));
-  assert.match(full.tip, /^fix-login · reviewer · claude · opus · high · depth 2 · attempt 3 · /);
+  assert.match(full.tip, /^fix-login · reviewer · claude · opus · high · attempt 3 · /);
   assert.equal(full.said, full.tip);
   assert.match(short.tip, /^docs · codex · /);
   assert.ok(content(plain).includes("plain-name"));

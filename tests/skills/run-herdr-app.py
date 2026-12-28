@@ -44,6 +44,10 @@ class Runs(unittest.TestCase):
         self.assertEqual(process.stdout.readline(), "ready\n")
         return process
 
+    def test_builds_from_this_checkout(self):
+        self.assertEqual(herdr_run.REPO, SCRIPT.parents[3])
+        self.assertTrue((herdr_run.SOURCE / "package.sh").is_file())
+
     def test_separate_environment(self):
         with mock.patch.dict(os.environ, {"HC_TERMINAL_ID": "t1", "WORKBENCH_ROOT": "/another"}):
             env = herdr_run.environment(self.run_folder)
