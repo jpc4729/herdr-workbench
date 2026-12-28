@@ -89,14 +89,14 @@ test("live workers appear depth first and a blocked worker takes priority in a f
 test("a Workbench child shows its task name and puts its settings in its detail; other children keep their names", () => {
   const { items } = sidebar([agent("Lead", main, { status: "working" })], [
     { address: "wb-1a2b", parent: "Lead-t0", state: "live", name: "w-1a2b", status: "working", labels: {
-      herd: "/tmp/run", name: "fix-login", role: "worker", tool: "codex", model: "gpt-5", effort: "high", depth: "1", attempt: "2",
+      herd: "/tmp/run", name: "fix-login", role: "worker", tool: "codex", model: "gpt-5", effort: "high", attempt: "2",
     } },
     { address: "wb-short", parent: "Lead-t0", state: "live", status: "working", labels: { herd: "/tmp/run", name: "docs", role: "reviewer" } },
     { address: "plain", parent: "Lead-t0", state: "live", name: "plain-name", status: "working", labels: { name: "not-workbench", tool: "grok" } },
   ]);
   const [full, short, plain] = items[0].group.places[0].entries[0].kids;
   assert.equal(full.title, "fix-login");
-  assert.match(full.detail, /^fix-login · worker · codex · gpt-5 · high · depth 1 · attempt 2 · /);
+  assert.match(full.detail, /^fix-login · worker · codex · gpt-5 · high · attempt 2 · /);
   assert.match(short.detail, /^docs · reviewer · /);
   assert.equal(plain.title, "plain-name");
   assert.doesNotMatch(plain.detail, /not-workbench|grok/);

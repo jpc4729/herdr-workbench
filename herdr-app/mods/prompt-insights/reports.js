@@ -49,7 +49,7 @@ function rates(n, all) {
 }
 
 /** The largest changes from the previous period, and what stands out in this one. @param {Report} report @param {boolean} compared @returns {Finding[]} */
-export function findings(report, compared) {
+function findings(report, compared) {
   const { by, total, filter } = /** @type {Report & {filter: {project: string | null}}} */ (report);
   /** @type {Finding[]} */
   const list = [];

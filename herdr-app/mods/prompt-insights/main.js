@@ -12,7 +12,7 @@ import { UI } from "./ui.js";
 import { ago, Limits, localDay, SessionLinks, Usage } from "./usage.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { Pattern, Row, Scope, Selection, View as Section } from "./metrics.js" */
+/** @import { Pattern, Row, Selection, View as Section } from "./metrics.js" */
 /** A choice with a `host` is one folder there, not a project.
  * @typedef {{label: string, value: string, host?: string}} Choice */
 /** @typedef {keyof typeof PLACES} Place */

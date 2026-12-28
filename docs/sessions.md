@@ -92,7 +92,7 @@ Press Enter or choose Search to update a pattern filter. Patterns show exact rep
 
 Workbench cannot send a review: it has no verified provider with a fixed account, billing route and isolated environment. “Review prompt…” and “Review session…” let you inspect the proposed request for local history. Nothing goes to a model. Remote history cannot be reviewed. A session with only assistant replies stays readable. Review requires at least one indexed user prompt.
 
-The preview shows whole messages, instructions, omissions and an expiry. The prompt budget is 32 KiB of message text with up to two messages on each side. A session can use 64 KiB. A target that cannot fit, a missing prerequisite or an unverified source blocks sending. Use “Open omission” to inspect a saved message left out of the preview.
+The preview shows whole messages, instructions, omissions and an expiry. The prompt budget is 32 KiB of message text with up to two messages on each side. A session can use 64 KiB. If the target cannot fit, a prerequisite is missing or a source is unverified, the preview says so. Use “Open omission” to inspect a saved message left out of the preview.
 
 ## Find a live session
 

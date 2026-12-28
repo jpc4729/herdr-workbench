@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   rowLanes, countTip, placeLabel, menuHeader, repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, checkoutMenu, MENU_WIDTH,
-  checkoutItems, menuRows, checkoutParts, gitActions,
+  checkoutItems, menuRows, checkoutParts, gitActions, factsPath,
 } from "../../herdr-app/mods/repo-spaces/menus.js";
 import {
   home, bin, main, agent, sidebar, run, cases, test, app, storage, withStandIn, testAsync, panelOf, getRow, pressContext, assertSpacesIcon,
@@ -43,6 +43,11 @@ test("each row kind's menu has its items in order", () => {
       if (!icon.startsWith("mods/workspace-chrome/")) assertSpacesIcon(icon);
     }
   }
+});
+
+test("a row's menu loads Stash and Pop facts before the first Git read, but not outside Git", () => {
+  assert.equal(factsPath({ path: "/w" }, undefined), "/w");
+  assert.equal(factsPath({ path: "/w" }, null), null);
 });
 
 test("a checkout's menu ends its stash group with Abort while a merge or rebase is stopped", () => {

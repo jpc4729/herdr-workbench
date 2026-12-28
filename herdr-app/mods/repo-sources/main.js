@@ -8,7 +8,7 @@ import { shownTerminal } from "../../shared/last-terminal.js";
 import { Lines } from "../../shared/lines.js";
 import { openFile } from "../../shared/open.js";
 import { Opening, panelShown } from "../../shared/panels.js";
-import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { tilde, workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { KIND, TOOLS, banner, count, isLoaded, isTool, ordered, switchAbout, switchArgs } from "./model.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
@@ -227,7 +227,7 @@ export default class SourcesPanel extends View {
   render(cx) {
     const t = /** @type {Record<string, Color>} */ (theme()), target = checking() ? { tool: "claude", folder: "/", pid: 0, machine: "", name: "" } : this.target();
     this.opening.now(cx, (cx) => this.focus(cx));
-    const { sources } = this.result, place = target.folder.startsWith(home()) ? `~${target.folder.slice(home().length)}` : target.folder;
+    const { sources } = this.result, place = target.folder === home() ? "~" : tilde(target.folder, home());
     const which = sources ? [target.pid ? target.name : "New session", sources.account || "no account", place].filter(Boolean).join(" · ") : place;
     return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .accessibility_label("Sources").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))

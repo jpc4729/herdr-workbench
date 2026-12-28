@@ -51,7 +51,7 @@ export const INTERVALS = [5, 10, 15, 30, 60];
 const DEFAULT_MINUTES = 10;
 
 // The git config keys of each field of the dialog.
-export const FIELDS = {
+const FIELDS = {
   strategy: ["pull.rebase", "pull.ff"],
   prune: ["fetch.prune"],
 };

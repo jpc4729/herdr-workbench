@@ -184,7 +184,7 @@ Codex starts and resumes with `--ask-for-approval=on-request`, unless you set [s
 
 Run `"$workbench" --root` to check the installed folder. Each launcher stays with its own installation. The installer builds from the lockfile under `workbench-cli/target/` in the checkout. Its install record is `bin/.workbench-install`. `"$workbench" --help` lists the options.
 
-To update, run `git pull` and `./install.sh` in the checkout. An update stops before it replaces an unrecognized or locally edited file, so it keeps no old versions. To go back, check out the earlier commit and install it. If the next update then refuses a file that the earlier version did not have, move that file out of the folder and run it again. The launcher regenerates `workbench.json` from the private Herdr layout and saves a backup when it changes.
+To update, run `git pull` and `./install.sh` in the checkout. An update stops before it replaces an unrecognized or locally edited file, so it keeps no old versions. To go back, check out the earlier commit and install it. The installer never deletes a file that a version no longer has. If it then refuses to replace one, in either direction, move that file out of the folder and run it again. The launcher regenerates `workbench.json` from the private Herdr layout and saves a backup when it changes.
 
 ```text
 <root>/
