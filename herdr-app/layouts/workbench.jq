@@ -1,0 +1,71 @@
+# Read with jq -s so an empty file or two layouts fail before replacement.
+def node($id): .. | objects | select(.id == $id);
+def part($id): node($id) | select(.content.mod? == "sheet-side" and .content.props.part? == $id);
+def top:
+  node("sidebar-top") | select(.type == "block" and .content.mod? == "sheet-side" and .content.props.part? == "top");
+def replace_part($id):
+  (part($id) | .content) |= (
+    .mod = ("workbench-" + $id) | del(.props.part) | if .props == {} then del(.props) else . end
+  );
+def side:
+  .. | objects | select(.children | type == "array")
+  | select(any(.children[]; .id? == "sidebar-footer"));
+def tabs: node("tabs") | select(.type == "block" and .content.mod? == "sheet-tabs" and .size);
+def terminal:
+  recurse(.children[]?) | select(.id == "main" and .type == "block" and .content.tab? == "active"
+    and .content.pane.header.content.mod? == "sheet-pane");
+def panels:
+  node("panel") | .children[]? | select(.id == "panel-body" and .type == "stack")
+  | select([.children[]? | select(.id == "files") | .content.mod?] == ["files"])
+  | select([.children[]? | select(.id == "changes") | .content.mod?] == ["changes"]);
+def margin: node("sheet-right-margin") | select(.type == "row" and .size.px and .children == []);
+def vitals:
+  {"id": "workbench-vitals", "type": "block", "size": {"px": 26}, "content": {"mod": "workbench-vitals"}};
+
+if length != 1 then error("expected one main layout") else .[0] end
+| if [part("spaces")] | length != 1 then
+  error("expected one sheet-side spaces block")
+elif ([node("sidebar-top")] | length != 1) or ([top] | length != 1) then
+  error("expected one sheet-side sidebar-top block")
+elif [part("agents")] | length != 1 then
+  error("expected one sheet-side agents block")
+elif ([node("sidebar-footer")] | length != 1) or ([side] | length != 1) then
+  error("expected one sidebar-footer in a children array")
+elif [tabs] | length != 1 then
+  error("expected one sheet-tabs block")
+elif ([node("panel")] | length != 1) or ([node("panel-body")] | length != 1) or ([panels] | length != 1) then
+  error("expected one panel with a panel-body stack with Files and Changes")
+elif ([node("main")] | length != 1) or ([terminal] | length != 1) then
+  error("expected one active terminal block named main with sheet-pane headers")
+elif ([node("sheet-right-margin")] | length != 1) or ([margin] | length != 1) then
+  error("expected one empty sheet-right-margin row")
+elif [node("workbench-tabs"), node("repo-tools"), node("rail"), node("sharpen"), node("visuals"), node("sources"),
+      node("checks"), node("notes"), node(vitals.id), node("stickies")] | length != 0 then
+  error("layout already uses a Workbench id")
+else
+  replace_part("spaces")
+  | (top | .content.mod) = "workbench-spaces"
+  | replace_part("agents")
+  | (side | .children) |= map(if .id? == "sidebar-footer" then vitals, . else . end)
+  # Keep panel choices separate from the stock layout.
+  | tabs |= {id: "workbench-tabs", type: "row", resizable: false, size: .size, children: [
+      (.size = {weight: 1} | .content.mod = "workbench-tabs" | .content.props.workbench = true),
+      {id: "repo-tools", type: "block", size: {px: 208}, window_drag: true,
+       content: {mod: "workbench-notes", props: {part: "tools"}}}
+    ]}
+  | margin |= {id: "rail", type: "block", size: {px: 36}, content: {mod: "workbench-notes", props: {part: "rail"}}}
+  # Checks can stay open above any one panel in the stack.
+  | (node("panel") | .children) |= [{id: "checks", type: "block", hidden: true, content: {mod: "workbench-checks"}}] + .
+  | (node("panel") | .divider) = {width: 1, color: "border"}
+  | (panels | .children) |= (
+      map(if .id == "files" or .id == "changes" then .content.mod = ("workbench-" + .id) else . end)
+      + [{id: "sharpen", type: "block", content: {mod: "workbench-sharpen"}},
+         {id: "visuals", type: "block", content: {mod: "workbench-visuals"}},
+         {id: "sources", type: "block", content: {mod: "workbench-sources"}}]
+    )
+  | (terminal | .floating) += [{id: "stickies", edge: "right", align: "start",
+      content: {mod: "workbench-notes", props: {part: "stickies"}}}]
+  | (terminal | .content.pane.header.content.mod) = "workbench-pane"
+  | (.. | objects | select(has("terminal_padding")) | .terminal_padding) = [4, 4]
+  | .terminal_padding = [4, 4]
+end

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Ship Check"
+  short_description: "Check the result and review it by risk"
+policy:
+  allow_implicit_invocation: true

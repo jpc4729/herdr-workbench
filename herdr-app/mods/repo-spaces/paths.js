@@ -1,0 +1,47 @@
+// The installed app and its sibling projects, accounts and tools share one root.
+/** @param {string} appDir */
+export const workbenchRoot = (appDir) => appDir.replace(/\/[^/]+\/?$/, "");
+// install.sh --projects writes the user's own folder here.
+const PROJECTS = "";
+/** @param {string} appDir */
+export const projects = (appDir) => `${PROJECTS || `${workbenchRoot(appDir)}/projects`}/`;
+/** @param {string} appDir */
+export const workbenchPath = (appDir) => `${workbenchRoot(appDir)}/bin/workbench`;
+
+// Match the IDs accepted by the Workbench account launcher. Only Claude and
+// Codex can have names in addition to the default and numbered accounts.
+/** @param {string} tool @param {unknown} id */
+export function managedId(tool, id) {
+  if (typeof id !== "string" || !id.startsWith(tool + "-")) return false;
+  const name = id.slice(tool.length + 1);
+  if (tool === "claude" || tool === "codex") return /^[a-z0-9][a-z0-9_-]{0,31}$/.test(name);
+  return (tool === "agy" || tool === "grok") && (name === "default" || (/^[1-9]\d{0,9}$/.test(name) && Number(name) <= 0xffffffff));
+}
+
+/** @param {string} appDir */
+export const logPath = (appDir) => `${appDir}/git.log`;
+
+// The owner/repo of a checkout `path` in <root>/projects/<owner>/<repo>/<folder>,
+// the key of its repo row, else null.
+/** @param {string} path @param {string} appDir */
+export function srcRepo(path, appDir) {
+  const src = projects(appDir);
+  const parts = path.startsWith(src) ? path.slice(src.length).split("/") : [];
+  return parts[0] && parts[1] ? `${parts[0]}/${parts[1]}` : null;
+}
+
+// A repo's name in the log and the fetch tooltip: owner/repo for a checkout in
+// <root>/projects/<owner>/<repo>/<folder>, else the folder of its git common dir
+// `common`, as in the workbench-git dialog.
+/** @param {string} path @param {string} common @param {string} appDir */
+export function repoLabel(path, common, appDir) {
+  const key = srcRepo(path, appDir);
+  if (key) return key;
+  const dirs = common.replace(/\/+$/, "").split("/");
+  const last = dirs.pop();
+  return last === ".git" ? dirs.pop() : last.replace(/\.git$/, "");
+}
+
+// Workbench maps feat/login and feat-login to the same checkout folder.
+/** @param {string} repoDir @param {string} branch */
+export const worktreeFolder = (repoDir, branch) => `${repoDir}/${branch.replaceAll("/", "-")}`;

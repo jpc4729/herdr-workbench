@@ -1,0 +1,17 @@
+{
+  "theme": "dark-modern",
+  "font": "Menlo",
+  "font_size": 11,
+  "font_weight": 400,
+  "colors": {
+    "accent": "#bd93f9",
+    "working": "#858585",
+    "idle": "#858585"
+  },
+  "sounds": {
+    "enabled": false
+  },
+  "option_as_alt": "on",
+  "telemetry": false,
+  "appearance": "dark"
+}

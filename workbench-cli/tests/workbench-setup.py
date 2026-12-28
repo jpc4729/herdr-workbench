@@ -1,0 +1,260 @@
+"""Build a setup from an install and a profile, and start fake tools with it."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+CORE = REPO / "workbench-cli/target/release/workbench"
+TOOLS = {"claude": ".claude", "codex": ".codex", "agy": ".gemini", "grok": ".grok"}
+FAKE = """#!/bin/sh
+if [ "$*" = "login --status" ]; then echo "Signed in as a@example.org (Google OAuth)."; exit; fi
+exec python3 -I -c 'import json, os, sys; print(json.dumps([sys.argv[1:], dict(os.environ)]))' "$@"
+"""
+
+
+def main(tmp):
+    root, home, tools, profile = (tmp / name for name in ("root dir", "home", "tools", 'pro "file"'))
+    for folder in (root, home, tools, profile):
+        folder.mkdir(mode=0o700)
+    (root / ".workbench-root").touch(mode=0o600)
+    (root / "bin").mkdir(mode=0o700)
+    shutil.copy(REPO / "workbench-cli/helpers/workbench-setup.py", root / "bin")
+    shutil.copy(CORE, root / "bin/workbench-core")
+    shutil.copy(REPO / "bin/workbench", root / "bin/workbench")
+    shutil.copytree(REPO / "roles", root / "roles")
+    shutil.copytree(REPO / "skills/my-skills", root / "skills")
+    for tool, folder in TOOLS.items():
+        account = root / f"accounts/{tool}-default"
+        (account / folder).mkdir(mode=0o700, parents=True)
+        for path in (account.parent, account):
+            path.chmod(0o700)
+        (account / ".ready").touch(mode=0o600)
+        if tool == "agy":
+            (account / ".ready").write_text("a@example.org")
+        if tool in ("codex", "grok"):
+            (account / folder / "auth.json").touch(mode=0o600)
+        (tools / tool).write_text(FAKE)
+        (tools / tool).chmod(0o755)
+    config = root / "accounts/codex-default/.codex/config.toml"
+    config.write_text('cli_auth_credentials_store = "file"\n')
+    env = {"HOME": str(home), "PATH": f"{tools}:{os.environ['PATH']}"}
+
+    def run(*args, error=False):
+        result = subprocess.run([root / "bin/workbench", *args], env=env, cwd=home, text=True, capture_output=True,
+                                timeout=20, check=False)
+        assert bool(result.returncode) == error, (args, result)
+        return result.stderr if error else result.stdout
+
+    def start(tool, *args):
+        found, seen = json.loads(run(*(args or ("--here", "--start", f"{tool}-default"))))
+        return found, seen
+
+    def options(args, flag):
+        return [args[i + 1] for i, arg in enumerate(args) if arg == flag]
+
+    # An install always has a setup. Without one, no session starts plain.
+    assert "workbench --setup" in run("--here", "--start", "claude-default", error=True)
+
+    # Without a profile, a session has the skills and roles, and no rules.
+    assert "No profile" in run("--setup")
+    args, seen = start("claude")
+    folder = Path(options(args, "--plugin-dir")[0])
+    assert json.loads((folder / ".claude-plugin/plugin.json").read_text())["name"] == "workbench"
+    # --add-dir would ask about trust at each start.
+    assert "--add-dir" not in args and "--append-system-prompt-file" not in args
+    assert (folder / "skills/plan-work").resolve() == root / "skills/plan-work"
+    plan = subprocess.run(["python3", "-I", folder / "skills/plan-work/scripts/plan.py", "--help"],
+                          capture_output=True, text=True, check=True)
+    assert "plan.py show" in plan.stdout
+    agents = json.loads(options(args, "--agents")[0])
+    assert set(agents) == {"worker", "reviewer"} and all(role["omitClaudeMd"] for role in agents.values())
+    assert "model" not in agents["worker"] and "Start no agents" in agents["worker"]["prompt"]
+    assert not any(arg.startswith("developer_instructions") for arg in start("codex")[0])
+
+    # A profile adds rules, skills, limits and models.
+    secret = 'Rule "one" \\ ünï\n\n- second'
+    (profile / "rules.md").write_text(f"{secret}\n")
+    (profile / "rules.codex.md").write_text("Only Codex.\n")
+    (profile / "roles.md").write_text("- Use the Trash.\n")
+    (profile / "roles.json").write_text(json.dumps({
+        "claude": {"worker": {"model": "opus", "effort": "medium"}}, "codex": {"model": "gpt-x", "reviewer": {"effort": "xhigh"}},
+    }))
+    for name in ("own", "demo"):
+        (profile / "skills" / name).mkdir(parents=True)
+        (profile / f"skills/{name}/SKILL.md").write_text(f"---\nname: {name}\ndescription: >\n  My {name}\n  skill.\n---\nBody\n")
+    choices = root / "setup.json"
+    choices.touch(mode=0o600)
+    choices.write_text(json.dumps({"profile": str(profile), "off": {"skills": ["triage"]}}))
+    assert "and your rules" in run("--setup")
+    manifest = json.loads((root / "setup/manifest.json").read_text())
+    items = {(item["kind"], item["name"]): item for item in manifest["items"]}
+    assert items["skill", "own"]["origin"] == "profile" and items["skill", "demo"]["replaces"] == "workbench"
+    assert not items["skill", "triage"]["on"] and items["skill", "plan-work"]["origin"] == "workbench"
+    assert items["rules", "rules.md"]["tools"] == list(TOOLS) and items["rules", "rules.codex.md"]["tools"] == ["codex"]
+    assert items["rules", "rules.md"]["source"] == str(profile / "rules.md")
+
+    args, seen = start("claude")
+    skills = root / "setup/claude/skills"
+    assert (skills / "own").resolve() == profile / "skills/own" == (skills / "demo").resolve().with_name("own")
+    assert not (skills / "triage").exists()
+    assert Path(options(args, "--append-system-prompt-file")[0]).read_text() == f"{secret}\n"
+    worker = json.loads(options(args, "--agents")[0])["worker"]
+    assert (worker["model"], worker["effort"]) == ("opus", "medium") and "Use the Trash." in worker["prompt"]
+    assert seen["PATH"].startswith(f"{root}/bin:") and seen["WORKBENCH_MAIN_CONFIG"] == f"{root}/config"
+
+    # Codex gets all of it as options. The user's own instructions stay.
+    config.write_text(config.read_text() + "developer_instructions = 'Mine.'\n")
+    args, seen = start("codex")
+    values = tomllib.loads("\n".join(options(args, "-c")[1:]))
+    assert options(args, "-c")[0] == "plugins.workbench@workbench.enabled=true"
+    assert values["developer_instructions"] == f"Mine.\n\n{secret}\n\nOnly Codex."
+    role = tomllib.loads(Path(values["agents"]["reviewer"]["config_file"]).read_text())
+    assert (role["model"], role["model_reasoning_effort"]) == ("gpt-x", "xhigh") and "Use the Trash." in role["developer_instructions"]
+    assert json.loads((root / "setup/models.json").read_text()) == {"worker": "gpt-x", "reviewer": "gpt-x"}
+    link = config.parent / "plugins/cache/workbench"
+    plugin = next(link.glob("workbench/*/.codex-plugin/plugin.json"))
+    assert json.loads(plugin.read_text())["name"] == "workbench" and (plugin.parents[1] / "skills/own/SKILL.md").is_file()
+
+    args, seen = start("agy")
+    folder = Path(options(args, "--add-dir")[0])
+    assert (folder / "AGENTS.md").read_text() == f"{secret}\n" 
+    # Antigravity skips a skill that is a link out of its folder. A script must still find its install.
+    own = folder / ".agents/skills/own"
+    assert not own.is_symlink() and (own / "SKILL.md").is_file() and not (own / "SKILL.md").is_symlink()
+    script = folder / ".agents/skills/plan-work/scripts/plan.py"
+    assert script.resolve() == (root / "skills/plan-work/scripts/plan.py").resolve()
+    assert "send_message" in (folder / ".agents/agents/worker.md").read_text()
+    (words,) = options(start("grok")[0], "--rules")
+    assert words.startswith(secret) and f"{profile}/skills/own/SKILL.md" in words and "My own skill." in words
+    for path in re.findall(r"File: `(.*?)`", words):
+        assert Path(path).is_file(), path
+
+    # A resume has the same setup. A worker has the roles and no rules.
+    uuid = "01234567-89ab-7def-8123-456789abcdef"
+    for tool, last in (("claude", ["--resume", uuid]), ("codex", ["resume", uuid]), ("grok", ["--resume", uuid])):
+        args, seen = start(tool, "--account-helper", f"{tool}-default", "recover", uuid)
+        assert args[-2:] == last and args[:-2] == start(tool)[0], args
+        args, seen = start(tool, "--account-helper", f"{tool}-default", "herd", "task")
+        assert args[-1] == "task" and "--rules" not in args and "--append-system-prompt-file" not in args
+        assert not any(arg.startswith("developer_instructions") for arg in args)
+        assert "WORKBENCH_MAIN_CONFIG" not in seen
+        assert seen["WORKBENCH_HERD_CONFIG"] == f"{root}/config" and seen["PATH"].startswith(f"{root}/bin:")
+
+    # The options of the profile reach each main session of the tool, and no worker.
+    shared = {"claude": ["--dangerously-skip-permissions"], "codex": ["--dangerously-bypass-approvals-and-sandbox"],
+              "agy": ["--dangerously-skip-permissions"], "grok": ["--always-approve"]}
+    assert "--ask-for-approval=on-request" in start("codex")[0]
+    (profile / "options.json").write_text(json.dumps(shared))
+    run("--setup")
+    for tool in ("claude", "codex", "grok"):
+        assert start(tool)[0][-1:] == shared[tool]
+        assert shared[tool][0] in start(tool, "--account-helper", f"{tool}-default", "recover", uuid)[0]
+        assert shared[tool][0] not in start(tool, "--account-helper", f"{tool}-default", "herd", "task")[0]
+    assert "--ask-for-approval=on-request" not in start("codex")[0]
+    assert json.loads((root / "setup/agy.json").read_text())["options"] == shared["agy"]
+    for text in ('{"claude": "--x"}', '{"other": ["--x"]}', '{"claude": [""]}', '{"claude": ["a\\nb"]}'):
+        (profile / "options.json").write_text(text)
+        assert "options.json takes" in run("--setup", error=True)
+    (profile / "options.json").write_text(json.dumps(shared))
+
+    # The options of an account come last and replace those of the profile, also an empty list.
+    file = root / "accounts/claude-default/options.json"
+    file.touch(mode=0o600)
+    file.write_text('["--model", "haiku"]')
+    assert start("claude")[0][-2:] == ["--model", "haiku"] and shared["claude"][0] not in start("claude")[0]
+    file.write_text("[]")
+    assert shared["claude"][0] not in start("claude")[0]
+    # An empty file is a source too, so that Sources sees a later edit.
+    (profile / "options.json").write_text("{}")
+    run("--setup")
+    assert str(profile / "options.json") in json.loads((root / "setup/manifest.json").read_text())["sources"]
+    (profile / "options.json").unlink()
+    run("--setup")
+
+    # hc must reach the core of this terminal, although the tool has the user's own config folder.
+    env["HC_TERMINAL_SOCKET"] = "/run/hc.sock"
+    for args in ((), ("--account-helper", "claude-default", "herd", "task")):
+        assert start("claude", *args)[1]["HC_SOCKET"] == "/run/hc.sock"
+    del env["HC_TERMINAL_SOCKET"]
+    assert "HC_SOCKET" not in start("claude")[1]
+
+    # A link or a description that is not valid stops the build and leaves the last setup.
+    before = (root / "setup/manifest.json").read_text()
+    (profile / "skills/lost").symlink_to(tmp / "nothing")
+    assert "leads to no folder" in run("--setup", error=True)
+    (profile / "skills/lost").unlink()
+    (profile / "skills/quoted").mkdir()
+    (profile / "skills/quoted/SKILL.md").write_text('---\nname: quoted\ndescription: "One" or "two"\n---\nBody\n')
+    assert "is not valid" in run("--setup", error=True) and (root / "setup/manifest.json").read_text() == before
+    shutil.rmtree(profile / "skills/quoted")
+
+    (profile / "rules.grok.md").write_bytes(b"\xff")
+    assert run("--setup", error=True).endswith("rules.grok.md is not UTF-8 text\n")
+    (profile / "rules.grok.md").unlink()
+
+    # The tools hide a missing file. Workbench does not start with one.
+    hidden = (profile / "skills/own").rename(profile / "gone")
+    for tool in TOOLS:
+        message = run("--here", "--start", f"{tool}-default", error=True)
+        assert "skills/own/SKILL.md is missing" in message and "workbench --setup" in message, message
+    hidden.rename(profile / "skills/own")
+    role = (root / "setup/codex/worker.toml").rename(tmp / "role")
+    assert "worker.toml is missing" in run("--here", "--start", "codex-default", error=True)
+    role.rename(root / "setup/codex/worker.toml")
+    link.unlink()
+    start("codex")
+    assert link.is_symlink()
+    # A link that a removed install left is replaced.
+    link.unlink()
+    link.symlink_to(tmp / "gone/setup/codex")
+    start("codex")
+    assert link.resolve() == root / "setup/codex"
+    link.unlink()
+    link.symlink_to(home)
+    assert "link to another place" in run("--here", "--start", "codex-default", error=True)
+    link.unlink()
+    link.mkdir()
+    assert "is not a link" in run("--here", "--start", "codex-default", error=True)
+    link.rmdir()
+
+    # A switch changes only its own choice, and a new session follows it.
+    choices.write_text(json.dumps({**json.loads(choices.read_text()), "projects": "/p"}))
+    run("--setup", "off", "skill", "demo")
+    run("--setup", "off", "rules")
+    assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {"skills": ["demo", "triage"], "rules": True}}
+    args, seen = start("claude")
+    assert not (skills / "demo").exists() and "--append-system-prompt-file" not in args
+    for args in (("rules",), ("skill", "demo"), ("skill", "triage")):
+        run("--setup", "on", *args)
+    assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {}}
+    assert (skills / "demo").exists() and (skills / "triage").exists() and choices.stat().st_mode & 0o777 == 0o600
+    saved = choices.read_text()
+    for args in (("off", "skill", "nothing"), ("off", "skill"), ("off", "role", "worker"), ("off", "rules", "x"), ("off", "skill", "../x")):
+        run("--setup", *args, error=True)
+        assert choices.read_text() == saved
+
+    # A bad source leaves the last good setup.
+    before = (root / "setup/manifest.json").read_text()
+    for path, bad in ((profile / "roles.json", '{"claude": {"model": "a b"}}'), (profile / "roles.json", "["),
+                      (profile / "skills/own/SKILL.md", "no frontmatter"), (choices, '{"profile": "/missing"}')):
+        saved = path.read_text()
+        path.write_text(bad)
+        assert run("--setup", error=True).startswith("workbench: ")
+        path.write_text(saved)
+        assert (root / "setup/manifest.json").read_text() == before and not list(root.glob(".setup.*"))
+    run("--setup", "extra", error=True)
+    shutil.move(root / "setup", tmp / "setup")
+    (root / "setup").mkdir(mode=0o700)
+    (root / "setup/mine").touch()
+    assert "not a setup" in run("--setup", error=True) and (root / "setup/mine").exists()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        main(Path(folder).resolve())

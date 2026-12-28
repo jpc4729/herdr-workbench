@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+fail() {
+  echo "workbench: $1" >&2
+  exit 1
+}
+
+if [[ $# == 1 && ($1 == --help || $1 == -h) ]]; then
+  cat << 'TEXT'
+Start and resume Claude Code, Codex, Antigravity and Grok sessions in Herdr.
+
+Usage: workbench [SEARCH]                pick a folder or session. Quote a search of several words
+       workbench --desktop               open the Workbench window
+       workbench --here                  pick an account for a session in this folder
+
+Pick or start without the picker
+  --account ID                           start with this account (also with SEARCH or --here)
+  --here --start ID                      start this account in this folder
+  --here --session TARGET --account ID   resume a saved session of this folder
+
+Accounts
+  --connect TOOL [NAME]                  sign in to a new claude, codex, agy or grok account
+  --use ID                               use an existing folder in place, such as claude-default
+  --import ID                            copy the history of an existing folder to a new account
+  --relogin ID                           sign in again
+  --remove-account ID                    remove it (--show, --history keep|delete)
+
+Setup
+  --setup                                build the rules, skills and roles again
+  --root                                 print the Workbench folder
+  --login-plist                          print a macOS login item
+
+Lists, as tab-separated fields
+  --list accounts [--refresh]
+  --list imports|not-ready|profiles|repos|pins|sessions
+  --pin KEY, --unpin KEY                 keep a repository, such as owner/repo, at the top
+TEXT
+  exit
+fi
+
+bin=$(cd "$(dirname "$0")" && pwd -P)
+if [[ ! -x "$bin/workbench-core" ]]; then
+  exe="${bin%/*}/workbench-cli/target/release/workbench"
+  [[ -x "$exe" ]] || fail "build the release as described in README.md"
+  case ${1-} in
+    --desktop | --login-plist | --setup) fail "use the installed launcher for $1" ;;
+  esac
+  exec "$exe" "$@"
+fi
+
+if [[ ${1-} == --setup ]]; then
+  shift
+  exec python3 -IS "$bin/workbench-setup.py" "$@"
+fi
+
+if [[ ${1-} == --login-plist ]]; then
+  [[ $# == 1 ]] || fail 'usage: workbench --login-plist'
+  # A python3 of pyenv puts its own folders on the PATH, so pass this one.
+  exec python3 -IS - "$bin/workbench" "$PATH" << 'PY'
+import os
+import plistlib
+import sys
+
+paths = [path for path in sys.argv[2].split(os.pathsep) if os.path.isabs(path)]
+plistlib.dump({
+    "Label": "org.herdr-workbench.login",
+    "LimitLoadToSessionType": "Aqua",
+    "ProgramArguments": [sys.argv[1], "--desktop"],
+    "EnvironmentVariables": {"PATH": os.pathsep.join(paths)},
+    "RunAtLoad": True,
+    # Keep the window open when the launcher finishes switching layouts.
+    "AbandonProcessGroup": True,
+}, sys.stdout.buffer)
+PY
+fi
+
+# Terminals opened by a running core can have a different environment from
+# the shell that started the window. Bind the launcher to its own install.
+export WORKBENCH_ROOT="${bin%/*}"
+export HERDR_APP_HOME="$WORKBENCH_ROOT/herdr-app"
+if [[ ${1-} != --desktop ]]; then exec "$bin/workbench-core" "$@"; fi
+[[ $# == 1 ]] || fail 'usage: workbench --desktop'
+root=$("$bin/workbench-core" --root)
+[[ "$root" == "$WORKBENCH_ROOT" ]] || fail 'unexpected install root'
+export HERDR_APP_NO_UPDATE=1
+# In a terminal of another Herdr, these lead to its core and its terminals.
+unset "${!HC_@}" "${!HERD_@}" WORKBENCH_RECOVERY_SHELL WORKBENCH_MAIN_CONFIG
+# A worker starts through the workbench command on the PATH of the core.
+export PATH="$bin:$PATH"
+# The tools get the user's own values again.
+for name in XDG_{CONFIG,DATA,STATE,CACHE}_HOME; do
+  if [[ -n ${!name-} && ${!name} != "$root"/* ]]; then export "WORKBENCH_USER_$name=${!name}"; fi
+done
+export XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state" XDG_CACHE_HOME="$root/cache"
+layouts="$HERDR_APP_HOME/layouts"
+for path in "$HERDR_APP_HOME" "$layouts" \
+  "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"; do
+  [[ ! -L "$path" ]] || fail "unexpected link at $path"
+  [[ ! -e "$path" || -d "$path" ]] || fail "expected a directory at $path"
+done
+for path in "$layouts"/{main,workbench}.json "$HERDR_APP_HOME/settings.json"; do
+  [[ ! -L "$path" && (! -e "$path" || -f "$path") ]] || fail "expected a file at $path"
+done
+mkdir -p "$HERDR_APP_HOME"
+if [[ ! -e "$HERDR_APP_HOME/settings.json" ]]; then
+  (set -C && echo '{"telemetry":false,"updates":"off"}' > "$HERDR_APP_HOME/settings.json")
+fi
+while IFS= read -r source; do
+  [[ -n "$source" ]] && printf 'Optional import: %q --import %q\n' "$bin/workbench" "$source"
+done < <("$bin/workbench-core" --list imports)
+
+if ! herdr-app status > /dev/null 2>&1; then
+  herdr-app &
+fi
+# Herdr creates the stock layout at first launch, and watches for new layouts.
+deadline=$((SECONDS + 30))
+until [[ -s "$layouts/main.json" ]] && herdr-app status > /dev/null 2>&1; do
+  ((SECONDS < deadline)) || fail 'Herdr did not create its main layout or open its control socket'
+  sleep 0.2
+done
+layout="$layouts/workbench.json"
+stage=$(mktemp "$layouts/.workbench.XXXXXX")
+trap 'rm -f "$stage"' EXIT
+jq -se -f "$bin/workbench.jq" "$layouts/main.json" > "$stage"
+if ! cmp -s "$stage" "$layout"; then
+  if [[ -f "$layout" ]]; then
+    backup="$layout.bak"
+    n=0
+    while [[ -e "$backup" || -L "$backup" ]]; do
+      n=$((n + 1))
+      backup="$layout.bak.$n"
+    done
+    link "$layout" "$backup"
+    printf 'Saved the previous layout at %s\n' "$backup"
+  fi
+  mv -f "$stage" "$layout"
+fi
+deadline=$((SECONDS + 5))
+until herdr-app 'do' layout.switch '{"name":"workbench"}' > /dev/null 2>&1; do
+  ((SECONDS < deadline)) || fail 'could not switch to the Workbench layout'
+  sleep 0.2
+done

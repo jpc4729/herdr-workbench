@@ -1,0 +1,5 @@
+interface:
+  display_name: "Workbench"
+  short_description: "Run workers and reviewers in separate Herdr terminals"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+fail() {
+  echo "install.sh: $1" >&2
+  exit 1
+}
+
+usage='usage: ./install.sh [-n] [--projects FOLDER] [--profile FOLDER]'
+dry=false
+projects=
+profile=
+folder_option() {
+  [[ ${2-} == /* && $2 != *[[:cntrl:]]* && -d $2 ]] || fail "$1 takes the absolute path of an existing folder"
+  (cd "$2" && pwd -P)
+}
+while (($#)); do
+  case "$1" in
+    -n) dry=true ;;
+    --projects)
+      projects=$(folder_option "$@")
+      shift
+      ;;
+    --profile)
+      profile=$(folder_option "$@")
+      shift
+      ;;
+    *) fail "$usage" ;;
+  esac
+  shift
+done
+
+repo="$(cd "$(dirname "$0")" && pwd -P)"
+root='<workbench root>'
+host='<host>'
+if ! "$dry"; then
+  for tool in rustc cargo jq python3 zsh git rg fzf herdr-app hc; do
+    command -v "$tool" > /dev/null || fail "missing $tool. See the prerequisites in README.md."
+  done
+  python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' || fail "Python 3.9 or later is required"
+  fzf --version | awk -F. '$1 > 0 || $2 >= 71 {ok=1} END {exit !ok}' || fail 'fzf 0.71 or later is required'
+  host=$(cd "$repo/workbench-cli" && rustc -vV | sed -n 's/^host: //p')
+  [[ -n "$host" ]] || fail 'rustc did not report a host target'
+  # Build artifacts, including Cargo downloads, stay in the source checkout.
+  (cd "$repo/workbench-cli" && env -u CARGO_BUILD_TARGET CARGO_HOME="$PWD/target/cargo-home" \
+    cargo build --locked --release --target "$host" --target-dir target)
+  root=$("$repo/workbench-cli/target/$host/release/workbench" --init-root)
+  [[ "$root" == /* && "$root" != / && -d "$root" && ! -L "$root" ]] || fail 'expected a private Workbench root'
+  # macOS limits the path of a socket to 103 bytes, and Herdr cannot open its window with a longer one.
+  # The core adds a socket such as hc.holder.9bc75e07.sock beside its own.
+  socket="$root/run/hc.holder.00000000.sock"
+  (($(printf %s "$socket" | wc -c) <= 103)) || fail "$root is too long for the socket of Herdr. Set WORKBENCH_ROOT to a shorter path, such as ~/.herdr-workbench"
+fi
+bin="$root/bin"
+setup="$root/setup.json"
+receipt="$bin/.workbench-install"
+receipt_header='herdr-workbench v1'
+sources=()
+targets=()
+
+check_path() {
+  local dir=${1%/*}
+  while [[ "$dir" == "$root/"* ]]; do
+    [[ ! -L "$dir" && (! -e "$dir" || -d "$dir") ]] || fail "expected a directory at $dir"
+    dir=${dir%/*}
+  done
+  [[ ! -L "$1" && (! -e "$1" || -f "$1") ]] || fail "expected a regular file at $1"
+}
+
+record() {
+  local sum
+  sum=$(cksum < "$1") || return 1
+  printf '%s %s\n' "$sum" "${2#"$root"/}"
+}
+
+# Only update files whose contents still match the previous installation. So an update
+# replaces no edit of the user and keeps no copy.
+check_install() {
+  local file header entry conflict=false
+  check_path "$receipt"
+  if [[ -f "$receipt" ]]; then
+    if ! IFS= read -r header < "$receipt" || [[ "$header" != "$receipt_header" ]]; then
+      fail "unrecognized record at $receipt. Restore the original record or move this file aside."
+    fi
+  fi
+  for file in "${targets[@]}"; do
+    check_path "$file"
+    [[ -f "$file" ]] || continue
+    entry=$(record "$file" "$file")
+    if [[ ! -f "$receipt" ]] || ! grep -Fxq "$entry" "$receipt"; then
+      echo "refusing to replace $file" >&2
+      conflict=true
+    fi
+  done
+  if "$conflict"; then fail 'Move the listed files to a safe location before rerunning install.sh.'; fi
+}
+
+plan_file() {
+  sources+=("$1")
+  targets+=("$2")
+  echo "install $2"
+}
+
+release="$repo/workbench-cli/target/$host/release"
+plan_file "$release/workbench" "$bin/workbench-core"
+plan_file "$release/workbench-search" "$bin/workbench-search"
+plan_file "$release/workbench-render" "$bin/workbench-render"
+plan_file "$repo/bin/workbench" "$bin/workbench"
+plan_file "$repo/bin/scratch" "$bin/scratch"
+source "$repo/herdr-app/package.sh"
+plan_package_file() { plan_file "$repo/$1" "$root/$2"; }
+package_files plan_package_file
+plan_file "$repo/LICENSE" "$root/LICENSE"
+plan_file "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$root/LICENSE-LobeHub.txt"
+echo "install $receipt"
+for folder in "$projects" "$profile"; do
+  if [[ -n "$folder" ]]; then echo "save $folder in $setup"; fi
+done
+echo "build $root/setup"
+if "$dry"; then exit 0; fi
+check_install
+for file in "${sources[@]}"; do
+  [[ -f "$file" && ! -L "$file" && -r "$file" ]] || fail "expected a regular file at $file"
+done
+for file in "$release"/{workbench,workbench-search,workbench-render} "$repo/bin/workbench"; do
+  [[ -x "$file" ]] || fail "missing executable $file"
+done
+tmp=$(mktemp -d "$root/.install.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+# The user's choices stay for later installs. Only a new option changes them.
+check_path "$setup"
+if [[ -f "$setup" ]]; then cat "$setup" > "$tmp/setup.json"; else echo '{}' > "$tmp/setup.json"; fi
+jq --arg projects "$projects" --arg profile "$profile" \
+  '. + ({$projects, $profile} | with_entries(select(.value != "")))' "$tmp/setup.json" > "$tmp/new.json" ||
+  fail "cannot read $setup"
+PROJECTS=$(jq -e '.projects // "" | strings' "$tmp/new.json") || fail "cannot read $setup"
+# The default socket of the core is deep in the state folder, where its path is often too long. On Linux
+# it is the socket of the user's own core. A line of the user stays.
+core="$root/config/herdr-core/config.toml"
+check_path "$core"
+if ! grep -Eqs '^[[:space:]]*socket[[:space:]]*=' "$core"; then
+  {
+    printf 'socket = %s\n' "$(jq -n --arg path "$root/run/hc.sock" '$path')"
+    if [[ -f "$core" ]]; then cat "$core"; fi
+  } > "$tmp/core.toml"
+fi
+{
+  echo "$receipt_header"
+  for i in "${!sources[@]}"; do
+    # Record the same bytes that will be installed, including local imports.
+    if [[ ${sources[i]} == *.js ]]; then
+      package_js "${sources[i]}" > "$tmp/$i.js"
+      sources[i]="$tmp/$i.js"
+    fi
+    record "${sources[i]}" "${targets[i]}"
+  done
+} > "$tmp/receipt"
+
+install_file() (
+  local source=$1 dest=$2 staged backup n=0
+  mkdir -p "${dest%/*}"
+  if [[ -f "$dest" && (! -x "$source" || -x "$dest") ]] && cmp -s "$source" "$dest"; then return; fi
+  staged=$(mktemp "$dest.XXXXXX")
+  trap 'rm -f "$staged"' EXIT
+  cat "$source" > "$staged"
+  if [[ -x "$source" ]]; then chmod u+x "$staged"; fi
+  if [[ -e "$dest" ]]; then
+    backup=${3-}
+    [[ -n "$backup" ]] || {
+      mv -f "$staged" "$dest"
+      return
+    }
+    while [[ -e "$backup" || -L "$backup" ]]; do
+      n=$((n + 1))
+      backup=$3.$n
+    done
+    # Preserve the old inode without following or overwriting a backup link.
+    link "$dest" "$backup"
+    echo "backup $backup"
+  fi
+  mv -f "$staged" "$dest"
+)
+
+# Recheck after preparing the receipt.
+check_install
+# Until the end, the record allows the old and the new version of each file. An
+# update that stops halfway can then run again.
+if ! cmp -s "$tmp/receipt" "$receipt"; then
+  if [[ -f "$receipt" ]]; then cat "$receipt"; else echo "$receipt_header"; fi > "$tmp/both"
+  sed 1d "$tmp/receipt" >> "$tmp/both"
+  install_file "$tmp/both" "$receipt"
+fi
+for i in "${!sources[@]}"; do
+  install_file "${sources[i]}" "${targets[i]}"
+done
+mkdir -p "$root/run"
+if [[ -f "$tmp/core.toml" ]]; then install_file "$tmp/core.toml" "$core" "$core.bak"; fi
+mv -f "$tmp/receipt" "$receipt"
+if [[ -n "$projects$profile" ]]; then mv -f "$tmp/new.json" "$setup"; fi
+"$bin/workbench" --setup || fail 'the new files are installed, but Workbench keeps the last setup. Fix the cause above, then run the installer again.'
+printf 'Start Herdr Workbench with\n  %q --desktop\n' "$bin/workbench"

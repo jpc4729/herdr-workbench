@@ -1,0 +1,5 @@
+interface:
+  display_name: "Run Herdr app"
+  short_description: "Show changed mods in a separate Herdr window"
+policy:
+  allow_implicit_invocation: false

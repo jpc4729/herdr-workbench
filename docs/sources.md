@@ -1,0 +1,28 @@
+# Sources
+
+Sources shows what a session loads and from which folder each part comes. Choose Sources in the rail at the right edge of the window, or “Sources” in the command palette (`Cmd Shift P`).
+
+The panel follows the session in the focused terminal. If the terminal has no agent, it shows what a new session would load in that folder. Choose another tool at the top to see a new session of that tool.
+
+| Group               | What it has                                                                                                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workbench           | The skills and roles of this install                                                                                                                  |
+| Your profile        | Your own rules, skills, role settings and start options from the [profile folder](../README.md#rules-skills-and-roles)                                |
+| Your tool folder    | The folder of the account, such as `~/.claude` or `~/.codex`: rules, skills, roles and plugins                                                        |
+| Your shared folders | What several tools read, such as `~/.agents/skills`. Grok also reads `~/.claude`                                                                      |
+| This repository     | The rules, skills and roles between the root of the repository and the folder of the terminal. Claude Code also reads rules from the folders above it |
+| Managed             | What an administrator installed for Claude Code on this computer                                                                                      |
+
+Click a row to open its file. A note says if a name is in two places, if a profile skill replaces one of Workbench, or if a file or link is broken.
+
+## Switches
+
+The switch of a skill, or of the rules of your profile, turns it off for new sessions. It changes `<root>/setup.json` and no file of yours. A session that already runs keeps what it loaded, and the panel tells you to start it again. From a terminal, use `workbench --setup off skill NAME` or `workbench --setup off rules`, and `on` to take it back.
+
+## Limits
+
+- The panel reads folders with the rules that each tool documents. It cannot see what a tool does with a setting of its own, such as the Project instructions setting of Claude Code. Use `/context` or `/memory` in Claude Code to see its own list.
+- It leaves out MCP servers, hooks, bundled skills of a tool, and what a rules file imports.
+- It shows only sessions on this computer.
+- For a session that you start yourself, it shows the usual folder of the tool, such as `~/.claude`, also if you set another one with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+- A resumed Claude Code session keeps the rules of its first start until it is compacted. Start a new session to use changed rules at once.

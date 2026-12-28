@@ -1,0 +1,5 @@
+interface:
+  display_name: "Plan Work"
+  short_description: "Plan, run and resume large work"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Verify App"
+  short_description: "Prove a change in the running program"
+policy:
+  allow_implicit_invocation: true

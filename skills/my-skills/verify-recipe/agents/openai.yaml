@@ -1,0 +1,5 @@
+interface:
+  display_name: "Verify recipe"
+  short_description: "Read or write how to try a change in this repo"
+policy:
+  allow_implicit_invocation: true

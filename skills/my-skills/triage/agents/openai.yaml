@@ -1,0 +1,5 @@
+interface:
+  display_name: "Triage"
+  short_description: "Rate the size and risk of a task"
+policy:
+  allow_implicit_invocation: true
