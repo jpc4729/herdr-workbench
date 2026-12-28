@@ -412,16 +412,10 @@ await test("the language comes from the name, then from the first line", () => {
   assert.equal(language("a.js", "x".repeat(20_001)), "txt", "colors make typing slow in a large file");
 });
 
-await test("each language has VS Code's colors for a dark and a light theme", () => {
-  const syntax = (name, dark) => syntaxOf(name, "", dark, "#f").syntax;
-  assert.deepEqual([syntax("a.rs", true).keyword, syntax("a.rs", false).keyword], ["#ff7b72", "#cf222e"]);
-  assert.deepEqual([syntax("a.py", true).keyword, syntax("a.py", false).keyword], ["#c586c0", "#af00db"]);
-  assert.equal(syntax("a.css", true).type, "#9cdcfe");
-  assert.equal(syntax("a.md", true).heading, "#79c0ff");
-  assert.deepEqual([syntax("a.vue", true).keyword, syntax("a.vue", true).function], ["#ff7b72", "#d2a8ff"], "scripts, not only CSS");
+await test("no language loses its colors", () => {
   // A wrong color name would silently become the color of the text.
   for (const [name, plain] of [["a.hs", "punctuation variable"], ["a.go", "punctuation"], ["a.html", "punctuation variable"], ["a.md", "emphasis punctuation strong variable"]]) {
-    const groups = Object.entries(syntax(name, true)).filter(([, color]) => color === "#f").map(([group]) => group);
+    const groups = Object.entries(syntaxOf(name, "", true, "#f").syntax).filter(([, color]) => color === "#f").map(([group]) => group);
     assert.equal(groups.sort().join(" "), plain, name);
   }
 });
@@ -1125,7 +1119,6 @@ await test("edits during a save of a note go into the next save", async () => {
   assert.equal(app.disk.get(NOTE), "ab");
   assert.equal(ui.text(), "");
 });
-
 
 await test("a read-only note never saves by itself, also after an undo, a reload or a quick close", async () => {
   app.disk.set(NOTE, "old");

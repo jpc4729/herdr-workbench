@@ -27,7 +27,6 @@ struct Scope<'a> {
     from: Option<i64>,
     to: Option<i64>,
     limit: Option<usize>,
-    ratings: bool,
 }
 
 impl Scope<'_> {
@@ -284,10 +283,6 @@ fn page(
     if scope.grouped() {
         reply["counts"]["patterns"] = json!(total);
     }
-    // No program version has saved a rating.
-    if scope.ratings {
-        reply["ratings"] = json!([]);
-    }
     let mut bytes = serde_json::to_vec(&reply)?.len();
     let mut rows = Vec::new();
     let mut append = |item: Value| -> Result<bool> {
@@ -381,10 +376,9 @@ pub fn query(db: &Connection, req: &Value) -> Result<Value> {
         );
     };
     let invalid = || json!({"code":"invalid","error":"Invalid Prompt Insights request."});
-    let Ok(mut scope) = Scope::deserialize(req) else {
+    let Ok(scope) = Scope::deserialize(req) else {
         return Ok(invalid());
     };
-    scope.ratings &= req["machine"].is_null() || req["machine"] == "";
     let cursor = &req["cursor"];
     let writing = req["op"] == "insight-feedback";
     if !scope.valid()

@@ -101,7 +101,7 @@ const tip = (nodes, id) => nodes.find((node) => node.$id === id).$tooltip;
 const colors = (nodes) => new Set(nodes.flatMap((node) => [node.$bg, node.$border_color, node.$text_color]).filter(Boolean));
 
 const CASES = {
-  "C46: 12 boxes with long names and 16 arrows with long labels do not overlap, at each size": () => {
+  "12 boxes with long names and 16 arrows with long labels do not overlap, at each size": () => {
     for (const [size, room] of [...Object.entries(ROOMS), ["large", NARROW]]) for (const one of [fullest(), tables()]) {
       const layout = layoutOf(one, size, room), lost = check(one, layout, `${one.kind} ${size} ${room.width}`);
       assert.equal(layout.width, room.width);
@@ -142,7 +142,7 @@ const CASES = {
       if (size === "large") assert.ok(one.width > 340);
     }
   },
-  "C45: each box says its state in words, and what is cut is in the tooltip": () => {
+  "each box says its state in words, and what is cut is in the tooltip": () => {
     const one = webhooks(), panel = draw(one, "panel"), large = draw(one, "large");
     const says = (nodes) => one.boxes.map((_, i) => text(nodes.find((node) => node.$id === `diagram-box-${i}`)));
     assert.deepEqual(says(panel), ["Send webhook | Changed", "Retry queue | New", "Worker | Changed", "Failed table | New", "Customer API | Not changed"]);
@@ -168,7 +168,7 @@ const CASES = {
       assert.equal(nodes.some((node) => text(node) || node.$tooltip), false);
     }
   },
-  "C45: another theme gives other colors, and makes no new lines": () => {
+  "another theme gives other colors, and makes no new lines": () => {
     const one = webhooks();
     for (const size of Object.keys(ROOMS)) {
       app.painted = [];

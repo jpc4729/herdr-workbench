@@ -9,7 +9,7 @@ import { Review } from "./review.js";
 import { reviewPanel } from "./review-panel.js";
 import { Reports } from "./reports.js";
 import { UI } from "./ui.js";
-import { ago, Limits, SessionLinks, Usage } from "./usage.js";
+import { ago, Limits, localDay, SessionLinks, Usage } from "./usage.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { Pattern, Row, Scope, Selection, View as Section } from "./metrics.js" */
@@ -43,7 +43,7 @@ const count = (n, unit) => n + " " + unit + (n === 1 ? "" : "s");
 function updated(time) {
   const d = new Date(time);
   if (!time || !Number.isFinite(d.getTime())) return "Undated";
-  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return localDay(d);
 }
 
 /** @param {Row} row @param {number} width */
@@ -625,19 +625,6 @@ export default class PromptInsights extends View {
     return div().min_w(0).truncate().text_size(14).font_medium().child(title);
   }
 
-  /** The median of the rated prompts, for each model and version of the rules. */
-  medians() {
-    const local = this.model.hosts.get("")?.summary, { t } = this.ui;
-    if (this.model.view !== "prompts") return [];
-    return (local?.ratings ?? []).filter((sample) => sample.rated > 0 && Number.isInteger(sample.median)).map((sample) => {
-      const source = "Local model estimate · " + sample.model + " · rubric " + sample.rubric;
-      return v_flex().flex_none().min_w(0).gap(2).px(9).pb(8).text_size(12)
-        .child(div().truncate().text_color(t.muted).tooltip(source).child(source))
-        .child(div().whitespace_normal().child("Median " + (sample.median / 10).toFixed(1) + " / 10 · " +
-          sample.rated + " of " + local.counts.prompts + " local prompts rated"));
-    });
-  }
-
   chart() {
     const m = this.model, { t } = this.ui;
     const tools = [...TOOLS].filter(([key]) => !m.scope.tool || key === m.scope.tool);
@@ -685,14 +672,12 @@ export default class PromptInsights extends View {
     const selected = row.key === m.selected?.key;
     const prompt = m.view === "prompts" || this.grouped, title = row.name || row.id;
     const main = prompt ? preview(row, width) : title;
-    const score = Number.isInteger(row.score) ? (row.score / 10).toFixed(1) + " / 10" : "Unrated";
-    const summary = this.grouped ? "Open prompt  ›" : prompt ? score : count(row.prompts, "prompt");
+    const summary = this.grouped ? "Open prompt  ›" : prompt ? "Unrated" : count(row.prompts, "prompt");
     const project = folder(row.cwd), tool = TOOLS.get(row.tool) ?? row.tool;
     const machine = host(row.machine), date = updated(row.time);
     const id = [...row.id].slice(-7).join("");
     const identity = (prompt ? "Turn " + (row.at + 1) + " · " : "") + id + " · " + machine;
-    const tip = [title, prompt && row.excerpt, identity, row.id, row.cwd, tool, date, summary,
-      Number.isInteger(row.score) && "Model estimate · " + row.model + " · " + row.rubric].filter(Boolean).join("\n");
+    const tip = [title, prompt && row.excerpt, identity, row.id, row.cwd, tool, date, summary].filter(Boolean).join("\n");
     const item = v_flex().flex_none().rounded(7).gap(3).px(8).py(7).aria_selected(selected)
       .when(selected, (el) => el.bg(t.selected));
     const line = h_flex().items_center().gap(8).min_w(0)
@@ -734,7 +719,6 @@ export default class PromptInsights extends View {
         .child(this.heading(title))
         .when(!this.grouped, (el) => el.child(div().text_color(t.muted).text_size(12).child("Recent"))))
       .when(this.grouped, (el) => el.child(div().flex_none().px(9).pb(8).whitespace_normal().text_size(12).text_color(t.muted).child(note)))
-      .children(this.medians())
       .when(!size, (el) => el.child(this.empty()))
       .when(!!size, (el) => el.child(v_flex().id("results").role("list_box").accessibility_label(title)
         .flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).gap(2).pr(4)
@@ -818,7 +802,7 @@ export default class PromptInsights extends View {
     const bars = !prompts ? 0 : !this.compact ? 52 : search ? 88 : 44;
     // The report views have their own scroll area, so they can be short.
     const body = Math.max(this.place === "prompts" ? 360 : 200, height - 48 - 32 - bars - (notice ? 36 : 0));
-    const fallback = reviewing ? this.review.running ? "stop-review" : "cancel-review"
+    const fallback = reviewing ? "cancel-review"
       : this.menu || this.place === "prompts" && (m.selected || m.pattern || this.entry) ? "back" : this.tab;
     if (prompts && m.unavailable && !ui.focused.startsWith("tab-") && ui.focused !== "places") ui.focused = "back";
     // A menu replaces a row of tabs in a narrow window.

@@ -155,7 +155,7 @@ const GIT_LABEL = { fetch: "Fetch all remotes", pull: "Pull", push: "Push", sync
 // Whether the checkout with `git` (gitState with `gitDir` and `common`) is a
 // linked worktree: the primary one's git folder is its repo's.
 /** @param {Git} git */
-export const linkedWorktree = (git) => Boolean(git?.gitDir && git.common && git.gitDir !== git.common);
+const linkedWorktree = (git) => Boolean(git?.gitDir && git.common && git.gitDir !== git.common);
 
 // A checkout's or folder's menu: what starts there, then with `git` (its
 // gitState with `conflict`) the git items, then the clipboard, then the git

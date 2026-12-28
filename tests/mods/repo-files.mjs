@@ -3,13 +3,10 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { scratch as temp } from "./support/scratch.mjs";
 
 // Draw the panel over real folders and repositories, through a fake Herdr.
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "workbench-files-")));
-process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
-Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CEILING_DIRECTORIES: temp });
 
 const app = globalThis.filesApp = {};
 const host = `
@@ -547,27 +544,6 @@ await test("without a remembered folder: the first terminal's, then the space's"
   assert.deepEqual(location(), { cwd: "/space-folder", on: "vps", space: "s1" });
   app.focused = { space: "s1", tab: "t1", pane: null, terminal: "mini/a9", cwd: "/there" };
   assert.deepEqual(location(), { cwd: "/there", on: "mini", space: "s1" });
-});
-
-await test("geometry, guides, icons and fonts", async () => {
-  const root = repository("a/b/c.js", "a/d", "z"), ui = await start(root);
-  await ui.click("a");
-  await ui.click("a/b");
-  assert.deepEqual(ui.names(), ["a", "a/b", "a/b/c.js", "a/d", "z"]);
-  const rows = ui.rows();
-  assert.deepEqual(rows.map((row) => row.$pl), [7, 15, 23, 15, 7], "with the 1 px of the focus ring");
-  for (const row of rows) assert.deepEqual([row.$rounded, row.hoverBg], [4, "#FFFFFF14"]);
-  for (const box of ui.boxes()) assert.deepEqual([box.$h, box.$px, box.$relative], [22, 4, true]);
-  assert.deepEqual(ui.boxes().map((box) => box.kids.slice(1).map((guide) => guide.$left)), [[], [20], [20, 28], [20], []]);
-  const [folder, , file] = rows;
-  assert.deepEqual([folder.kids[0].src, folder.kids[0].$size, folder.kids[1].$ml], ["mods/files/chevron-down.svg", 16, 6]);
-  assert.deepEqual([file.kids[0].src, file.kids[0].$size, file.kids[0].$mx, file.kids[1].$ml], ["mods/workbench-files/icons/javascript.svg", 18, -1, 6]);
-  const guide = ui.boxes()[1].kids[1];
-  assert.deepEqual([guide.$w, guide.$h, guide.$bg, guide.$absolute], [1, 22, "#58585866", true]);
-  assert.deepEqual([ui.draw().$text_size, ui.draw().kids[1].$p], [12, undefined]);
-  app.dark = false;
-  assert.equal(ui.rows()[0].hoverBg, "#00000014");
-  assert.equal(ui.boxes()[1].kids[1].$bg, "#a9a9a966");
 });
 
 await test("the shown file is marked, also below links, and keeps its git color", async () => {

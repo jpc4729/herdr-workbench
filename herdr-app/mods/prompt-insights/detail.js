@@ -393,9 +393,7 @@ export class Detail {
     if (this.labels) return root.child(this.body(ui, this.labels, "Session details"));
     if (!m) return root;
     const speaker = m.role === "user" ? "You" : "Assistant";
-    const rating = review?.model.rows.find((r) => r.key === this.row.key)?.score;
-    const label = Number.isInteger(rating) ? (rating / 10).toFixed(1) + " / 10" : "Unrated";
-    const heading = this.prompt ? `Message ${m.at + 1} of ${count} · ${label}` : `${speaker} · ${prompts} indexed prompt${prompts === 1 ? "" : "s"}`;
+    const heading = this.prompt ? `Message ${m.at + 1} of ${count} · Unrated` : `${speaker} · ${prompts} indexed prompt${prompts === 1 ? "" : "s"}`;
     const bar = h_flex().flex_none().items_center().flex_wrap().gap(6).child(div().font_medium().text_color(t.accent).child(heading));
     if (this.prompt) {
       bar.child(ui.button("context", "View session", () => {

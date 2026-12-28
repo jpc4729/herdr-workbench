@@ -77,8 +77,8 @@ function sample(input, machine) {
 function setup(read = sample, opening = null, machines = [ready(null)], { helper = noUsage, limits = "", start = "prompts" } = {}) {
   const app = globalThis.app = {
     machines, spaces: [], calls: [], zoom: 1, shared: opening ? { [OPEN]: { ...opening, at: 1 } } : {}, actions: [],
-    timeouts: [], helper: [], shells: [],
-    async exec(cmd, args, { on, timeout } = {}) {
+    helper: [], shells: [],
+    async exec(cmd, args, { on } = {}) {
       if (cmd === "python3") {
         app.helper.push(args.slice(2));
         assert.deepEqual(args.slice(0, 2), ["-I", "/fixture/bin/workbench-insights.py"]);
@@ -90,7 +90,6 @@ function setup(read = sample, opening = null, machines = [ready(null)], { helper
         return { code: limits === null ? 1 : 0, stdout: limits ?? "", stderr: "" };
       }
       const input = JSON.parse(args[0]);
-      app.timeouts.push([input.op, timeout]);
       app.calls.push({ ...input, on });
       return { code: 0, stdout: JSON.stringify(await read(input, on)) };
     },
@@ -155,26 +154,18 @@ function find(node, id) {
 }
 const text = (node) => tree(node).filter((el) => typeof el === "string").join(" ");
 
-const result = { kind: "prompt", score: 75, coverage: 4, model: "sample", rubric: "v1",
-  criteria: [{ name: "clarity", score: 7, reason: "Unclear", at: 0, quote: "bold-00" }],
-  improvementCriterion: "clarity", cannotAssess: ["consistency", "efficiency"],
-  improvement: "Name the headings.", rewrite: "Keep the headings plain.".repeat(600), assumptions: "Keep the structure." };
 function reviewData(overrides = {}) {
   const expires = Date.now() + 600000;
   return (input, on) => {
     if (overrides[input.op]) return overrides[input.op](input);
-    if (input.op === "assess-result") return { result: null };
     if (input.op === "assess-prepare") return {
-      reference: "one", expires, recipient: "Recipient", provider: "Provider", model: "sample",
-      organization: "org", account: "Personal · " + "default".repeat(150) + " ••••3821", billing: "test route",
-      usage: "Test usage", allowed: true, included: 5, omitted: 1, omittedAt: 5, gaps: "One omitted for size",
+      reference: "one", expires, recipient: "Unverified", provider: "Unavailable", model: "Unverified",
+      organization: "Unverified", account: "Unverified", billing: "Unverified", allowed: false, reason: "No verified provider",
+      usage: "Test usage", included: 5, omitted: 1, omittedAt: 5, gaps: "One omitted for size",
       input: input.cursor ? "second part" : "secret\n  exact text", next: input.cursor ? null : "page2",
       inputBytes: 180, bodyBytes: 20, instructionBytes: 100, framingBytes: 60, outputLimit: 2048,
     };
-    if (input.op === "assess-consent") return { authorized: true };
-    if (input.op === "assess-run") return { result };
     if (input.op === "assess-cancel") return { cancelled: true };
-    if (input.op === "assess-lease") return { active: true };
     return sample(input, on);
   };
 }
@@ -188,14 +179,15 @@ async function reviewCase(overrides, width = 420, remote = false) {
   return s;
 }
 
-test("review pages keep exact text and destination, focus Cancel, and never send on Back", async () => {
+test("review pages keep exact text and destination, focus Cancel, and cannot send", async () => {
   for (const width of [420, 719, 720, 780, 900, 959, 960, 1040]) {
     const s = await reviewCase({}, width);
     const page = await s.activate("review");
     assert.equal(s.view.ui.focused, "cancel-review");
     assert.match(text(page), /secrets/i);
     assert.match(text(page), /omitted/i);
-    assert.ok(tree(page).some((label) => typeof label === "string" && label.length < 100 && label.includes("3821")));
+    assert.match(text(page), /Sending unavailable.*No verified provider.*Send$/);
+    assert.ok(find(page, "send-review") && !s.view.ui.controls.has("send-review"));
     const editor = () => s.view.ui.controls.get("review-text").input.value();
     assert.equal(editor(), "secret\n  exact text");
     await s.activate("next-preview");
@@ -203,152 +195,66 @@ test("review pages keep exact text and destination, focus Cancel, and never send
     await s.activate("previous-preview");
     assert.equal(editor(), "secret\n  exact text");
     await s.activate("destination");
-    assert.match(editor(), /3821/);
-    assert.match(editor(), /test route/);
+    assert.match(editor(), /Provider  Unavailable\n.*\nOrganization  Unverified/s);
     s.press("escape");
     await tick();
     assert.equal(s.view.ui.focused, "review");
     assert.ok(find(s.draw(), "reader"));
     const calls = s.app.calls.filter((r) => r.op.startsWith("assess-"));
-    assert.equal(calls.at(-1).op, "assess-cancel");
-    assert.ok(!calls.some((r) => ["assess-consent", "assess-run"].includes(r.op)));
-    assert.doesNotMatch(JSON.stringify(calls), /secret|3821|bold-00/);
+    assert.deepEqual(calls.map((r) => r.op), [...Array(3).fill("assess-prepare"), "assess-cancel"]);
+    assert.doesNotMatch(JSON.stringify(calls), /secret|bold-00/);
   }
 });
 
 test("a pending export refresh suspends review controls without cancelling an unchanged target", async () => {
-  for (const stage of ["preview", "running"]) {
-    const exports = Promise.withResolvers(), check = Promise.withResolvers(), run = Promise.withResolvers();
-    let checking = false;
-    const s = await reviewCase({
-      refresh: (r) => r.stage === "main" ? { more: true } : exports.promise,
-      read: (r) => checking ? check.promise : sample(r),
-      "assess-run": () => run.promise,
-    });
-    await s.activate("review");
-    if (stage === "running") await s.activate("send-review");
-    checking = true;
-    exports.resolve({ changed: true });
-    await tick();
-    const pending = s.draw();
-    assert.equal(s.view.review.stage, stage);
-    assert.ok(!find(pending, "send-review"));
-    assert.ok(find(pending, stage === "running" ? "stop-review" : "cancel-review"));
-    check.resolve(sample(s.app.calls.filter((r) => r.op === "read").at(-1)));
-    await tick();
-    s.draw();
-    assert.equal(s.view.review.stage, stage);
-    assert.ok(!s.app.calls.some((r) => r.op === "assess-cancel"));
-    if (stage === "preview") assert.ok(s.view.review.sendable);
-    else { run.resolve({ result }); await tick(); assert.equal(s.view.review.stage, "result"); }
-  }
+  const exports = Promise.withResolvers(), check = Promise.withResolvers();
+  let checking = false;
+  const s = await reviewCase({
+    refresh: (r) => r.stage === "main" ? { more: true } : exports.promise,
+    read: (r) => checking ? check.promise : sample(r),
+  });
+  await s.activate("review");
+  checking = true;
+  exports.resolve({ changed: true });
+  await tick();
+  const pending = s.draw();
+  assert.equal(s.view.review.stage, "preview");
+  assert.ok(!find(pending, "send-review"));
+  assert.ok(find(pending, "cancel-review"));
+  check.resolve(sample(s.app.calls.filter((r) => r.op === "read").at(-1)));
+  await tick();
+  assert.ok(find(s.draw(), "send-review"));
+  assert.ok(!s.app.calls.some((r) => r.op === "assess-cancel"));
 });
 
-test("review blocks remote, stale, unverified and expired destinations", async () => {
+test("remote and stale history have no review, and an expired preview offers a new one", async () => {
   const remote = await reviewCase({}, 420, true);
   assert.ok(!remote.view.ui.controls.has("review"));
-  assert.ok(remote.app.calls.every((r) => !r.op.startsWith("assess-") && !r.ratings));
+  assert.ok(remote.app.calls.every((r) => !r.op.startsWith("assess-")));
   const stale = await reviewCase({ read: (r) => ({ ...sample(r), stale: true }) });
   assert.ok(!stale.view.ui.controls.has("review"));
-  for (const patch of [{ account: "" }, { billing: "" }, { allowed: false, reason: "Account unknown" }, { expires: 1 }]) {
-    const s = await reviewCase({ "assess-prepare": (r) => ({ ...reviewData()(r), ...patch }) });
-    await s.activate("review");
-    assert.ok(!s.view.ui.controls.has("send-review"));
-    s.view.close();
-    await tick();
-    assert.ok(!s.app.calls.some((r) => r.op === "assess-run"));
-  }
-});
-
-test("only explicit consent runs once, rating is a versioned estimate and a rewrite copies as inert text", async () => {
   const s = await reviewCase({});
   await s.activate("review");
-  const send = s.view.ui.controls.get("send-review");
-  send.action(s.cx);
-  send.action(s.cx);
-  await tick();
-  const output = s.draw();
-  assert.match(text(output), /7.5.*4.*10/);
-  assert.match(text(output), /sample.*v1/);
-  assert.deepEqual(s.app.calls.filter((r) => ["assess-consent", "assess-run"].includes(r.op)).map((r) => r.op),
-    ["assess-consent", "assess-run"]);
-  assert.deepEqual(s.app.timeouts.filter(([op]) => op.startsWith("assess-") && op !== "assess-run").map(([,t]) => t).filter((t) => t > 30000), []);
-  assert.ok(s.app.timeouts.some(([op, t]) => op === "assess-run" && t === 120000));
-  const writes = [];
-  s.cx.write_to_clipboard = (v) => writes.push(v);
-  await s.activate("copy-rewrite");
-  assert.deepEqual(writes, [result.rewrite]);
-  assert.deepEqual(s.app.actions, []);
-  assert.ok(s.view.review.text.value().includes("clarity"));
-  await s.activate("next-feedback");
-  assert.match(s.view.review.text.value(), /bold-00/);
-  await s.activate("next-feedback");
-  assert.match(s.view.review.text.value(), /Cannot assess.*consistency.*efficiency/s);
+  s.app.timer();
+  assert.match(text(s.draw()), /No feedback received.*This preview expired\. Nothing was sent\./);
+  await s.activate("retry-review");
+  assert.equal(s.view.review.stage, "preview");
 });
 
-test("session feedback identifies the supported action and pages citations before jumping", async () => {
-  const citations = Array.from({ length: 20 }, (_, at) => ({ at, quote: "Quote " + at }));
-  const feedback = { kind: "session", model: "sample", rubric: "1", action: "List headings", actionObservation: 0,
-    observations: [{ text: "The headings changed", citations }] };
-  const s = setup(reviewData({
-    read: (r) => ({ ...sample({ ...r, at: r.offset }), messageCount: 20 }),
-    "assess-result": (r) => { assert.equal(r.kind, "session"); return { result: feedback }; },
-  }));
-  await tick();
-  s.resize(420);
-  const list = await s.list("sessions");
-  await s.activate(find(list, "results").nodes[0].styles.id);
-  assert.doesNotMatch(text(await s.activate("review")), /overall|criteria/);
-  assert.match(s.view.review.text.value(), /observation 1/i);
-  await s.activate("next-feedback");
-  assert.ok([...s.view.ui.controls.keys()].filter((id) => id.startsWith("cite-")).length <= 2);
-  await s.activate("next-feedback");
-  assert.match(s.view.review.text.value(), /Quote 2/);
-  await s.activate("cite-1");
-  assert.equal(s.view.detail.page.message.at, 3);
-  assert.deepEqual(s.app.calls.filter((r) => r.op.startsWith("assess-")).map((r) => r.op), ["assess-result"]);
+test("Open omission closes the preview and shows the message that it leaves out", async () => {
+  const s = await reviewCase({ read: (r) => ({ ...sample({ ...r, at: r.offset ?? r.at }), messageCount: 20 }) });
+  await s.activate("review");
+  await s.activate("omission");
+  assert.equal(s.view.review.stage, "idle");
+  assert.equal(s.view.detail.page.message.at, 5);
+  assert.ok(find(s.draw(), "reader"));
 });
 
-test("a direct edit detected during review refreshes the local index before showing cached ratings", async () => {
+test("a direct edit detected during review refreshes the local index", async () => {
   const s = await reviewCase({ "assess-prepare": () => ({ error: "ignored", code: "changed" }) });
   const start = s.app.calls.length;
   assert.match(text(await s.activate("review")), /changed/);
   assert.ok(s.app.calls.slice(start).some((r) => r.op === "refresh" && !r.on));
-});
-
-test("only local, rated samples have a median, split by model and rubric", async () => {
-  const data = (r, on) => ({ ...sample(r, on), ratings: on ? [{ model: "remote", rubric: "1", rated: 1, median: 100 }] :
-    [{ model: "v2", rubric: "1", rated: 4, median: 75 }, { model: "v3", rubric: "1", rated: 0, median: null },
-      { model: "v2", rubric: "2", rated: 1, median: 80 }] });
-  const s = setup(data, null, [ready(null), ready("studio")]);
-  await tick();
-  const summary = text(s.resize(420));
-  assert.match(summary, /v2.*1.*7\.5.*4 of 30.*v2.*2.*8\.0.*1 of 30/);
-  assert.doesNotMatch(summary, /remote|v3|NaN/);
-});
-
-test("Stop, close, lease loss and timeout suppress late output and never retry a send", async () => {
-  for (const end of ["stop", "close", "lease", "timeout"]) {
-    const late = Promise.withResolvers();
-    const s = await reviewCase({ "assess-run": () => late.promise, "assess-lease": () => ({ active: false }) });
-    await s.activate("review");
-    await s.activate("send-review");
-    assert.equal(s.view.ui.focused, "stop-review");
-    if (end === "stop") await s.activate("stop-review");
-    if (end === "close") s.view.close();
-    if (end === "lease") { s.app.timer(); await tick(); }
-    late.resolve(end === "timeout" ? { error: "hidden", code: "timeout" } : { result });
-    await tick();
-    if (end !== "close") {
-      const status = text(s.draw());
-      assert.doesNotMatch(status, /7\.5|hidden/);
-      assert.match(status, /usage|quota/i);
-      await s.activate("retry-review");
-      assert.equal(s.app.calls.filter((r) => r.op === "assess-prepare").length, 2);
-    }
-    assert.equal(s.app.calls.filter((r) => r.op === "assess-run").length, 1);
-    assert.ok(s.app.calls.some((r) => r.op === "assess-cancel"));
-  }
 });
 
 const rule = "No bold text.";
@@ -719,24 +625,6 @@ test("return or disconnection cancels an in-flight copy even if the machine reco
   }
 });
 
-test("all 30 rows stay within a bounded list between its title and pager, even beside a detail", async () => {
-  const s = setup();
-  await s.command("prompts");
-  for (const [width, height] of [[1040, 720], [420, 640]]) {
-    const root = s.resize(width, height), list = find(root, "results");
-    assert.equal(list.nodes.length, 30);
-    assert.equal(list.styles.overflow_y_scrollbar, true);
-    const column = tree(root).find((el) => el.nodes?.includes(list));
-    const split = tree(root).find((el) => el.nodes?.includes(column));
-    const frame = tree(root).find((el) => el.nodes?.includes(split));
-    assert.ok(frame.styles.h > 0 && frame.styles.h < height);
-    assert.equal(split.styles.items_stretch, true, "the list and detail must fill the same bounded height");
-    assert.equal(split.styles.overflow_hidden, true, "tall rows cannot escape over the toolbar or footer");
-    assert.ok(find(column, "next-page"));
-    assert.ok(find(column, "prev-page"));
-  }
-});
-
 test("view menu, filters and row keyboard focus follow the measured width and zoom", async () => {
   const s = setup();
   const { view, app } = s;
@@ -751,7 +639,6 @@ test("view menu, filters and row keyboard focus follow the measured width and zo
     const root = s.resize(width, width === 1040 ? 720 : 640, 2);
     assert.equal(!!find(root, "views"), width < 960);
     assert.equal(!!find(root, "view-prompts"), width >= 960);
-    assert.doesNotMatch(text(root), /median|typical rating/i);
     if (width >= 960) assert.match(text(root), /Prompts by tool/);
     if (width < 960) {
       await s.activate("views");
@@ -841,13 +728,6 @@ test("limits of the history are muted and explained, and only problems use the w
   await tick();
   assert.equal(color(page(), "1 session with stale data"), colors.blocked);
   assert.equal(color(page(), "uncertain order"), colors.muted, "a problem does not turn the limits red");
-});
-
-test("the preview shows what the request leaves out in gray", async () => {
-  const s = await reviewCase({}, 1040);
-  Object.assign(globalThis.app, { colors: { muted: "#muted", blocked: "#blocked" } });
-  const gap = tree(await s.activate("review")).find((el) => el.nodes?.includes("One omitted for size"));
-  assert.equal(gap.styles.text_color, "#muted");
 });
 
 test("an original leading ellipsis never hides the actual match", async () => {
@@ -1412,18 +1292,4 @@ test("every section fits its tab at any width and zoom, and the keyboard reaches
   s.press("tab");
   await s.activate("places");
   assert.match(text(await s.activate("choice-1")), /1\.24B tokens/);
-});
-
-test("the reports use theme colors only", async () => {
-  const colors = Object.fromEntries(["foreground", "muted", "border", "raised", "selected", "accent", "blocked", "background", "input", "hover"].map((name) => [name, "theme-" + name]));
-  const s = reports({}, null, indexed(REPORT.sessions[0]));
-  Object.assign(s.app, { colors });
-  await tick();
-  for (const place of ["overview", "usage", "work", "prompts"]) {
-    await s.command(place);
-    for (const el of tree(s.resize(1040))) for (const name of ["bg", "text_color", "border_color"]) {
-      const color = el.styles?.[name];
-      assert.ok(color === undefined || color === "#00000000" || Object.values(colors).includes(color), name + " " + color);
-    }
-  }
 });

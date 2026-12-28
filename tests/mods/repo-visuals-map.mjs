@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lanesOf } from "../../herdr-app/mods/repo-visuals/lanes.js";
 import { factsOf, inputOf, laterPass, lasted, linesOf, mapOf, nameOf, turnsOf, visible, wordsOf } from "../../herdr-app/mods/repo-visuals/steps.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
+import { scratch as temp } from "./support/scratch.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime();
@@ -90,7 +90,7 @@ const RULES = {
     assert.equal(laterPass(failed, [{ ...FIRST[9], cut: true }], at(30)), "Not passed since.", "a longer command that starts in the same way");
     assert.deepEqual(factsOf(failed, mapped(), at(30)), ["10:05, main session, 30 s.", "Exit code 1.", "Passed at 10:08."]);
   },
-  "C52: a file that a shell command changed has an unknown source": () => {
+  "a file that a shell command changed has an unknown source": () => {
     const map = mapped();
     assert.deepEqual(map.files.map(({ name, text }) => [name, text]), [["a.js", "Edited twice"], ["b.js", "Edited once"], ["gen.json", "Source unknown"]]);
     assert.equal(wordsOf(map.places.get("gen").item, map).side, "May have changed a file");
@@ -99,7 +99,7 @@ const RULES = {
     assert.equal(map.summary, "1 prompt, 1 agent, 3 files, 23 min");
     assert.deepEqual(mapped(work("s"), null).files.map(({ name }) => name), ["/repo/a.js", "/repo/b.js"]);
   },
-  "C51: a lane for you, the main session, each agent and each file": () => {
+  "a lane for you, the main session, each agent and each file": () => {
     const map = mapped(), { lanes, boxes, width, height } = finish(lanesOf(map, () => false, at(30)));
     assert.deepEqual(lanes.map(({ name }) => name), ["You", "Main session", "browser", "a.js", "b.js", "gen.json"]);
     assert.deepEqual([lanes[0].sub, lanes[2].sub], [["1 prompt"], ["opus"]]);
@@ -179,8 +179,6 @@ drawsAsHerdr(Panel);
 const { merge, prepend } = await import(new URL("repo-visuals/record.js", mods));
 const store = globalThis[Symbol.for("workbench-checks.session.v1")];
 
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "map-")));
-process.on("exit", () => rmSync(temp, { recursive: true }));
 Date.now = () => at(59); // so that no layout is late
 const cx = {
   notify() {}, stop_propagation() { app.stopped++; }, sleep: () => new Promise(() => {}), timer: { every() {}, after: (_ms, fn) => { app.timers.push(fn); return { cancel() {} }; } },
@@ -238,7 +236,7 @@ async function large(w, at = "") {
 const map = async (w) => { const view = await open(w); await click(view, "visuals-tab-map"); return view; };
 
 const PANEL = {
-  "C49: Visuals opens on Pictures if there are any, else on Map": async () => {
+  "Visuals opens on Pictures if there are any, else on Map": async () => {
     const view = await open(work("c49"));
     assert.equal(onTab(view), "map");
     save("c49b"); // while no panel shows, so the next one must look again before it decides
@@ -252,7 +250,7 @@ const PANEL = {
       assert.equal(onTab(view), "proof", "never against the user");
     }
   },
-  "C49: pictures that come later do not move the user": async () => {
+  "pictures that come later do not move the user": async () => {
     const view = await open(work("c49c"));
     const id = save("c49c");
     await open(work("c49c")); // the other panel reads the new set for both
@@ -260,7 +258,7 @@ const PANEL = {
     await click(view, "visuals-tab-pictures");
     assert.ok(draw(view).some(({ $image }) => $image === `data/session-visuals/${id}/1-thumb.png`));
   },
-  "C49: Map folds the steps under each prompt, and asks only the reader": async () => {
+  "Map folds the steps under each prompt, and asks only the reader": async () => {
     const view = await map(work("c49d", { steps: [...FIRST, prompt("p2", 12, "Now the footer"), edit("e3", 13)] }));
     assert.deepEqual([ids(view, "turn-"), ids(view, "step-")], [["p2", "p1"], ["e3"]]);
     assert.match(find(view, "turn-p1").$accessibility_label, /^10:00\. You: Fix the table\. 10 steps, closed$/);
@@ -275,7 +273,7 @@ const PANEL = {
     assert.equal(app.requests.length, 1);
     for (const [cmd, args] of app.requests) assert.ok(cmd.endsWith("/workbench-search") && JSON.parse(args[0]).op === "work", cmd);
   },
-  "C50: the output is read only for the step that is selected": async () => {
+  "the output is read only for the step that is selected": async () => {
     const view = await map(work("c50"));
     assert.deepEqual(app.requests, []);
     await click(view, "step-t1");
@@ -291,14 +289,14 @@ const PANEL = {
     await click(view, "step-t2");
     assert.match(says(view, "map-output-note"), /cannot read the output/);
   },
-  "C50: an output of another session is not shown": async () => {
+  "an output of another session is not shown": async () => {
     const view = await map(work("c50f"));
     app.reader = ({ output }) => ({ status: "ok", session: { ...work("other").session }, step: output, output: { text: "of the other one" } });
     await click(view, "step-t1");
     assert.doesNotMatch(says(view), /of the other one/);
     assert.match(says(view), /cannot read the output/);
   },
-  "C50: a copy on another machine never inherits steps or pending output": async () => {
+  "a copy on another machine never inherits steps or pending output": async () => {
     const older = Promise.withResolvers(), output = Promise.withResolvers();
     const local = work("copied", { steps: [prompt("private", -1), ...FIRST], cut: { steps: 3, files: 0, agents: 0 } });
     const view = await map(local);
@@ -322,7 +320,7 @@ const PANEL = {
     assert.match(says(view, "map-step"), /on the box/);
     assert.doesNotMatch(says(view), /on this computer/);
   },
-  "C50: the images of a step open in Pictures": async () => {
+  "the images of a step open in Pictures": async () => {
     const id = save("c50b"), view = await map(work("c50b"));
     assert.equal(text(find(view, "pictures-i2")), "1 image");
     assert.equal(find(view, "pictures-i1"), undefined, "nobody saved that picture");
@@ -330,7 +328,7 @@ const PANEL = {
     assert.equal(onTab(view), "pictures");
     assert.ok(draw(view).some(({ $image }) => $image === `data/session-visuals/${id}/1-thumb.png`));
   },
-  "C50: Show step in Pictures and Proof opens that step in Map": async () => {
+  "Show step in Pictures and Proof opens that step in Map": async () => {
     const id = save("c50c"), view = await open(work("c50c"));
     await click(view, "visuals-step");
     assert.equal(onTab(view), "map");
@@ -344,7 +342,7 @@ const PANEL = {
     await click(view, `claim-step-${id}/2`);
     assert.deepEqual([onTab(view), find(view, "step-t1").$selected], ["map", true]);
   },
-  "C50: a step in an older page is read, page after page": async () => {
+  "a step in an older page is read, page after page": async () => {
     const steps = [prompt("p0", 0), ...Array.from({ length: 30 }, (_, i) => tested(`o${i}`, 1 + i / 10, 0)), prompt("p9", 5), tested("new", 6, 0)];
     const page = (end) => ({ steps: steps.slice(Math.max(0, end - 10), end), cut: Math.max(0, end - 10) }), last = page(33);
     app.reader = ({ before, output }) => {
@@ -383,7 +381,7 @@ const PANEL = {
     assert.deepEqual([merge(more, { ...w, steps: [edit("far", 50)], cut: { ...w.cut, steps: 90 } })].map(({ steps, older }) => [steps.length, older]), [[1, 90]]);
     assert.equal(merge(more, work("other")).steps.length, FIRST.length);
   },
-  "C51: the large view has the lanes, and groups quiet steps until Show all": async () => {
+  "the large view has the lanes, and groups quiet steps until Show all": async () => {
     const view = await large(work("c51"));
     assert.deepEqual(draw(view).filter(({ $id }) => /^lane-/.test($id)).map((node) => text(node)), ["You 1 prompt", "Main session", "browser opus", "a.js", "b.js", "gen.json Source unknown"]);
     const boxes = () => { view.tabs.map.x = 0; return ids(view, "box-"); };
@@ -396,7 +394,7 @@ const PANEL = {
     await click(view, "box-group/r1"); // one group alone
     assert.ok(!boxes().includes("group/r1") && boxes().includes("r1"));
   },
-  "C51: the keys go through the boxes and open one": async () => {
+  "the keys go through the boxes and open one": async () => {
     const view = await large(work("c51b"), "t1"), chosen = () => draw(view).filter((node) => /^box-/.test(node.$id) && node.$border === 2).map((node) => node.$id.slice(4));
     assert.deepEqual([chosen(), find(view, "box-t1").$selected], [["t1"], true]);
     assert.match(says(view, "map-step"), /Passed at 10:08.*1 failed line of t1/);
@@ -416,7 +414,7 @@ const PANEL = {
     await click(panel, "visuals-tab-map");
     assert.ok(find(panel, "turn-p1"), "the panel goes on from there");
   },
-  "C51: a wheel to the side moves the lanes, and not down": async () => {
+  "a wheel to the side moves the lanes, and not down": async () => {
     const view = await large(work("c52b", { steps: LONG })), wheel = (delta) => { const { stopped } = app; draw(view).find((node) => node.$on_scroll_wheel && node.$h).$on_scroll_wheel({ delta }, cx); return app.stopped - stopped; };
     draw(view);
     const { x } = view.tabs.map;
@@ -427,7 +425,7 @@ const PANEL = {
     assert.equal(view.tabs.map.x, x);
     assert.ok(find(view, "map-later").$disabled);
   },
-  "C52: of 327 items only the ones on screen are drawn": async () => {
+  "of 327 items only the ones on screen are drawn": async () => {
     const w = work("c52", { steps: LONG, agents: Array.from({ length: 12 }, (_, i) => agent(`a${i}`, i)) }), view = await map(w), rows = () => ids(view, "turn-").length + ids(view, "step-").length;
     // The list has 109 prompts of 40 px, and the window 900 px.
     assert.ok(rows() > 15 && rows() < 30, String(rows()));

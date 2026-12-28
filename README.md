@@ -134,15 +134,13 @@ Press `Cmd Shift P` to open the command palette. The line above the sidebar foot
 
 Open [Files](docs/files.md) or Changes beside the tabs. Click a file to edit it in a tab. The `+` menu opens other files, shells and agent sessions. Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the bar on the right for these tools.
 
-- [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards. On upgrade, Workbench backs up the earlier notes and copies them into the new format.
+- [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
 - [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session.
 - [Sources](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
 Sharpen and buttons that send prompts to an agent can use provider quota. The skills that Checks and Visuals ask for, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
-
-An update leaves the files of earlier versions in place. [Remove them](#files-that-an-update-leaves-behind), because an agent that still has an old skill can use it instead of the new one.
 
 ## Use the picker
 
@@ -229,22 +227,6 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
 5. Delete that folder and the checkout. Leave other Herdr folders alone.
 
 Browser sessions, OS Keychain entries, the independent Herdr core and changes you made in Git repositories can survive removal. The source checkout and its build files are separate.
-
-### Files that an update leaves behind
-
-The installer never deletes files. Earlier versions also kept a numbered `.bak` copy of each updated file in `<root>`, which you can remove. After an update from an earlier version, remove these files if they are there.
-
-| Left behind                                         | Use instead                         |
-| --------------------------------------------------- | ----------------------------------- |
-| `<root>/skills/finish`, `<root>/skills/review-work` | `<root>/skills/ship-check`          |
-| `<root>/skills/prove`                               | `<root>/skills/verify-app`          |
-| `<root>/skills/show-work`                           | `<root>/skills/demo`                |
-| `<root>/skills/build-plan`                          | `<root>/skills/plan-work`           |
-| `cs`, `cs-view` and `cs-*` in `<root>/bin/`         | `workbench` and its files in `bin/` |
-
-Early versions also leave files in `<root>/herdr-app/mods/` that nothing uses: `paths.js`, `scope.js` and `person.svg` in `workbench-notes/`, and the `.svg` files directly in `workbench-spaces/`. Keep its `icons/` folder.
-
-Also remove your own links to skill folders in `<root>`, because Workbench now loads the skills itself. Your plans, visuals and verify recipes stay in place, and the new skills use them. `plan.py` checks more than before, so it can ask you to correct an older plan, such as a note after a path in `Files:`. If you copied the worker templates to `<root>/config/herdr-core/templates/`, move your copies away before the update, because the installer now adds its own.
 
 ## Rules, skills and roles
 

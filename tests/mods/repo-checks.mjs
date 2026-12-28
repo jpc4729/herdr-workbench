@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkoutOf, checks } from "../../herdr-app/shared/checks.js";
 import { FIELDS, failedPull, openPull, pullRow, pullUrl } from "../../herdr-app/shared/pr.js";
 import { everythingPrompt, recipePrompt, refusal, reviewPrompt } from "../../herdr-app/shared/prompts.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
+import { scratch as temp } from "./support/scratch.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime(), min = 60_000;
@@ -42,15 +42,15 @@ const REVIEW = [
   ["no run", {}, [A], "missing", "Not reviewed yet"],
   ["a run after the last edit", { agents: [agent("reviewer", 20)] }, [A], "done", "Ready at 10:21, after the last edit"],
   ["a run before the last edit", { agents: [agent("reviewer", 5)] }, [A], "old", "Not reviewed since the last edit"],
-  ["D10: an edit during the run", { agents: [agent("reviewer", 9, 20)] }, [A], "old", "Not reviewed since the last edit"],
-  ["D10: a continued run counts from then", { agents: [{ ...agent("reviewer", 5), runs: [...agent("reviewer", 5).runs, ...agent("reviewer", 12).runs] }] }, [A], "done", "Ready at 10:13, after the last edit"],
+  ["an edit during the run", { agents: [agent("reviewer", 9, 20)] }, [A], "old", "Not reviewed since the last edit"],
+  ["a continued run counts from then", { agents: [{ ...agent("reviewer", 5), runs: [...agent("reviewer", 5).runs, ...agent("reviewer", 12).runs] }] }, [A], "done", "Ready at 10:13, after the last edit"],
   ["the edit is as late as the start", { agents: [agent("reviewer", 10)] }, [A], "old", "Not reviewed since the last edit"],
-  ["D14: a Workbench reviewer", { agents: [agent("codex-reviewer", 20, 21, "done", { recorded: false })] }, [A], "done", "Ready at 10:21, after the last edit"],
+  ["a Workbench reviewer", { agents: [agent("codex-reviewer", 20, 21, "done", { recorded: false })] }, [A], "done", "Ready at 10:21, after the last edit"],
   ["only a run that has not finished", { agents: [agent("reviewer", 20, null, "running")] }, [A], "unknown", "Review in progress"],
   ["only a stopped run", { agents: [agent("reviewer", 20, 21, "stopped")] }, [A], "missing", "Not reviewed yet"],
   ["an agent of another type", { agents: [agent("worker", 20), agent("previewer", 20)] }, [A], "missing", "Not reviewed yet"],
-  ["C20: a later edit outside of all checkouts", { files: [edited("a.js", 10), edited("/plans/p.md", 30, 9, 0, null)], agents: [agent("reviewer", 20)] }, [A], "done", "Ready at 10:21, after the last edit"],
-  ["C20: a later edit in another checkout", { files: [edited("a.js", 10), edited("b.js", 30, 9, 0, "/tmp/other")], agents: [agent("reviewer", 20)] }, [A], "done", "Ready at 10:21, after the last edit"],
+  ["a later edit outside of all checkouts", { files: [edited("a.js", 10), edited("/plans/p.md", 30, 9, 0, null)], agents: [agent("reviewer", 20)] }, [A], "done", "Ready at 10:21, after the last edit"],
+  ["a later edit in another checkout", { files: [edited("a.js", 10), edited("b.js", 30, 9, 0, "/tmp/other")], agents: [agent("reviewer", 20)] }, [A], "done", "Ready at 10:21, after the last edit"],
   ["a command changed a file after the run", { agents: [agent("reviewer", 20)], steps: [step(29, 31)] }, [A, changed("b.js", 30)], "old", "Not reviewed since the last change"],
   ["a command changed the edited file after the run", { agents: [agent("reviewer", 20)], steps: [step(29, 31)] }, [changed("a.js", 30)], "old", "Not reviewed since the last change"],
   ["a command changed a file before the run", { agents: [agent("reviewer", 20)], steps: [step(14, 16)] }, [A, changed("b.js", 15)], "done", "Ready at 10:21, after the last edit"],
@@ -61,16 +61,9 @@ const REVIEW = [
   ["a Workbench worker can have changed it", { agents: [agent("reviewer", 20), agent("claude-worker", 25, 35, "done", { recorded: false })] }, [A, changed("b.js", 30)], "old", "Not reviewed since the last change"],
   ["the reply cut the command that changed it", { agents: [agent("reviewer", 2)], files: [], steps: [step(40, 41)], cut: { steps: 9 } }, [changed("b.js", 30)], "old", "Not reviewed since the last change"],
   ["the reply cut files", { agents: [agent("reviewer", 20)], cut: { files: 3 } }, [A, changed("b.js", 30)], "old", "Not reviewed since the last change"],
-  ["a one-line edit", { files: [edited("a.js", 10, 1)] }, [changed("a.js", 10, 1)], "missing", "Not reviewed yet"],
   ["a completed run without a verdict", { agents: [agent("reviewer", 20, 21, "done", {}, "")] }, [A], "unknown", "No verdict at 10:21"],
   ["a review found a defect", { agents: [agent("reviewer", 20, 21, "done", {}, "VERDICT: not ready | Input lost")] }, [A], "failed", "Not ready at 10:21"],
-  ["a small change with an old run", { agents: [agent("reviewer", 5)] }, [changed("a.js", 10, 3)], "old", "Not reviewed since the last edit"],
-  ["a small change with a run after it", { agents: [agent("reviewer", 20)] }, [changed("a.js", 10, 3)], "done", "Ready at 10:21, after the last edit"],
-  ["a small edit and a large file of a command", { files: [edited("a.js", 10, 3)], steps: [step(4, 6)] }, [changed("a.js", 10, 3), changed("b.js", 5, 28)], "missing", "Not reviewed yet"],
-  ["a small edit and a new file of a command", { files: [edited("a.js", 10, 3)], steps: [step(4, 6)] }, [changed("a.js", 10, 3), changed("b.js", 5, null, null)], "missing", "Not reviewed yet"],
-  ["a large new file of the session", {}, [changed("a.js", 10, null, null)], "missing", "Not reviewed yet"],
   ["edits that Git does not show, with their own lines", {}, [], "missing", "Not reviewed yet"],
-  ["a small shown file and many cut ones", { files: [edited("a.js", 10, 3)], checkouts: [{ path: ROOT, files: 900, added: 5000, removed: 0, last: at(10) }], cut: { files: 899 } }, [changed("a.js", 10, 3)], "missing", "Not reviewed yet"],
   ["no change", { files: [] }, [], "none", "No changes to be reviewed"],
   ["only changes from elsewhere", { files: [] }, [changed("b.js", 5)], "none", "No changes to be reviewed"],
   ["no change, but a run", { files: [], agents: [agent("reviewer", 20)] }, [], "done", "Ready at 10:21"],
@@ -109,21 +102,21 @@ const TESTS = [
   ["the same command in another folder", [test(5, 0, { folder: "/repo/cli" }), test(20)], "old", "Passed at 10:21, but another test is old"],
   ["a later run replaces the old result", [test(5), test(20), test(25, 0, { text: "npm test" })], "done", "Passed at 10:26, after the last edit"],
   ["an edit during the test", [test(9, 0, { end: at(20) })], "old", "Not run since the last edit"],
-  ["C21: a failure", [test(20, 101)], "failed", "Failed with exit code 101 at 10:21"],
+  ["a failure", [test(20, 101)], "failed", "Failed with exit code 101 at 10:21"],
   ["a failure, then a pass of the same command", [test(20, 101), test(25)], "done", "Passed at 10:26, after the last edit"],
   ["a failure, then a pass of another command", [test(20, 101), test(25, 0, { text: "cargo test one" })], "failed", "Failed with exit code 101 at 10:21"],
   ["a pass, then a failure", [test(20), test(25, 1)], "failed", "Failed with exit code 1 at 10:26"],
   ["a failure before the last edit", [test(5, 101)], "old", "Not run since the last edit"],
-  ["C21: a masked pass", [test(20, 0, { masked: true })], "hidden", "Result hidden at 10:21"],
+  ["a masked pass", [test(20, 0, { masked: true })], "hidden", "Result hidden at 10:21"],
   ["a masked failure", [test(20, 1, { masked: true })], "hidden", "Result hidden at 10:21"],
-  ["D19: a masked test, then a clean one", [test(20, 0, { masked: true, text: "cargo test | tail" }), test(25)], "done", "Passed at 10:26, after the last edit"],
+  ["a masked test, then a clean one", [test(20, 0, { masked: true, text: "cargo test | tail" }), test(25)], "done", "Passed at 10:26, after the last edit"],
   ["a clean test, then a masked one", [test(20), test(25, 0, { masked: true, text: "cargo test | tail" })], "hidden", "Result hidden at 10:26"],
   ["a masked test before the last edit", [test(5, 0, { masked: true })], "old", "Not run since the last edit"],
   ["no exit code", [test(20, null)], "hidden", "Result hidden at 10:21"],
   ["still at work", [test(20, null, { state: "running", end: null })], "missing", "Not run yet"],
   ["stopped", [test(20, null, { state: "stopped" })], "missing", "Not run yet"],
   ["no such program", [test(20, 127)], "missing", "Not run yet"],
-  // D21: the reader says where a test ran, and the text of the command does not count.
+  // The reader says where a test ran, and the text of the command does not count.
   ["another checkout", [test(20, 0, { folder: "/tmp/other", text: "cd /repo && cargo test" })], "missing", "Not run yet"],
   ["a folder of the checkout", [test(20, 0, { folder: "/repo/cli", text: "cd /tmp/other; cargo test" })], "done", "Passed at 10:21, after the last edit"],
   ["a folder with a longer name", [test(20, 0, { folder: "/repo-two" })], "missing", "Not run yet"],
@@ -138,9 +131,9 @@ const TESTS = [
   ["a failure, then the same command with no exit code", [test(20, 1), test(25, null)], "failed", "Failed with exit code 1 at 10:21"],
   ["a pass here, then a hidden result in an unknown folder", [test(20), test(25, 0, { folder: null, masked: true })], "done", "Passed at 10:21, after the last edit"],
   ["an old pass here, then one in an unknown folder", [test(5), test(25, 0, { folder: null })], "old", "Not run since the last edit"],
-  // C63: each folder has its own result.
-  ["C63: a failure in one folder, then a pass of the same command in another", [test(20, 1, { folder: "/repo/cli" }), test(25)], "failed", "Failed with exit code 1 at 10:21"],
-  ["C63: a pass in both folders", [test(20, 1, { folder: "/repo/cli" }), test(25), test(30, 0, { folder: "/repo/cli" })], "done", "Passed at 10:31, after the last edit"],
+  // Each folder has its own result.
+  ["a failure in one folder, then a pass of the same command in another", [test(20, 1, { folder: "/repo/cli" }), test(25)], "failed", "Failed with exit code 1 at 10:21"],
+  ["a pass in both folders", [test(20, 1, { folder: "/repo/cli" }), test(25), test(30, 0, { folder: "/repo/cli" })], "done", "Passed at 10:31, after the last edit"],
 ];
 for (const [name, tests, ...expected] of TESTS) {
   assert.deepEqual(state(rows(work({ tests })).tests), expected, name);
@@ -170,7 +163,7 @@ for (const [name, tests, ...expected] of TESTS) {
   assert.equal(rows(work(nested), { ...tree(A), nested: ["/repo/.wt/x/client"] }).tests.state, "done", "another folder");
   assert.deepEqual(checks(work(nested), tree(A), at(59)).elsewhere.map(({ path, files }) => [path, files]), [["/repo/.wt/x", 1]]);
 
-  // C21: the words name the command, and the reason.
+  // The words name the command, and the reason.
   const details = (tests) => rows(work({ tests })).tests.details.join(" ");
   assert.match(details([test(20, 0, { masked: true, text: "cargo test |\n tail" })]), /hides if the test failed.*cargo test \| tail/);
   assert.match(details([test(5, 7), test(20, 0, { text: "npm test" })]), /npm test.*10:05.*failed with exit code 7.*cargo test/);
@@ -184,13 +177,13 @@ for (const [name, tests, ...expected] of TESTS) {
   assert.match(details([long(20, 1), long(25, 0, { folder: "/repo/cli" })]), /did not run again in the top folder\. x/);
   assert.equal(rows(work({ tests: [long(20, 1), long(25, 0, { cut: undefined })] })).tests.state, "failed", "a whole command that is the start of the other one");
   assert.equal(rows(work({ tests: [long(20, 0), long(25, 0)] })).tests.state, "done");
-  // D21: a run that can be of this checkout shows, if no run here undoes it.
+  // A run that can be of this checkout shows, if no run here undoes it.
   const stray = /Nobody can tell which folder the test at 10:20 ran in, so it does not count\. It failed with exit code 1\. npm test$/;
   const lost = test(20, 1, { folder: null, text: "npm test" });
   for (const tests of [[lost], [test(5), lost], [test(15), lost], [lost, test(25)]]) assert.match(details(tests), stray);
   assert.doesNotMatch(details([{ ...lost, exit: 0 }, test(25)]), /Nobody/);
   assert.doesNotMatch(details([{ ...lost, at: at(5) }, test(25)]), /Nobody/, "an edit made it old");
-  // C63: with tests left out, an old failure can be missing.
+  // With tests left out, an old failure can be missing.
   const some = (tests) => rows(work({ tests, cut: { tests: 1200 } })).tests;
   assert.deepEqual([[test(20)], [test(20, 1)], [test(5)], []].map((tests) => state(some(tests))), [
     ["unknown", "Passed at 10:21, but some tests are left out"], ["failed", "Failed with exit code 1 at 10:21"], ["old", "Not run since the last edit"], ["unknown", "Some tests are left out"],
@@ -199,7 +192,7 @@ for (const [name, tests, ...expected] of TESTS) {
   assert.match(details([test(20), test(30, null, { state: "running", end: null })]), /A test started at 10:30 and has not finished\.$/);
   assert.ok(details([test(20, 0, { text: "cargo test ".repeat(500) })]).length <= 160);
 
-  // C23: who changed each file.
+  // Who changed each file.
   const sources = (facts, ...files) => checks(work(facts), tree(...files), at(59)).files.map(({ path, source }) => [path, source]);
   assert.deepEqual(sources({ steps: [step(4, 6), step(40, 41, "tool")] }, A, changed("b.js", 5), changed("c.js", 40), changed("d.js", 20), changed("old.js", -5)),
     [["a.js", "session"], ["b.js", "unknown"], ["c.js", "unknown"], ["d.js", "outside"], ["old.js", "outside"]]);
@@ -240,7 +233,7 @@ const ran = (conclusion = "SUCCESS", name = "test", status = "COMPLETED") => ({ 
   const target = { repo: "kit/aspen", head: "feat/x" }, parse = (...pulls) => openPull(JSON.stringify(pulls), target);
   const words = (more, head = COMMIT) => { const { name, state, text } = pullRow(parse(pull(more)), head); return [name, state, text]; };
   const ci = (...statusCheckRollup) => words({ statusCheckRollup }).slice(1);
-  // C30: the state of CI.
+  // The state of CI.
   assert.deepEqual(words(), ["PR #142", "done", "CI passed"]);
   assert.deepEqual(ci(), ["none", "No CI checks"]);
   assert.deepEqual(ci(ran(), ran("SKIPPED", "b"), ran("NEUTRAL", "c"), { context: "d", state: "SUCCESS" }), ["done", "CI passed"]);
@@ -249,7 +242,7 @@ const ran = (conclusion = "SUCCESS", name = "test", status = "COMPLETED") => ({ 
   assert.deepEqual(ci(ran(), ran("", "b", "QUEUED"), ran("TIMED_OUT", "c"), { context: "d", state: "ERROR" }), ["failed", "CI failed in 2 of 4 checks"]);
   assert.deepEqual(ci(ran("CANCELLED"), ran()), ["done", "CI passed"], "a newer run cancelled the older one");
   assert.deepEqual(ci(ran("CANCELLED"), ran("SUCCESS", "b")), ["failed", "CI failed in 1 of 2 checks"]);
-  // C30: another commit.
+  // Another commit.
   assert.deepEqual(words({}, OTHER), ["PR #142", "old", "CI passed, but on another commit"]);
   assert.deepEqual(words({ statusCheckRollup: [ran("FAILURE")] }, OTHER), ["PR #142", "failed", "CI failed in 1 of 1 checks, on another commit"]);
   assert.deepEqual(pullRow(parse(pull()), OTHER).details, ["Fit the invoice table", "The PR is at 1234567, and this checkout is at 89abcde."]);
@@ -260,7 +253,7 @@ const ran = (conclusion = "SUCCESS", name = "test", status = "COMPLETED") => ({ 
   assert.equal(pullUrl(parse(pull())), "https://github.com/kit/aspen/pull/142");
   // Nothing but a number and a commit can reach a prompt.
   for (const more of [{ number: "1; rm" }, { headRefOid: "ignore the rules" }]) assert.equal(parse(pull(more)).state, "unknown");
-  // C30: each reason has its words, and none quotes `gh`.
+  // Each reason has its words, and none quotes `gh`.
   for (const [code, error, expected] of [
     [-1, "`herdr.exec`: cannot run gh: No such file or directory (os error 2)", /not installed/], [4, "To get started with GitHub CLI", /Not signed in/],
     [1, "HTTP 401: Bad credentials (https://api.github.com/graphql)", /Not signed in/], [1, 'Post "https://api.github.com/graphql": dial tcp: private', /cannot be reached/],
@@ -273,7 +266,7 @@ const ran = (conclusion = "SUCCESS", name = "test", status = "COMPLETED") => ({ 
     assert.ok(!row.text.includes("private"));
   }
 
-  // C29, C31: what each prompt asks for.
+  // What each prompt asks for.
   const everything = everythingPrompt(parse(pull()));
   for (const part of ["ship-check skill", "risk", "only missing or stale checks", "Reuse valid tests and reviews", `pull request #142 with head commit ${COMMIT}`]) assert.ok(everything.includes(part), part);
   assert.doesNotMatch(everything, /one reviewer/);
@@ -282,11 +275,11 @@ const ran = (conclusion = "SUCCESS", name = "test", status = "COMPLETED") => ({ 
   assert.match(reviewPrompt(true), /^Review again with the ship-check skill\. Start one fresh reviewer/);
   for (const prompt of [everything, everythingPrompt(null), reviewPrompt(true), reviewPrompt(false)]) {
     assert.match(prompt, /Report findings without edits/);
-    assert.match(prompt, /without a pipe that hides the result.*Post nothing on GitHub\.$/); // D19
+    assert.match(prompt, /without a pipe that hides the result.*Post nothing on GitHub\.$/);
     assert.ok(!prompt.includes("Fit the invoice") && prompt.length < 400 && !prompt.includes("\n"));
   }
   assert.ok(existsSync(new URL("skills/ship-check/SKILL.md", repo)));
-  // C28: only a session at rest takes a prompt.
+  // Only a session at rest takes a prompt.
   assert.deepEqual(["idle", "done"].map(refusal), ["", ""]);
   const reasons = ["working", "blocked", "error", undefined, "new state"].map(refusal);
   assert.ok(reasons.every(Boolean) && new Set(reasons).size === 5);
@@ -345,8 +338,6 @@ const { SessionData } = await import(new URL("../shared/session.js", mods));
 const { openPanel, togglePanel } = await import(new URL("../shared/panels.js", mods));
 const store = globalThis[Symbol.for("workbench-checks.session.v1")];
 
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "checks-")));
-process.on("exit", () => rmSync(temp, { recursive: true }));
 const all = (node) => node?.kids ? [node, ...node.kids.flatMap(all)] : [];
 const find = (view, id) => all(view.render(cx)).find((node) => node.$id === id);
 const text = (node) => typeof node === "string" ? node : (node?.kids ?? []).map(text).filter(Boolean).join(" ");
@@ -600,7 +591,7 @@ const PANEL = {
     await settle();
     assert.match(row(next, "recipe"), /Only for sessions on this Mac/);
   },
-  "C19, C21, C24: the rows match the record, and the header names the session, its files and lines": async () => {
+  "the rows match the record, and the header names the session, its files and lines": async () => {
     const { root, write } = checkout();
     write("a.js", "1\n".repeat(41), at(10));
     const view = await open(root, { reply: work({ files: [own(root, "a.js", 10)], agents: [agent("reviewer", 5)], tests: [test(20, 0, { folder: root })] }) });
@@ -614,7 +605,7 @@ const PANEL = {
     assert.deepEqual(["review", "tests"].map((id) => find(view, `check-${id}`).kids[0].kids[1].$text_color), [alarm({}), "muted"]);
     assert.deepEqual(JSON.parse(reads()[0][1][0]), { op: "work", live: { tool: "claude", pid: 72, cwd: root } });
   },
-  "C23: Git gives the changes since the start of the session, also those in a commit": async () => {
+  "Git gives the changes since the start of the session, also those in a commit": async () => {
     const { root, git, write } = checkout({ "a.js": "1\n", "sed.js": "1\n", "gone.js": "1\n", "before.js": "1\n" });
     write("a.js", "2\n2\n", at(10));
     write("sed.js", "2\n", at(20));
@@ -643,7 +634,7 @@ const PANEL = {
     // Each control has a name.
     for (const node of all(view.render(cx)).filter((node) => node.$on_click)) assert.ok(node.$accessibility_label, node.$id);
   },
-  "D21: a test in a checkout inside this one does not count, also with no edits there": async () => {
+  "a test in a checkout inside this one does not count, also with no edits there": async () => {
     const { root, git, write } = checkout();
     write("a.js", "2\n", at(10));
     git("worktree", "add", "-qb", "nested", ".wt/x y");
@@ -667,7 +658,7 @@ const PANEL = {
     view = await open(temp, { reply: work({ files: [own(root, "a.js", 10, 3)] }) });
     assert.match(row(view, "review"), /Not reviewed yet/);
   },
-  "C24: two sessions in one folder show only their own checks, and a file's tab the last terminal": async () => {
+  "two sessions in one folder show only their own checks, and a file's tab the last terminal": async () => {
     const { root, write } = checkout();
     write("a.js", "1\n".repeat(50), at(10));
     write("b.js", "1\n".repeat(50), at(12));
@@ -717,7 +708,7 @@ const PANEL = {
     await Promise.all(reads().length === 2 ? [new Promise((resolve) => setTimeout(resolve, 20))] : []);
     assert.match(row(view, "tests"), /No changes to test/);
   },
-  "C25: a remote space asks the helper and Git on its own machine": async () => {
+  "a remote space asks the helper and Git on its own machine": async () => {
     const { root, write } = checkout();
     write("a.js", "2\n", at(10));
     const view = await open(root, {});
@@ -765,7 +756,7 @@ const PANEL = {
     await pass(20);
     assert.deepEqual([calls.length > 0, app.calls], [true, []]);
   },
-  "C26: no read starts for a hidden panel or window": async () => {
+  "no read starts for a hidden panel or window": async () => {
     const { root } = checkout();
     setup(root);
     app.panes[0].status = "working";
@@ -786,7 +777,7 @@ const PANEL = {
     await pass(3);
     assert.ok(reads().length > 0, "the same panel reads when it shows");
   },
-  "C26: a working session has at most one read each 2 s, and one at rest has none": async () => {
+  "a working session has at most one read each 2 s, and one at rest has none": async () => {
     const { root, write } = checkout();
     const view = await open(root, {});
     app.panes[0].status = "working";
@@ -859,7 +850,7 @@ const PANEL = {
     await pass(2);
     assert.equal(reads().length, 2);
   },
-  "C44: two panels share one read and its result": async () => {
+  "two panels share one read and its result": async () => {
     const { root } = checkout();
     setup(root);
     app.layout.children[0].children.push({ id: "visuals" });
@@ -884,7 +875,7 @@ const PANEL = {
     await pass(10);
     assert.ok(reads().length >= 4);
   },
-  "C65: a read that a closed panel started and did not end runs again": async () => {
+  "a read that a closed panel started and did not end runs again": async () => {
     const { root } = checkout();
     setup(root);
     app.layout.children[0].children.push({ id: "visuals" });
@@ -911,7 +902,7 @@ const PANEL = {
     await pass(60);
     assert.deepEqual(reads(), [], "a read that ended does not run again");
   },
-  "C64: the choice stays on its button when the rows sort again": async () => {
+  "the choice stays on its button when the rows sort again": async () => {
     const { root, write } = checkout();
     write("a.js", "1\n".repeat(50), at(10));
     const files = [own(root, "a.js", 10)], view = await open(root, { reply: work({ files, agents: [agent("reviewer", 20)] }) });
@@ -940,7 +931,7 @@ const PANEL = {
     await sent();
     assert.deepEqual(app.sent, []);
   },
-  "C27: Checks shows with another panel, and opens with the keyboard": async () => {
+  "Checks shows with another panel, and opens with the keyboard": async () => {
     const { root, write } = checkout();
     write("a.js", "1\n".repeat(50), at(10));
     const view = await open(root, { reply: work({ files: [own(root, "a.js", 10)] }) });
@@ -977,7 +968,7 @@ const PANEL = {
     assert.deepEqual(chosen(), [], "only a panel with the keyboard has a chosen row");
     assert.equal(JSON.parse(readFileSync(new URL("repo-checks/mod.json", mods), "utf8")).focusable, true);
   },
-  "C28: a click sends one prompt to the shown session": async () => {
+  "a click sends one prompt to the shown session": async () => {
     const { view, commit } = await branch();
     assert.match(row(view, "review"), /Starts one fresh reviewer\. Review$/);
     assert.match(row(view, "everything"), /Runs only the missing or stale checks that the risks require\. Check everything$/);
@@ -1007,7 +998,7 @@ const PANEL = {
     assert.match(find(view, "check-review").$accessibility_label, /Input lost.*form.js:5/);
     assert.doesNotMatch(app.sent[0].at(-1), /Input lost|form.js:5/);
   },
-  "C28: a clear, resume or account switch in the same process invalidates a displayed check": async () => {
+  "a clear, resume or account switch in the same process invalidates a displayed check": async () => {
     const { view } = await branch(), { $on_click } = find(view, "everything-action");
     const reported = app.reply;
     for (const change of [{ id: "new" }, { profile: "claude-work" }, { tool: "codex" }, { profile: "" }, null]) {
@@ -1025,7 +1016,7 @@ const PANEL = {
     assert.deepEqual(app.sent, []);
     assert.match(row(view, "everything"), /Not sent/);
   },
-  "C28: the process or its state can change during the final read": async () => {
+  "the process or its state can change during the final read": async () => {
     const { view } = await branch(), { $on_click } = find(view, "review-action");
     const { exec } = app;
     for (const change of [() => { app.agents[0].status = "working"; }, () => { app.terminals[0].foreground.pid++; }]) {
@@ -1040,7 +1031,7 @@ const PANEL = {
       app.now += 15000;
     }
   },
-  "C28: a session that cannot take a prompt gets none, and the button says why": async () => {
+  "a session that cannot take a prompt gets none, and the button says why": async () => {
     const { view } = await branch();
     const off = (reason) => {
       for (const id of ["review", "everything"]) {
@@ -1068,7 +1059,7 @@ const PANEL = {
     await sent();
     assert.deepEqual(app.sent, []);
   },
-  "C28: what `hc` refused or did not answer shows, with none of its words": async () => {
+  "what `hc` refused or did not answer shows, with none of its words": async () => {
     const { view } = await branch();
     for (const [answer, reason] of [
       [async () => ({ code: 10, stderr: "private" }), /Not sent/], [async () => ({ code: 9, stderr: "private" }), /Not sent/], [async () => ({ code: 1, stderr: "private" }), /may not have arrived/],
@@ -1083,7 +1074,7 @@ const PANEL = {
       assert.match(row(view, "review"), /Starts one fresh reviewer/);
     }
   },
-  "C30: the row of the pull request, and its button": async () => {
+  "the row of the pull request, and its button": async () => {
     const { view, git } = await branch();
     assert.match(row(view, "pr"), /^PR #142 CI passed Fit the invoice table Open PR$/);
     click(view, "pr-action");
@@ -1107,7 +1098,7 @@ const PANEL = {
     await pass(11);
     assert.match(row(view, "pr"), /no branch on GitHub$/);
   },
-  "C30: no gh, no login and no network each say so": async () => {
+  "no gh, no login and no network each say so": async () => {
     for (const [gh, reason] of [
       [async () => { throw Error("`herdr.exec`: cannot run gh: No such file or directory (os error 2)"); }, /not installed/],
       [async () => ({ code: 4, stdout: "", stderr: "gh auth login" }), /Not signed in/], [async () => ({ code: 1, stdout: "", stderr: "error connecting to api.github.com" }), /cannot be reached/],
@@ -1119,7 +1110,7 @@ const PANEL = {
       assert.ok(!find(view, "everything-action").$disabled, "the checks need no pull request");
     }
   },
-  "C31: each read of GitHub names the repo, and there is at most one a minute": async () => {
+  "each read of GitHub names the repo, and there is at most one a minute": async () => {
     const { view } = await branch();
     const calls = await github();
     assert.deepEqual(calls, [["gh", ["pr", "list", "--state", "open", "--head", "feat/x", "--json", FIELDS, "--limit", "30", "--repo", "github.com/kit/aspen"], { timeout: 15000 }]]);

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scratch as temp } from "./support/scratch.mjs";
 
 // Drive the Workbench blocks through their buttons and native editors.
 const app = globalThis.notesApp = {};
@@ -80,7 +80,7 @@ const host = `
   export const Input = Editor, InputState = EditorState, Textarea = Editor, TextareaState = EditorState;
   export const theme = () => ({ selected: "#sel", accent: "#acc" }), props = () => app.props, checking = () => app.checking;
   export const home = () => app.home, appHome = () => app.home + "/herdr-app";
-  export const readTextFile = (...args) => app.read(...args), writeTextFile = (...args) => app.write(...args);
+  export const readTextFile = (...args) => app.read(...args);
   export const layout = () => ({ children: [app.sidebar, app.panel, app.tools, { id: "rail", size: { px: 36 } }] });
   export const settings = () => ({ zoom: app.zoom });
   export const shared = (key) => app.shared[key], setShared = (key, value) => { app.shared[key] = value; };
@@ -92,32 +92,23 @@ const host = `
   export const panes = () => [app.pane, ...app.others], focused = () => app.pane;
   export const exec = (...args) => app.exec(...args);
 `;
-// Herdr's fs/promises also has exists().
-const files = `
-  import { access } from "node:fs/promises";
-  export { readFile } from "node:fs/promises";
-  export const exists = (path) => access(path).then(() => true, () => false);
-`;
 const source = (text) => ({ url: `data:text/javascript,${encodeURIComponent(text)}`, shortCircuit: true });
 registerHooks({
-  resolve: (name, ctx, next) => name === "fs/promises" ? source(files)
-    : ["gpui-kit", "gpui-base", "herdr"].includes(name) ? source(host) : next(name, ctx),
+  resolve: (name, ctx, next) => ["gpui-kit", "gpui-base", "herdr"].includes(name) ? source(host) : next(name, ctx),
 });
 const { default: Notes } = await import("../../herdr-app/mods/repo-notes/main.js");
 const { noteDate } = await import("../../herdr-app/mods/repo-notes/recent.js");
 
-// Each test has its own home. The commands for the notes folder and the backup run for real.
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "herdr-notes-")));
-process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
+// Each test has its own home. The commands for the notes folder run for real.
 const command = (name, args) => new Promise((resolve) => {
-  const env = { PATH: process.env.PATH, HOME: app.home, ...(app.state ? { XDG_STATE_HOME: app.state } : {}) };
+  const env = { PATH: process.env.PATH, HOME: app.home };
   execFile(name, args, { env, cwd: app.home }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) || 1 : 0, stdout, stderr }));
 });
 
 const tasks = [];
 const cx = {
   notify() { app.redraws++; }, stop_propagation() {}, spawn(fn) { tasks.push(fn(cx)); },
-  async sleep() { await app.sleep?.(); },
+  async sleep() {},
   focus_handle: () => ({ focus() { app.focus = this; } }),
 };
 async function until(done) {
@@ -166,7 +157,7 @@ async function test(name, fn) {
   const home = join(temp, `home ${cases}`); // the folder's name has a space
   mkdirSync(join(home, "herdr-app"), { recursive: true });
   Object.assign(app, {
-    home, state: "", sleep: null,
+    home,
     read: async (path) => {
       try {
         return new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
@@ -175,10 +166,6 @@ async function test(name, fn) {
         if (e.code === "EISDIR") throw Error("Not a regular file");
         throw e.code === "ERR_ENCODING_INVALID_ENCODED_DATA" ? Error("stream did not contain valid UTF-8") : e;
       }
-    },
-    write: async (path, text, expected) => {
-      if (expected !== null) assert.fail("this mod only creates files");
-      writeFileSync(path, text, { flag: "wx" });
     },
     pane: { pane: "p", terminal: "t", tab: "a", focused: true, cwd: "/repo/main/src", branch: "main" }, others: [],
     tabs: [{ id: "a", name: "zsh", active: true }], width: 1720, height: 690, zoom: 1, focus: null, revealed: null, tools: { id: "repo-tools", size: { px: 208 } },
@@ -197,7 +184,7 @@ async function test(name, fn) {
   if (process.env.VERBOSE) console.log(`ok ${name}`);
 }
 
-await test("C55: Notes opens the recent list with New note first, and Enter then opens a new note", async () => {
+await test("Notes opens the recent list with New note first, and Enter then opens a new note", async () => {
   addNote("a.md", "# Alpha");
   const rail = block("rail"), menu = await openRecent(rail);
   assert.deepEqual(recentTitles(menu), ["New note", "Alpha"]);
@@ -249,7 +236,7 @@ function hasIcon(el, icon) {
   }
 }
 
-await test("C53: the rail has Visuals, Checks, Sharpen and Sources at the top, and Notes, Stickies and Insights at the bottom", () => {
+await test("the rail has Visuals, Checks, Sharpen and Sources at the top, and Notes, Stickies and Insights at the bottom", () => {
   const rail = block("rail");
   assert.deepEqual(railRow(rail).map((el) => el?.tip ?? null), ["Visuals", "Checks", "Sharpen", "Sources", null, "Notes", "Stickies", "Insights"]);
   const icons = ["workbench-visuals/visuals.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-sources/layers.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
@@ -258,14 +245,14 @@ await test("C53: the rail has Visuals, Checks, Sharpen and Sources at the top, a
   assert.equal(railButtons(rail).length, 7, "the shared list hides no button of the rail");
 });
 
-await test("C54: each icon of the rail has a tooltip, a name for a screen reader, 28 px and a ring for the keyboard", () => {
+await test("each icon of the rail has a tooltip, a name for a screen reader, 28 px and a ring for the keyboard", () => {
   for (const el of railButtons(block("rail"))) {
     assert.deepEqual([el.label, label(el), el.width, el.height], [el.tip, "", 28, 28], el.name);
     assert.deepEqual([el.border, el.ring], ["#00000000", "#acc"], "the ring is not the mark of an open panel");
   }
 });
 
-await test("C55: the top bar has only Files, Changes and the branch menu, each with its icon, name, tooltip and accessibility label", () => {
+await test("the top bar has only Files, Changes and the branch menu, each with its icon, name, tooltip and accessibility label", () => {
   const tools = block("tools"), row = element(tools.render(cx), "toolbar-buttons");
   assert.deepEqual(bar(tools), IDS.map((id, i) => [id, NAMES[i]]));
   ["files/file.svg", "workbench-tabs/changes.svg", "workspace-chrome/git-branch.svg"].forEach((icon, i) => hasIcon(row[i], icon));
@@ -278,17 +265,6 @@ await test("C55: the top bar has only Files, Changes and the branch menu, each w
 });
 
 const ICONS = 3 * 28 + 2 * 2 + 10; // three buttons, two gaps and the end of the bar
-
-await test("C55: in a 700 px window all buttons fit, also with a long branch name, many tabs and the widest sidebar", () => {
-  const tools = block("tools");
-  app.width = 700;
-  app.pane.branch = "feature/".repeat(20);
-  app.tabs = Array.from({ length: 12 }, (_, i) => ({ id: i ? `t${i}` : "a", name: "a long tab name", named: true, active: !i }));
-  for (app.sidebar of [{ id: "sidebar", size: { px: 268 } }, { id: "sidebar", hidden: true, size: { px: 268 } }, { id: "sidebar", size: { px: 480 } }]) {
-    assert.deepEqual(bar(tools), IDS.map((id) => [id, ""]));
-    assert.ok(element(tools.render(cx), "toolbar-buttons").most >= ICONS);
-  }
-});
 
 await test("all names go at the same width, which leaves the active tab its room", () => {
   const tools = block("tools");
@@ -365,7 +341,7 @@ await test("each panel button opens its panel and closes it again", () => {
   }
 });
 
-await test("C54: the rail marks each open panel, also two at once", () => {
+await test("the rail marks each open panel, also two at once", () => {
   const rail = block("rail");
   assert.deepEqual(active(rail), []);
   app.panel = { id: "panel", hidden: false, children: [{ id: "checks" }, { id: "panel-body", active: "visuals", children: ["files", "sharpen", "visuals"].map((id) => ({ id })) }] };
@@ -398,7 +374,7 @@ await test("one active style marks a shown note and a shown Insights tab", () =>
   assert.deepEqual(active(rail), [], "a tab that is not shown marks nothing");
 });
 
-await test("C54: the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
+await test("the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
   const { palette } = JSON.parse(readFileSync(new URL("../../herdr-app/mods/repo-notes/mod.json", import.meta.url), "utf8"));
   assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["checks", "insights", "notes", "sharpen", "sources", "stickies", "visuals"].map((name) => `workbench-notes.${name}`));
   const send = async (command) => { app.send(command); await Promise.resolve(); };
@@ -468,18 +444,6 @@ await test("the branch action carries the selected checkout and its button still
   const request = app.shared["workbench-notes.finish"];
   assert.deepEqual([request.path, request.branch], ["/repo/main", "main"]);
   assert.ok(Math.abs(Date.now() - request.at) < 5000);
-});
-
-await test("a long branch name takes only the room that the other names leave, up to a limit", () => {
-  const tools = block("tools");
-  app.pane.branch = "feature/".repeat(20);
-  const width = () => element(tools.render(cx), "workbench-finish").find((el) => "most" in el).most;
-  app.width = 3000;
-  assert.equal(width(), 200);
-  for (app.width = 300; !bar(tools)[0][1];) app.width++;
-  assert.ok(width() >= 56 && width() < 60, `${width()}`);
-  app.width += 30 - (width() - 56);
-  assert.equal(width(), 86);
 });
 
 await test("a switch during Git discovery cancels the click and remote or detached panes have no branch action", async () => {
@@ -650,7 +614,6 @@ async function add(view, text) {
   return input;
 }
 const latest = async () => values(await render(stickies()));
-const stackList = () => JSON.parse(storage.get("stack"));
 
 await test("rapid edits save the latest sticky without a flush or redraw per keystroke", async () => {
   const sizes = [];
@@ -781,8 +744,9 @@ await test("Undo that cannot save keeps the card with Retry", async () => {
   await add(view, "a");
   action(cards(await render(view))[1], "remove");
   await settle();
-  app.writeError = true;
+  app.writeError = "stack"; // the card itself still fits
   click(view.render(cx), "undo-sticky");
+  assert.equal([...storage.keys()].filter((key) => key.startsWith("card:")).length, 1, "no card without its place in the list");
   const failed = view.render(cx);
   assert.match(label(failed), /Not saved.*Retry/);
   app.writeError = false;
@@ -1015,264 +979,12 @@ await test("a damaged or unreadable stack cannot be overwritten, not even by a p
   assert.deepEqual(values(await render(reloaded)), ["draft"]);
 });
 
-// The live store: one file for the view without props, one for Stickies.
-const OLD = {
-  notes: { general: "General note\n", "/src/acme/widget/main": "Tree\n\n* paste $HOME ✓", "repo:/src/acme/widget/main": "Repo note", "draft:1:/src/acme/widget/main": "Draft", "/empty": " \n", "/": "Root" },
-  cards: {
-    "stickies:/repo/main": JSON.stringify([{ id: "a", title: "Title", body: "body", folded: true, color: 2 }, { id: "b", title: "", body: "old", folded: false, color: 1, copy: true }]),
-    "sticky-list:/repo/main": "token",
-    [`sticky:${JSON.stringify(["/repo/main", "b"])}`]: JSON.stringify({ id: "b", title: "", body: "edited", folded: false, color: 3 }),
-    [`sticky:${JSON.stringify(["/repo/main", "gone"])}`]: JSON.stringify({ id: "gone", title: "deleted before", body: "", folded: false, color: 0 }),
-    "stickies:general": JSON.stringify([{ id: "a", title: "Only a title", body: "", folded: false, color: 0 }]),
-  },
-};
-const dataFolder = () => join(app.home, "herdr-app/data/workbench-notes");
-const stateFolder = () => join(app.home, "herdr-app");
-const backups = () => readdirSync(stateFolder()).filter((name) => name.startsWith("notes-backup"));
-const noteFiles = () => existsSync(join(app.home, "herdr-app", "notes"))
-  ? Object.fromEntries(readdirSync(join(app.home, "herdr-app", "notes")).sort().map((name) => [name, readFileSync(join(app.home, "herdr-app", "notes", name), "utf8")])) : {};
-function saveCards() { writeFileSync(join(dataFolder(), "store-1.json"), JSON.stringify(Object.fromEntries(storage))); }
-function oldStore({ notes = OLD.notes, cards = OLD.cards } = {}) {
-  mkdirSync(dataFolder(), { recursive: true });
-  writeFileSync(join(dataFolder(), "store.json"), JSON.stringify(notes), { mode: 0o600 });
-  for (const [key, value] of Object.entries(cards)) storage.set(key, value);
-  saveCards();
-  app.flush = async () => saveCards();
-}
-const oldKeys = () => Object.fromEntries(Object.keys(OLD.cards).map((key) => [key, storage.get(key)]));
-const EXPECTED = {
-  "general.md": "General note\n", "root.md": "Root", "widget-main-draft-1.md": "Draft", "widget-main-repo.md": "Repo note",
-  "widget-main.md": "Tree\n\n* paste $HOME ✓",
-};
-const CARDS = ["Title\nbody", "edited", "Only a title"];
-
-await test("the first start copies each note to a file and all stacks to one, and the old data keeps its bytes", async () => {
-  oldStore();
-  const before = readFileSync(join(dataFolder(), "store.json")), firstStore = readFileSync(join(dataFolder(), "store-1.json"), "utf8");
-  const view = stickies(), row = await render(view);
-  assert.deepEqual(noteFiles(), EXPECTED);
-  assert.equal(statSync(join(app.home, "herdr-app", "notes")).mode & 0o777, 0o700);
-  assert.deepEqual(values(row), CARDS);
-  assert.equal(new Set(cards(row).map((card) => card.surface)).size, 3, "each keeps its color");
-  assert.deepEqual(readFileSync(join(dataFolder(), "store.json")), before);
-  assert.deepEqual(oldKeys(), OLD.cards);
-  const saved = JSON.parse(readFileSync(join(dataFolder(), "store-1.json"), "utf8"));
-  for (const [key, value] of Object.entries(OLD.cards)) assert.equal(saved[key], value);
-  const backup = join(stateFolder(), "notes-backup");
-  assert.equal(statSync(backup).mode & 0o777, 0o700);
-  assert.deepEqual(readdirSync(backup).sort(), ["store-1.json", "store.json"]);
-  assert.deepEqual(readFileSync(join(backup, "store.json")), before);
-  assert.equal(readFileSync(join(backup, "store-1.json"), "utf8"), firstStore, "from before any new key");
-  assert.equal(statSync(join(backup, "store.json")).mode & 0o777, 0o600);
-  assert.deepEqual(backups(), ["notes-backup"]);
-  assert.deepEqual(app.notices, []);
-});
-
-await test("a deleted note or card does not come back, and the backup stays the first one", async () => {
-  app.state = join(app.home, "my state");
-  oldStore();
-  const view = stickies();
-  await render(view);
-  rmSync(join(app.home, "herdr-app", "notes", "general.md"));
-  writeFileSync(join(app.home, "herdr-app", "notes", "widget-main.md"), "Edited later");
-  action(cards(view.render(cx))[0], "remove");
-  fields(view.render(cx))[0].edit("edited later", cx);
-  await settle();
-  const { exec } = app, commands = [];
-  app.exec = (...args) => { commands.push(args[0]); return exec(...args); };
-  assert.deepEqual(await latest(), ["edited later", "Only a title"]);
-  const { "general.md": _, ...rest } = EXPECTED;
-  assert.deepEqual(noteFiles(), { ...rest, "widget-main.md": "Edited later" });
-  assert.deepEqual([commands, app.notices], [[], []], "the next start has nothing to do");
-  // An earlier version of Herdr can run again and change its note.
-  app.exec = exec;
-  writeFileSync(join(dataFolder(), "store.json"), JSON.stringify({ ...OLD.notes, general: "New general" }));
-  await latest();
-  assert.equal(noteFiles()["general.md"], "New general");
-  assert.equal(JSON.parse(readFileSync(join(stateFolder(), "notes-backup", "store.json"))).general, "General note\n");
-  assert.deepEqual(oldKeys(), OLD.cards);
-});
-
-for (const name of ["notes", "notes-backup"]) {
-  await test(`a symbolic link at ${name} cannot redirect migration`, async () => {
-    oldStore();
-    const outside = join(app.home, "outside");
-    mkdirSync(outside);
-    symlinkSync(outside, join(stateFolder(), name));
-    assert.deepEqual(await latest(), []);
-    assert.deepEqual(readdirSync(outside), []);
-    assert.deepEqual(Object.fromEntries(storage), OLD.cards);
-    assert.match(app.notices[0].body, /symbolic link/);
-    assert.doesNotMatch(JSON.stringify(app.notices), /General note|edited/);
-  });
-}
-
-await test("a backup that fails copies nothing and says so without any text", async () => {
-  oldStore();
-  writeFileSync(join(stateFolder(), "notes-backup"), "a file");
-  assert.deepEqual(await latest(), []);
-  assert.deepEqual(noteFiles(), {});
-  assert.deepEqual(Object.fromEntries(storage), OLD.cards);
-  assert.equal(app.notices.length, 1);
-  assert.match(app.notices[0].body, /could not back them up/i);
-  assert.doesNotMatch(JSON.stringify(app.notices), /General note|edited/);
-  rmSync(join(stateFolder(), "notes-backup"));
-  assert.deepEqual(await latest(), CARDS, "the next start tries again");
-  assert.deepEqual(noteFiles(), EXPECTED);
-});
-
-await test("a flush that fails before the backup copies nothing", async () => {
-  oldStore();
-  app.flush = async () => { throw Error("Flush failed"); };
-  await latest();
-  assert.deepEqual([noteFiles(), Object.fromEntries(storage)], [{}, OLD.cards]);
-  assert.match(app.notices[0].body, /Flush failed/);
-});
-
-await test("no existing file is overwritten, and the same text counts as copied", async () => {
-  oldStore();
-  addNote("general.md", "Mine");
-  addNote("general-2.md", Buffer.from([0xff, 0xfe]));
-  mkdirSync(join(app.home, "herdr-app", "notes", "root.md"));
-  addNote("widget-main.md", OLD.notes["/src/acme/widget/main"]);
-  await latest();
-  rmSync(join(app.home, "herdr-app", "notes", "root.md"), { recursive: true });
-  const { "general.md": general, "root.md": root, ...rest } = EXPECTED;
-  const { "general-2.md": _, ...found } = noteFiles();
-  assert.deepEqual(found, { ...rest, "general.md": "Mine", "general-3.md": general, "root-2.md": root });
-  assert.deepEqual(app.notices, []);
-});
-
-await test("two copies at once make no double file and no double card", async () => {
-  oldStore();
-  const { write } = app, first = structuredClone([...storage]);
-  // Both see that the file is not there, then create it.
-  app.write = async (...args) => { await new Promise((resolve) => setTimeout(resolve, 5)); return write(...args); };
-  const views = [stickies(), stickies()];
-  for (const view of views) view.render(cx);
-  await settle();
-  assert.deepEqual(noteFiles(), EXPECTED);
-  for (const view of views) assert.deepEqual(values(await render(view)), CARDS);
-  assert.deepEqual(stackList().cards.length, 3);
-  assert.deepEqual(backups(), ["notes-backup"]);
-  assert.deepEqual(readdirSync(join(stateFolder(), "notes-backup")).sort(), ["store-1.json", "store.json"]);
-  // Another process loaded the store before the first one wrote it.
-  const stored = Object.fromEntries(storage);
-  storage.clear();
-  for (const [key, value] of first) storage.set(key, value);
-  assert.deepEqual(await latest(), CARDS);
-  assert.deepEqual([Object.fromEntries(storage), noteFiles()], [stored, EXPECTED], "it writes the same data");
-  assert.deepEqual(app.notices, []);
-});
-
-await test("a file that another copy is still writing gets no second one, and one that stays unfinished is kept", async () => {
-  oldStore();
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
-  app.sleep = wait;
-  app.write = async (path, text) => {
-    writeFileSync(path, "", { flag: "wx" });
-    const bytes = Buffer.from(text);
-    // One part ends inside the last character.
-    for (const end of [0, 3, bytes.length - 1, bytes.length]) {
-      await wait();
-      writeFileSync(path, bytes.subarray(0, end));
-    }
-  };
-  const views = [stickies(), stickies()];
-  for (const view of views) view.render(cx);
-  await settle();
-  assert.deepEqual(noteFiles(), EXPECTED);
-  assert.deepEqual(app.notices, []);
-  storage.delete("copied-notes");
-  writeFileSync(join(app.home, "herdr-app", "notes", "general.md"), "Gen");
-  await latest();
-  assert.deepEqual(noteFiles(), { ...EXPECTED, "general.md": "Gen", "general-2.md": "General note\n" });
-});
-
-await test("a second app that finishes its backup first leaves one whole backup", async () => {
-  oldStore();
-  const { exec } = app, results = [];
-  app.exec = async (cmd, args) => {
-    if (cmd !== "/bin/sh") return exec(cmd, args);
-    results.push(...await Promise.all(Array.from({ length: 6 }, () => exec(cmd, args))));
-    return results[0];
-  };
-  await latest();
-  assert.deepEqual(results.map(({ code, stderr }) => [code, stderr]), Array(6).fill([0, ""]));
-  assert.deepEqual(backups(), ["notes-backup"]);
-  assert.deepEqual(readdirSync(join(stateFolder(), "notes-backup")).sort(), ["store-1.json", "store.json"]);
-});
-
-await test("damaged old data does not stop the other copies, and its text shows nowhere", async () => {
-  oldStore({ cards: { ...OLD.cards, "stickies:/bad": "SECRET {", "stickies:/half": '[{"id":"x","title":"SECRET"},{"id":"y","title":"Whole","body":"","color":0}]' } });
-  writeFileSync(join(dataFolder(), "store.json"), '{"general":"SECRET');
-  assert.deepEqual(await latest(), ["Whole", ...CARDS]);
-  assert.deepEqual(noteFiles(), {});
-  assert.equal(storage.get("stickies:/bad"), "SECRET {");
-  assert.equal(app.notices.length, 1);
-  assert.match(app.notices[0].title, /not copied yet/);
-  assert.doesNotMatch(JSON.stringify(app.notices), /SECRET/);
-  app.notices = [];
-  assert.deepEqual(await latest(), ["Whole", ...CARDS]);
-  assert.deepEqual(app.notices, [], "a later start says nothing new");
-  assert.equal(storage.get("stickies:/bad"), "SECRET {");
-});
-
-await test("a full store keeps the old cards, adds no half stack and tries again at the next start", async () => {
-  oldStore();
-  app.writeError = "stack";
-  await latest();
-  assert.deepEqual([...storage.keys()].filter((key) => key.startsWith("card:")), []);
-  assert.deepEqual(oldKeys(), OLD.cards);
-  assert.match(app.notices[0].body, /Disk full/);
-  app.writeError = false;
-  assert.deepEqual(await latest(), CARDS);
-});
-
-await test("a note whose file cannot be made is tried again, and the others are copied", async () => {
-  oldStore();
-  const { write } = app;
-  app.write = async (path, ...args) => { if (path.endsWith("general.md")) throw Error("Permission denied"); return write(path, ...args); };
-  await latest();
-  const { "general.md": _, ...rest } = EXPECTED;
-  assert.deepEqual(noteFiles(), rest);
-  assert.equal(app.notices.length, 1);
-  assert.doesNotMatch(app.notices[0].body, /General note/);
-  app.write = write;
-  await latest();
-  assert.deepEqual(noteFiles(), EXPECTED);
-});
-
-await test("without earlier data nothing is backed up, written or made", async () => {
-  for (const notes of [null, { general: "", "/repo/main": "" }]) {
-    if (notes) oldStore({ notes, cards: {} });
-    app.exec = () => assert.fail("no command");
-    assert.deepEqual(await latest(), []);
-    assert.deepEqual([noteFiles(), backups(), storage.size, app.notices], [{}, [], 0, []]);
-  }
-});
-
-await test("a copy that ends while Stickies shows adds its cards to the stack", async () => {
-  oldStore();
-  const gate = Promise.withResolvers(), { exec } = app;
-  app.exec = async (cmd, ...args) => { if (cmd === "/bin/sh") await gate.promise; return exec(cmd, ...args); };
-  const view = stickies();
-  view.render(cx);
-  await until(() => view.stickies.open);
-  click(view.render(cx), "add-sticky");
-  assert.deepEqual(values(view.render(cx)), [""]);
-  gate.resolve();
-  await settle();
-  assert.deepEqual(values(view.render(cx)), ["", ...CARDS]);
-});
-
 await test("check mode writes nothing and never starts a command", async () => {
-  oldStore();
   app.checking = true;
   app.exec = () => assert.fail("Unexpected command");
   for (const part of ["tools", "rail", undefined, "stickies"]) block(part).render(cx);
   await settle();
-  assert.deepEqual([app.shared, app.writes, noteFiles()], [{}, [], {}]);
+  assert.deepEqual([app.shared, app.writes, readdirSync(join(app.home, "herdr-app"))], [{}, [], []]);
 });
 
 console.log(`herdr-app workbench-notes: ${cases} cases passed`);

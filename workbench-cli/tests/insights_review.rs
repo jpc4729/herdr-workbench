@@ -50,18 +50,18 @@ fn a_preview_is_local_and_cannot_be_sent() {
     let file = cache.join("reviews.sqlite3");
     assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     assert!(!String::from_utf8_lossy(&fs::read(file).unwrap()).contains("PRIVATE"));
-    let refused = |op: &str| request(home, json!({"op":op,"reference":reference}))["code"].clone();
-    assert_eq!(refused("assess-consent"), "unavailable");
-    assert_eq!(refused("assess-run"), "cancelled");
-    assert_eq!(refused("assess-lease"), "cancelled");
+    let send = request(home, json!({"op":"assess-run","reference":reference}));
+    assert_eq!(send["code"], "unavailable");
     let db = Connection::open(cache.join("index.sqlite3")).unwrap();
     db.execute_batch("BEGIN EXCLUSIVE").unwrap();
-    // Stop works while the index is locked.
+    // Cancel works while the index is locked.
     for _ in 0..2 {
         assert_eq!(
             request(home, json!({"op":"assess-cancel","reference":reference})),
             json!({"cancelled":true})
         );
     }
-    assert_eq!(refused("assess-consent"), "cancelled");
+    let page =
+        json!({"op":"assess-prepare","machine":"","reference":reference,"cursor":first["next"]});
+    assert_eq!(request(home, page)["code"], "cancelled");
 }

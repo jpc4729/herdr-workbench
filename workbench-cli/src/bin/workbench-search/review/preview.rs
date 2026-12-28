@@ -59,7 +59,7 @@ impl Selection {
         Ok(selection)
     }
 
-    pub fn session(&self, db: &Connection) -> Result<Session> {
+    fn session(&self, db: &Connection) -> Result<Session> {
         ensure!(provenance::generation(db)?.is_some(), changed());
         let actual = query::turn_anchor(
             db,

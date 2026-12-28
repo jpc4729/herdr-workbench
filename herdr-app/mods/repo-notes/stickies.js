@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify } from "herdr";
 import { errorMessage } from "../../shared/open.js";
-import { COLOR_COUNT, addCards, cardKey, readCard, readStack, storedList, writeList } from "./stack.js";
+import { COLOR_COUNT, addCard, cardKey, readCard, readStack, storedList, writeList } from "./stack.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 /** @import { Stack, Sticky } from "./stack.js" */
@@ -103,7 +103,7 @@ function write(card, change) {
     list ??= readStack();
     if (base || current) next = { ...next, id: newId() };
     list.items = insert(list.items, next, card.order);
-    addCards(list, [next]);
+    addCard(list, next);
     card.accept(next);
   } else {
     localStorage.setItem(cardKey(next.id), JSON.stringify(next));

@@ -7,7 +7,7 @@ import { checking, exec, nextCommand, panes, props, settings, spaces, theme, win
 import { RING, giveKeyboardBack } from "../../shared/focus.js";
 import { fileIcon } from "../../shared/icons.js";
 import { location } from "../../shared/last-terminal.js";
-import { EDITOR, errorMessage, fileKey, keyPath, openFile } from "../../shared/open.js";
+import { EDITOR, baseName, errorMessage, fileKey, keyPath, openFile } from "../../shared/open.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
 import { compareEntries, sortKey, treeState } from "../../shared/tree.js";
 
@@ -498,7 +498,7 @@ export default class RepoFiles extends View {
   /** @param {Row} row @param {Look} look @param {boolean} selected @param {boolean} current @param {Color | null} ring */
   row({ depth, dir, gone, path, label, state }, look, selected, current, ring) {
     const text = selected ? look.selectedText : look.text, color = state ? look[state] : text;
-    const open = this.folders.has(path), icon = dir ? null : fileIcon(path.slice(path.lastIndexOf("/") + 1), look === DARK);
+    const open = this.folders.has(path), icon = dir ? null : fileIcon(baseName(path), look === DARK);
     const about = [path.replace(/[\r\n\t]/g, " "), state && (dir ? FOLDER_STATE : FILE_STATE)[state]].filter(Boolean).join(" · ");
     return div().relative().w_full().h(ROW).px(INSET)
       .child(h_flex().id(`file-${path}`).role("tree_item").aria_level(depth + 1).aria_selected(selected).accessibility_label(dir ? `${about}, ${open ? "open" : "closed"}` : about).tooltip(about)

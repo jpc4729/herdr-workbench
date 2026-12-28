@@ -23,13 +23,3 @@ Choose Stickies in the rail to show or hide the stack at the top right of the te
 - Click `×` to delete a card. Undo brings it back with its text, color and place.
 
 Edits save as you type. If you see “Not saved”, click Retry before you quit. If two windows change the same card, Stickies keeps both texts, one of them as a separate card.
-
-## Notes and stickies from earlier versions
-
-The first start after the update copies your earlier text and leaves the originals unchanged.
-
-1. It copies the whole data folder to `<root>/herdr-app/notes-backup/`. If that fails, it copies nothing else and tells you.
-2. Each earlier note with text, also a repository, worktree or draft note, becomes a file in `<root>/herdr-app/notes`. It never overwrites a file.
-3. The stickies of all earlier stacks go into the one stack. The title becomes the first line.
-
-If you delete a copied note or sticky, it does not come back. The originals stay in `<root>/herdr-app/data/workbench-notes/`.

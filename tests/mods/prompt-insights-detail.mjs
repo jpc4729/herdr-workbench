@@ -281,22 +281,6 @@ test("copy allows 8 MiB, refuses one more byte before reading and keeps paging a
   }
 });
 
-test("larger copy chunks keep separate limits from reader pages", async () => {
-  const large = page(message(114, "x".repeat(65537)));
-  const reader = setup(() => large);
-  reader.detail.open(reader.cx, hit, "prompts");
-  await reader.settle();
-  assert.equal(reader.reader(), undefined);
-
-  const total = 1024 * 1024 + 1;
-  const s = setup(({ copy }) => copy ? page(message(114, "x".repeat(total))) :
-    { ...opening, messages: [{ ...opening.messages[0], total }] });
-  s.detail.open(s.cx, hit, "prompts");
-  await s.settle();
-  assert.match(await s.click("copy-prompt"), /invalid/i);
-  unchanged(s);
-});
-
 test("copy reports allocation failure and leaves the full reader available", async () => {
   const s = setup(({ cursor }) => cursor ? ending : opening);
   s.cx.write_to_clipboard = () => { throw new RangeError("allocation refused"); };

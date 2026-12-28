@@ -14,7 +14,7 @@ const CHANGED = "The recipe changed on disk after you opened it. Save again to r
 const folder = () => `${appHome()}/data/verify-recipes`;
 
 /** As in recipe.py. @param {string} repo the common Git folder, the same in each worktree */
-export const recipePath = (repo) => `${folder()}/${encodeURIComponent(repo)}.md`;
+const recipePath = (repo) => `${folder()}/${encodeURIComponent(repo)}.md`;
 
 /** @param {unknown} e */
 const message = (e) => e instanceof Error ? e.message : String(e);

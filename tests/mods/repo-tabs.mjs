@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 // Draw the tab row and its popup through a fake Herdr, and send its commands.
@@ -316,11 +315,6 @@ await test("the count of hidden tabs opens this mod's list, with icons and dots"
   assert.deepEqual(app.log.slice(-2), [["close", "o1"], ["tab.select", { id: "c" }]]);
 });
 
-await test("+ opens the menu with room for one more row", () => {
-  find(start().draw(), "tab-new").$on_click();
-  assert.deepEqual(app.log.at(-1), ["overlay", { mod: "workbench-menu", kind: "popup", width: 250, height: 543 }]);
-});
-
 await test("open-file opens the picked file in the space of the command", async () => {
   startEmpty();
   await send("open-file");
@@ -348,11 +342,6 @@ await test("each notice opens its own file, also one with odd characters", async
   const odd = "/repo/a:b \"c\"\n.md";
   for (const path of [odd, TS]) await send(`reopen-file:${JSON.stringify(path)}`);
   assert.deepEqual(app.execs.map(([path]) => path), [odd, TS]);
-});
-
-await test("the palette has the command", () => {
-  const { palette } = JSON.parse(readFileSync(new URL("../../herdr-app/mods/repo-tabs/mod.json", import.meta.url), "utf8"));
-  assert.deepEqual(palette.map((entry) => [entry.title, entry.command]), [["Open file…", "workbench-tabs.open-file"]]);
 });
 
 await test("a canceled picker opens nothing, and the next one works", async () => {

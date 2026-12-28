@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aboutOf, filesOf, look, otherOf, readSet } from "../../herdr-app/mods/repo-visuals/sets.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
+import { scratch as temp } from "./support/scratch.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime();
@@ -43,7 +43,7 @@ const RULES = {
     assert.deepEqual([saved.visuals[2].boxes[0].fields, saved.claims[1].run, saved.claims[0].visual], [[{ name: "id", state: "changed" }], run, 1]);
     assert.equal(read(1, { repo: null, checkout: null, branch: null, commit: null }).problem, "");
   },
-  "C43: each damaged visual is left out, and the others stay with their places": () => {
+  "each damaged visual is left out, and the others stay with their places": () => {
     const bad = [
       null, 7, [], picture(1, { kind: "video" }), picture(1, { when: "later" }), picture(1, { caption: "" }), picture(1, { caption: "a\nb" }), picture(1, { label: 7 }), picture(1, { at: -1 }), picture(1, { at: "now" }),
       picture(1, { files: ["a.js"] }), picture(1, { files: "/a" }), picture(1, { width: 0 }), picture(1, { height: 1601 }), picture(1, { width: 1.5 }),
@@ -82,7 +82,7 @@ const RULES = {
     assert.deepEqual([CLAIMS, CLAIMS + 1].map((n) => read(1, { claims: Array(n).fill(claim()) }).problem), ["", "damaged"]);
     assert.deepEqual([SCHEMA, SCHEMA + 1].map((schema) => read(1, { schema }).problem), ["", "format"]);
   },
-  "C43: a damaged set and one of another format give a note, and hide no other set": () => {
+  "a damaged set and one of another format give a note, and hide no other set": () => {
     const good = read(1), other = { session: { tool: "claude", profile: "claude", id: "other" } };
     for (const [bad, reason] of [
       [read(2, "{"), /^1 saved set of an unknown session cannot be read/], [read(2, "null"), /unknown session/], [read(2, { session: null }), /unknown session/], [read(2, { repo: "relative" }), /unknown session/],
@@ -103,7 +103,7 @@ const RULES = {
     const [missing] = read(1, {}, ["set.json", "1-thumb.png"]).visuals;
     assert.deepEqual([missing.image, missing.thumb], [null, "1-thumb.png"]);
   },
-  "C42: Session shows the newest set of the session, and PR the sets of all sessions of the branch": () => {
+  "Session shows the newest set of the session, and PR the sets of all sessions of the branch": () => {
     const by = (id, tool = "claude") => ({ session: { tool, profile: tool, id } });
     const sets = [read(6, { ...by("s"), repo: "/other/.git" }), read(5, by("two")), read(4, by("s")), read(3, { ...by("s"), branch: "main" }), read(2, { ...by("two"), branch: null }), read(1, by("s", "codex"))];
     assert.deepEqual(keys(looked(sets)), [`${idOf(6)}/1`]);
@@ -114,7 +114,7 @@ const RULES = {
     assert.deepEqual([none.visuals, none.why, none.make], [[], "No session has saved visuals of this branch.", true]);
     assert.equal(looked([]).why, "This session has no visuals yet.");
   },
-  "C43: what the panel cannot show has a reason, and no button": () => {
+  "what the panel cannot show has a reason, and no button": () => {
     const why = (more, scope) => { const { why, make, visuals } = looked([read(1)], more, scope); assert.deepEqual([make, visuals], [false, []]); return why; };
     assert.match(why({ target: null, work: null, tree: null }), /no agent/);
     assert.match(why({ target: { ...TARGET, machine: "box" } }), /runs on box.*this computer/);
@@ -125,7 +125,7 @@ const RULES = {
     assert.match(look({ sets: null, failed: false }, shown(), "session").why, /Reading the visuals/);
     assert.equal(looked([read(1)], { tree: null }).visuals.length, 1, "a session needs no checkout");
   },
-  "C40: the files of a visual with their lines, and the changed files in no visual": () => {
+  "the files of a visual with their lines, and the changed files in no visual": () => {
     const sets = [read(1, { visuals: [picture(1, { files: ["/repo/a.js", "/repo/same.js", "/elsewhere/x.js"] }), flow()] })], both = looked(sets);
     assert.deepEqual(filesOf(both.visuals[0], tree()), [{ path: "a.js", added: 3, removed: 1 }, { path: "same.js", added: null, removed: null }, { path: "/elsewhere/x.js", added: null, removed: null }]);
     assert.deepEqual(both.rest.map(({ path }) => path), ["c.js"], "not those of a diagram, nor those that others changed");
@@ -203,8 +203,6 @@ drawsAsHerdr(Panel);
 const { VISUALS_PROMPT } = await import(new URL("../shared/prompts.js", mods));
 const store = globalThis[Symbol.for("workbench-checks.session.v1")];
 
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "visuals-")));
-process.on("exit", () => rmSync(temp, { recursive: true }));
 Date.now = () => app.now;
 const all = (node) => node?.kids ? [node, ...node.kids.flatMap(all)] : [];
 const text = (node) => typeof node === "string" ? node : (node?.kids ?? []).map(text).filter(Boolean).join(" ");
@@ -297,7 +295,7 @@ async function open(more) {
 }
 
 const PANEL = {
-  "C40: each kind of visual has the same frame": async () => {
+  "each kind of visual has the same frame": async () => {
     save(1);
     const view = await open(), parts = ["visuals-preview", "visuals-previous", "visuals-next", "visuals-position", "visuals-open", "visuals-caption", "visuals-about", "visuals-thumbs"];
     for (const [i, caption] of ["Caption 1", "Caption 2", "A flow"].entries()) {
@@ -341,7 +339,7 @@ const PANEL = {
     press(view, "x");
     assert.equal(app.stopped, stopped, "other keys go on");
   },
-  "C41: a click opens the large view, and after it the panel has the keyboard and the same visual": async () => {
+  "a click opens the large view, and after it the panel has the keyboard and the same visual": async () => {
     save(1);
     const view = await open();
     click(view, "visuals-preview");
@@ -374,7 +372,7 @@ const PANEL = {
     await settle();
     assert.deepEqual([app.keyboard === view.handle, says(view, "visuals-position")], [true, "3 of 3"]);
   },
-  "C42: the PR scope shows the sets of all sessions of the branch, and names the PR": async () => {
+  "the PR scope shows the sets of all sessions of the branch, and names the PR": async () => {
     save(1);
     save(2, here({ session: { tool: "codex", profile: "codex", id: "other" }, visuals: [picture(1, { caption: "Of the other one", files: [] })] }));
     save(3, here({ branch: "main" }));
@@ -389,7 +387,7 @@ const PANEL = {
     store.version++;
     assert.match(says(view, "visuals-scope"), /Session PR #142/);
   },
-  "C42: with no visuals, Make visuals sends one prompt that names demo": async () => {
+  "with no visuals, Make visuals sends one prompt that names demo": async () => {
     const view = await open();
     assert.match(says(view), /This session has no visuals yet\. Make visuals .* Not in any visual a\.js/);
     app.send("focus");
@@ -407,7 +405,7 @@ const PANEL = {
     click(view, "visuals-scope-pr");
     assert.match(says(view), /No session has saved visuals of this branch/);
   },
-  "C42: Make visuals refuses a resumed session at the same terminal": async () => {
+  "Make visuals refuses a resumed session at the same terminal": async () => {
     const view = await open(), button = find(view, "visuals-make");
     app.reply = { ...app.reply, session: { ...app.reply.session, id: "resumed" } };
     button.$on_click({}, cx);
@@ -417,7 +415,7 @@ const PANEL = {
     await pass(15); // Let the refusal expire before checking for leftover tasks.
     assert.deepEqual(app.sent, []);
   },
-  "C43: a damaged list, another format and a missing file each say so beside the rest": async () => {
+  "a damaged list, another format and a missing file each say so beside the rest": async () => {
     save(1, here(), NAMES.filter((name) => !name.startsWith("1")));
     save(2, here({ schema: 9 }));
     save(3, "{");
@@ -430,7 +428,7 @@ const PANEL = {
     draw(view);
     assert.ok(app.images.includes(`data/session-visuals/${idOf(1)}/2-thumb.png`));
   },
-  "C43: no session and a remote space": async () => {
+  "no session and a remote space": async () => {
     save(1);
     const view = await open();
     app.panes[0].terminal = app.terminals[0].address = app.agents[0].address = "box/t1";

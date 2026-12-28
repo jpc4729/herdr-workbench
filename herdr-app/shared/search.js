@@ -54,7 +54,7 @@ export async function request(machine, input) {
   let data;
   try {
     const result = await exec(cmd, [JSON.stringify(input)], {
-      on: machine || null, timeout: input.op === "refresh" ? 600_000 : input.op === "assess-run" ? 120_000 : 30_000,
+      on: machine || null, timeout: input.op === "refresh" ? 600_000 : 30_000,
     });
     if (result.code === 0) data = JSON.parse(result.stdout);
   } catch {

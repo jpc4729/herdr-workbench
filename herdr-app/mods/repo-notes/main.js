@@ -3,7 +3,6 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, layout, nextCommand, notify, panes, props, run, setShared, settings, shared, spaces, theme } from "herdr";
-import { copyOld } from "./copy.js";
 import { checkout } from "./discovery.js";
 import { insightsPane, openInsights } from "../../shared/insights.js";
 import { tabsWidth, textWidth } from "../../shared/label.js";
@@ -114,16 +113,7 @@ export default class Notes extends View {
   init(_props, cx) {
     this.part = props()?.part;
     if (checking()) return;
-    if (this.part === "stickies") {
-      this.stickies = new Stickies();
-      cx.spawn(async (cx) => {
-        await copyOld(cx); // or another window did it
-        await cx.sleep(0);
-        if (!this.shown) return;
-        this.stickies.show();
-        cx.notify();
-      });
-    }
+    if (this.part === "stickies") this.stickies = new Stickies();
     if (this.part !== "rail") return;
     this.recent = new RecentNotes();
     cx.spawn(async (cx) => {

@@ -134,7 +134,7 @@ const tests = {
     const [[path, request]] = Object.entries(app.files);
     const id = path.match(/^\/private root\/state\/workbench\/sharpen\/(\d{13}-[0-9a-f]{8})\.json$/)[1];
     assert.deepEqual(JSON.parse(request), { state: "queued", prompt: "line one\n\nline twoSECRET", tool: "claude", model: "opus", name: "Opus 5.6", effort: "low" });
-    // C11: the command gets the ID, not the prompt.
+    // The command gets the ID, not the prompt.
     const call = app.calls.find((c) => c[3] === "run");
     assert.deepEqual(call.slice(0, 5), ["python3", "-I", "/private root/bin/workbench-sharpen.py", "run", id]);
     assert(!JSON.stringify(app.calls).includes("SECRET"));

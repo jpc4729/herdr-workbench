@@ -6,13 +6,12 @@ import { canAnalyze, request } from "../../shared/search.js";
 /** @typedef {"overview" | "sessions" | "prompts" | "patterns" | "recommendations"} View */
 /** @typedef {{machine: string, tool: string, project: string, q: string, days: number}} Scope */
 /** @typedef {{machine: string, sourceKey: string, key: string, tool: string, profile: string, id: string, cwd: string, name: string, time: number, sessionRevision: string, role?: "user" | "assistant", turn?: string, at?: number, anchor?: string, byte?: number}} Selection */
-/** @typedef {Selection & {prompts: number, messages: number, matched: number, stale: boolean, ordered: boolean, origin?: string, excerpt?: string, excerptAt?: number, score?: number, model?: string, rubric?: string}} Row */
+/** @typedef {Selection & {prompts: number, messages: number, matched: number, stale: boolean, ordered: boolean, origin?: string, excerpt?: string, excerptAt?: number}} Row */
 /** @typedef {"" | "dismissed" | "useful"} Feedback */
 /** @typedef {{key: string, sourceKey: string, machine: string, version: string, revision: string, name: string, occurrences: number, sessions: number, independent: number, rule: string, reason: string, feedback: Feedback}} Pattern */
 /** @typedef {{prompts: number, sessions: number}} Totals */
 /** @typedef {{stale: number, unordered: number, withoutReplies: number, titleOnly: number}} Coverage */
-/** @typedef {{model: string, rubric: string, rated: number, median: number}} Rating */
-/** @typedef {{counts: Totals & {projects: number, patterns?: number}, tools: Record<string, Totals>, coverage: Coverage, ratings?: Rating[]}} Summary */
+/** @typedef {{counts: Totals & {projects: number, patterns?: number}, tools: Record<string, Totals>, coverage: Coverage}} Summary */
 /** @typedef {{machine: string, layout: string, refreshing?: boolean, warnings: string[], summary?: Summary, error?: string, first?: ReturnType<typeof begin>}} Host */
 /** @typedef {{revision: string, scope: string, offset: number}} Cursor */
 /** @typedef {{rows: (Row | Pattern)[], next?: Cursor}} Continuation */
@@ -64,8 +63,7 @@ function patternRow(row, machine, revision) {
 /** @param {Stream} stream @param {Query} query @returns {Promise<Summary>} */
 async function read(stream, query) {
   const { machine, cursor, revision, skip } = stream;
-  const ratings = !machine && (query.view === "prompts" || query.view === "overview");
-  const data = await request(machine, { ...query, cursor, revision, ratings: ratings || undefined });
+  const data = await request(machine, { ...query, cursor, revision });
   if (revision && revision !== data.revision) throw { code: "changed" };
   const { counts, coverage, tools, rows, next } = data;
   if (!valid(counts) || !count(counts.projects) || !tools || typeof tools !== "object" || !Object.values(tools).every(valid)
@@ -82,11 +80,11 @@ async function read(stream, query) {
     if (!row?.key || !row.sessionRevision || !Number.isSafeInteger(row.time)
       || prompts && (row.role !== "user" || !row.turn || !count(row.at))) throw { code: "invalid" };
     const key = rowKey(machine, row.key, row.sessionRevision, query.view, row.at);
-    return { ...row, machine, key, sourceKey: row.key, score: ratings ? row.score : undefined };
+    return { ...row, machine, key, sourceKey: row.key };
   });
   stream.revision = data.revision;
   stream.next = next;
-  return { counts, tools, coverage, ratings: ratings && Array.isArray(data.ratings) ? data.ratings : [] };
+  return { counts, tools, coverage };
 }
 
 /** @param {Host} host @param {Query} query */

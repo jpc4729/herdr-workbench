@@ -21,7 +21,7 @@ Keep this directory and its backups private. Workbench stores the following data
 - [Checks](checks.md#saved-data-and-privacy) and [Visuals](visuals.md#saved-data-and-privacy) use `work.sqlite3` in the search cache. Saved pictures and claims go in `<root>/herdr-app/data/session-visuals/`.
 - [Sharpen](sharpen.md#history-and-privacy) keeps up to 200 prompts and results in `<root>/state/workbench/sharpen/`.
 - [Plans](workflows.md#plan-files) of large work are in `<root>/state/plans/`. They hold your request, your approvals and the results.
-- [Notes](notes.md) are in `<root>/herdr-app/notes/`. An upgrade keeps a copy of the old notes and stickies in `<root>/herdr-app/notes-backup/`. The [editor](files.md#edit-and-save) keeps unsaved drafts in the app’s data folder.
+- [Notes](notes.md) are in `<root>/herdr-app/notes/`. The [editor](files.md#edit-and-save) keeps unsaved drafts in the app’s data folder.
 
 ## Rules, skills and roles
 

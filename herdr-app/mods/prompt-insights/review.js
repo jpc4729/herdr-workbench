@@ -7,16 +7,12 @@ import { readerState } from "./ui.js";
 /** @import { Detail } from "./detail.js" */
 /** @import { UI } from "./ui.js" */
 /** @import { Insights } from "./metrics.js" */
-/** @typedef {{reference: string, expires: number, input: string, next?: string, allowed: boolean, reason: string, recipient: string, provider: string, model: string, account: string, organization: string, billing: string, usage: string, gaps: string, included: number, omitted: number, omittedAt?: number, inputBytes: number, bodyBytes: number, instructionBytes: number, framingBytes: number, outputLimit: number}} Preview */
-/** @typedef {{at: number, quote: string}} Citation */
-/** @typedef {Citation & {name: string, score: number, reason: string, effect?: Citation}} Criterion */
-/** @typedef {{kind: string, model: string, rubric: string, coverage: number, score: number | null, criteria?: Criterion[], cannotAssess?: string[], improvementCriterion?: string, improvement?: string, rewrite?: string, assumptions?: string, abstain?: string, observations?: {text: string, citations: Citation[]}[], action?: string, actionObservation?: number}} Result */
+/** @typedef {{reference: string, expires: number, input: string, next?: string, reason: string, recipient: string, provider: string, model: string, account: string, organization: string, billing: string, usage: string, gaps: string, included: number, omitted: number, omittedAt?: number, inputBytes: number, bodyBytes: number, instructionBytes: number, framingBytes: number, outputLimit: number}} Preview */
 
 const ready = () => machines().some((host) => !host.name && host.layout === "ready");
 
 /** @param {unknown} code */
 function failure(code) {
-  if (code === "timeout") return "No feedback arrived within 90 seconds.";
   if (code === "expired") return "This preview expired.";
   if (code === "changed") return "The history or destination changed.";
   return "Could not confirm the review.";
@@ -28,23 +24,20 @@ async function cancel(reference) {
   try {
     await request("", { op: "assess-cancel", reference });
   } catch {
-    // A lost connection also stops lease renewal. Never retry a send.
+    // The preview expires by itself.
   }
 }
 
 export class Review {
-  /** @type {"idle" | "loading" | "preview" | "authorizing" | "running" | "failed" | "result"} */
+  /** @type {"idle" | "loading" | "preview" | "failed"} */
   stage = "idle";
   /** @type {Preview | null} */
   preview = null;
-  /** @type {Result | null} */
-  result = null;
   /** @type {string[]} */
   cursors = [];
   generation = 0;
   destination = false;
   notice = "";
-  page = 0;
   /** @type {EditorState} */
   text;
 
@@ -59,21 +52,10 @@ export class Review {
     return this.stage !== "idle";
   }
 
-  get running() {
-    return this.stage === "authorizing" || this.stage === "running";
-  }
-
   get eligible() {
     const d = this.detail;
     return d.row?.machine === "" && ready() && d.page?.message && d.page.promptCount > 0 && !d.page.stale
       && !d.failed && !d.loading && !d.copying && !this.model.unavailable;
-  }
-
-  get sendable() {
-    const p = this.preview;
-    return this.stage === "preview" && this.eligible && !this.detail.check && p?.allowed === true && p.expires > Date.now()
-      && [p.reference, p.model, p.recipient, p.provider, p.organization, p.account, p.billing, p.usage, p.input]
-        .every((value) => typeof value === "string" && value.trim());
   }
 
   get target() {
@@ -87,11 +69,10 @@ export class Review {
     const reference = this.preview?.reference;
     this.generation++;
     this.stage = "idle";
-    this.preview = this.result = null;
+    this.preview = null;
     this.cursors = [];
     this.notice = "";
     this.destination = false;
-    this.page = 0;
     this.text?.blur();
     this.text?.release();
     this.text = null;
@@ -99,7 +80,6 @@ export class Review {
   }
 
   back() {
-    if (this.running) return this.stop();
     void this.close();
     this.ui.focus("review");
   }
@@ -109,9 +89,9 @@ export class Review {
     return this.generation === generation && this.active;
   }
 
-  /** @param {Context} cx @param {boolean} [fresh] */
-  open(cx, fresh = false) {
-    if (!this.eligible || this.detail.check || this.running) return;
+  /** @param {Context} cx */
+  open(cx) {
+    if (!this.eligible || this.detail.check) return;
     if (this.active) void this.close();
     this.text = readerState();
     const target = this.target, generation = ++this.generation;
@@ -119,15 +99,6 @@ export class Review {
     this.ui.focus("cancel-review");
     cx.spawn(async (cx) => {
       try {
-        if (!fresh) {
-          const { result } = await request("", { op: "assess-result", ...target });
-          if (!this.current(generation)) return;
-          if (result) {
-            this.showResult(result);
-            cx.notify();
-            return;
-          }
-        }
         await this.prepare(cx, generation, { op: "assess-prepare", ...target }, [""]);
       } catch (error) {
         this.reject(cx, generation, error);
@@ -192,73 +163,9 @@ export class Review {
 
   /** @param {string} reason */
   fail(reason) {
-    const uncertain = this.running;
     void this.close();
     this.stage = "failed";
-    this.notice = reason + (uncertain ? " Delivery is uncertain. Usage may count against your quota." : " Nothing was sent.");
-    this.ui.focus("cancel-review");
-  }
-
-  stop() {
-    if (this.running) this.fail("Review stopped.");
-  }
-
-  /** @param {Context} cx @param {number} generation @param {string} reference */
-  heartbeat(cx, generation, reference) {
-    cx.timer.after(2000, (cx) => {
-      if (!this.current(generation)) return;
-      cx.spawn(async (cx) => {
-        try {
-          const data = await request("", { op: "assess-lease", reference });
-          if (!this.current(generation)) return;
-          if (data.active === true) return this.heartbeat(cx, generation, reference);
-        } catch {
-          if (!this.current(generation)) return;
-        }
-        this.stop();
-        cx.notify();
-      });
-    });
-  }
-
-  /** @param {Context} cx */
-  send(cx) {
-    if (!this.sendable) return;
-    const generation = ++this.generation, { reference } = this.preview;
-    this.stage = "authorizing";
-    this.ui.focus("stop-review");
-    cx.spawn(async (cx) => {
-      try {
-        if (!this.current(generation)) return;
-        const consent = await request("", { op: "assess-consent", reference });
-        if (!this.current(generation)) return;
-        if (!this.eligible || consent.authorized !== true || this.preview.expires <= Date.now()) {
-          this.fail("Authorization failed.");
-        } else {
-          this.stage = "running";
-          this.heartbeat(cx, generation, reference);
-          cx.notify();
-          const { result } = await request("", { op: "assess-run", reference });
-          if (!this.current(generation)) return;
-          if (!this.eligible || !result) this.fail("No valid feedback arrived.");
-          else {
-            this.showResult(result);
-            this.model.load(cx);
-          }
-        }
-      } catch (error) {
-        this.reject(cx, generation, error);
-      }
-      cx.notify();
-    });
-  }
-
-  /** @param {Result} result */
-  showResult(result) {
-    this.generation++;
-    this.stage = "result";
-    this.preview = null;
-    this.result = result;
+    this.notice = reason + " Nothing was sent.";
     this.ui.focus("cancel-review");
   }
 

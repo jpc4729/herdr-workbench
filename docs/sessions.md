@@ -90,13 +90,9 @@ Press Enter or choose Search to update a pattern filter. Patterns show exact rep
 
 ### Review a local prompt or session
 
-Sending is disabled. Workbench has no verified provider with a fixed account, billing route and isolated environment. “Review prompt…” and “Review session…” let you inspect the proposed request for local history. Nothing goes to a model. Remote history cannot be reviewed. A session with only assistant replies stays readable. Review requires at least one indexed user prompt.
+Workbench cannot send a review: it has no verified provider with a fixed account, billing route and isolated environment. “Review prompt…” and “Review session…” let you inspect the proposed request for local history. Nothing goes to a model. Remote history cannot be reviewed. A session with only assistant replies stays readable. Review requires at least one indexed user prompt.
 
 The preview shows whole messages, instructions, omissions and an expiry. The prompt budget is 32 KiB of message text with up to two messages on each side. A session can use 64 KiB. A target that cannot fit, a missing prerequisite or an unverified source blocks sending. Use “Open omission” to inspect a saved message left out of the preview.
-
-If sending becomes available, check Destination and the exact request first. Send would share that request with the named external provider. It can contain secrets and use your quota. Cancel discards a preview. Stop cannot guarantee that a request already sent was free. A retry requires a new preview and consent.
-
-Prompt ratings are model estimates. An overall rating requires verified quotes, a reply, reliable order and at least four supported criteria including clarity and context. The Prompts list shows a median only for rated local prompts, with separate counts for each model and rubric. Session feedback links observations to messages and has no overall score.
 
 ## Find a live session
 

@@ -39,7 +39,7 @@ pub(super) fn request(workbench: &Workbench, req: &Value) -> Value {
 }
 
 // No provider can receive a review, so this never sends one. A reference pages
-// through its preview, and each step towards sending is refused.
+// through its preview or cancels it.
 fn handle(
     workbench: &Workbench,
     db: &Connection,
@@ -47,12 +47,9 @@ fn handle(
     open_search: impl FnOnce() -> Result<Connection>,
 ) -> Result<Value> {
     let op = field(req, "op");
-    if op == "assess-result" {
-        Selection::parse(req)?.session(&open_search()?)?;
-        return Ok(json!({"result":null}));
-    }
     let reference = field(req, "reference");
     let prepare = op == "assess-prepare";
+    ensure!(prepare || op == "assess-cancel");
     if !prepare || req.get("reference").is_some() {
         ensure!(reference.len() == 48 && reference.bytes().all(|b| b.is_ascii_hexdigit()));
         let fields = req.as_object().context("request")?;
@@ -62,7 +59,7 @@ fn handle(
             ensure!(fields.len() == 2);
         }
     }
-    // Use a separate private database so Stop never needs the search writer
+    // Use a separate private database so Cancel never needs the search writer
     // lock. No transcript goes here. Existing files have the columns target,
     // state and lease, which nothing reads.
     db.execute_batch(
@@ -76,26 +73,21 @@ fn handle(
         "DELETE FROM reservations WHERE reference<>? AND expires<=?",
         params![reference, now()?],
     )?;
-    match op {
-        "assess-cancel" => {
-            cancel(db, reference)?;
-            return Ok(json!({"cancelled":true}));
-        }
-        "assess-run" | "assess-lease" => return Err(anyhow::Error::msg("cancelled")),
-        "assess-prepare" if reference.is_empty() => {
-            let selection = Selection::parse(req)?;
-            let preview = selection.preview(workbench, &open_search()?)?;
-            let expires = now()? + TTL;
-            let reference: String = db.query_row(
-                "INSERT INTO reservations(target,state,expires,selection,binding)
-                 VALUES('','prepared',?,?,?) RETURNING reference",
-                params![expires, serde_json::to_string(&selection)?, preview.binding],
-                |r| r.get(0),
-            )?;
-            return preview.page(&reference, expires, "");
-        }
-        "assess-prepare" | "assess-consent" => {}
-        _ => anyhow::bail!("operation"),
+    if !prepare {
+        cancel(db, reference)?;
+        return Ok(json!({"cancelled":true}));
+    }
+    if reference.is_empty() {
+        let selection = Selection::parse(req)?;
+        let preview = selection.preview(workbench, &open_search()?)?;
+        let expires = now()? + TTL;
+        let reference: String = db.query_row(
+            "INSERT INTO reservations(target,state,expires,selection,binding)
+             VALUES('','prepared',?,?,?) RETURNING reference",
+            params![expires, serde_json::to_string(&selection)?, preview.binding],
+            |r| r.get(0),
+        )?;
+        return preview.page(&reference, expires, "");
     }
     let (selection, binding, expires) = db
         .query_row(
@@ -112,7 +104,6 @@ fn handle(
     let selection: Selection = serde_json::from_str(&selection)?;
     let preview = selection.preview(workbench, &open_search()?)?;
     ensure!(preview.binding == binding, changed());
-    ensure!(prepare);
     preview.page(reference, expires, field(req, "cursor"))
 }
 

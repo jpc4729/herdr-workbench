@@ -184,8 +184,8 @@ export class SessionMap {
     return shown.hidden || cut ? `${shown.hidden ? `${counted(shown.hidden, "line")}${cut ? " or more" : ""}` : "Some lines"} ${item.kind === "command" ? "before" : "after"} these ${shown.hidden === 1 ? "is" : "are"} not shown.` : "";
   }
 
-  /** @param {Item} item @param {SessionSteps} map @param {Context} cx */
-  press(item, map, cx) {
+  /** @param {Item} item @param {Context} cx */
+  press(item, cx) {
     this.chosen = item.id;
     if (item.kind === "group") {
       const groups = new Set(this.groups);
@@ -255,7 +255,7 @@ export class SessionMap {
   item(item, map, inner = false) {
     const { id } = item, open = item.kind === "group" ? this.groups.has(id) : this.selected === id, visuals = visualsOf(item, map);
     /** @param {Context} cx */
-    const press = (cx) => this.press(item, map, cx);
+    const press = (cx) => this.press(item, cx);
     /** @param {Context} cx */
     const pictures = (cx) => this.go("pictures", visuals[0].key, cx);
     /** @type {Line} */
@@ -280,8 +280,7 @@ export class SessionMap {
   detail(item, map) {
     const [when, ...more] = factsOf(item, map, this.now), hidden = this.outputNote(item), id = `large/${item.id}`;
     const text = [...inputOf(item, PANEL.input), ...this.output.shown?.lines ?? []];
-    /** @param {Context} _cx */
-    const press = (_cx) => openLarge("map", item.id, this.scope);
+    const press = () => openLarge("map", item.id, this.scope);
     return { height: 20 + text.length * TEXT + (text.length ? 6 : 0) + (hidden ? TEXT : 0) + 24 + 4, stops: [{ id, press }], draw: (chosen) => {
       const t = this.t;
       return v_flex().id("map-step").flex_none().mx(14).mb(4).px(12).py(10).rounded(6).bg(t.canvas)
@@ -289,7 +288,7 @@ export class SessionMap {
         .when(Boolean(hidden), (el) => el.child(note(hidden, t).id("map-output-note").role("status").h(TEXT).truncate()))
         .child(h_flex().h(24).gap(8).items_center()
           .child(div().id("map-facts").flex_1().min_w(0).truncate().tooltip([when, ...more].join(" ")).text_size(12).text_color(t.muted).child(more.join(" ") || when)) // the row has the time
-          .child(link(`large-${item.id}`, "Open large", "Show this step in the large view", t).when(chosen === id, (el) => el.bg(t.selected)).on_click((_e, cx) => press(cx))));
+          .child(link(`large-${item.id}`, "Open large", "Show this step in the large view", t).when(chosen === id, (el) => el.bg(t.selected)).on_click(press)));
     } };
   }
 
@@ -301,12 +300,11 @@ export class SessionMap {
   /** The lines of the list, the newest prompt first and its steps in the order of time. @param {SessionSteps} map @returns {Line[]} */
   build(map) {
     const { record: { older }, turns, files, notes, summary } = map;
-    /** @param {Context} _cx */
-    const large = (_cx) => openLarge("map", this.selected, this.scope);
+    const large = () => openLarge("map", this.selected, this.scope);
     return [
       { height: 40, stops: [{ id: "open", press: large }], draw: (chosen) => h_flex().h(40).px(14).gap(8).items_center()
         .child(div().id("map-summary").flex_1().min_w(0).truncate().text_color(this.t.muted).child(summary))
-        .child(link("map-open", "Open large", "Open the map large", this.t).when(chosen === "open", (el) => el.bg(this.t.selected)).on_click((_e, cx) => large(cx))) },
+        .child(link("map-open", "Open large", "Open the map large", this.t).when(chosen === "open", (el) => el.bg(this.t.selected)).on_click(large)) },
       ...this.scope === "pr" ? [this.words("Only the steps of this session, not of the whole PR.")] : [],
       ...this.lost ? [this.words(this.lost)] : [],
       ...turns.length ? [] : [this.words("This session has no steps yet.")],
@@ -338,12 +336,12 @@ export class SessionMap {
       this.lines.page(key === "pageup" ? -1 : 1, cx);
       return true;
     }
-    const { value: lanes } = this.lanes, { value: map } = this.steps;
+    const { value: lanes } = this.lanes;
     if (!lanes?.boxes.length) return false;
     const now = this.index(lanes);
     if (key === "enter" || key === "space") {
       const { item } = lanes.boxes[now];
-      if (item) this.press(item, map, cx);
+      if (item) this.press(item, cx);
       return true;
     }
     const to = { left: this.along(lanes, now, -1), right: this.along(lanes, now, 1), home: this.along(lanes, -1, 1), end: this.along(lanes, lanes.boxes.length, -1), up: this.beside(lanes, now, -1), down: this.beside(lanes, now, 1) }[key];
@@ -409,7 +407,7 @@ export class SessionMap {
     const label = [item ? time : "", lane.name, words.text, file || side].filter(Boolean).join(". ");
     const el = Button.new(`box-${key}`).selected(selected).absolute().left(x - this.x).top(lane.top + 8).w(width).h(lane.height - (file ? 15 : 17)).flex().flex_col().justify_center().px(10).rounded(7)
       .border(on ? 2 : 1).border_color(on ? t.foreground : selected ? t.accent : gap ? alarm(t) : t.border).bg(selected ? t.selected : gap ? tint(alarm(t)) : item?.kind === "prompt" ? tint(t.accent) : t.raised)
-      .tooltip(words.text).accessibility_label(label).focus((s) => s.border_color(t.foreground)).when(Boolean(item), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.press(item, map, cx)));
+      .tooltip(words.text).accessibility_label(label).focus((s) => s.border_color(t.foreground)).when(Boolean(item), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.press(item, cx)));
     if (file) return el.child(div().w_full().truncate().line_height("18px").text_color(t.muted).child(file));
     return el.child(div().w_full().truncate().line_height("18px").when(gap, (el) => el.text_color(alarm(t))).child(words.text))
       .child(div().w_full().truncate().text_size(12).line_height("16px").text_color(t.muted).child(side));

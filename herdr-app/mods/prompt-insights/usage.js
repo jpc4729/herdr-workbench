@@ -54,7 +54,7 @@ export function change(now, before) {
 }
 
 /** @param {Date} d */
-const localDay = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+export const localDay = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 export const today = () => localDay(new Date());
 
 /** @param {string} day */

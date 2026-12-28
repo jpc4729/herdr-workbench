@@ -30,7 +30,7 @@ package_files() {
   package_mod "$emit" repo-finish model.js shared/{branch-name,popup}.js
   package_mod "$emit" repo-confirm model.js LICENSE shared/popup.js
   package_mod "$emit" repo-git model.js shared/{paths,popup}.js
-  package_mod "$emit" repo-notes {copy,discovery,recent,stack,stickies}.js sticky-note.svg \
+  package_mod "$emit" repo-notes {discovery,recent,stack,stickies}.js sticky-note.svg \
     shared/{insights,label,last-terminal,layout,notes,open,panels,popup}.js
   package_mod "$emit" repo-agents LICENSE {agents,model}.js shared/{focus,layout,live,paths,place,popup,sidebar,status}.js
   package_mod "$emit" accounts shared/{accounts,paths,popup}.js

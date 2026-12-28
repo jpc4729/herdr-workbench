@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { claimPrompt } from "../../herdr-app/shared/prompts.js";
 import { proofs } from "../../herdr-app/mods/repo-visuals/claims.js";
 import { look, readSet } from "../../herdr-app/mods/repo-visuals/sets.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
+import { scratch as temp } from "./support/scratch.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime();
@@ -64,7 +64,7 @@ const STATES = [
   ["a change that the cut steps could explain", shows(), "old", "Screenshot at 10:20, older than the last change", ["A command may have changed b.js at 10:30."], {}, { work: work({ steps: [step(40, 41)], cut: { steps: 9, files: 0 } }), tree: tree({ files: [changed("b.js", 30)] }) }],
   // The record has one time for a command, so the change can be newer than the check.
   ["a command with more parts wrote a file", claim("x", { command: "npm test && npm run format", run: run(20) }), "undated", "Exit code 0 at 10:21, but a file changed during the command", ["The command can do more than the check, so nobody can tell if a2.js changed before or after it."], {}, { work: work({ steps: [step(20, 21)] }), tree: tree({ files: [changed("a2.js", 20.5)] }) }],
-  // D21: a run counts only in the checkout of the claim.
+  // A run counts only in the checkout of the claim.
   ["a folder of the checkout", ran(20, 0, { folder: "/repo/cli" }), "attached", "Exit code 0 at 10:21, after the last edit", []],
   ["another checkout, which passed", ran(20, null, { folder: "/repo-two", here: false }), "none", "No evidence. The command ran outside of this checkout.", []],
   ["another checkout, which failed", ran(20, 1, { folder: "/tmp", here: false }), "none", "No evidence. The command ran outside of this checkout.", []],
@@ -178,8 +178,6 @@ drawsAsHerdr(Panel);
 const { alarm } = await import(new URL("../shared/parts.js", mods));
 const store = globalThis[Symbol.for("workbench-checks.session.v1")], sends = globalThis[Symbol.for("workbench-checks.sends.v1")];
 
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "proof-")));
-process.on("exit", () => rmSync(temp, { recursive: true }));
 Date.now = () => at(59);
 const cx = {
   notify() {}, stop_propagation() { app.stopped++; }, sleep: () => new Promise(() => {}), timer: { every() {}, after: () => ({ cancel() {} }) },
@@ -230,7 +228,7 @@ const named = (prompt) => {
 const EACH = [shows(), ran(20), ran(5), ran(20, 3), ran(20, null), ran(20, null, { masked: true }), claim("Nobody looked")];
 let homes = 0;
 const PANEL = {
-  "C47: each claim has its state in words and in a color": async () => {
+  "each claim has its state in words and in a color": async () => {
     save(1, { visuals: [picture(1)], claims: EACH });
     save(2, { ...OTHER, visuals: [picture(1), picture(2, { when: "before" })], claims: [shows(), shows(2), ran(20)] });
     const view = await open();
@@ -267,7 +265,7 @@ const PANEL = {
     click(view, "visuals-scope-pr");
     assert.deepEqual([1, 2].map((n) => Boolean(find(view, `claim-step-${idOf(n)}/1`))), [true, false]);
   },
-  "C48: a click sends one prompt, with the number that the session sees": async () => {
+  "a click sends one prompt, with the number that the session sees": async () => {
     save(1, { visuals: [picture(1)], claims: EACH });
     save(2, { branch: "main", claims: [claim("Of another branch")] });
     const view = await open();
@@ -287,7 +285,7 @@ const PANEL = {
     save(3, { claims: EACH.toReversed() });
     assert.equal(named(app.sent[0].at(-1)), undefined);
   },
-  "C48: Ask to check refuses another profile with the same session ID": async () => {
+  "Ask to check refuses another profile with the same session ID": async () => {
     save(1, { claims: [claim("Mine")] });
     const view = await open(), ask = find(view, "ask-" + idOf(1) + "/1");
     app.reply.session.profile = "claude-work";
@@ -296,7 +294,7 @@ const PANEL = {
     assert.deepEqual(app.sent, []);
     assert.match(says(view), /Not sent/);
   },
-  "C48: the button is off, with the reason, by the rules of Checks": async () => {
+  "the button is off, with the reason, by the rules of Checks": async () => {
     save(1, { claims: [claim("Mine")] });
     save(2, { ...OTHER, claims: [claim("Of the other one")] });
     const view = await open(), ask = `ask-${idOf(1)}/1`, other = `ask-${idOf(2)}/1`;
