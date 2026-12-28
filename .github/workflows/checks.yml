@@ -31,19 +31,9 @@ jobs:
           git config --global user.email test@example.org
       - name: Build
         run: cd workbench-cli && cargo build --locked --release --target-dir target
-      - name: Rust
+      - name: Lint
         run: |
           cargo fmt --check --manifest-path workbench-cli/Cargo.toml
           cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- -D warnings
-          cargo test --locked --manifest-path workbench-cli/Cargo.toml
-      - name: Command line
-        run: for test in accounts agent-stats workbench{,-agy,-codex,-insights,-limits,-recovery,-setup,-sharpen,-sources}; do echo "== $test"; python3 -I "workbench-cli/tests/$test.py"; done
-      - name: Skills and workers
-        run: |
-          for test in sharpen-session demo verify-recipe plan-work workbench; do echo "== $test"; python3 -I "tests/$test.py"; done
-          python3 -I tests/workbench-hc.py --self-test
-      - name: Installer, window and mods
-        run: |
-          bash tests/install.sh
-          bash tests/desktop.sh
-          bash tests/herdr-app-check.sh
+      - name: Tests
+        run: tests/run

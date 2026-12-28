@@ -9,9 +9,9 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
 import { exec, readTextFile, theme, settings, props } from "herdr";
-import { location as place } from "../repo-files/last-terminal.js";
-import { pause, refreshDue, repoStatus, watchRepo } from "../repo-files/refresh.js";
-import { gitLetter } from "../repo-files/tree.js";
+import { location as place } from "../../shared/last-terminal.js";
+import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
+import { gitLetter } from "../../shared/tree.js";
 
 function location() {
   const { cwd, on } = place();

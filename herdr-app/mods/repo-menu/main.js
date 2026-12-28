@@ -5,8 +5,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, panes, appHome, exec, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared } from "herdr";
-import { accounts, TOOLS } from "../accounts/model.js";
-import { managedId, workbenchPath } from "../repo-spaces/paths.js";
+import { accounts, TOOLS } from "../../shared/accounts.js";
+import { managedId, workbenchPath } from "../../shared/paths.js";
 
 // Shared with new-menu: the last agents each machine reported, shown at once while knownAgents() checks again.
 const KNOWN = "new-menu.agents";

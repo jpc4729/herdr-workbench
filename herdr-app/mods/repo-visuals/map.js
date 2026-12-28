@@ -4,23 +4,23 @@
 import { div, svg } from "gpui-kit";
 import { Button, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, settings } from "herdr";
-import { clock } from "../repo-checks/checks.js";
-import { alarm, fileRow } from "../repo-checks/parts.js";
+import { clock } from "../../shared/checks.js";
+import { alarm, fileRow } from "../../shared/parts.js";
 import { BOX, lanesOf } from "./lanes.js";
-import { Lines, UNIT, placeOf, watched } from "../repo-checks/lines.js";
+import { Lines, UNIT, placeOf, watched } from "../../shared/lines.js";
 import { olderState, readOlder, readOutput } from "./record.js";
 import { counted, unread } from "./sets.js";
 import { factsOf, hasOutput, inputOf, linesOf, mapOf, visible, visualsOf, visualsText, wordsOf } from "./steps.js";
 import { Frames, Sliced, iconButton, link, monospace, note, openLarge } from "./ui.js";
-import { RowViewport } from "../repo-spaces/viewport.js";
+import { RowViewport } from "../../shared/viewport.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
 /** @import { Box, Lane, Lanes } from "./lanes.js" */
 /** @import { Go } from "./main.js" */
 /** @import { Model, Scope } from "./sets.js" */
-/** @import { Target } from "../repo-checks/session.js" */
+/** @import { Target } from "../../shared/session.js" */
 /** @import { Item, SessionSteps, Shown, Turn } from "./steps.js" */
-/** @import { Line } from "../repo-checks/lines.js" */
+/** @import { Line } from "../../shared/lines.js" */
 /** `state` is "" once the read has ended, and `shown` is null if the record has no output. @typedef {{ of: string, state: "" | "reading" | "failed", shown: Shown | null, cut: boolean }} Output */
 
 const PANEL = { input: 3, output: 12 }, LARGE = { input: 40, output: 2000 }; // lines of a step

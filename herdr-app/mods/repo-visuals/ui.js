@@ -2,7 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
 import { openOverlay, settings } from "herdr";
-import { popupSize } from "../repo-spaces/popup.js";
+import { popupSize } from "../../shared/popup.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
 /** @import { Frame } from "./diagram.js" */

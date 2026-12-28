@@ -5,10 +5,10 @@
 import { View, div } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, focused, nextCommand, notify, run, setShared, settings, shared, theme, writeTextFile } from "herdr";
-import { workbenchRoot } from "../repo-spaces/paths.js";
-import { shownTerminal } from "../repo-files/last-terminal.js";
+import { workbenchRoot } from "../../shared/paths.js";
+import { shownTerminal } from "../../shared/last-terminal.js";
 import { PROMPT_CHARACTERS, RECENT, beforeEnter, choices, choose, isLive, label, modelName, otherChoice, preview, when, withChoice } from "./model.js";
-import { Opening } from "../repo-spaces/panels.js";
+import { Opening } from "../../shared/panels.js";
 import { ModelPicker } from "./picker.js";
 
 /** @import { Color, Context } from "gpui-kit" */

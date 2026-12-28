@@ -28,7 +28,7 @@ def main(tmp):
     shutil.copy(CORE, root / "bin/workbench-core")
     shutil.copy(REPO / "bin/workbench", root / "bin/workbench")
     shutil.copytree(REPO / "roles", root / "roles")
-    shutil.copytree(REPO / "skills/my-skills", root / "skills")
+    shutil.copytree(REPO / "skills", root / "skills")
     for tool, folder in TOOLS.items():
         account = root / f"accounts/{tool}-default"
         (account / folder).mkdir(mode=0o700, parents=True)

@@ -7,10 +7,10 @@
 // it changed a file. Tests, edits, failures and starts of agents are not quiet.
 // Quiet steps of one agent are one line until that agent does something else, or any
 // agent changes a file: pictures of the state before and after a change stay apart.
-import { clock, compare, lines, short } from "../repo-checks/checks.js";
+import { clock, compare, lines, short } from "../../shared/checks.js";
 import { counted, isOwn } from "./sets.js";
 
-/** @import { Agent, Command, Prompt, Run, Step, Work } from "../repo-checks/checks.js" */
+/** @import { Agent, Command, Prompt, Run, Step, Work } from "../../shared/checks.js" */
 /** @import { StepRecord } from "./record.js" */
 /** @import { Model, Visual } from "./sets.js" */
 /** The start or continuation of an agent. @typedef {{ kind: "run", id: string, agent: string, at: number, end: number | null, state: Run["state"], first: boolean }} Start */

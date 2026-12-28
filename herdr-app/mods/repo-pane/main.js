@@ -5,8 +5,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home } from "herdr";
-import { fileGlyph } from "../repo-tabs/files.js";
-import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../repo-editor/open.js";
+import { fileGlyph } from "../../shared/files.js";
+import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/open.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;

@@ -17,7 +17,7 @@ from pathlib import Path
 CLI = Path(__file__).resolve().parents[1]
 SCRIPT = CLI / "helpers/workbench-insights.py"
 STATS = CLI / "helpers/agent-stats.py"
-install = runpy.run_path(str(CLI / "tests/insights-fixture.py"))["install"]
+install = runpy.run_path(str(CLI / "tests/support/insights-fixture.py"))["install"]
 ZONE = timezone(timedelta(hours=-3))
 NOW = datetime.now(ZONE)
 SECRET = "zebra-prompt"

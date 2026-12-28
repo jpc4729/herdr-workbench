@@ -1,4 +1,4 @@
-import { finishBranchError } from "../repo-spaces/branch-name.js";
+import { finishBranchError } from "../../shared/branch-name.js";
 
 /**
  * @typedef {{

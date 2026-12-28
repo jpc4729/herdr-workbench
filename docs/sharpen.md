@@ -16,7 +16,7 @@ Click the model name under the text field. The list shows the models that Claude
 
 Each run is one headless call of the tool, in an empty folder, with the first ready Workbench account for that tool. Workbench uses the default account first when available. It uses the quota of that account. It ignores API keys, a Claude token and another Claude provider in your environment.
 
-The rules come from the installed [`sharpen-prompt` skill](../skills/my-skills/sharpen-prompt/SKILL.md) at each run, so a change to the skill also changes Sharpen. Your prompt and the rules go to the selected provider. Check the text before you send it.
+The rules come from the installed [`sharpen-prompt` skill](../skills/sharpen-prompt/SKILL.md) at each run, so a change to the skill also changes Sharpen. Your prompt and the rules go to the selected provider. Check the text before you send it.
 
 - Claude Code runs with no tools.
 - Codex runs read-only with its shell tool off. It also reads the managed account’s `.codex/AGENTS.md` if present.

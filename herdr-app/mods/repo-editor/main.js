@@ -6,8 +6,8 @@ import { View, div } from "gpui-kit";
 import { Button, Editor, EditorState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, notify, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, window as appWindow, writeTextFile } from "herdr";
 import { readDraft, removeDraft, writeDraft } from "./draft.js";
-import { NEW_NOTE, checkNote, makeFolder, noteTitle, notesFolder } from "./notes.js";
-import { DIRTY, EDITOR, baseName, errorMessage, fileKey, isKey, keyPlace } from "./open.js";
+import { NEW_NOTE, checkNote, makeFolder, noteTitle, notesFolder } from "../../shared/notes.js";
+import { DIRTY, EDITOR, baseName, errorMessage, fileKey, isKey, keyPlace } from "../../shared/open.js";
 import { indentOf, syntaxOf } from "./syntax.js";
 
 /** @import { AsyncContext, Color, Context } from "gpui-kit" */

@@ -13,7 +13,7 @@ import {
   TABS, tabAfter, INTERVALS, gitArgs, readArgs, writeArgs, writeFailed, fieldWrites, parseConfig, settings, otherStrategy,
   configChange, originLabel, repoLabel, checkoutCount, logPath, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
 } from "./model.js";
-import { overlaySize } from "../repo-spaces/popup.js";
+import { overlaySize } from "../../shared/popup.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Choices, Field, LogEntry, Setting, TabId } from "./model.js" */

@@ -2,7 +2,7 @@
 // main session, each agent and each file, and the order of time from left to right.
 // A box never starts before one of an earlier step. The distance says nothing about
 // the time between two steps, so that a long break takes no space.
-import { clock, lines } from "../repo-checks/checks.js";
+import { clock, lines } from "../../shared/checks.js";
 import { counted } from "./sets.js";
 import { nameOf } from "./steps.js";
 

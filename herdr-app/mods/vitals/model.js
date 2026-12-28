@@ -1,6 +1,6 @@
 // The data of the vitals sidebar line, with no UI and no herdr import, so that
 // node can test it.
-import { railed } from "../repo-spaces/layout.js";
+import { railed } from "../../shared/layout.js";
 
 // One cheap command for all three: the cores and RAM size, the page counts,
 // each process's recent CPU share, and the Data volume's space, in sections

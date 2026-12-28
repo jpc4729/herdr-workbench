@@ -19,7 +19,7 @@ cp "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$fixture/workbench-cli/asse
 cp -R "$repo/herdr-app" "$repo/herdr-core" "$repo/bin" "$repo/skills" "$repo/roles" "$fixture/"
 cp -R "$repo/workbench-cli/helpers" "$fixture/workbench-cli/"
 touch "$fixture/herdr-app/mods/vitals/private" "$fixture/workbench-cli/helpers/private" \
-  "$fixture/herdr-app/mods/repo-files/icons/private.svg" "$fixture/skills/my-skills/demo/private"
+  "$fixture/herdr-app/mods/repo-files/icons/private.svg" "$fixture/skills/demo/private"
 
 # Never use a real build, desktop or provider in this fixture.
 for tool in hc herdr-app rg zsh git; do ln -s /usr/bin/false "$tmp/bin/$tool"; done
@@ -141,9 +141,9 @@ done
 for file in {demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe}/{SKILL.md,agents/openai.yaml} \
   sharpen-prompt/{references/session.md,scripts/session.py} demo/scripts/visuals.py verify-recipe/scripts/recipe.py \
   plan-work/{references/epic.md,scripts/plan.py}; do
-  cmp "$repo/skills/my-skills/$file" "$root/skills/$file"
+  cmp "$repo/skills/$file" "$root/skills/$file"
 done
-cmp "$repo/skills/my-skills/workbench/scripts/herd.py" "$root/skills/workbench/scripts/herd.py"
+cmp "$repo/skills/workbench/scripts/herd.py" "$root/skills/workbench/scripts/herd.py"
 cmp "$repo/bin/scratch" "$bin/scratch"
 made="$(TMPDIR="$tmp/" "$bin/scratch" slash)"
 [[ -d "$made" && "$made" != *//* ]] || fail "scratch keeps a double slash: $made"
@@ -155,7 +155,7 @@ for mod in repo-{spaces,start,finish,confirm,git,notes,agents,changes,checks,edi
   dest="$app/mods/workbench-${mod#repo-}"
   cmp "$repo/herdr-app/mods/$mod/mod.json" "$dest/mod.json"
   for source in "$repo/herdr-app/mods/$mod/"*.js; do
-    sed -E 's@\.\./(repo-[a-z-]+|accounts)/@./@g' "$source" | cmp - "$dest/${source##*/}"
+    sed -E 's@\.\./\.\./shared/@./@g' "$source" | cmp - "$dest/${source##*/}"
   done
 done
 for mod in spaces files; do
@@ -163,10 +163,10 @@ for mod in spaces files; do
     cmp "$source" "$app/mods/workbench-$mod/icons/${source##*/}"
   done
 done
-cmp "$repo/herdr-app/mods/repo-spaces/paths.js" "$app/mods/workbench-agents/paths.js"
+cmp "$repo/herdr-app/shared/paths.js" "$app/mods/workbench-agents/paths.js"
 cmp "$repo/herdr-app/mods/repo-notes/sticky-note.svg" "$app/mods/workbench-notes/sticky-note.svg"
-cmp "$repo/herdr-app/mods/accounts/model.js" "$app/mods/workbench-prompt-insights/model.js"
-cmp "$repo/herdr-app/mods/repo-files/icons-data.js" "$app/mods/workbench-pane/icons-data.js"
+cmp "$repo/herdr-app/shared/accounts.js" "$app/mods/workbench-prompt-insights/accounts.js"
+cmp "$repo/herdr-app/shared/icons-data.js" "$app/mods/workbench-pane/icons-data.js"
 for mod in agents changes confirm editor files menu pane tabs; do
   cmp "$repo/herdr-app/mods/repo-$mod/LICENSE" "$app/mods/workbench-$mod/LICENSE"
 done
@@ -206,7 +206,7 @@ apply normal || fail 'install without a projects folder failed'
 echo 'socket = "/tmp/own.sock"' > "$core"
 apply normal || fail 'install with an own socket failed'
 [[ $(< "$core") == 'socket = "/tmp/own.sock"' ]] || fail 'replaced the socket of the user'
-cmp "$repo/herdr-app/mods/repo-spaces/paths.js" "$app/mods/workbench-agents/paths.js"
+cmp "$repo/herdr-app/shared/paths.js" "$app/mods/workbench-agents/paths.js"
 [[ $(< "$core.bak") == 'detach_key = "ctrl+]"' ]] || fail 'kept no copy of the core config'
 
 # An update that stops halfway can run again.

@@ -14,7 +14,7 @@ from pathlib import Path
 from uuid import UUID
 
 CLI = Path(__file__).resolve().parents[1]
-install = runpy.run_path(str(CLI / "tests/insights-fixture.py"))["install"]
+install = runpy.run_path(str(CLI / "tests/support/insights-fixture.py"))["install"]
 SECRET = "make the ROUGHPROMPT faster"
 RULE = "RULETEXT: open with the job"
 AGY_ID = str(UUID(int=7))
@@ -247,7 +247,7 @@ def main(home):
     assert "rules are missing" in go()["error"]
     skill.write_text(SKILL)
     # The headings of the real skill in this repo still fit.
-    real = CLI.parent / "skills/my-skills/sharpen-prompt/SKILL.md"
+    real = CLI.parent / "skills/sharpen-prompt/SKILL.md"
     module = runpy.run_path(str(script))
     module["rules"].__globals__["SKILL"] = real
     assert "Use at most" in module["rules"]() and "at most 8 reads" not in module["rules"]()

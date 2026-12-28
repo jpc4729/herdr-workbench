@@ -1,7 +1,7 @@
 // The data the sidebar reads ahead for its rows and the workbench-start popup:
 // workbench's pinned repos and the profiles that can start a session.
 import { appHome, checking, exec, shared } from "herdr";
-import { workbenchPath } from "./paths.js";
+import { workbenchPath } from "../../shared/paths.js";
 import { freshProfiles, pinnedRepos } from "./model.js";
 
 /** @import { Context } from "gpui-kit" */

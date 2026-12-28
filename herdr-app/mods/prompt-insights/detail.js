@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { Editor, EditorState, h_flex, Input, InputState, v_flex } from "gpui-base";
 import { machines } from "herdr";
-import { request } from "../repo-spaces/search.js";
+import { request } from "../../shared/search.js";
 import { readerState } from "./ui.js";
 
 /** @import { Context } from "gpui-kit" */

@@ -1,9 +1,9 @@
 // The numbers of Overview, Usage and Work: what workbench-insights.py saved, the account limits
 // that workbench saved, and the sessions of the search index. Nothing here draws.
 import { appHome, exec } from "herdr";
-import { workbenchPath, workbenchRoot } from "../repo-spaces/paths.js";
-import { accounts, resetText } from "../accounts/model.js";
-import { request } from "../repo-spaces/search.js";
+import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { accounts, resetText } from "../../shared/accounts.js";
+import { request } from "../../shared/search.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Selection } from "./metrics.js" */

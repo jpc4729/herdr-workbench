@@ -1,7 +1,7 @@
 // The rules of the Proof tab: what evidence each claim has, in words, and which
 // claims come first. A state never says that a claim is true, because the agent
 // chose the evidence. The times and exit codes are from the session record.
-import { changeText, clock, duringText, short } from "../repo-checks/checks.js";
+import { changeText, clock, duringText, short } from "../../shared/checks.js";
 import { counted, lostNotes } from "./sets.js";
 
 /** @import { Look, Scope, ShownClaim, Visual } from "./sets.js" */

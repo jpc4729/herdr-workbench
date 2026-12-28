@@ -4,7 +4,7 @@
 // writes, one JSON object per line: at, repo, path, argv, code, ms, stdout and
 // stderr.
 
-export { logPath, repoLabel } from "../repo-spaces/paths.js";
+export { logPath, repoLabel } from "../../shared/paths.js";
 
 /**
  * @typedef {keyof Choices} Field

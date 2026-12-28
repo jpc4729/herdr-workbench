@@ -272,47 +272,31 @@ Claude Code and Codex show these skills as `workbench:<name>`. An edit of a skil
 
 ## Optional Workbench workers
 
-The optional [Workbench skill](skills/my-skills/workbench/SKILL.md) coordinates workers in Herdr terminals. Use Python 3.11 or later for Codex workers. Workers can edit files and spend provider quota.
+The optional [Workbench skill](skills/workbench/SKILL.md) coordinates workers in Herdr terminals. Use Python 3.11 or later for Codex workers. Workers can edit files and spend provider quota.
 
 1. Connect or add the `<tool>-default` account of each tool that you want as a worker.
 2. Start a session from Workbench and invoke the skill, with `/workbench:workbench` in Claude Code or `$workbench:workbench` in Codex. Only this main session starts agents. It can run three workers or reviewers at once across all runs. Idle and blocked terminals still count. Give each editing worker one `--owns <path>` for each file or folder that it can change.
 
 The installer adds the skill, the roles, the [templates](herdr-core/templates) and the `scratch` command. If Herdr Core already runs, it needs `<root>/bin` on its PATH.
 
-The skill checks that Core and the templates use the same install. It keeps each run in a temporary folder and records each report separately. Keep the [recovery reference](skills/my-skills/workbench/references/recovery.md) with the skill. Cleanup refuses to delete a folder if a worker may still be active or the folder contains unexpected files or links.
+The skill checks that Core and the templates use the same install. It keeps each run in a temporary folder and records each report separately. Keep the [recovery reference](skills/workbench/references/recovery.md) with the skill. Cleanup refuses to delete a folder if a worker may still be active or the folder contains unexpected files or links.
 
 Worker commands leave the prompt history alone. Only `python3 -I <root>/skills/workbench/scripts/herd.py clean-history` replaces recognized worker prompts with spaces in the prompt history of the Claude and Codex accounts in Workbench, also in a folder of yours that you added with `--use`. An exact copy of a worker notice can match too. The transcripts stay intact.
 
 ## Checks
 
-Run these from the repo root with Node.js 24 and Python 3.11 or later. The checkout launcher and tests need a separate release build. The installer test uses a disposable checkout, fake toolchain and temporary home. The desktop test uses a fake Herdr window. The mod checks load packaged copies when `herdr-app` is available. Install `wt` ([Worktrunk](docs/local-src.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them. For just the layout and package checks, run `bash tests/herdr-app-check.sh --unit`. See [Contributing](CONTRIBUTING.md).
+Run these from the repo root with Node.js 24 and Python 3.11 or later:
 
 ```sh
 (cd workbench-cli && env -u CARGO_BUILD_TARGET cargo build --locked --release --target-dir target)
-cargo test --locked --manifest-path workbench-cli/Cargo.toml
-python3 -I workbench-cli/tests/accounts.py
-python3 -I workbench-cli/tests/workbench.py
-python3 -I workbench-cli/tests/workbench-recovery.py
-python3 -I workbench-cli/tests/workbench-agy.py
-python3 -I workbench-cli/tests/workbench-codex.py
-python3 -I workbench-cli/tests/workbench-limits.py
-python3 -I workbench-cli/tests/agent-stats.py
-python3 -I workbench-cli/tests/workbench-insights.py
-python3 -I workbench-cli/tests/workbench-sharpen.py
-python3 -I workbench-cli/tests/workbench-setup.py
-python3 -I workbench-cli/tests/workbench-sources.py
-python3 -I tests/sharpen-session.py
-python3 -I tests/demo.py
-python3 -I tests/verify-recipe.py
-python3 -I tests/plan-work.py
-bash tests/install.sh
-bash tests/desktop.sh
-bash tests/herdr-app-check.sh
-python3 -I tests/workbench.py
-python3 -I tests/workbench-hc.py --self-test
+cargo fmt --check --manifest-path workbench-cli/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- -D warnings
+tests/run
 ```
 
-The worker tests above use fake commands. The separate `python3 -I tests/workbench-hc.py` check starts, restarts and stops a temporary Herdr Core.
+`tests/run` runs all test files, or only those whose path contains one of the words that you give it, such as `tests/run mods/repo-git accounts`. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/herdr-app.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/local-src.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them. See [Contributing](CONTRIBUTING.md).
+
+`python3 -I tests/skills/workbench-hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
 
 ## License
 

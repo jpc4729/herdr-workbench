@@ -1,10 +1,10 @@
 // Read the worktree and submodule state again under GitEngine's lock before a removal.
 import { exec, notify, panes, run, spaces } from "herdr";
 import { absolute, failedCommand, gitOf, runGit, tilde, warnToast, GH_TIMEOUT, GIT_TIMEOUT, NET_TIMEOUT } from "./git-io.js";
-import { gitArgv, gitError, GIT_READS, MAIN_WORKTREE_ARGS } from "./git-state.js";
+import { gitArgv, gitError, GIT_READS, MAIN_WORKTREE_ARGS } from "../../shared/git-state.js";
 import { capital, errorText, withWarningIcon } from "./menus.js";
-import { githubRemote } from "./github.js";
-import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "./removal.js";
+import { githubRemote } from "../../shared/github.js";
+import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../../shared/removal.js";
 import { terminalList } from "./sessions.js";
 import {
   worktreeList, worktreeRequestError, seenChanged, removeArgs, wtArgv, deleteRemoteArgs, prArgs, remoteDeleteBlock,

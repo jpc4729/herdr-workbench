@@ -4,20 +4,20 @@
 import { View, div, svg } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, panes, props, settings, spaces, theme, window } from "herdr";
-import { RING, giveKeyboardBack } from "../repo-spaces/focus.js";
-import { fileIcon } from "./icons.js";
-import { location } from "./last-terminal.js";
-import { EDITOR, errorMessage, fileKey, keyPath, openFile } from "../repo-editor/open.js";
-import { pause, refreshDue, repoStatus, watchRepo } from "./refresh.js";
-import { compareEntries, sortKey, treeState } from "./tree.js";
+import { RING, giveKeyboardBack } from "../../shared/focus.js";
+import { fileIcon } from "../../shared/icons.js";
+import { location } from "../../shared/last-terminal.js";
+import { EDITOR, errorMessage, fileKey, keyPath, openFile } from "../../shared/open.js";
+import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
+import { compareEntries, sortKey, treeState } from "../../shared/tree.js";
 
 /** @import { Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
-/** @import { Scan } from "./refresh.js" */
-/** @import { Letter } from "./tree.js" */
+/** @import { Scan } from "../../shared/refresh.js" */
+/** @import { Letter } from "../../shared/tree.js" */
 /** What a folder has on disk. `target`: the real path of a link to a file. @typedef {{ name: string, key: string, dir: boolean, repo?: boolean, target?: string }} Entry */
 /** One row, ready to draw. `real`: its file's real path. @typedef {{ depth: number, dir: boolean, gone: boolean, path: string, real: string, label: string, state: State | "" }} Row */
 /** A Git letter, or I for a name that Git ignores. @typedef {Letter | "I"} State */
-/** @typedef {import("./refresh.js").Visit & { key: string, cwd: string, space?: string, lastStatus?: number, changed?: Set<string> }} Visit */
+/** @typedef {import("../../shared/refresh.js").Visit & { key: string, cwd: string, space?: string, lastStatus?: number, changed?: Set<string> }} Visit */
 
 /** @param {string} root @param {string} path */
 const within = (root, path) => path === root || path.startsWith(under(root, ""));

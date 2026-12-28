@@ -3,11 +3,11 @@
 import { div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { proofs } from "./claims.js";
-import { Lines } from "../repo-checks/lines.js";
-import { actionButton, alarm } from "../repo-checks/parts.js";
+import { Lines } from "../../shared/lines.js";
+import { actionButton, alarm } from "../../shared/parts.js";
 import { drawing } from "./pictures.js";
-import { claimPrompt } from "../repo-checks/prompts.js";
-import { sendBlock, sendPrompt } from "../repo-checks/send.js";
+import { claimPrompt } from "../../shared/prompts.js";
+import { sendBlock, sendPrompt } from "../../shared/send.js";
 import { titleOf } from "./sets.js";
 import { stepOf } from "./steps.js";
 import { Frames, link, monospace, note, openLarge } from "./ui.js";
@@ -16,7 +16,7 @@ import { Frames, link, monospace, note, openLarge } from "./ui.js";
 /** @import { Proof as Claim, Proofs } from "./claims.js" */
 /** @import { Go } from "./main.js" */
 /** @import { Model } from "./sets.js" */
-/** @import { Line } from "../repo-checks/lines.js" */
+/** @import { Line } from "../../shared/lines.js" */
 
 const THUMB = { width: 114, height: 72 }, THUMB_ROOM = { width: THUMB.width - 2, height: THUMB.height - 2 }; // in its border
 const CLAIMS = 24; // a branch can have many, so more come after a click

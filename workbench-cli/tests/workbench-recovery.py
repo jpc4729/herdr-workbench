@@ -508,7 +508,8 @@ printf '%s' "$HOME/workbench root" > "$WORKBENCH_CD_FILE"
         with os.fdopen(slave, "r+b", buffering=0) as tty, os.fdopen(master, "r+b", buffering=0) as pane:
             if queued:
                 pane.write(b'print queued >> "$HOME/calls"\n')
-            settings = {"HOME": str(home), "PATH": os.environ["PATH"], "HC_SCOPE": "one", "HC_TERMINAL_ID": "t1", **env}
+            settings = {"HOME": str(home), "PATH": os.environ["PATH"], "HC_SCOPE": "one", "HC_TERMINAL_ID": "t1", **env,
+                        "skip_global_compinit": "1"}  # The global zshrc of Ubuntu can ask a question.
             with sp.Popen(args, stdin=tty, stdout=tty, stderr=tty, env=settings, cwd=home, start_new_session=True) as shell:
                 output = b""
                 try:

@@ -3,10 +3,10 @@
 import {
   CONFIG_ARGS, GIT_READS, STASH_ARGS, gitArgv, gitError, gitState, newestStash, repoConfig, sshArgs,
   trackArgs,
-} from "./git-state.js";
-import { projects, srcRepo, worktreeFolder } from "./paths.js";
-import { finishBranchError } from "./branch-name.js";
-import { githubRepo } from "./github.js";
+} from "../../shared/git-state.js";
+import { projects, srcRepo, worktreeFolder } from "../../shared/paths.js";
+import { finishBranchError } from "../../shared/branch-name.js";
+import { githubRepo } from "../../shared/github.js";
 import { needsApproval, wtArgv, wtError } from "./worktree.js";
 
 /** @typedef {typeof import("herdr").exec} Exec */

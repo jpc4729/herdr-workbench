@@ -4,7 +4,7 @@ import { View, div, svg } from "gpui-kit";
 import { Button, Input, InputState, Radio, RadioGroup, Scrollbar, ScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, closeOverlay, props, run, setShared, theme } from "herdr";
 import { choices, files, review } from "./model.js";
-import { overlaySize } from "../repo-spaces/popup.js";
+import { overlaySize } from "../../shared/popup.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 /** @import { ReviewProps } from "./model.js" */

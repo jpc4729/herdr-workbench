@@ -11,18 +11,18 @@ Workbench installs four skills that guide an agent from a request to a proven re
 
 The size decides the plan. The risk decides the proof, at every size: a one-line change to a payment is small work with a deep review.
 
-| Size    | When                                                              | Plan                                 |
-| ------- | ----------------------------------------------------------------- | ------------------------------------ |
-| Trivial | One obvious edit that changes no logic                            | None                                 |
-| Normal  | Most work. It fits in one context, also with several files        | None                                 |
-| Large   | It can outlast the context, or it needs several owners            | One file                             |
-| Epic    | Large work with several results that you can try one by one       | One file, and one for each milestone |
+| Size    | When                                                        | Plan                                 |
+| ------- | ----------------------------------------------------------- | ------------------------------------ |
+| Trivial | One obvious edit that changes no logic                      | None                                 |
+| Normal  | Most work. It fits in one context, also with several files  | None                                 |
+| Large   | It can outlast the context, or it needs several owners      | One file                             |
+| Epic    | Large work with several results that you can try one by one | One file, and one for each milestone |
 
-| Risk   | When                                                                               | Proof                                                     |
-| ------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Low    | A mistake shows at once and is easy to undo                                        | The checks that cover it and one real run                 |
-| Medium | It can break other code, and the checks may not show it                            | Also `verify-app`, and one reviewer if a doubt stays      |
-| High   | Saved data, money, login, permissions, concurrency, a shared API or hard to undo   | Also a deep reviewer. In large work, for the risky parts  |
+| Risk   | When                                                                             | Proof                                                    |
+| ------ | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Low    | A mistake shows at once and is easy to undo                                      | The checks that cover it and one real run                |
+| Medium | It can break other code, and the checks may not show it                          | Also `verify-app`, and one reviewer if a doubt stays     |
+| High   | Saved data, money, login, permissions, concurrency, a shared API or hard to undo | Also a deep reviewer. In large work, for the risky parts |
 
 For a question or a review, the agent checks the sources and edits nothing.
 

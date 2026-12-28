@@ -4,8 +4,8 @@
 // run copied never comes back, also after the person deletes the copy.
 import { readFile, exists } from "fs/promises";
 import { appHome, exec, notify, readTextFile, writeTextFile } from "herdr";
-import { checkNote, makeFolder, notesFolder } from "../repo-editor/notes.js";
-import { errorMessage } from "../repo-editor/open.js";
+import { checkNote, makeFolder, notesFolder } from "../../shared/notes.js";
+import { errorMessage } from "../../shared/open.js";
 import { addCards, isColor, parse, readStack } from "./stack.js";
 
 /** @import { AsyncContext } from "gpui-kit" */

@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify } from "herdr";
-import { errorMessage } from "../repo-editor/open.js";
+import { errorMessage } from "../../shared/open.js";
 import { COLOR_COUNT, addCards, cardKey, readCard, readStack, storedList, writeList } from "./stack.js";
 
 /** @import { Color, Context } from "gpui-kit" */

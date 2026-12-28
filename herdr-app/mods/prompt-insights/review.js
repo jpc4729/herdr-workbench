@@ -1,5 +1,5 @@
 import { machines } from "herdr";
-import { request } from "../repo-spaces/search.js";
+import { request } from "../../shared/search.js";
 import { readerState } from "./ui.js";
 
 /** @import { EditorState } from "gpui-base" */

@@ -18,10 +18,10 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, theme } from "herdr";
 import { AgentList, groupedByCheckout } from "./agents.js";
 import { railed, HEADER_RIGHT } from "./model.js";
-import { number, total } from "../repo-spaces/status.js";
-import { popupSize } from "../repo-spaces/popup.js";
-import { toggleSidebar } from "./sidebar.js";
-import { SidebarWidth } from "../repo-spaces/layout.js";
+import { number, total } from "../../shared/status.js";
+import { popupSize } from "../../shared/popup.js";
+import { toggleSidebar } from "../../shared/sidebar.js";
+import { SidebarWidth } from "../../shared/layout.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { Palette } from "./model.js" */

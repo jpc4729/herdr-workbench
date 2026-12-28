@@ -1,8 +1,8 @@
 import { checking, machines } from "herdr";
-import { canAnalyze, request } from "../repo-spaces/search.js";
+import { canAnalyze, request } from "../../shared/search.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Hit } from "../repo-spaces/search.js" */
+/** @import { Hit } from "../../shared/search.js" */
 /** @typedef {"overview" | "sessions" | "prompts" | "patterns" | "recommendations"} View */
 /** @typedef {{machine: string, tool: string, project: string, q: string, days: number}} Scope */
 /** @typedef {{machine: string, sourceKey: string, key: string, tool: string, profile: string, id: string, cwd: string, name: string, time: number, sessionRevision: string, role?: "user" | "assistant", turn?: string, at?: number, anchor?: string, byte?: number}} Selection */

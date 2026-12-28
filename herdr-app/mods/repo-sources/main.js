@@ -4,15 +4,15 @@
 import { View, div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, nextCommand, terminals, theme, window } from "herdr";
-import { shownTerminal } from "../repo-files/last-terminal.js";
-import { Lines } from "../repo-checks/lines.js";
-import { openFile } from "../repo-editor/open.js";
-import { Opening, panelShown } from "../repo-spaces/panels.js";
-import { workbenchPath, workbenchRoot } from "../repo-spaces/paths.js";
+import { shownTerminal } from "../../shared/last-terminal.js";
+import { Lines } from "../../shared/lines.js";
+import { openFile } from "../../shared/open.js";
+import { Opening, panelShown } from "../../shared/panels.js";
+import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { KIND, TOOLS, banner, count, isLoaded, isTool, ordered, switchAbout, switchArgs } from "./model.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
-/** @import { Line } from "../repo-checks/lines.js" */
+/** @import { Line } from "../../shared/lines.js" */
 /** @import { Group, Item, Sources } from "./model.js" */
 /** What the list is for. `tool` is "" with no agent in the terminal, and `pid` 0 for a new session. @typedef {{ tool: string, folder: string, pid: number, machine: string, name: string }} Target */
 

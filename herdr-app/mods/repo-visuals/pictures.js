@@ -5,18 +5,18 @@ import { div, image } from "gpui-kit";
 import { Button, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, settings } from "herdr";
 import { describe, diagram, pagesOf } from "./diagram.js";
-import { Lines } from "../repo-checks/lines.js";
-import { actionButton, fileRow, files } from "../repo-checks/parts.js";
-import { VISUALS_PROMPT } from "../repo-checks/prompts.js";
-import { sendBlock, sendPrompt } from "../repo-checks/send.js";
+import { Lines } from "../../shared/lines.js";
+import { actionButton, fileRow, files } from "../../shared/parts.js";
+import { VISUALS_PROMPT } from "../../shared/prompts.js";
+import { sendBlock, sendPrompt } from "../../shared/send.js";
 import { aboutOf, filesOf, otherOf, titleOf } from "./sets.js";
 import { stepOf } from "./steps.js";
 import { Frames, iconButton, link, note, openLarge, segments } from "./ui.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
-/** @import { Counted } from "../repo-checks/parts.js" */
+/** @import { Counted } from "../../shared/parts.js" */
 /** @import { Frame, Room } from "./diagram.js" */
-/** @import { Line } from "../repo-checks/lines.js" */
+/** @import { Line } from "../../shared/lines.js" */
 /** @import { Go } from "./main.js" */
 /** @import { Model, Visual } from "./sets.js" */
 /** @typedef {"panel" | "large" | "thumb"} Size */

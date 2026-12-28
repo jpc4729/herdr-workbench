@@ -1,10 +1,10 @@
 // Coordinate Git operations and confirmation dialogs across copies of the sidebar.
 // All mutations, including worktree removal and finish, share these locks.
 import { spaces, exec, notify, closeOverlay, appHome, checking, window, layout, shared, setShared, watchFolder } from "herdr";
-import { findNode } from "./layout.js";
-import { activeTerminal } from "../repo-files/last-terminal.js";
+import { findNode } from "../../shared/layout.js";
+import { activeTerminal } from "../../shared/last-terminal.js";
 import { reviewFinish, runFinish } from "./finish.js";
-import { duePrs, openPr, prTarget, refreshPrs } from "./prs.js";
+import { duePrs, openPr, prTarget, refreshPrs } from "../../shared/prs.js";
 import { liveAgents, placeAt, shownPlace } from "./model.js";
 import { terminalList } from "./sessions.js";
 import {
@@ -14,7 +14,7 @@ import {
   gitArgv, GIT_READS, fetchArgs, CONFIG_ARGS, repoConfig, autoFetchDue, logPath, logLine, repoLabel, gitError,
   opArgs, GIT_DIR_ARGS, ago, configDue, stashMoved, failureAfterRead, fsmonitorOnly, MAIN_WORKTREE_ARGS,
   mainWorktree, srcRepo,
-} from "./git-state.js";
+} from "../../shared/git-state.js";
 import {
   absolute, checkStash, commitsIn, failedCommand, factsOf, gitOf, headOf, runGit, settled, tilde, warnToast,
   worktreeRoot, writeLog, GH_TIMEOUT, GIT_TIMEOUT, NET_TIMEOUT,
@@ -27,9 +27,9 @@ import { Refusal, worktreePlan, checkApproval, removeWorktree, cleanup, deleteRe
 /** @import { FinishRequest, Snapshot } from "./finish.js" */
 /** @import { FolderWatch, OverlaySpec, SpaceInfo } from "herdr" */
 /** @import { ReadKind, Scan } from "./git-reads.js" */
-/** @import { Config, Facts, Failure, Git, LogEntry, Operation } from "./git-state.js" */
+/** @import { Config, Facts, Failure, Git, LogEntry, Operation } from "../../shared/git-state.js" */
 /** @import { Item, LiveAgent, Sidebar } from "./model.js" */
-/** @import { PrCache } from "./prs.js" */
+/** @import { PrCache } from "../../shared/prs.js" */
 /** @import { Cleanup, WorktreeRequest } from "./worktree.js" */
 /** @import { Plan } from "./worktree-run.js" */
 /** @typedef {(plan: Plan) => void} ReserveCheckout */

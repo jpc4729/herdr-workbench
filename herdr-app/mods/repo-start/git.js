@@ -1,9 +1,9 @@
 // Git and Worktrunk discovery for Start. All reads use the same clone as
 // the workbench-spaces engine. Only display hints can outlive the popup.
 import { exec, appHome } from "herdr";
-import { projects } from "../repo-spaces/paths.js";
-import { githubRemote } from "../repo-spaces/github.js";
-import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../repo-spaces/removal.js";
+import { projects } from "../../shared/paths.js";
+import { githubRemote } from "../../shared/github.js";
+import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../../shared/removal.js";
 import {
   checkouts, branchList, prunableBranches, stalePaths, branchFacts,
   worktreeFacts, pullRequests, pruneCandidates,

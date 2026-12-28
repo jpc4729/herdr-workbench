@@ -1,6 +1,6 @@
 // Start's lists belong to one popup. Only display hints survive a load.
 import { appHome, exec } from "herdr";
-import { workbenchPath } from "../repo-spaces/paths.js";
+import { workbenchPath } from "../../shared/paths.js";
 import { otherClaudeProfiles, profiles, repos, targetsBranch } from "./model.js";
 import {
   actionFacts, branchesOf, cleanupFacts, errorMessage, failure, HINT_READS, primaryCheckout, readPrs, worktrees,

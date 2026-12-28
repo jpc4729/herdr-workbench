@@ -3,8 +3,8 @@
 import { div, svg } from "gpui-kit";
 import { Input, InputState, Popup, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { exec, notify, readTextFile, settings, shared, spaces } from "herdr";
-import { NEW_NOTE, checkNote, noteTitle, notesFolder, openNote } from "../repo-editor/notes.js";
-import { DIRTY, baseName, errorMessage, fileKey, keyPath, showFile } from "../repo-editor/open.js";
+import { NEW_NOTE, checkNote, noteTitle, notesFolder, openNote } from "../../shared/notes.js";
+import { DIRTY, baseName, errorMessage, fileKey, keyPath, showFile } from "../../shared/open.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
 /** @typedef {{ path: string, title: string, at: number, words: string, unsaved?: boolean }} Note */

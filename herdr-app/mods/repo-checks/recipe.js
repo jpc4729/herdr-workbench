@@ -3,10 +3,10 @@
 // skill gives it to the agents. The panel shows it and is its editor.
 import { TextareaState } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
-import { repoLabel } from "../repo-spaces/git-state.js";
+import { repoLabel } from "../../shared/git-state.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Shown } from "./session.js" */
+/** @import { Shown } from "../../shared/session.js" */
 /** Edits that are not saved, and the file's text when they started. `raw` is the draft as stored under `key`. @typedef {{ base: string | null, text: string, key: string, raw: string }} Draft */
 
 const CHANGED = "The recipe changed on disk after you opened it. Save again to replace it, or discard your edits to see it.";

@@ -7,11 +7,11 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "../repo-agents/sidebar.js";
-import { findNode } from "../repo-spaces/layout.js";
-import { PanelMemory, enablePanels } from "../repo-spaces/panels.js";
-import { fileCommands, fileGlyph, unsaved, unsavedDot, unsavedMark } from "./files.js";
-import { label, leadOf as leadIn, tabFiles } from "./label.js";
+import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "../../shared/sidebar.js";
+import { findNode } from "../../shared/layout.js";
+import { PanelMemory, enablePanels } from "../../shared/panels.js";
+import { fileCommands, fileGlyph, unsaved, unsavedDot, unsavedMark } from "../../shared/files.js";
+import { label, leadOf as leadIn, tabFiles } from "../../shared/label.js";
 
 
 const TAB_HEIGHT = 35;

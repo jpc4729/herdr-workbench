@@ -2,7 +2,7 @@
 // never changes, so each one is read once. Only a read that failed runs again.
 import { exists, readdir } from "fs/promises";
 import { appHome, checking, readTextFile, watchFolder, window } from "herdr";
-import { panelShown } from "../repo-spaces/panels.js";
+import { panelShown } from "../../shared/panels.js";
 import { SET, readSet } from "./sets.js";
 
 /** @import { Context, Task } from "gpui-kit" */

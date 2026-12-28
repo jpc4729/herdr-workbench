@@ -1007,7 +1007,7 @@ esac""",
 
     # Accounts, opened again during a removal, waits for its end and does not stop
     # it. The removal also goes on when nobody reads its warnings.
-    model = (VIEW.parent / "herdr-app/mods/accounts/model.js").as_uri()
+    model = (VIEW.parent / "herdr-app/shared/accounts.js").as_uri()
     script = "const { waitArgv } = await import(process.argv[1]); console.log(JSON.stringify(waitArgv(...process.argv.slice(2))))"
     wait = json.loads(
         subprocess.check_output(

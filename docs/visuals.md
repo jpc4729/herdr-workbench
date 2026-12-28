@@ -9,7 +9,7 @@ Choose Visuals in the rail at the right edge of the window, or “Visuals” in 
 
 ## Get visuals
 
-The agent saves pictures, diagrams and claims with the [`demo` skill](../skills/my-skills/demo/SKILL.md). Use it on request or when a picture helps prove the result. For comparisons, capture the original before editing. Make the installed skill available to your agent. Keep the script in `<root>/skills/demo/scripts/` so that it can locate the session reader and the private app home.
+The agent saves pictures, diagrams and claims with the [`demo` skill](../skills/demo/SKILL.md). Use it on request or when a picture helps prove the result. For comparisons, capture the original before editing. Make the installed skill available to your agent. Keep the script in `<root>/skills/demo/scripts/` so that it can locate the session reader and the private app home.
 
 If there are none, choose “Make visuals”. It types a fixed prompt into the session and presses Enter, so it uses your quota. The button is off [when the session cannot take a prompt](checks.md#start-checks).
 

@@ -2,7 +2,7 @@
 // engine runs: their checks, their wt and git arguments and their toasts,
 // with no UI and no herdr import, so that node can test it.
 
-import { gitError, sshArgs } from "./git-state.js";
+import { gitError, sshArgs } from "../../shared/git-state.js";
 
 /** @import { ExecResult, PaneInfo, SpaceInfo } from "herdr" */
 /** @import { Toast } from "./menus.js" */

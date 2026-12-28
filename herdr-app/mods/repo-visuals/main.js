@@ -6,12 +6,12 @@
 import { View, div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, nextCommand, props, run, theme } from "herdr";
-import { Opening } from "../repo-spaces/panels.js";
+import { Opening } from "../../shared/panels.js";
 import { SessionMap } from "./map.js";
 import { Pictures } from "./pictures.js";
 import { Proof } from "./proof.js";
 import { recordOf, recordVersion } from "./record.js";
-import { SessionData } from "../repo-checks/session.js";
+import { SessionData } from "../../shared/session.js";
 import { look } from "./sets.js";
 import { SavedSets } from "./store.js";
 import { segments } from "./ui.js";

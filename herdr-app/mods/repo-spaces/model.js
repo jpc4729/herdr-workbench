@@ -1,13 +1,13 @@
 // Discover the sidebar's repositories, places, sessions and child terminals.
 
-import { managedId, projects } from "./paths.js";
-import { emptySummary, liveTree, reports, stateDetail, tally, topStatus, urgency } from "./live.js";
-import { addSpaceRoot, clean, folderLabel, placeOf, terminalTitle, withoutPlace } from "./place.js";
+import { managedId, projects } from "../../shared/paths.js";
+import { emptySummary, liveTree, reports, stateDetail, tally, topStatus, urgency } from "../../shared/live.js";
+import { addSpaceRoot, clean, folderLabel, placeOf, terminalTitle, withoutPlace } from "../../shared/place.js";
 export { clean };
 
 /** @import { PaneInfo, Program, SpaceInfo, Status } from "herdr" */
-/** @import { Helper, Summary } from "./live.js" */
-/** @typedef {import("./live.js").Terminal & {created_ms?: number}} Terminal */
+/** @import { Helper, Summary } from "../../shared/live.js" */
+/** @typedef {import("../../shared/live.js").Terminal & {created_ms?: number}} Terminal */
 /** @typedef {{path: string, machine: string}} Location */
 /** @typedef {{state: "blocked" | "running" | "completed", checkout: string, tool: string, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
 /** @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, session?: SessionReport}} LiveRow */

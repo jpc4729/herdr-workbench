@@ -8,7 +8,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, layout, settings, theme, window, checking } from "herdr";
-import { SidebarWidth } from "../repo-spaces/layout.js";
+import { SidebarWidth } from "../../shared/layout.js";
 import { SCRIPT, parse, parts, tip, form } from "./model.js";
 
 /** @import { Color, Context } from "gpui-kit" */

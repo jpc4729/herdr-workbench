@@ -4,21 +4,21 @@
 import { View, div } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, theme } from "herdr";
-import { checks, isGap, lines } from "./checks.js";
-import { Lines } from "./lines.js";
-import { Opening } from "../repo-spaces/panels.js";
-import { actionButton, alarm, fileRow, files } from "./parts.js";
-import { pullRow, pullUrl } from "./pr.js";
-import { everythingPrompt, recipePrompt, reviewPrompt } from "./prompts.js";
+import { checks, isGap, lines } from "../../shared/checks.js";
+import { Lines } from "../../shared/lines.js";
+import { Opening } from "../../shared/panels.js";
+import { actionButton, alarm, fileRow, files } from "../../shared/parts.js";
+import { pullRow, pullUrl } from "../../shared/pr.js";
+import { everythingPrompt, recipePrompt, reviewPrompt } from "../../shared/prompts.js";
 import { Recipe } from "./recipe.js";
-import { sendBlock, sendPrompt } from "./send.js";
-import { SessionData } from "./session.js";
+import { sendBlock, sendPrompt } from "../../shared/send.js";
+import { SessionData } from "../../shared/session.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
-/** @import { Checks, Row, Source } from "./checks.js" */
-/** @import { Line } from "./lines.js" */
-/** @import { Action } from "./parts.js" */
-/** @import { Shown } from "./session.js" */
+/** @import { Checks, Row, Source } from "../../shared/checks.js" */
+/** @import { Line } from "../../shared/lines.js" */
+/** @import { Action } from "../../shared/parts.js" */
+/** @import { Shown } from "../../shared/session.js" */
 
 const FILES = 100; // the most of one group
 

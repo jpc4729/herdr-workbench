@@ -1,6 +1,6 @@
 // Follow live sessions, resolve their IDs and resume saved or recently closed sessions.
 import { agents, appHome, checking, exec, machines, notify, run, terminals } from "herdr";
-import { workbenchRoot, workbenchPath } from "./paths.js";
+import { workbenchRoot, workbenchPath } from "../../shared/paths.js";
 import { liveSessionKey, resumeArgs, savedDeadline, savedDue, savedSessions, SAVED_MAX, validOwner } from "./model.js";
 import {
   liveSessions, trackSessions, toolTerminals, sessionIds, SESSION_IDS, closedRow, closedRecord, keptClosed,

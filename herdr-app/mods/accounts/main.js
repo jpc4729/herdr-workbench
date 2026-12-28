@@ -8,16 +8,16 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Button, ScrollHandle, InputState, Input } from "gpui-base";
 import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify } from "herdr";
-import { workbenchPath, workbenchRoot } from "../repo-spaces/paths.js";
-import { overlaySize } from "../repo-spaces/popup.js";
+import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { overlaySize } from "../../shared/popup.js";
 import {
   TOOLS, ACTIONS, STATUS_TEXT, accounts, withStatus, installedTools, sections, cursorRows, firstCursor, nearLimit, percentText, resetText, ageText,
   detailLine, shareNote, emptyNote, missingTip, rowLabel, historyLine, keyOf, removable, due, ageState, failTip, refreshTip, actionOf,
   statusArgv, loginStatus, loginSpace, connecting, newAccount, nameError, listedRow, removalFacts, removalText, choices, waitArgv, tilde,
-} from "./model.js";
+} from "../../shared/accounts.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Account, Choice, CursorRow, KnownAgent, LoginStatus, LoginTarget, RemovalFacts, Section, ToolRow, Usage } from "./model.js" */
+/** @import { Account, Choice, CursorRow, KnownAgent, LoginStatus, LoginTarget, RemovalFacts, Section, ToolRow, Usage } from "../../shared/accounts.js" */
 /** @typedef {Record<string, Color>} Theme */
 /** @typedef {{tried: number | null, status: LoginStatus}} LoginCheck */
 /** The Remove step of `a`: `facts` is null while Workbench reads them, and `at` is the chosen answer. @typedef {{a: Account, facts: RemovalFacts | null, error: string | null, at: number}} RemoveStep */

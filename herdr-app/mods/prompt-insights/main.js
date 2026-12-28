@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { checking, machines, nextCommand, setShared, settings, shared, spaces } from "herdr";
-import { insightsOpened, returnToSearch } from "../repo-spaces/insights.js";
+import { insightsOpened, returnToSearch } from "../../shared/insights.js";
 import { Insights, PAGE_SIZE, grouped } from "./metrics.js";
 import { Detail } from "./detail.js";
 import { Patterns } from "./patterns.js";
@@ -155,7 +155,7 @@ export default class PromptInsights extends View {
   // opening from a search has a caller, and it starts with the default filters.
   /** @param {Context} cx */
   takeOpening(cx) {
-    const opening = /** @type {{caller?: string, hit?: Omit<import("../repo-spaces/search.js").Hit, "excerpt">, restore?: Record<string, unknown>} | null} */ (shared(OPEN));
+    const opening = /** @type {{caller?: string, hit?: Omit<import("../../shared/search.js").Hit, "excerpt">, restore?: Record<string, unknown>} | null} */ (shared(OPEN));
     if (!opening) return false;
     setShared(OPEN, null);
     const { caller, hit, restore } = opening;

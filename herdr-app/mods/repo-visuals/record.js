@@ -1,10 +1,10 @@
 // The steps of the shown session that the reader gave: the newest ones of each
 // reply, and the older ones that the user went to. All copies of this mod share them.
-import { request } from "../repo-spaces/search.js";
+import { request } from "../../shared/search.js";
 
 /** @import { Context, Task } from "gpui-kit" */
-/** @import { Agent, Step, Unknown, Work } from "../repo-checks/checks.js" */
-/** @import { Target } from "../repo-checks/session.js" */
+/** @import { Agent, Step, Unknown, Work } from "../../shared/checks.js" */
+/** @import { Target } from "../../shared/session.js" */
 /** `older` counts the steps before these. `views` has the last step that showed each image file. @typedef {{ key: string, steps: Step[], older: number, agents: Agent[], views: Map<string, string> }} StepRecord */
 /** @typedef {{ status: "ok", session: Work["session"], steps: Step[], agents: Agent[], cut: { steps: number } }} Page */
 /** `text` is null if the record has none, and `cut` if it is only the end. @typedef {{ status: "ok", session: Work["session"], output: { text: string, cut?: boolean } | null }} Output */

@@ -3,7 +3,7 @@ import { exec, home, notify, readTextFile, writeTextFile } from "herdr";
 import {
   appendLog, CONFLICT_ARGS, GIT_DIRS_ARGS, GIT_READS, gitArgv, gitDirs, gitError, gitState, incomingArgs, newestStash,
   STASH_ARGS, stashMoved, STATUS_ARGS, trackArgs,
-} from "./git-state.js";
+} from "../../shared/git-state.js";
 import { errorText, withWarningIcon } from "./menus.js";
 
 /** @import { Toast } from "./menus.js" */

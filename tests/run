@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run each test file whose path contains one of the words, or all of them, 6 at a time.
+# Build workbench-cli first. This prints one line for each file, then the output of each one that failed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+files=()
+while IFS= read -r file; do
+  if (($# == 0)); then files+=("$file"); fi
+  for word in "$@"; do
+    if [[ $file == *"$word"* ]]; then
+      files+=("$file")
+      break
+    fi
+  done
+done < <(ls -S tests/*.sh tests/mods/*.mjs tests/skills/*.py workbench-cli/tests/*.py workbench-cli/Cargo.toml)
+((${#files[@]})) || { echo "no test file matches: $*" >&2 && exit 1; }
+
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+failed=0
+# shellcheck disable=SC2016 # The inner bash expands these.
+printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
+  log="$0/${1//\//-}"
+  case $1 in
+    *.mjs) run=(node "$1") ;;
+    # Its other tests start a real Herdr Core.
+    */workbench-hc.py) run=(python3 -I "$1" --self-test) ;;
+    *.py) run=(python3 -I "$1") ;;
+    *.sh) run=(bash "$1") ;;
+    *) run=(cargo test --quiet --locked --manifest-path "$1") ;;
+  esac
+  if "${run[@]}" > "$log" 2>&1 < /dev/null; then
+    echo "ok ${SECONDS}s $1"
+    rm "$log"
+  else
+    echo "FAIL ${SECONDS}s $1"
+    exit 1
+  fi' "$logs" || failed=1
+for log in "$logs"/*; do
+  [[ -e $log ]] || continue
+  printf '\n--- %s\n' "${log##*/}"
+  cat "$log"
+done
+exit "$failed"

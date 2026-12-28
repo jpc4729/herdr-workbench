@@ -9,7 +9,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
 import { confirmView, primaryColors, confirmKey } from "./model.js";
-import { overlaySize } from "../repo-spaces/popup.js";
+import { overlaySize } from "../../shared/popup.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 

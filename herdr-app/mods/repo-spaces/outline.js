@@ -1,11 +1,11 @@
 // One record per direct child of the scroll area. Folding, saved-session
 // refreshes and reveal indices are independent of what fits on screen.
 import { herdOpen } from "./model.js";
-import { urgency } from "./live.js";
+import { urgency } from "../../shared/live.js";
 
 /** @import { SpaceInfo } from "herdr" */
 /** @import { Entry, Group, Item, Kid, Place, Row, Saved, SavedState, SessionItem } from "./model.js" */
-/** @import { Hit, SessionSearch } from "./search.js" */
+/** @import { Hit, SessionSearch } from "../../shared/search.js" */
 /** @typedef {{kind: "repo", group: Group} | {kind: "place", place: Place, repo: string} | {kind: "session", entry: Entry, place: Place, open: boolean} | {kind: "kid", kid: Kid} | {kind: "note", text: string} | {kind: "saved", saved: Saved, place: Place, state: SavedState}} Content */
 /** @typedef {Content & {id: string, depth: number, last?: number}} Line */
 /** @typedef {{kind: "rail", id: string, space: SpaceInfo, number: number, entries: Row[], top: Row}} Rail */

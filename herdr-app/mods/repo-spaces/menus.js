@@ -1,8 +1,8 @@
 // Row layout, menu choices, Git action availability and confirmation text.
-import { stashBranch } from "./git-state.js";
-import { railed } from "./layout.js";
+import { stashBranch } from "../../shared/git-state.js";
+import { railed } from "../../shared/layout.js";
 
-/** @import { Config, Facts, Git, Operation } from "./git-state.js" */
+/** @import { Config, Facts, Git, Operation } from "../../shared/git-state.js" */
 /** @import { LiveAgent, Place } from "./model.js" */
 /** @typedef {Record<string, import("gpui-kit").Color>} Palette */
 /** @typedef {Parameters<typeof import("herdr").notify>[0]} Toast */

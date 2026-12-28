@@ -163,8 +163,9 @@ def fake_server():
 
 
 def main():
-    with tempfile.TemporaryDirectory() as folder:
-        home = Path(folder)
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp).resolve()
+        folder = str(home)
         repo = home / "repo"
         checkout, other = repo / "a b", repo / "other"
         for path in (

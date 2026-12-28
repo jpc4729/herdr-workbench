@@ -2,12 +2,12 @@
 // demo skill writes them, and its `--help` describes them. But each program
 // of this user can write in that folder, so `readSet` checks all of a set once,
 // and the rest of the mod can trust it.
-import { changedAfter, changedDuring, clock, compare, reasonOf } from "../repo-checks/checks.js";
+import { changedAfter, changedDuring, clock, compare, reasonOf } from "../../shared/checks.js";
 
-/** @import { Change as Edit, File, Tree, Unknown, Work } from "../repo-checks/checks.js" */
-/** @import { Counted } from "../repo-checks/parts.js" */
+/** @import { Change as Edit, File, Tree, Unknown, Work } from "../../shared/checks.js" */
+/** @import { Counted } from "../../shared/parts.js" */
 /** @import { StepRecord } from "./record.js" */
-/** @import { Shown } from "../repo-checks/session.js" */
+/** @import { Shown } from "../../shared/session.js" */
 /** Who saved a set, and where. All but the session is null outside Git, and `branch` for a detached HEAD. @typedef {{ session: { tool: string, profile: string, id: string }, repo: string | null, checkout: string | null, branch: string | null, commit: string | null }} Owner */
 /** @typedef {"new" | "changed" | "unchanged"} Change */
 /** `column` is 1 to 3 and `row` 1 to 4. `fields` is empty but for a table. @typedef {{ name: string, state: Change, column: number, row: number, file: string | null, fields: { name: string, state: Change }[] }} Box */

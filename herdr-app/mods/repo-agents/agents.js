@@ -6,14 +6,14 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, machines, hc, home, appHome, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
 import { agentTree, checkoutGroups, checkoutsOf, rowText, stateWords } from "./model.js";
-import { readyRows, reports, stateDetail, topStatus, urgency } from "../repo-spaces/live.js";
-import { terminalTitle } from "../repo-spaces/place.js";
-import { dot, logo, machineRows, number, stateIcon, symbol, total } from "../repo-spaces/status.js";
-import { RowFocus, RING } from "../repo-spaces/focus.js";
+import { readyRows, reports, stateDetail, topStatus, urgency } from "../../shared/live.js";
+import { terminalTitle } from "../../shared/place.js";
+import { dot, logo, machineRows, number, stateIcon, symbol, total } from "../../shared/status.js";
+import { RowFocus, RING } from "../../shared/focus.js";
 
 /** @import { ClickEvent, Context } from "gpui-kit" */
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
-/** @import { Helper, Terminal } from "../repo-spaces/live.js" */
+/** @import { Helper, Terminal } from "../../shared/live.js" */
 /** @import { Group, Item, Palette } from "./model.js" */
 /** @typedef {{ pinned: boolean, accepted: boolean, visible: boolean }} PinRequest */
 /** @typedef {{ s?: Status, status?: Status, at: number, since?: number }} Change */

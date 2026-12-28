@@ -1,16 +1,16 @@
 // Group agents by checkout and format their rows.
 
-import { emptySummary, liveTree, stateDetail, stateWords, tally, topStatus } from "../repo-spaces/live.js";
-import { addSpaceRoot, folderLabel, placeOf, withoutPlace } from "../repo-spaces/place.js";
-import { projects } from "../repo-spaces/paths.js";
+import { emptySummary, liveTree, stateDetail, stateWords, tally, topStatus } from "../../shared/live.js";
+import { addSpaceRoot, folderLabel, placeOf, withoutPlace } from "../../shared/place.js";
+import { projects } from "../../shared/paths.js";
 export { stateWords, withoutPlace };
-export { railed } from "../repo-spaces/layout.js";
+export { railed } from "../../shared/layout.js";
 
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
-/** @import { Helper, Terminal } from "../repo-spaces/live.js" */
+/** @import { Helper, Terminal } from "../../shared/live.js" */
 /** @typedef {Record<string, import("gpui-kit").Color>} Palette */
 /** @typedef {{ key: string, label: string, names: (string | null)[], isCheckout: boolean }} Checkout */
-/** @typedef {import("../repo-spaces/place.js").Space} AgentSpace */
+/** @typedef {import("../../shared/place.js").Space} AgentSpace */
 /** @typedef {{ agent: AgentInfo, state: Status | null, kids: Helper[] }} Item */
 /** @typedef {{ id: string, label: string, members: Item[], state?: Status | null, isCheckout?: boolean }} Group */
 

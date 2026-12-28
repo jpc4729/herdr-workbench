@@ -16,10 +16,10 @@ import {
   build, reorder, moves, nextWaiting, freshProfiles, sessionLabel, revealTarget, hasKid,
   toggleHerds, keepShutAfter, startContext, sessionId, placeName, waitingIn, waitingJump, sessionsIn, sessionCounts,
 } from "./model.js";
-import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, SidebarWidth } from "./layout.js";
+import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, SidebarWidth } from "../../shared/layout.js";
 import { orderedRows, railRows, resultId, searchRows, sessionRows } from "./outline.js";
-import { SessionSearch } from "./search.js";
-import { RowViewport } from "./viewport.js";
+import { SessionSearch } from "../../shared/search.js";
+import { RowViewport } from "../../shared/viewport.js";
 import {
   capital, errorText, countParts, placeLabel, menuHeader, sidebarLayout, rowLanes, placeKind, factsPath,
   repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, checkoutItems, withActions, menuRows, checkoutParts,
@@ -30,11 +30,11 @@ import { IDS_EVERY, SessionHistory, resumeSaved, terminalList } from "./sessions
 import { StartData, pinData } from "./start-data.js";
 import { GitEngine, AUTOFETCH_TICK } from "./git.js";
 import { factsOf } from "./git-io.js";
-import { RowFocus, RING } from "./focus.js";
-import { PANELS, enablePanels } from "./panels.js";
-import { popupSize, START_SIZE } from "./popup.js";
-import { readyRows, stateDetail } from "./live.js";
-import { machineRows, symbol, dot, logo, number, stateIcon, total } from "./status.js";
+import { RowFocus, RING } from "../../shared/focus.js";
+import { PANELS, enablePanels } from "../../shared/panels.js";
+import { popupSize, START_SIZE } from "../../shared/popup.js";
+import { readyRows, stateDetail } from "../../shared/live.js";
+import { machineRows, symbol, dot, logo, number, stateIcon, total } from "../../shared/status.js";
 import {
   SEARCH_WIDTH, sidebarTop, search, viewSwitch, sessionResult, filterTabs, filterPicker, emptySessions, resumedSession,
   searchField, searchResult, searchStatus, moreResults,
@@ -43,12 +43,12 @@ import {
 } from "./rows.js";
 
 /** @import { ClickEvent, Context, Element, KeyEvent, MouseMoveEvent, MouseButtonEvent, Point, Task } from "gpui-kit" */
-/** @import { Hit } from "./search.js" */
+/** @import { Hit } from "../../shared/search.js" */
 /** @import { OverlaySpec, SpaceInfo } from "herdr" */
 /** @import { Entry, Group, Jump, Kid, Pin, Place, Row, Saved, SavedState, SessionItem } from "./model.js" */
 /** @import { Line, Rail, Result } from "./outline.js" */
 /** @import { Actions, MenuLine, Palette, RowKind } from "./menus.js" */
-/** @import { Facts, Git } from "./git-state.js" */
+/** @import { Facts, Git } from "../../shared/git-state.js" */
 /** @import { HistoryScope } from "./sessions.js" */
 /** @import { RowAction, RowButton, SessionFilter } from "./rows.js" */
 /** @typedef {Awaited<ReturnType<typeof knownAgents>>} KnownAgents */
@@ -789,7 +789,7 @@ export default class RepoSpaces extends View {
       if (state.list) state.list = state.list.filter((row) => row !== s);
       cx.notify();
     };
-    /** @type {import("./focus.js").RowKeys} */
+    /** @type {import("../../shared/focus.js").RowKeys} */
     const keys = { activate: resume, menu: (cx) => this.openMenu(id, cx) };
     if (!visible) return offscreen(this.focus, id, tip, keys);
     /** @type {Menu} */
@@ -1007,7 +1007,7 @@ export default class RepoSpaces extends View {
   leafRow(id, x, { kind, left, lines = null, onClick, menu, status = {}, label = x.title }, t, visible = true) {
     const children = "kidStatus" in x && x.kids.length ? `${total(x.kids.length, "sub-agent")} · ${stateDetail(x.kidStatus)}` : null;
     const tip = [x.detail ?? x.title, children].filter(Boolean).join("\n");
-    /** @type {import("./focus.js").RowKeys} */
+    /** @type {import("../../shared/focus.js").RowKeys} */
     const keys = { activate: (cx) => onClick(null, cx), menu: (cx) => this.openMenu(id, cx) };
     if (!visible) return offscreen(this.focus, id, tip, keys);
     const small = Boolean(lines);

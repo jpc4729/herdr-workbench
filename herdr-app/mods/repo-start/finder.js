@@ -4,11 +4,11 @@ import { div, svg } from "gpui-kit";
 import { Button, h_flex, Input, InputState, Scrollbar, ScrollHandle, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { checking, run } from "herdr";
 import { filter, lineAt } from "./model.js";
-import { SessionSearch, SORTS, canAnalyze, nextSort, searchCheckout } from "../repo-spaces/search.js";
-import { openInsights } from "../repo-spaces/insights.js";
+import { SessionSearch, SORTS, canAnalyze, nextSort, searchCheckout } from "../../shared/search.js";
+import { openInsights } from "../../shared/insights.js";
 
 /** @import { Color, Context, KeyEvent } from "gpui-kit" */
-/** @import { Detail, Hit } from "../repo-spaces/search.js" */
+/** @import { Detail, Hit } from "../../shared/search.js" */
 /** @typedef {Record<string, Color>} Theme */
 /** @typedef {{key: string, label: string, height: number, header?: boolean, command?: string, hit?: Hit}} Line */
 /** @typedef {{step: "search", hit?: Hit, restore?: {query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */

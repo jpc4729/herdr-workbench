@@ -2,24 +2,24 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Button, Input, Popup, Scrollbar, Tabs, Tab } from "gpui-base";
 import { layout, run } from "herdr";
-import { popupSize } from "./popup.js";
-import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, findNode } from "./layout.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, rememberWidth, sidebarMode, toggleSidebar } from "../repo-agents/sidebar.js";
-import { SORTS, nextSort, searchCheckout } from "./search.js";
+import { popupSize } from "../../shared/popup.js";
+import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, findNode } from "../../shared/layout.js";
+import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, rememberWidth, sidebarMode, toggleSidebar } from "../../shared/sidebar.js";
+import { SORTS, nextSort, searchCheckout } from "../../shared/search.js";
 import { counts, placeName } from "./model.js";
 import { capital, chromeIcon, countTip, spacesIcon } from "./menus.js";
-import { RING } from "./focus.js";
-import { stateDetail, statusOrder } from "./live.js";
-import { dot, logo, number, stateIcon, symbol, total } from "./status.js";
+import { RING } from "../../shared/focus.js";
+import { stateDetail, statusOrder } from "../../shared/live.js";
+import { dot, logo, number, stateIcon, symbol, total } from "../../shared/status.js";
 
 /** @import { Context, Element, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { InputState } from "gpui-base" */
 /** @import { LiveResult } from "./outline.js" */
-/** @import { Hit, SessionSearch } from "./search.js" */
+/** @import { Hit, SessionSearch } from "../../shared/search.js" */
 /** @import { Group, Kid, Place, Row, WaitingItem, SessionItem, sessionCounts } from "./model.js" */
-/** @import { RowFocus, RowKeys } from "./focus.js" */
+/** @import { RowFocus, RowKeys } from "../../shared/focus.js" */
 /** @import { Palette } from "./menus.js" */
-/** @import { Git } from "./git-state.js" */
+/** @import { Git } from "../../shared/git-state.js" */
 /** @typedef {(cx: Context) => void} RowAction */
 /** @typedef {{icon: string, tip: string, start: RowAction, on?: boolean, spin?: boolean, size?: number}} RowButton */
 

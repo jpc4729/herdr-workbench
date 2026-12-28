@@ -31,8 +31,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
 import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify, shared, setShared, settings } from "herdr";
-import { workbenchRoot, workbenchPath, worktreeFolder } from "../repo-spaces/paths.js";
-import { overlaySize, START_SIZE } from "../repo-spaces/popup.js";
+import { workbenchRoot, workbenchPath, worktreeFolder } from "../../shared/paths.js";
+import { overlaySize, START_SIZE } from "../../shared/popup.js";
 import {
   firstStep, enterAt, hasActions, targetsBranch, lineAt, listLines, startAt, keyHints, ACTIONS_KEY, RUN_KEY,
   profiles, cursorAt, withPins, expandHome, choices, loadingText, failedText,

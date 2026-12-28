@@ -3,7 +3,7 @@
 
 import { sessionId, validOwner } from "./model.js";
 import { HISTORY_ICON } from "./menus.js";
-import { managedId } from "./paths.js";
+import { managedId } from "../../shared/paths.js";
 
 /** @import { Item, Saved, Terminal } from "./model.js" */
 /** @import { MenuItem, MenuLine } from "./menus.js" */
