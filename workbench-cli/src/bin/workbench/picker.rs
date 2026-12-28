@@ -1,5 +1,6 @@
-use crate::Workbench;
+use crate::{Workbench, logos};
 use anyhow::{Context, Result, bail, ensure};
+use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use signal_hook::consts::{SIGCHLD, SIGHUP, SIGINT, SIGTERM};
 use signal_hook::flag::register_conditional_default;
 use signal_hook::iterator::Signals;
@@ -91,25 +92,15 @@ fn run_child(cmd: &mut Command, signals: &mut Signals, stage: Stage) -> io::Resu
 
     // Give fzf time to restore the tty. Keep the PID reserved until we
     // have also stopped readers that ignored TERM or were suspended.
-    let target = match stage {
-        Stage::Prepare => format!("-{}", child.id()),
-        Stage::Fzf => child.id().to_string(),
+    let pid = Pid::from_child(&child);
+    let send = |signal| match stage {
+        Stage::Prepare => kill_process_group(pid, signal).is_ok(),
+        Stage::Fzf => kill_process(pid, signal).is_ok(),
     };
-    let send = |signal| {
-        Command::new("/bin/kill")
-            .args([signal, "--", &target])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    };
-    if send("-TERM") {
+    if send(Signal::TERM) {
         thread::sleep(Duration::from_millis(200));
     }
-    let group_killed = match stage {
-        Stage::Prepare => send("-KILL"),
-        Stage::Fzf => false,
-    };
-    if !group_killed {
+    if !send(Signal::KILL) {
         child.kill()?;
     }
     child.wait()?;
@@ -185,7 +176,7 @@ fn run(
     } else {
         sessions(&mut fzf, tmp, ctl, layout, query, info)?;
     }
-    if crate::write_logos(tmp)? {
+    if logos::write(tmp)? {
         // Append to the discovery guard. A single match can bypass start,
         // so record a successful upload before deleting any terminal images.
         fzf.arg(
@@ -196,7 +187,7 @@ fn run(
     let output = tmp.join("selection");
     fzf.stdout(fs::File::create(&output)?);
     let status = run_child(&mut fzf, signals, Stage::Fzf).context("cannot run fzf")?;
-    crate::clear_logos(tmp)?;
+    logos::clear(tmp)?;
     selection(tmp, query, status, &fs::read(output)?)
 }
 

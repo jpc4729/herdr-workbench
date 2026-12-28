@@ -11,10 +11,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / "helpers/agent-stats.py"
 M = 1_000_000
 
 
-def record(kind, ts, content, stop=None, **extra):
+def record(kind, ts, content, **extra):
     message = {"content": content}
     if kind == "assistant":
-        message.update(model="claude-opus-5-5", usage={}, stop_reason=stop)
+        message.update(model="claude-opus-5-5", usage={})
     return json.dumps({"type": kind, "timestamp": f"2026-11-01T{ts}.000Z", "message": message, **extra})
 
 
@@ -49,8 +49,8 @@ def codex_usage(ts, rid, out):
     return codex("token_usage_record", ts, response_id=rid, model="gpt-6.3-astra", usage={"output_tokens": out})
 
 
-def codex_turn(ts, minutes, message):
-    return codex("event_msg", ts, type="task_complete", duration_ms=minutes * 60_000, last_agent_message=message)
+def codex_turn(ts):
+    return codex("event_msg", ts, type="task_complete")
 
 
 def codex_prompt(ts, uid, text):
@@ -67,25 +67,25 @@ CODEX_MAIN = [
     codex_prompt("00:00:04", "u6", "Where the plan is wrong, report it. " + "Build the next part. " * 40),
     codex_usage("00:01:00", "r1", 2 * M),
     codex_usage("00:02:00", "r2", M),
-    codex_turn("00:05:00", 5, "Done."),
-    codex("event_msg", "00:09:00", type="turn_aborted", duration_ms=60_000),
+    codex_turn("00:05:00"),
+    codex("event_msg", "00:09:00", type="turn_aborted"),
 ]
 CODEX_VERIFIER = [
     codex("session_meta", "00:00:00", source={"subagent": {"thread_spawn": {"agent_role": "verifier"}}}),
     codex_prompt("00:00:01", "u4", "Check the claims."),
-    codex_turn("00:02:00", 2, "C2 FAIL\nVERDICT: not ready | C2 fails"),
-    codex_turn("00:04:00", 1, "VERDICT: ready | each claim passes"),
+    codex_turn("00:02:00"),
+    codex_turn("00:04:00"),
 ]
 CODEX_WORKER = [
     codex("session_meta", "00:00:00", id="s2", source="cli"),
     codex_prompt("00:00:01", "u5", WORKBENCH_BRIEF),
-    codex_turn("00:03:00", 3, "Done."),
+    codex_turn("00:03:00"),
 ]
 CODEX_WORKER_NEXT = [
     codex("session_meta", "00:10:00", id="s2", source="cli"),
     codex_prompt("00:10:01", "u7", "Continue."),
     codex_usage("00:11:00", "r4", M),
-    codex_turn("00:12:00", 2, "Done."),
+    codex_turn("00:12:00"),
 ]
 
 
@@ -162,7 +162,7 @@ def check_claude_prompts(stats, folder):
         record("user", "00:07:01", "That is wrong.", uuid="mirror"),
         record("user", "00:07:02", "That is wrong.", uuid="again"),
         queued("00:08:00", "alone", "human", "Continue."),
-        record("assistant", "00:09:00", TEXT, stop="end_turn"),
+        record("assistant", "00:09:00", TEXT),
         record("user", "00:10:00", "Continue.", uuid="later"),
     ]
     path.write_text("\n".join(lines) + "\n")
@@ -203,7 +203,7 @@ def check_codex_prompts(stats, folder):
         legacy_prompt("00:06:00", "Undo that."),
         odd_blocks("00:06:01", {"type": "input_text", "text": "Undo that."}),
         codex_prompt("00:06:02", "again", "Undo that."),
-        codex_turn("00:07:00", 1, "Done."),
+        codex_turn("00:07:00"),
         legacy_prompt("00:08:00", "Undo that."),
         legacy_prompt("00:08:01", "Continue."),
         odd_blocks("00:08:02", {"type": "input_text", "text": "Wrong."}),

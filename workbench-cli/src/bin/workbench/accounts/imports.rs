@@ -1,5 +1,5 @@
 use super::{Account, Accounts, LINKED, TOOLS, parse, private_file};
-use crate::paths;
+use crate::{cli, paths};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{CWD, Mode, OFlags, RenameFlags, open, renameat_with};
 use std::collections::{BTreeMap, HashSet};
@@ -7,6 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{fs, io, io::Write};
+use tempfile::TempDir;
 
 fn personal_id(name: &str, path: &Path) -> Option<String> {
     let name = name.strip_prefix('.')?;
@@ -95,12 +96,35 @@ pub fn list(home: &Path, root: &Path) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+// The account ID and the tool of a listed source, such as codex-1 or .codex-1/codex-1.
+fn account_of(source: &str) -> Result<(&str, &'static str)> {
+    let id = source.split_once('/').map_or(source, |(_, id)| id);
+    let (index, _, _) = parse(id).context("invalid account ID")?;
+    Ok((id, TOOLS[index]))
+}
+
+// A partial account cannot become a login target or replace a concurrent signup.
+fn staging(folder: &Path) -> Result<TempDir> {
+    Ok(tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(folder)?)
+}
+
+fn publish(staging: &TempDir, home: &Path) -> Result<()> {
+    Ok(renameat_with(
+        CWD,
+        staging.path(),
+        CWD,
+        home,
+        RenameFlags::NOREPLACE,
+    )?)
+}
+
 pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
     let from = candidates(home, root)?
         .remove(source)
         .context("unknown or already imported profile")?;
-    let id = source.split_once('/').map_or(source, |(_, id)| id);
-    let (index, _, _) = parse(id).context("invalid account ID")?;
+    let (id, tool) = account_of(source)?;
     ensure!(
         paths::directory_exists(&from)?
             && paths::owned(&from.symlink_metadata()?)
@@ -111,11 +135,8 @@ pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
     paths::initialize(root)?;
     let folder = root.join("accounts");
     paths::create(&folder)?;
-    // A partial import cannot become a login target or replace a concurrent signup.
-    let staging = tempfile::Builder::new()
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in(&folder)?;
-    let account = Account::at(TOOLS[index], staging.path().to_owned())?;
+    let staging = staging(&folder)?;
+    let account = Account::at(tool, staging.path().to_owned())?;
     account.setup()?;
     let history = match account.tool {
         "claude" => Some(("projects", 1, "")),
@@ -125,17 +146,11 @@ pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
     if let Some((name, depth, prefix)) = history {
         let src = from.join(name);
         if paths::directory_exists(&src)? {
-            copy_history(&src, &account.config().join(name), depth, prefix)?;
+            copy_history(&src, &account.config.join(name), depth, prefix)?;
         }
     }
     private_file(&account.home.join(".pending"))?;
-    renameat_with(
-        CWD,
-        staging.path(),
-        CWD,
-        folder.join(id),
-        RenameFlags::NOREPLACE,
-    )?;
+    publish(&staging, &folder.join(id))?;
     println!("Imported {id}. Sign in with workbench --relogin {id}.");
     Ok(ExitCode::SUCCESS)
 }
@@ -150,34 +165,48 @@ impl Accounts {
             config.parent() == Some(home) && !self.root.starts_with(&config),
             "Workbench can use only a folder in your home. Copy this one with --import"
         );
-        let id = source.split_once('/').map_or(source, |(_, id)| id);
-        let (index, _, _) = parse(id).context("invalid account ID")?;
+        let (id, tool) = account_of(source)?;
         let folder = self.root.join("accounts");
         paths::create(&folder)?;
-        let staging = tempfile::Builder::new()
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir_in(&folder)?;
+        let staging = staging(&folder)?;
         writeln!(
             private_file(&staging.path().join(LINKED))?,
             "{}",
             config.display()
         )?;
         paths::create(&staging.path().join("tmp"))?;
-        Account::at(TOOLS[index], staging.path().to_owned())?.link(dir)?;
-        renameat_with(
-            CWD,
-            staging.path(),
-            CWD,
-            folder.join(id),
-            RenameFlags::NOREPLACE,
-        )?;
+        Account::at(tool, staging.path().to_owned())?.link(dir)?;
+        publish(&staging, &folder.join(id))?;
         println!("{id} uses {}. Nothing in it changed.", config.display());
-        if TOOLS[index] == "codex" {
+        if tool == "codex" {
             println!(
                 "Its first session adds one link there, plugins/cache/workbench, for the skills."
             );
         }
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+impl Account {
+    // Records the existing folder `config` as this account, and changes nothing in it.
+    fn link(&self, dir: &Path) -> Result<()> {
+        self.validate()?;
+        let shown = self.config.display();
+        ensure!(
+            cli::installed(self.tool),
+            "install {} and put it on PATH before you use its account",
+            self.tool
+        );
+        let identity = if self.tool == "agy" {
+            self.agy_status()?
+        } else {
+            (self.has_credentials()? && self.login_status(dir)? == ExitCode::SUCCESS)
+                .then(String::new)
+        };
+        let identity = identity
+            .with_context(|| format!("{shown} has no login. Sign in with {} first", self.tool))?;
+        private_file(&self.home.join(".ready"))?.write_all(identity.as_bytes())?;
+        Ok(())
     }
 }
 

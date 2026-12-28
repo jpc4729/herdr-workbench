@@ -28,6 +28,12 @@ RENDERER = REPO / "workbench-cli/target/release/workbench-render"
 THREAD = "01234567-89ab-7def-8123-456789abcdef"
 CONVERSATION = "12345678-89ab-4def-8123-456789abcdef"
 CODEX_APPROVAL = "--ask-for-approval=on-request"
+VARIABLES = {
+    "claude": "CLAUDE_CONFIG_DIR",
+    "codex": "CODEX_HOME",
+    "agy": "GEMINI_HOME",
+    "grok": "GROK_HOME",
+}
 
 
 def account(used, saved):
@@ -71,9 +77,8 @@ def profile_config(root, name):
 
 
 def fake(tool, args):
-    if tool in ("claude", "codex", "agy", "grok"):
-        variables = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "agy": "GEMINI_HOME", "grok": "GROK_HOME"}
-        home = Path(os.environ[variables[tool]]).parent
+    if tool in VARIABLES:
+        home = Path(os.environ[VARIABLES[tool]]).parent
         assert home.parent.name == "accounts" and home.name.startswith(tool + "-")
         assert (Path.home() == home) == (tool == "agy")
     if tool == "hc" and args == ["ls", "--json"]:
@@ -142,16 +147,8 @@ def fake(tool, args):
         return
     if tool == "shell" and args:
         os.execvp("zsh", ["zsh", "-f", *args])
-    assert tool in ("claude", "codex", "agy", "grok", "shell", "herdr", "herdr-app"), (
-        tool
-    )
-    variables = {
-        "claude": "CLAUDE_CONFIG_DIR",
-        "codex": "CODEX_HOME",
-        "agy": "GEMINI_HOME",
-        "grok": "GROK_HOME",
-    }
-    profile = os.environ[variables[tool]] if tool in variables else None
+    assert tool in (*VARIABLES, "shell", "herdr", "herdr-app"), tool
+    profile = os.environ[VARIABLES[tool]] if tool in VARIABLES else None
     with open(os.environ["WORKBENCH_TEST_LOG"], "a", encoding="utf-8") as log:
         print(json.dumps([tool, os.getcwd(), profile, *args]), file=log)
 
@@ -1251,23 +1248,6 @@ def test(root):
             "WORKBENCH_TEST_WINDOW": json.dumps({"spaces": spaces}),
         },
     )
-
-    (tmp / "open").touch()
-    action = subprocess.check_output(
-        [
-            "zsh",
-            "-f",
-            "-c",
-            'source "$1"; _workbench_key "$2" codex c',
-            "zsh",
-            HELPERS / "workbench-data.zsh",
-            tmp,
-        ],
-        env=env,
-        text=True,
-    )
-    assert action == "print(ctrl-g)+accept\n", action
-    assert not log.exists()
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ set -eu
 [[ "$WORKBENCH_ROOT" == "$HOME/work bench" ]] || exit 1
 [[ "$HERDR_APP_HOME" == "$WORKBENCH_ROOT/herdr-app" ]] || exit 1
 case "$*" in
-  --root | --init-root) echo "$WORKBENCH_ROOT" ;;
+  --root) echo "$WORKBENCH_ROOT" ;;
   '--list imports') echo claude-team ;;
   *) exit 3 ;;
 esac

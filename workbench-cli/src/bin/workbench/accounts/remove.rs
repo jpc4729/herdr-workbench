@@ -139,12 +139,7 @@ impl Accounts {
     // It is outside the account folder, where the wait would show as a program that
     // has the account open.
     fn lock_removal(&self, id: &str) -> Result<fs::File> {
-        let mut path = self.root.clone();
-        for part in ["state", "workbench", "removals"] {
-            path.push(part);
-            paths::create(&path)?;
-        }
-        path.push(format!("{id}.lock"));
+        let path = paths::state(&self.root, "removals")?.join(format!("{id}.lock"));
         if paths::private_record(&path)?.is_none() {
             private_file(&path)?;
         }
@@ -205,7 +200,7 @@ impl Accounts {
             ensure!(
                 history != Some(History::Delete),
                 "Workbench does not delete {}, because it is your own folder",
-                account.config().display()
+                account.config.display()
             );
             return self.unlink(dir, id, &account);
         }
@@ -286,9 +281,7 @@ impl Accounts {
             .context(again)?;
         Ok(ExitCode::SUCCESS)
     }
-}
 
-impl Accounts {
     // Workbench stops using a folder of the user. The login and history stay there.
     // What Workbench kept for the account moves aside, with the user's options.
     fn unlink(&self, dir: &Path, id: &str, account: &Account) -> Result<ExitCode> {
@@ -306,7 +299,7 @@ impl Accounts {
         fs::rename(&account.home, &kept)?;
         say(&format!(
             "Workbench no longer uses {}. Its login and history are unchanged.",
-            account.config().display()
+            account.config.display()
         ));
         Ok(ExitCode::SUCCESS)
     }
@@ -444,7 +437,6 @@ impl Account {
                 .and_then(|value| Some(value["oauthAccount"]["emailAddress"].as_str()?.to_owned()))
         } else {
             self.limits(dir, "accounts")
-                .arg(self.tool)
                 .stderr(Stdio::null())
                 .output()
                 .ok()
@@ -469,7 +461,7 @@ impl Account {
     }
 
     fn sessions(&self) -> usize {
-        let config = self.config();
+        let config = &self.config;
         if self.tool == "claude" {
             return count(&config.join("projects"), 1, &|name| {
                 name.ends_with(".jsonl")
@@ -506,50 +498,8 @@ impl Account {
     // counts too.
     fn usage(&self) -> Result<Usage> {
         let own = std::process::id().to_string();
-        let uid = geteuid().as_raw().to_string();
-        let unknown = "cannot tell if the account is in use, because lsof is missing or failed";
-        let listing = child("lsof")
-            .args(["-nPw", "-u", &uid, "-Ffn"])
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .context(unknown)?;
         let homes = [self.home.clone(), self.home.canonicalize()?];
-        // lsof can escape a letter outside ASCII, depending on the locale.
-        let folders: Vec<_> = homes
-            .iter()
-            .filter_map(|home| home.to_str())
-            .flat_map(|home| [format!("{home}/"), escaped(home) + "/"])
-            .collect();
-        let inside = |path: &str| {
-            let path = format!("{path}/");
-            folders.iter().any(|folder| path.starts_with(folder))
-        };
-        let (mut pid, mut descriptor) = (String::new(), String::new());
-        let mut programs = HashMap::new();
-        let mut open = BTreeSet::new();
-        for line in String::from_utf8_lossy(&listing.stdout).lines() {
-            let Some((kind, value)) = line.split_at_checked(1) else {
-                continue;
-            };
-            match kind {
-                "p" => value.clone_into(&mut pid),
-                "f" => value.clone_into(&mut descriptor),
-                "n" => {
-                    if descriptor == "txt" {
-                        programs
-                            .entry(pid.clone())
-                            .or_insert_with(|| value.to_owned());
-                    }
-                    if inside(value) {
-                        open.insert(pid.clone());
-                    }
-                }
-                _ => {}
-            }
-        }
-        ensure!(programs.contains_key(&own), "{unknown}");
+        let (programs, open) = open_files(&homes)?;
         let (mut claude, mut sessions) = (BTreeSet::new(), BTreeSet::new());
         if self.tool == "claude" {
             claude.extend(
@@ -560,7 +510,7 @@ impl Account {
             );
             // A number that no process has makes ps show nothing at all.
             sessions.extend(
-                fs::read_dir(self.config().join("sessions"))
+                fs::read_dir(self.config.join("sessions"))
                     .into_iter()
                     .flatten()
                     .filter_map(|entry| {
@@ -585,7 +535,7 @@ impl Account {
             .output()
             .context("cannot tell if the account is in use, because ps failed")?;
         let user = env::var("HOME").unwrap_or_default();
-        let packages = self.config().join("packages");
+        let packages = self.config.join("packages");
         for line in String::from_utf8_lossy(&processes.stdout).lines() {
             let Some((pid, command)) = line.trim().split_once(' ') else {
                 continue;
@@ -678,7 +628,7 @@ impl Account {
             .command("python3")
             .args(["-IS", "-c"])
             .arg("import hashlib, os, sys; print(hashlib.sha256(os.fsencode(sys.argv[1])).hexdigest()[:8])")
-            .arg(self.config())
+            .arg(&self.config)
             .output()?;
         let key = String::from_utf8(out.stdout)?.trim().to_owned();
         ensure!(
@@ -707,7 +657,7 @@ impl Account {
     }
 
     fn login_file(&self) -> PathBuf {
-        self.config().join(if self.tool == "claude" {
+        self.config.join(if self.tool == "claude" {
             ".credentials.json"
         } else {
             "auth.json"
@@ -811,6 +761,58 @@ impl Account {
         say(&format!("{id} is removed."));
         Ok(())
     }
+}
+
+// The program of each process of the user, and the processes with an open file
+// in one of the folders.
+fn open_files(homes: &[PathBuf]) -> Result<(HashMap<String, String>, BTreeSet<String>)> {
+    let uid = geteuid().as_raw().to_string();
+    let unknown = "cannot tell if the account is in use, because lsof is missing or failed";
+    let listing = child("lsof")
+        .args(["-nPw", "-u", &uid, "-Ffn"])
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .context(unknown)?;
+    // lsof can escape a letter outside ASCII, depending on the locale.
+    let folders: Vec<_> = homes
+        .iter()
+        .filter_map(|home| home.to_str())
+        .flat_map(|home| [format!("{home}/"), escaped(home) + "/"])
+        .collect();
+    let inside = |path: &str| {
+        let path = format!("{path}/");
+        folders.iter().any(|folder| path.starts_with(folder))
+    };
+    let (mut pid, mut descriptor) = (String::new(), String::new());
+    let mut programs = HashMap::new();
+    let mut open = BTreeSet::new();
+    for line in String::from_utf8_lossy(&listing.stdout).lines() {
+        let Some((kind, value)) = line.split_at_checked(1) else {
+            continue;
+        };
+        match kind {
+            "p" => value.clone_into(&mut pid),
+            "f" => value.clone_into(&mut descriptor),
+            "n" => {
+                if descriptor == "txt" {
+                    programs
+                        .entry(pid.clone())
+                        .or_insert_with(|| value.to_owned());
+                }
+                if inside(value) {
+                    open.insert(pid.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    ensure!(
+        programs.contains_key(&std::process::id().to_string()),
+        "{unknown}"
+    );
+    Ok((programs, open))
 }
 
 fn escaped(path: &str) -> String {

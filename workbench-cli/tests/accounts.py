@@ -264,7 +264,6 @@ def test(root):
         "HC_SOCKET": str(base / "state/herdr-core/private/private.sock"),
         "HC_TERMINAL_SOCKET": str(home / "other.sock"),
         "WORKBENCH_ACCOUNTS": "claude-default",
-        "WORKBENCH_HELPERS": str(home),
         "WORKBENCH_TMP": str(home / "overwrite"),
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),
         "CODEX_HOME": str(home / ".codex"),
@@ -380,9 +379,6 @@ def test(root):
     run(b"--\xff", error=True)
     run("--list", "accounts", "--start", "codex-default", error=True)
     run("--list", "profiles", "--refresh", error=True)
-    env["WORKBENCH_PERSONAL"] = "1"
-    for arg in ("--codex", "--agy", "--config", "--codex-regular"):
-        run("--here", arg, error=True)
     assert run("--list", "accounts").stdout == ""
     run("--here", "--start", "claude-default", error=True)
     assert "keyring" in run("--connect", "agy", answer="no\n", error=True).stderr

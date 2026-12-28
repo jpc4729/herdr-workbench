@@ -215,13 +215,6 @@ def grok_login(process):
     }
 
 
-# The usage reader gives the rows and any account fields that the usage holds.
-READERS = {
-    "agy": (lambda process: (agy_usage(process), {}), agy_login),
-    "grok": (grok_usage, grok_login),
-}
-
-
 def timed_out(_signum, _frame):
     raise TimeoutError
 
@@ -294,15 +287,14 @@ def fetch(provider, folder):
             signal.alarm(TIMEOUT[provider])
             if codex:
                 return codex_usage(usage)
-            read_usage, read_login = READERS[provider]
             try:
-                rows, extra = read_usage(usage)
+                rows, extra = USAGE_READERS[provider](usage)
             except ValueError:
                 # A signed-out CLI can print an error in place of the usage.
                 rows, extra = [], {}
             if verified:
                 return rows, {"state": "ok", "account": verified}
-            account = last_read(lambda: read_login(login))
+            account = last_read(lambda: LOGIN_READERS[provider](login))
             return rows, account and {**extra, **account}
         finally:
             running = False
@@ -489,6 +481,16 @@ def codex_login(process):
     return None
 
 
+# The usage reader gives the rows and any account fields that the usage holds.
+USAGE_READERS = {"agy": lambda process: (agy_usage(process), {}), "grok": grok_usage}
+LOGIN_READERS = {
+    "claude": claude_login,
+    "codex": codex_login,
+    "agy": agy_login,
+    "grok": grok_login,
+}
+
+
 # Exit 0 for a verified login, 1 when signed out and 2 for an unclear reply.
 def login(provider):
     stderr = sp.STDOUT if provider in ("codex", "agy") else sp.DEVNULL
@@ -497,12 +499,7 @@ def login(provider):
         with spawned(LOGIN[provider], None, stderr=stderr) as process:
             signal.alarm(5)
             try:
-                if provider == "claude":
-                    reply = claude_login(process)
-                elif provider == "codex":
-                    reply = codex_login(process)
-                else:
-                    reply = READERS[provider][1](process)
+                reply = LOGIN_READERS[provider](process)
             finally:
                 signal.alarm(0)
     except (OSError, ValueError, RecursionError):

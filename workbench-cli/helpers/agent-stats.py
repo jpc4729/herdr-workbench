@@ -44,17 +44,6 @@ WORKBENCH_TASK = re.compile(
 )
 # Codex names each file of a session by its start and the id of the session.
 ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([^_.]+)")
-# The Codex records that scan_codex reads. Most lines hold other data and are not parsed.
-CODEX_RECORDS = (
-    b'"session_meta"',
-    b'"turn_context"',
-    b'"token_usage_record"',
-    b'"task_started"',
-    b'"task_complete"',
-    b'"turn_aborted"',
-    b'"UserMessage"',
-    b'"user_message"',
-)
 # The items that are one tool call each. Code mode wraps them in calls that are not counted.
 CODEX_CALLS = (
     "CommandExecution",
@@ -66,7 +55,19 @@ CODEX_CALLS = (
     "WebSearch",
     "Extension",
 )
-CODEX_DETAIL = (b'"compacted"', *(f'"{name}"'.encode() for name in CODEX_CALLS))
+# The Codex records that scan_codex reads. Most lines hold other data and are not parsed.
+CODEX_RECORDS = (
+    b'"session_meta"',
+    b'"turn_context"',
+    b'"token_usage_record"',
+    b'"task_started"',
+    b'"task_complete"',
+    b'"turn_aborted"',
+    b'"UserMessage"',
+    b'"user_message"',
+    b'"compacted"',
+    *(f'"{name}"'.encode() for name in CODEX_CALLS),
+)
 # The user stopped these calls. A call that a permission rule blocks is a failed call.
 USER_DENIALS = ("user-rejected", "interrupted", "cancelled")
 # A reply ends a possible mirror pair, even on lines we skip without decoding.
@@ -529,7 +530,6 @@ def scan_codex(path):
 
 def scan_rollout(path):
     facts = Facts()
-    records = CODEX_RECORDS + CODEX_DETAIL
     thread = None
     parents = set()
     role = None
@@ -546,7 +546,7 @@ def scan_rollout(path):
             if b'"response_item"' in line[:100]:
                 if b'"user"' not in line:
                     continue
-            elif not any(kind in line for kind in records):
+            elif not any(kind in line for kind in CODEX_RECORDS):
                 continue
             o = transcript_record(line)
             if not o:

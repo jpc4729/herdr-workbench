@@ -1,5 +1,6 @@
 """List the sources of each tool from fake homes, for new, running and ended sessions."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -114,7 +115,6 @@ def main(tmp):
     # The setup, its state, and a linked and a connected account.
     source = skill(root / "skills", "demo")
     rules = put(tmp / "profile/rules.md")
-    import hashlib
     item = {"replaces": None, "tools": ["claude", "codex"], "on": True}
     manifest = put(root / "setup/manifest.json", json.dumps({"profile": str(rules.parent), "sources": {str(rules): hashlib.sha256(rules.read_bytes()).hexdigest()}, "items": [
         {**item, "kind": "skill", "name": "demo", "origin": "workbench", "source": str(source)},

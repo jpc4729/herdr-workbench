@@ -7,6 +7,7 @@ This reads names, descriptions and paths. It changes nothing except old records
 of ended sessions, and it prints no other text of a file.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -361,7 +362,6 @@ def same_names(groups, tool):
 
 def stale(manifest, tool):
     """Whether a source changed after the build. Only Antigravity has copies of the skills."""
-    import hashlib
     if manifest.get("profile") and "listing" in manifest:
         profile = Path(manifest["profile"])
         if manifest["listing"] != sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "skills/*/SKILL.md")

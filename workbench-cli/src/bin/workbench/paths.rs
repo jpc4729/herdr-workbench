@@ -191,6 +191,16 @@ pub fn create(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// A folder of state/workbench. Each part of its path must be private.
+pub fn state(root: &Path, name: &str) -> Result<PathBuf> {
+    let mut path = root.to_owned();
+    for part in ["state", "workbench", name] {
+        path.push(part);
+        create(&path)?;
+    }
+    Ok(path)
+}
+
 pub fn temp(cmd: &mut Command, home: &Path) {
     for key in ["TMPDIR", "TMP", "TEMP", "XDG_RUNTIME_DIR"] {
         cmd.env(key, home.join("tmp"));
