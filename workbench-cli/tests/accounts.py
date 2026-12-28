@@ -169,11 +169,12 @@ def linked(root, home, base, env, run):
         env["XDG_CONFIG_HOME"] = str(base / "config")
         env["WORKBENCH_USER_XDG_CONFIG_HOME"] = str(home / "my config")
         env["XDG_STATE_HOME"] = str(base / "state")
+        env["GNUPGHOME"] = str(base / "data/gnupg")  # derived by a shell profile
         run("--here", "--start", "codex-default")
         child = json.loads((home / "calls").read_text().splitlines()[-1])[3]
         assert child["XDG_CONFIG_HOME"] == str(home / "my config")
-        assert "XDG_STATE_HOME" not in child
-        for key in ("XDG_CONFIG_HOME", "WORKBENCH_USER_XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        assert not {"XDG_STATE_HOME", "GNUPGHOME"} & child.keys()
+        for key in ("XDG_CONFIG_HOME", "WORKBENCH_USER_XDG_CONFIG_HOME", "XDG_STATE_HOME", "GNUPGHOME"):
             del env[key]
 
         # A session goes from one existing folder to the other, and to no other place.

@@ -81,7 +81,14 @@ assert paths[0] == sys.argv[2] and all(path.startswith("/") for path in paths)
 [[ ! -e $app && ! -e "$HOME/Library" ]] || exit 1
 if "$bin/workbench" --login-plist extra > "$tmp/output" 2>&1; then exit 1; fi
 [[ $("$bin/workbench" --root) == "$root" ]] || exit 1
+# The window gets the user's own entries, but not those of another Herdr or a link to nothing.
+user="$tmp/user"
+mkdir -p "$user"/config/{gh,herdr-core} "$user"/data/{mise,atuin} "$user/state" "$root"/data/atuin "$root/config"
+ln -s "$user/gone" "$root/config/gone"
+export XDG_CONFIG_HOME="$user/config" XDG_DATA_HOME="$user/data" XDG_STATE_HOME="$user/state"
 "$bin/workbench" --desktop > "$tmp/output"
+[[ $(readlink "$root/config/gh") == "$user/config/gh" && $(readlink "$root/data/mise") == "$user/data/mise" ]] || exit 1
+[[ ! -e "$root/config/herdr-core" && ! -L "$root/config/gone" && ! -L "$root/data/atuin" ]] || exit 1
 [[ -f "$app/switched" && $(find "$HOME" -mindepth 1 -maxdepth 1) == "$root" ]] || exit 1
 grep -q -- '--import claude-team' "$tmp/output"
 mv "$app/settings.json" "$tmp/settings"

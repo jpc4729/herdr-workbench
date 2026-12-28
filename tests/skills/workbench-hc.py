@@ -585,8 +585,23 @@ def self_test_lock_failure(folder):
     check("a failed lock check keeps the scratch folder", core.left and "lsof" in failure, failure)
 
 
+def self_test_failed_server_stop(folder):
+    """A proven core that `hc server stop` could not stop is reported."""
+    folder.mkdir()
+    core = Core(folder)
+    core.proven = True
+    with mock.patch.object(sp, "run", return_value=sp.CompletedProcess(["hc"], 3, "", "no answer")):
+        failure = core.stop()
+    check("a failed hc server stop is reported", failure == "hc server stop failed with exit 3: no answer", failure)
+
+
 def self_test():
-    tests = (self_test_unproven_holder, self_test_scratch_core_signalled, self_test_lock_failure)
+    tests = (
+        self_test_unproven_holder,
+        self_test_scratch_core_signalled,
+        self_test_lock_failure,
+        self_test_failed_server_stop,
+    )
     with tempfile.TemporaryDirectory(prefix="workbench-hc-self-test-") as made:
         for test in tests:
             test(Path(made).resolve() / test.__name__)

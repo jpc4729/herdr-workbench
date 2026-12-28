@@ -358,28 +358,24 @@ impl Account {
     // settings. Only the login, and what is private to Workbench, is different.
     pub fn command(&self, program: &str) -> Command {
         let mut cmd = Command::new(program);
-        for (key, _) in env::vars_os() {
-            if key.to_str().is_none_or(provider_variable) {
-                cmd.env_remove(key);
-            }
-        }
-        // The separate Workbench window has these folders in its root, and keeps
-        // the user's own values beside them.
+        // The separate Workbench window has the XDG folders in its root, and keeps
+        // the user's own values beside them. A shell profile can derive more paths
+        // from them, such as GNUPGHOME.
         let root = self.root();
-        for key in [
-            "XDG_CONFIG_HOME",
-            "XDG_CACHE_HOME",
-            "XDG_DATA_HOME",
-            "XDG_STATE_HOME",
-            "XDG_RUNTIME_DIR",
-            "TMPDIR",
-            "TMP",
-            "TEMP",
-        ] {
-            if env::var_os(key).is_some_and(|value| Path::new(&value).starts_with(root)) {
-                match env::var_os(format!("WORKBENCH_USER_{key}")) {
-                    Some(value) => cmd.env(key, value),
-                    None => cmd.env_remove(key),
+        let window = ["cache", "config", "data", "state"].map(|name| root.join(name));
+        for (key, value) in env::vars_os() {
+            let Some(name) = key.to_str().filter(|name| !provider_variable(name)) else {
+                cmd.env_remove(key);
+                continue;
+            };
+            let value = Path::new(&value);
+            let folder = name.starts_with("XDG_") || matches!(name, "TMPDIR" | "TMP" | "TEMP");
+            let derived =
+                !name.starts_with("HC_") && window.iter().any(|path| value.starts_with(path));
+            if derived || folder && value.starts_with(root) {
+                match env::var_os(format!("WORKBENCH_USER_{name}")) {
+                    Some(value) => cmd.env(name, value),
+                    None => cmd.env_remove(name),
                 };
             }
         }

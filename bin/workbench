@@ -88,7 +88,7 @@ export HERDR_APP_NO_UPDATE=1
 unset "${!HC_@}" "${!HERD_@}" WORKBENCH_RECOVERY_SHELL WORKBENCH_MAIN_CONFIG
 # A worker starts through the workbench command on the PATH of the core.
 export PATH="$bin:$PATH"
-# The tools get the user's own values again.
+# The sessions get the user's own values again.
 for name in XDG_{CONFIG,DATA,STATE,CACHE}_HOME; do
   if [[ -n ${!name-} && ${!name} != "$root"/* ]]; then export "WORKBENCH_USER_$name=${!name}"; fi
 done
@@ -106,6 +106,24 @@ mkdir -p "$HERDR_APP_HOME"
 if [[ ! -e "$HERDR_APP_HOME/settings.json" ]]; then
   (set -C && echo '{"telemetry":false,"updates":"off"}' > "$HERDR_APP_HOME/settings.json")
 fi
+# The shells and mods in the window need the user's own programs, settings and
+# logins, such as those of gh. Link what the window does not have itself.
+link_user_entries() {
+  local entry link
+  mkdir -p "$2"
+  for link in "$2"/*; do
+    if [[ -L "$link" && ! -e "$link" ]]; then unlink "$link"; fi
+  done
+  for entry in "$1"/*; do
+    link="$2/${entry##*/}"
+    case ${entry##*/} in herd | herdr* | workbench* | plans) continue ;; esac
+    if [[ ! -e "$entry" || -e "$link" || "$root/" == "$entry"/* ]]; then continue; fi
+    ln -s "$entry" "$link"
+  done
+}
+link_user_entries "${WORKBENCH_USER_XDG_CONFIG_HOME:-$HOME/.config}" "$XDG_CONFIG_HOME"
+link_user_entries "${WORKBENCH_USER_XDG_DATA_HOME:-$HOME/.local/share}" "$XDG_DATA_HOME"
+link_user_entries "${WORKBENCH_USER_XDG_STATE_HOME:-$HOME/.local/state}" "$XDG_STATE_HOME"
 while IFS= read -r source; do
   [[ -n "$source" ]] && printf 'Optional import: %q --import %q\n' "$bin/workbench" "$source"
 done < <("$bin/workbench-core" --list imports)

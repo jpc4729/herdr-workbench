@@ -980,7 +980,7 @@ def read_template(name):
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        fail(f"the template does not exist: {path}")
+        fail(f"could not read the template: {path}")
     parts = re.fullmatch(r"---\n(.*?)\n---\n(.*)", text, re.DOTALL)
     command = parts and re.search(r"^command:[ \t]*(\S.*)$", parts[1], re.MULTILINE)
     if not command:

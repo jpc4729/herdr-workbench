@@ -198,7 +198,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   roles/                  worker and reviewer
   skills/                 demo, plan-work, sharpen-prompt, ship-check, triage,
                           verify-app, verify-recipe and workbench
-  config/ data/ state/    private XDG paths for the desktop
+  config/ data/ state/    private XDG paths for the desktop, with links to your own entries
   state/plans/            plans of large work
   state/workbench/recovery/  records for local session recovery
   state/workbench/insights/  daily totals and session details
@@ -224,7 +224,7 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
    XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state" hc server stop
    ```
 
-5. Delete that folder and the checkout. Leave other Herdr folders alone.
+5. Delete that folder and the checkout. Its links lead to your own settings: delete the links, not what they point at. Leave other Herdr folders alone.
 
 Browser sessions, OS Keychain entries, the independent Herdr core and changes you made in Git repositories can survive removal. The source checkout and its build files are separate.
 

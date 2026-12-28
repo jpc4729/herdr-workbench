@@ -12,6 +12,8 @@ Herdr Core listens on `<root>/run/hc.sock`, because macOS allows only 103 bytes 
 
 The installed launcher uses the folder that contains `bin/`. This keeps a terminal started by an existing core on the same install, even if that core inherited different environment variables. The launcher sets [`HERDR_APP_HOME`](https://github.com/herdrdev/herdr-app/blob/master/docs/security.md) to `<root>/herdr-app`. The sidebar derives the launcher path from that app home. The root and each account directory have mode `0700`. Workbench rejects provider homes and unrelated nonempty folders. It recognizes a previous installation by its private marker or receipt.
 
+At each start, the window links the entries of your own config, data and state folders into its `config`, `data` and `state` folders. Shells and mods in the window then use your own settings and logins, such as those of `gh` and `mise`. The window keeps an entry that it already has and does not link the folders of Herdr and Workbench.
+
 ## Local history
 
 Keep this directory and its backups private. Workbench stores the following data as plain files or SQLite databases. File permissions restrict access to your operating system account.
@@ -31,7 +33,7 @@ The setup changes one thing outside `<root>`: a Codex account that you added wit
 
 ## Provider credentials
 
-Each connected account has its tool folder below `accounts/<id>`, and Workbench points the tool at it with the variable of that tool. The tool gets your own `HOME` and environment, without the variables that could change the login: those that start with `ANTHROPIC_`, `CLAUDE`, `OPENAI_`, `CODEX_`, `GEMINI_`, `AGY_`, `ANTIGRAVITY_`, `GROK_` or `XAI_`, and `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS`. A connected Antigravity account also gets a private `HOME` and XDG paths in `accounts/<id>`. The separate Workbench window sets XDG paths in its root for Herdr. Workbench gives the tools your own values again.
+Each connected account has its tool folder below `accounts/<id>`, and Workbench points the tool at it with the variable of that tool. The tool gets your own `HOME` and environment, without the variables that could change the login: those that start with `ANTHROPIC_`, `CLAUDE`, `OPENAI_`, `CODEX_`, `GEMINI_`, `AGY_`, `ANTIGRAVITY_`, `GROK_` or `XAI_`, and `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS`. A connected Antigravity account also gets a private `HOME` and XDG paths in `accounts/<id>`. The separate Workbench window sets XDG paths in its root for Herdr. Workbench gives the tools your own values again and removes other variables that point into those folders.
 
 An account that you add with `--use` has a private `.linked` file with the path of your existing folder in place of a tool folder. Workbench never copies, moves, logs out or deletes that folder. For `~/.claude` it leaves `CLAUDE_CONFIG_DIR` unset, because Claude Code names its login for the value of that variable.
 
