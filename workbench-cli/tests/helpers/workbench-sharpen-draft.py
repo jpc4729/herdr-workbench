@@ -16,11 +16,12 @@ from sharpen import SECRET, json_result, test, until  # noqa: E402
 
 # The core with one terminal. A tool in it opens its draft in the editor on Ctrl+G, or Grok on a line of its palette.
 CORE = r'''
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 from pathlib import Path
 home, (action, terminal, *keys) = Path(sys.argv[0]).parents[1], sys.argv[1:]
 box = json.loads((home / "box").read_text())
 def edit():
+    time.sleep(box.get("slow", 0))
     if not box.get("deaf"):
         env = {**os.environ, "HC_TERMINAL_ID": terminal, "EDITOR": "wrong", "VISUAL": str(home / "bin/workbench-editor"), "WORKBENCH_USER_VISUAL": "touch '%s'; true" % (home / "own editor")}
         subprocess.run([home / "bin/workbench-editor", home / box.get("file", "draft.md")], env=env, check=True)
@@ -33,8 +34,17 @@ elif action == "read":
 else:
     with (home / "keys").open("a") as log:
         log.write(" ".join(keys) + "\n")
-    if keys == ["ctrl+g"]:
-        edit()
+    if keys == ["ctrl+g"] and box.get("drops"):
+        (home / "box").write_text(json.dumps({**box, "drops": box["drops"] - 1}))
+    elif keys == ["ctrl+g"] and box.get("queue"):  # a slow tool opens an editor for each press, one right after the other
+        waits = box.get("waits", 0) + 1
+        for _ in range(waits if waits == box["queue"] else 0):
+            edit()
+        (home / "box").write_text(json.dumps({**box, "waits": waits % box["queue"]}))
+    elif keys == ["ctrl+g"]:
+        for _ in range(1 + box.get("late", 0)):
+            edit()
+        (home / "box").write_text(json.dumps({**box, "late": 0}))
     else:
         now = {"ctrl+p": "" if box.get("deaf") else "open", "esc": "open" if box.get("palette") == "found" else "", "enter": ""}.get(keys[0], "found")
         if keys == ["enter"] and box["palette"] == "found":
@@ -61,12 +71,12 @@ def main(w):
     editing = sp.Popen([sys.executable, "-c", "import subprocess, sys; subprocess.run(sys.argv[1:])", editor, str(draft)], start_new_session=True,
                        env={**env, "VISUAL": editor, "WORKBENCH_USER_VISUAL": "echo > '%s'; sleep 600; true" % (home / "opened")})
 
-    def typed(text, tool="claude", pid=ours.pid, check=True, draft_pid=ours.pid, **box):
+    def typed(text, tool="claude", pid=ours.pid, check=True, draft_pid=ours.pid, limits=None, **box):
         draft.write_text(text)
         keys.unlink(missing_ok=True)
         (home / "box").write_text(json.dumps({"pid": pid, **box}))
         key = request(prompt="", draft={"terminal": "t1", "tool": tool, "pid": draft_pid}, session=None, repo=None)
-        return key, helper("run", key, check=check, limit=None if check else {"DRAFT_SECONDS": 1, "PALETTE_SECONDS": 0.5})
+        return key, helper("run", key, check=check, limit=limits or (None if check else {"DRAFT_SECONDS": 1, "PALETTE_SECONDS": 0.5}))
 
     try:
         kept = "```\nFind the cause in [Image #1].\n\nFix it.\n```"
@@ -207,6 +217,50 @@ def main(w):
         (home / "box").write_text(json.dumps({"pid": ours.pid}))
         sp.run([bin_ / "hc", "keys", "t1", "ctrl+g"], env=env, check=True)
         assert draft.read_text() == "text" and not own.exists()
+        # Codex can ignore the key while it starts, so it is pressed once more. Each late editor of the two ends at once.
+        plan(out=json_result("```\nFix it.\n```"))
+        key, _ = typed("fix it", "codex", limits={"DRAFT_SECONDS": 10, "AGAIN_SECONDS": 0.3}, drops=1)
+        assert ended(key)["kept"] == "" and draft.read_text() == "Fix it." and keys.read_text() == "ctrl+g\n" * 3
+        assert not (state / "workbench/drafts/t1.json").exists(), "the ignored key does not count in the next edit"
+        helper("clear", key)
+        assert "did not give the text" in typed("text", "codex", check=False, limits={"DRAFT_SECONDS": 1, "AGAIN_SECONDS": 0.3}, deaf=True)[1].stderr
+        assert keys.read_text() == "ctrl+g\n" * 2
+        (home / "box").write_text(json.dumps({"pid": ours.pid}))
+        request_file = state / "workbench/drafts/t1.json"
+        for _ in range(2):
+            sp.run([bin_ / "hc", "keys", "t1", "ctrl+g"], env=env, check=True)
+            assert draft.read_text() == "text" and not own.exists()
+        assert not request_file.exists()
+        # The editors of both presses open one right after the other: the first one serves, and the second one ends.
+        key, _ = typed("fix it", "codex", limits={"DRAFT_SECONDS": 10, "AGAIN_SECONDS": 0.3}, queue=2)
+        assert ended(key)["kept"] == "" and draft.read_text() == "Fix it." and keys.read_text() == "ctrl+g\n" * 4
+        assert not own.exists() and not request_file.exists()
+        helper("clear", key)
+        # Try again while the tool still has the keys of the run before.
+        for tool, presses in (("codex", 2), ("claude", 1)):
+            typed("fix it", tool, check=False, limits={"DRAFT_SECONDS": 1, "AGAIN_SECONDS": 0.3}, deaf=True)
+            assert keys.read_text() == "ctrl+g\n" * presses, "only Codex gets a second press"
+            key, _ = typed("fix it", tool, late=presses)
+            assert ended(key)["kept"] == "" and draft.read_text() == "Fix it." and not own.exists() and not request_file.exists()
+            helper("clear", key)
+        # An editor that opens after the limit changes nothing, and the reason stays without the text.
+        failures = folder / "failures.json"
+        failures.unlink()
+        assert "too late" in typed(SECRET, "codex", check=False, slow=1.3)[1].stderr and draft.read_text() == SECRET
+        (failure,) = json.loads(failures.read_text())
+        assert failure["tool"] == "codex" and "too late" in failure["error"] and failure["seconds"] >= 1, failure
+        assert SECRET not in failures.read_text() and failures.stat().st_mode & 0o777 == 0o600
+        failures.write_text(json.dumps([failure] * 60))
+        typed("text", check=False, state="blocked")
+        assert len(json.loads(failures.read_text())) == 50 and "waits for your answer" in json.loads(failures.read_text())[-1]["error"]
+        failures.write_text("broken")
+        assert "waits for your answer" in typed("text", check=False, state="blocked")[1].stderr
+        assert {entry["id"] for entry in entries()} == before
+        # A wait for another run and then the slowest edit end before the app stops the helper.
+        draft_, palette = module["DRAFT_SECONDS"], module["PALETTE_SECONDS"]
+        assert draft_ >= 15 and 2 * (draft_ + 2 * palette) < 45
+        draft.write_text("text")
+        (home / "box").write_text(json.dumps({"pid": ours.pid}))
         # Without a request, and for a commit message during one, it is the user's own editor.
         sp.run([bin_ / "hc", "keys", "t1", "ctrl+g"], env=env, check=True)
         assert own.exists()

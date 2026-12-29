@@ -78,9 +78,12 @@ COMMAND = re.compile(r"/[\w:.-]+")  # and not a path, such as /tmp/a
 # A line that Claude Code adds with its option “Show last response in external editor”.
 LAST_RESPONSE = re.compile(r"^#.*\(for reference; removed on save\)", re.M)
 OPEN_EDITOR = re.compile(r"\bsh -c .*workbench-draft-editor /", re.S)  # see workbench-editor
-DRAFT_SECONDS = 6  # that a tool can take to open its editor
+DRAFT_SECONDS = 15  # that a tool can take to open its editor, also on a busy computer
+AGAIN_SECONDS = 5  # after which the key is pressed once more: Codex can ignore it while it starts
 PALETTE_SECONDS = 3  # that Grok can take to draw its palette
 FOLDER = ROOT / "state/workbench/sharpen"
+FAILURES = FOLDER / "failures.json"  # its name is no ID, so the history does not show it
+KEEP_FAILURES = 50
 TEMP = ROOT / "tmp"
 CLAUDE = ["-p", "--safe-mode", "--tools", "", "--no-session-persistence"]
 THIS_RUN = """# This run
@@ -708,6 +711,20 @@ def open_editor(terminal, tool):
     raise Failure("Grok did not show the command that opens the draft.")
 
 
+def note_failure(tool, failure, seconds):
+    """Keep why a tool did not give or take its text, and never the text. The panel shows this only for a moment."""
+    try:
+        old = json.loads(FAILURES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = []
+    new = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": tool, "seconds": round(seconds, 1), "load": round(os.getloadavg()[0], 1), "error": str(failure)}
+    try:
+        folder()
+        save(FAILURES, [*(old if isinstance(old, list) else []), new][-KEEP_FAILURES:])
+    except (Failure, OSError):
+        pass  # The user must get the first failure, not this one.
+
+
 def edit(draft, **change):
     """One edit at a time, so that two runs cannot take the request of each other."""
     DRAFTS.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -723,11 +740,26 @@ def edit(draft, **change):
             return False
 
     try:
-        if not appears(alone, 2 * DRAFT_SECONDS + 4 * PALETTE_SECONDS):
+        # As long as the slowest edit. With the edit after it, this must end well before the 60 seconds of helper() in sharpen-source.js.
+        if not appears(alone, DRAFT_SECONDS + 2 * PALETTE_SECONDS):
             raise Failure("Sharpen is busy with another terminal. Try again.")
-        return edit_alone(draft, **change)
+        start = time.monotonic()
+        try:
+            return edit_alone(draft, **change)
+        except Failure as failure:
+            note_failure(draft["tool"], failure, time.monotonic() - start)
+            raise
     finally:
         os.close(lock)
+
+
+def requested(path):
+    """The request that waits for an editor, or {} if there is none."""
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def edit_alone(draft, **change):
@@ -750,18 +782,33 @@ def edit_alone(draft, **change):
     sweep()
     key, request = uuid4().hex, DRAFTS / f"{terminal}.json"
     answer, until = DRAFTS / f"{key}.answer", time.time() + DRAFT_SECONDS + (2 * PALETTE_SECONDS if tool == "grok" else 0)
-    save(request, {"key": key, "until": until, **change})
+    # Only Codex ignores the key. Claude Code keeps each press and opens an editor for each one.
+    presses, most = 1, 2 if tool == "codex" else 1
+    # The first editor to open serves this request, and `editors` makes the others end at once: those of a second
+    # press, and those that a failed run before this one still waits for. After an answer, the tool is not stuck, so
+    # what has not come by the next run was a key that it ignored. See claim() in workbench-editor.
+    old = requested(request)
+    before = 0 if old.get("answered") else old.get("editors", 0)
+    save(request, {"key": key, "until": until, "editors": before + most, **change})
     try:
         open_editor(terminal, tool)
+        if most > 1 and not appears(answer.exists, min(AGAIN_SECONDS, until - time.time())) and requested(request).get("key") == key and time.time() < until:
+            presses = 2
+            open_editor(terminal, tool)
         if not appears(answer.exists, until - time.time()):
+            if requested(request).get("key") != key:  # the editor took it, but after the limit
+                raise Failure(f"{name} opened the text of its input box too late. Try again.")
             also = " It cannot do that for text with a paste or an image." if tool == "grok" else ""
             raise Failure(f"{name} did not give the text of its input box.{also}")
         return json.loads(answer.read_text(encoding="utf-8"))
-    except BaseException:
-        # A slow tool can still open its editor. This request makes that one end at once.
-        save(request, {"key": key, "until": 0 if answer.exists() else time.time()})
-        raise
     finally:
+        # A slow tool can still open an editor for each press that got none. This request makes those end at once.
+        # With none to come, it would only stop the next editor of the user.
+        late = requested(request).get("editors", 0) - (most - presses)
+        if late > 0:
+            save(request, {"until": time.time(), "editors": late, "answered": answer.exists()})
+        else:
+            request.unlink(missing_ok=True)
         answer.unlink(missing_ok=True)
 
 

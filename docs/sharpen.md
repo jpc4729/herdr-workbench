@@ -29,6 +29,8 @@ If Sharpen cannot replace your text safely, your text stays, the result waits in
 - the result lost the mark of an image or a paste, such as `[Image #1]`, an `@path`, also one in quotes, a `$skill` or the `/command` at the start
 - the result has a `!` or a `/command` at the start that your text did not have.
 
+The tool has 15 seconds to give its text, and Grok 21, because Sharpen first opens its command palette. In Codex, Sharpen presses the key once more after 5 seconds, because Codex can ignore it while it starts. If it is too late, a message says so and your text stays. Try again. After a failure, also if the next try works, your own `Ctrl G` can do nothing for up to 10 seconds.
+
 If the run fails, your text stays too. In Claude Code and Codex, an attached image stays attached. The model that sharpens gets only its mark, not the picture. A long paste can go to that model as its full text.
 
 What it needs, and what it cannot do:
@@ -81,5 +83,7 @@ The rules come from the installed [`sharpen-prompt` skill](../skills/sharpen-pro
 Herdr keeps your last 200 prompts and results as plain text in `<root>/state/workbench/sharpen/`. Only your account can read the folder. Wait for the prompt to save before closing the panel. If the save fails, copy the text before you close it.
 
 A prompt from Session or Repo also keeps the name and the folder of its repo. For a run with a session, the history keeps only the account, the ID and the name of the session. It never keeps the transcript or the text of an error that could repeat it, but a result can repeat facts from it.
+
+If “Sharpen what I typed” cannot read or replace the text of a tool, `failures.json` in the same folder keeps the time, the tool, how long it took, the load of the computer and the reason. It never has your text. It keeps the last 50, and Clear does not delete it.
 
 Clear deletes only the finished prompts of the shown list that the confirmation counts. In Repo, that includes the prompts for the sessions of that repo. Large histories load in parts. Older prompts can appear after you clear the latest ones.

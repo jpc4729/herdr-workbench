@@ -23,16 +23,20 @@ LATE = 10  # seconds in which a tool that was slow still gets no editor of the u
 
 
 def claim(path):
-    """The request for this terminal, or None. A request serves only one editor."""
+    """The request for this terminal, or None. A request serves only one editor. The other `editors` that can still come end at once."""
     terminal = os.environ.get("HC_TERMINAL_ID", "")
     if not TERMINAL.fullmatch(terminal) or path.suffix not in DRAFT:
         return None
     source = DRAFTS / f"{terminal}.json"
     try:
         request = json.loads(source.read_text(encoding="utf-8"))
-        source.unlink()
+        more = request.get("editors", 1) - 1
+        if more > 0:  # in one step, because the next editor can open before Sharpen sees the answer of this one
+            save(source, json.dumps({"until": min(request["until"], time.time()), "editors": more, "answered": request.get("answered", False)}))
+        else:
+            source.unlink()
         return request if time.time() < request["until"] + LATE else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -44,8 +48,8 @@ def save(path, text):
 
 
 def serve(request, path):
-    if time.time() > request["until"]:
-        return  # Sharpen has given up, so the draft stays
+    if "key" not in request or time.time() > request["until"]:
+        return  # another editor served it or Sharpen has given up, so the draft stays
     text = path.read_bytes().decode()
     answer = {"text": text}
     if "new" in request:
