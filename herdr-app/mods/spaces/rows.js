@@ -1,18 +1,17 @@
 // Stateless controls for the full sidebar and compact rail.
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Button, Input, Popup, Scrollbar, Tabs, Tab } from "gpui-base";
-import { layout, run } from "herdr";
+import { layout, run, settings } from "herdr";
 import { popupSize } from "../../shared/popup.js";
 import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, findNode } from "../../shared/layout.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, rememberWidth, sidebarMode, toggleSidebar } from "../../shared/sidebar.js";
 import { SORTS, nextSort, searchCheckout } from "../../shared/search.js";
-import { counts, placeName } from "./model.js";
-import { capital } from "./toasts.js";
+import { hiddenTitle, placeName } from "./model.js";
 import { chromeIcon } from "./menus.js";
 import { countTip } from "./git-actions.js";
 import { spacesIcon } from "../../shared/paths.js";
 import { RING } from "../../shared/focus.js";
-import { liveKids, stateDetail, statusOrder } from "../../shared/live.js";
+import { HIT_STATES, countWords, kidsDetail, liveKids, stateDetail, stateWords, statusOrder } from "../../shared/live.js";
 import { dot, logo, number, stateIcon, symbol, total } from "../../shared/status.js";
 
 /** @import { Context, Element, FocusHandle, KeyEvent } from "gpui-kit" */
@@ -96,9 +95,11 @@ export function viewSwitch(inSessions, icons, handle, t, choose) {
 /** @typedef {(key: SessionFilter, cx: Context) => void} ChooseFilter */
 /** @type {SessionFilter[]} */
 const FILTERS = ["all", "blocked", "running", "completed"];
+/** @param {SessionFilter} key */
+const filterWords = (key) => (key === "all" ? "All" : stateWords(HIT_STATES[key]));
 
 /** @param {SessionFilter} key @param {SessionCounts} counts */
-const filterLabel = (key, counts) => `${capital(key)} · ${total(counts[key], "session")}`;
+const filterLabel = (key, counts) => `${filterWords(key)} · ${total(counts[key], "session")}`;
 
 /** @param {() => SessionFilter} current @param {SessionCounts} counts @param {FocusHandle} handle @param {Palette} t @param {ChooseFilter} choose */
 export function filterTabs(current, counts, handle, t, choose) {
@@ -113,7 +114,7 @@ export function filterTabs(current, counts, handle, t, choose) {
         .when(!active, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => choose(key, cx))
-        .child(capital(key)).child(number(counts[key]).id(`filter-count-${key}`).tooltip(label).text_color(active ? t.accent : t.muted));
+        .child(filterWords(key)).child(number(counts[key]).id(`filter-count-${key}`).tooltip(label).text_color(active ? t.accent : t.muted));
     }));
   return h_flex().id("session-filters").track_focus(handle).tab_index(0).flex_none().mx(8).mb(6)
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
@@ -152,7 +153,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
       else return;
       if (key !== "tab" && key !== "shift-tab") cx.stop_propagation();
     })
-    .child(capital(current)).child(number(counts[current]).text_color(t.accent))
+    .child(filterWords(current)).child(number(counts[current]).text_color(t.accent))
     .child(svg(chromeIcon("chevron-down")).size(12).text_color(t.muted));
   const popup = Popup.new("filter-popup", button).anchor("top_left");
   if (!picker) return popup;
@@ -165,7 +166,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
       .role("list_box_option").aria_selected(current === key).accessibility_label(filterLabel(key, counts))
       .when(i === picker.at, (el) => el.bg(t.selected).aria_active_descendant()).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); update(null, cx, key); })
-      .child(symbol(icons[key], 14)).child(div().flex_1().child(capital(key))).child(number(counts[key]))
+      .child(symbol(icons[key], 14)).child(div().flex_1().child(filterWords(key))).child(number(counts[key]))
       .child(div().w(15).when(current === key, (el) => el.child(svg(chromeIcon("check")).size(15).text_color(t.accent)))))));
 }
 
@@ -225,7 +226,7 @@ export function searchResult(id, hit, selected, visible, t, open, menu) {
     .when(selected, (el) => el.aria_active_descendant().bg(t.selected)).on_click((_e, cx) => open(cx));
   if (!visible) return row;
   const title = hit.name || hit.id;
-  const state = hit.terminal ? capital(hit.state || "live") : "Saved";
+  const state = !hit.terminal ? "Saved" : hit.state ? stateWords(HIT_STATES[hit.state]) : "Live";
   const account = hit.profile || hit.tool;
   const checkout = searchCheckout(hit);
   const excerpt = hit.role === "name" ? "" : `${hit.role === "user" ? "You" : "Assistant"} · ${hit.excerpt}`;
@@ -245,9 +246,10 @@ export function searchResult(id, hit, selected, visible, t, open, menu) {
 
 /** @param {SessionFilter} current @param {SessionCounts} counts @param {Palette} t @param {ChooseFilter} choose */
 export function emptySessions(current, counts, t, choose) {
-  const summary = FILTERS.filter((key) => key !== "all" && counts[key]).map((key) => `${counts[key]} ${key}`).join(" · ");
+  const summary = FILTERS.filter((key) => key !== "all" && counts[key]).map((key) => `${counts[key]} ${countWords(HIT_STATES[key], counts[key])}`).join(" · ");
+  const none = current === "all" ? "No sessions" : current === "blocked" ? "No sessions need you" : `No ${filterWords(current).toLowerCase()} sessions`;
   return v_flex().id("sessions-empty").flex_none().py(30).px(8).gap(6).text_color(t.foreground)
-    .child(div().text_size(14).font_medium().child(current === "all" ? "No sessions" : `No ${current} sessions`))
+    .child(div().text_size(14).font_medium().child(none))
     .when(Boolean(summary), (el) => el.child(div().text_size(12).text_color(t.muted).child(summary)))
     .when(current !== "all", (el) => el.child(Button.new("show-all").self_start().h(28).px(9).mt(5).gap(6).flex().items_center()
       .rounded(6).bg(t.selected).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
@@ -266,37 +268,41 @@ export function resumedSession(item, t, choose) {
     .child(Button.new("show-running").self_start().h(26).ml(23).gap(5).flex().items_center().rounded(6)
       .text_color(t.accent).text_size(12).font_medium().cursor_pointer().hover((s) => s.bg(t.hover))
       .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-      .on_click((_e, cx) => choose("running", cx)).child("Show running sessions").child(symbol("arrow-right", 13)));
+      .on_click((_e, cx) => choose("running", cx)).child("Show working sessions").child(symbol("arrow-right", 13)));
 }
 
 /** @param {LiveResult} result @param {RowFocus} focus @param {Palette} t @param {boolean} visible
  * @param {boolean} narrow @param {boolean} peeked @param {RowAction} activate @param {FlatMenu} menu */
 export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, activate, menu) {
   const { row, state, checkout, tool, ageText, reason, path, place } = item;
-  const child = !row.kids, done = state === "completed", unread = done && row.status === "done";
+  const child = !row.kids, done = state === "completed", unread = row.status === "done";
   const extra = done ? unread ? "Unread" : "Read" : reason;
-  const status = [capital(state), extra].filter(Boolean).join(" · ");
+  // An idle report can still be unread, but it proves no completion.
+  const words = done ? stateWords("done") : unread ? "Unread" : stateWords(row.status);
+  const status = [words, extra].filter(Boolean).join(" · ");
   const tip = [
-    row.title, [tool, status, ageText].filter(Boolean).join(" · "), checkout,
+    row.title, hiddenTitle(row), [tool, status, ageText].filter(Boolean).join(" · "), checkout,
     row.cwd || (row.place ?? place).path, child && `Sub-agent · ${path}`,
   ].filter(Boolean).join("\n");
   /** @param {unknown} _e @param {Context} cx */
   const click = (_e, cx) => activate(cx);
   const keys = { activate, menu: menu.open };
   if (!visible) return offscreen(focus, id, tip, keys, SESSION_HEIGHT).on_click(click);
-  const color = state === "blocked" ? "#FF8988" : unread ? "#23D18B" : t.muted;
+  // The icon has the state's color: the theme's red is too weak for text.
+  const color = state === "blocked" || unread ? t.foreground : t.muted;
+  const faded = state === "idle" && !unread && !row.selected;
   const result = withMenu(h_flex(), menu).id(id).h(SESSION_HEIGHT).flex_none().px(8 - RING).gap(8).items_center().rounded(7)
     .role("button").tooltip(tip).accessibility_label(tip).cursor_pointer().on_click(click)
     .when(row.selected, (el) => el.bg(t.selected))
     .when(!row.selected, (el) => el.hover((s) => s.bg(t.hover)))
     .when(peeked && !row.selected, (el) => el.bg(t.hover))
     .child(v_flex().w(16).h(34).pt(1).flex_none().gap(3).items_center()
-      .child(stateIcon(done ? "done" : row.status).size(15).when(done && !unread, (el) => el.text_color(t.muted)))
+      .child(stateIcon(done ? "done" : row.status, unreported(row)).size(15).when(done && !unread, (el) => el.text_color(t.muted)))
       .when(child, (el) => el.child(symbol("corner-down-right", 13).text_color(t.muted))))
     .child(v_flex().flex_1().min_w(0).gap(1).text_color(t.muted)
       .child(h_flex().items_center().gap(4).line_height("18px")
         .child(logo(row.program, t.muted))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).text_size(12.8).font_medium().child(row.title))
+        .child(div().flex_1().min_w(0).truncate().text_color(faded ? t.muted : t.foreground).text_size(12.8).font_medium().child(row.title))
         .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(11).child(ageText)))))
       .child(h_flex().items_center().gap(4).text_size(11.5).line_height("16px")
         .child(div().flex_1().min_w(0).truncate().child(checkout))
@@ -354,11 +360,12 @@ export const countChip = (id, git, parts, t) =>
     .tooltip(countTip(git))
     .text_color(t.muted).children(parts.map((part) => div().child(part)));
 
-// A failure or stopped pull opens the Git output.
+// A failure or stopped pull opens the Git output. Only this icon says so: the
+// yellow of a dark theme is too bright on a light one.
 /** @param {string} id @param {string} tip @param {() => void} open @param {Palette} t */
 export const alertButton = (id, tip, open, t) =>
   Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
-    .text_color("#F0BB66").hover((st) => st.bg(t.hover)).focus((st) => st.bg(t.hover))
+    .text_color(settings().dark ? "#F0BB66" : t.ansi3).hover((st) => st.bg(t.hover)).focus((st) => st.bg(t.hover))
     .tooltip(tip).accessibility_label(tip)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); open(); })
@@ -481,14 +488,9 @@ export function waitingList(row, items, selected, scroll, pick, close) {
 }
 
 // What a screen reader announces for a herd's chip, such as
-// "Hide 3 sub-agents: 1 blocked, 2 working" or "Show 1 sub-agent: 1 idle, and 1 exited".
+// "Hide 3 sub-agents: 1 needs you, 2 working" or "Show 1 sub-agent: 1 idle, and 1 exited".
 /** @param {Kid[]} kids @param {boolean} open */
-export function herdLabel(kids, open) {
-  const states = counts(kids).map(([s, n]) => `${n} ${s}`).join(", ");
-  const live = liveKids(kids).length, exited = kids.length - live;
-  const agents = live && `${total(live, "sub-agent")}${states ? `: ${states}` : ""}`;
-  return `${open ? "Hide" : "Show"} ${[agents, exited && `${exited} exited`].filter(Boolean).join(", and ")}`;
-}
+export const herdLabel = (kids, open) => `${open ? "Hide" : "Show"} ${kidsDetail(kids)}`;
 
 // A sub-agent's tree lines, as the shipped agents mod draws them: one cell per
 // level, a "│" as a left border, and a "├" or "└" as a left and bottom border with
@@ -501,13 +503,15 @@ export const treeLines = (lines, t) => lines.slice(-3).map((l, i, visible) =>
     .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
     .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6)));
 
-// The waiting line: how many sessions and sub-agents are blocked or done, by
-// state; a click shows the next one. The rail shows the most urgent state and
+// The waiting line: how many sessions and sub-agents need the user or have an
+// unread result; a click shows the next one. The rail shows the most urgent state and
 // the total. None while nothing waits.
 /** @param {[string, number][]} n @param {boolean} collapsed @param {Palette} t @param {RowAction} next @param {"icon" | "label" | null} sessions */
 export function waitingLine(n, collapsed, t, next, sessions) {
   if (n.length === 0) return [];
-  const tip = `Go to next waiting (${n.map(([s, c]) => `${c} ${s === "done" ? "unread" : s}`).join(", ")})`;
+  /** @param {string} s @param {number} c */
+  const words = (s, c) => (s === "done" ? "unread" : countWords("blocked", c));
+  const tip = `Go to next waiting (${n.map(([s, c]) => `${c} ${words(s, c)}`).join(", ")})`;
   const line = h_flex().id("waiting").h(26).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
     .tooltip(tip).role("button").accessibility_label(tip)
     .hover((st) => st.bg(t.hover))
@@ -520,8 +524,8 @@ export function waitingLine(n, collapsed, t, next, sessions) {
     const total = n.reduce((sum, [, c]) => sum + c, 0);
     return [h_flex().flex_none().justify_center().child(line.gap(3).justify_center().child(stateIcon(n[0][0] === "blocked" ? "blocked" : "done")).child(number(total)))];
   }
-  return [line.mx(8).px(5).gap(5).text_color("#E5E5E5")
-    .children(n.map(([s, c]) => h_flex().gap(5).items_center().child(dot(s === "done" ? "done" : "blocked")).child(`${c > 99 ? "99+" : c} ${s === "done" ? "unread" : s}`)))
+  return [line.mx(8).px(5).gap(5).text_color(t.foreground)
+    .children(n.map(([s, c]) => h_flex().gap(5).items_center().child(dot(s === "done" ? "done" : "blocked")).child(`${c > 99 ? "99+" : c} ${words(s, c)}`)))
     .child(div().flex_1().min_w(0)).child(symbol("arrow-right").text_color(t.muted))];
 }
 

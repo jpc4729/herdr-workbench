@@ -12,10 +12,10 @@ package_app() {
     shared/{place,popup,prs,removal,runs,search,sidebar,status,viewport}.js \
     icons/LICENSE icons/{activity,archive-restore,arrow-down-up,arrow-right,circle-arrow-down,circle-arrow-up}.svg \
     icons/{circle-check,circle-help,cloud-off,copy,corner-down-right,dot-blocked,dot-done,dot-idle,dot-unreported,dot-working}.svg \
-    icons/{ellipsis,eye,folder,git-branch-plus,git-branch,history,list,loader,message-square-warning,moon}.svg \
+    icons/{ellipsis,eye,folder,git-branch-plus,git-branch,git-commit,history,list,loader,message-square-warning,moon}.svg \
     icons/{panels-top-left,refresh-cw,server,square-pen,square-terminal,toast-warning,trash-2,triangle-alert,undo-2,users}.svg
   package_mod "$emit" start {actions,branches,finder,git,loading,model,rows}.js \
-    shared/{branch-name,github,insights,paths,place,popup,removal,search}.js
+    shared/{branch-name,github,insights,live,paths,place,popup,removal,runs,search}.js
   package_mod "$emit" finish model.js shared/{branch-name,message,popup}.js
   package_mod "$emit" confirm model.js LICENSE shared/popup.js
   package_mod "$emit" git model.js shared/{paths,popup}.js
@@ -30,12 +30,12 @@ package_app() {
   package_mod "$emit" menu LICENSE shared/{accounts,paths,shortcut}.js
   package_mod "$emit" editor LICENSE {draft,link,syntax}.js shared/{notes,open}.js
   tab_files=(shared/{icons,icons-data,open}.js)
-  package_mod "$emit" pane LICENSE "${tab_files[@]}" shared/close.js
-  package_mod "$emit" tabs LICENSE changes.svg {actions,files,history,keys,menu}.js "${tab_files[@]}" \
-    shared/{close,label,layout,panels,popup,popup-menu,reveal,shortcut,sidebar}.js
+  package_mod "$emit" pane LICENSE "${tab_files[@]}"
+  package_mod "$emit" tabs LICENSE changes.svg {actions,files,history,keys,menu,tip}.js "${tab_files[@]}" \
+    shared/{close,label,layout,live,panels,paths,place,popup,popup-menu,reveal,runs,shortcut,sidebar}.js
   package_mod "$emit" find {model,ripgrep}.js "${tab_files[@]}" shared/{label,last-terminal,popup}.js
   package_mod "$emit" files LICENSE {menu,name,tree,work}.js \
-    shared/{close,filter,focus,git-letters,icons,icons-data,last-terminal,layout,lines,open,panels,popup,popup-menu}.js \
+    shared/{close,filter,focus,git-letters,icons,icons-data,last-terminal,layout,lines,open,panels,paths,popup,popup-menu}.js \
     shared/{refresh,reveal,shortcut,viewport}.js \
     icons/LICENSE \
     icons/{argdown,asm,audio,babel,bazel,bicep,bower,bsl,c-sharp,c,cake,cake_php,clock,clojure,code-climate}.svg \
@@ -49,8 +49,8 @@ package_app() {
     icons/{rescript,rollup,ruby,rust,salesforce,sass,sbt,scala,shell,slim,smarty,spring,stylelint,stylus}.svg \
     icons/{sublime,svelte,svg,swift,terraform,tex,todo,tsconfig,twig,typescript,vala,video,vite,vue,wasm}.svg \
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
-  package_mod "$emit" changes LICENSE {ask,diff,diff-tab,git,history,patch}.js \
-    shared/{focus,git-letters,git-state,last-terminal,layout,message,open,panels,refresh}.js
+  package_mod "$emit" changes LICENSE {ask,diff,diff-tab,git,history,menu,patch}.js \
+    shared/{focus,git-letters,git-state,last-terminal,layout,message,open,panels,paths,popup,popup-menu,refresh,shortcut}.js
   package_mod "$emit" sharpen {model,picker}.js pencil.svg \
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js
   package_mod "$emit" sources model.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js

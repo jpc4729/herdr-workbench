@@ -5,12 +5,13 @@ import { exec, layout, notify, openOverlay, panes, run, setShared, settings, sha
 import { PINNED, ask, closePane, endings } from "../../shared/close.js";
 import { label, leadOf, tabFiles } from "../../shared/label.js";
 import { findNode } from "../../shared/layout.js";
-import { AUTOSAVE, DIRTY, EDITOR, errorMessage, isKey, keepOpen, keyPath, openFile, saveAll } from "../../shared/open.js";
+import { rowName } from "../../shared/live.js";
+import { AUTOSAVE, DIFFS, DIRTY, EDITOR, TITLES, baseName, errorMessage, isKey, keepOpen, keyPath, openFile, saveAll } from "../../shared/open.js";
 import { openPanel, openPanels, panelShown, showPanels } from "../../shared/panels.js";
 import { FIND_SIZE, popupSize } from "../../shared/popup.js";
 import { reveal } from "../../shared/reveal.js";
 import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/sidebar.js";
-import { askKeys, useKeys } from "./keys.js";
+import { askCloseKeys, askKeys, offerCloseKeys, useCloseKeys, useKeys } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
@@ -40,6 +41,19 @@ export function fileOf(pane) {
   if (pane?.mod !== EDITOR || !pane.name || !isKey(pane.name)) return null;
   const path = keyPath(pane.name), rest = pane.name.slice(0, -path.length), on = rest.slice(rest.lastIndexOf(" · ") + 3);
   return { path, on: on ? on.replace(/:$/, "") : null };
+}
+
+/** Whether a plain close of this tab would stop work or take a pin away. @param {string | undefined} id */
+const losesWork = (id) => Boolean(id) && (pinned(id) || endings(inTab(id)).some((e) => e.busy));
+
+/** The name of a pane in the lists. @param {PaneInfo} pane */
+const nameOf = (pane) => rowName(pane, spaces(), panes(), /** @type {import("../../shared/live.js").Terminal[]} */ (terminals()));
+
+/** The names that a tab gets from the file, the note or the diff in `pane`. @param {PaneInfo} pane @param {string} space @returns {string[]} */
+export function openerNames(pane, space) {
+  const diff = pane.mod === "workbench-changes" && /** @type {Record<string, { name: string }>} */ (shared(DIFFS))?.[space];
+  const file = fileOf(pane), title = file && /** @type {Record<string, string>} */ (shared(TITLES))?.[pane.name];
+  return [diff && diff.name, file && baseName(file.path), title].filter(Boolean);
 }
 
 /** What a closed tab was, or null when it cannot come back. @param {PaneInfo} pane @returns {import("./history.js").What | null} */
@@ -76,6 +90,20 @@ export class TabActions {
   /** @param {TabHistory} history */
   constructor(history) {
     this.history = history;
+    this.offered = false;
+    this.looking = false; // whether offerKeys looks again soon
+  }
+
+  /** The first time that ⌘W could stop work or close a pin in the shown tab, offers the keys that ask. @param {string | undefined} id @param {import("gpui-kit").Context} cx */
+  offerKeys(id, cx) {
+    if (this.offered || this.looking || !losesWork(id)) return;
+    this.looking = true;
+    // A shell that starts, or a short command, is over by then.
+    cx.timer.after(2000, () => {
+      this.looking = false;
+      if (!losesWork(shownTab()?.id)) return;
+      this.offered = offerCloseKeys();
+    });
   }
 
   /**
@@ -113,7 +141,7 @@ export class TabActions {
     const found = ids.map(find).filter(Boolean), space = found[0]?.space;
     if (!space) return;
     const closing = found.filter((f) => f.space.id === space.id).map((f) => f.tab), whole = closing.length === space.tabs.length;
-    const ends = endings(closing.flatMap((t) => inTab(t.id))).filter((e) => e.busy || many);
+    const ends = endings(closing.flatMap((t) => inTab(t.id)), nameOf).filter((e) => e.busy || many);
     if (!ends.length && !whole) return this.closeNow(closing.map((t) => t.id));
     // Herdr has its own question for the last tab of a space.
     if (!ends.length && closing.length === 1) return void run("tab.close", { id: closing[0].id });
@@ -366,7 +394,7 @@ export class TabActions {
         const pane = arg || panes().find((p) => p.focused)?.pane;
         const tab = panes().find((p) => p.pane === pane)?.tab;
         if (tab && inTab(tab).length === 1) this.closeTabs([tab]);
-        else if (pane) closePane(pane);
+        else if (pane) closePane(pane, nameOf);
       },
       "pin": () => this.pin(ids(), !ids().every(pinned)),
       "keep-open": () => { for (const id of ids()) for (const p of inTab(id)) if (p.name) keepOpen(p.name); },
@@ -389,6 +417,8 @@ export class TabActions {
       "save-all": saveAll,
       "use-keys": () => later(askKeys),
       "use-keys-now": () => later(useKeys),
+      "use-close-keys": () => later(askCloseKeys),
+      "use-close-keys-now": () => later(useCloseKeys),
       "autosave": () => {
         const on = !shared(AUTOSAVE);
         setShared(AUTOSAVE, on);

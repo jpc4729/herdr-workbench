@@ -11,6 +11,7 @@ import { activeTerminal } from "../../shared/last-terminal.js";
 import { notesFolder } from "../../shared/notes.js";
 import { EDITOR, errorMessage, keyPath } from "../../shared/open.js";
 import { PANELS, enabledPanels, openPanel, openPanels, togglePanel } from "../../shared/panels.js";
+import { spacesIcon } from "../../shared/paths.js";
 import { QuickSharpen, STOP } from "./quick.js";
 import { RecentNotes } from "./recent.js";
 import { Stickies } from "./stickies.js";
@@ -157,7 +158,7 @@ export default class Notes extends View {
     const room = toolbarRoom(zoom, ACTIVE_TAB);
     const named = toolbarRoom(zoom, Math.max(ACTIVE_TAB, tabsWidth(activeSpace()?.tabs ?? [], panes())));
     // Each button has a gap of 2, and the bar 8 more at its end.
-    const fixed = panels.reduce((sum, { name }) => sum + 40 + textWidth(name), 0) + (branch ? 58 : 0) + 8;
+    const fixed = panels.reduce((sum, { name }) => sum + 40 + textWidth(name), 0) + (branch ? 40 : 0) + 8;
     const names = named >= fixed + (branch ? Math.min(BRANCH_MIN, textWidth(branch)) : 0);
     /** @param {Element} el */
     const sized = (el) => names ? el.px(9 - RING).gap(6) : el.w(ICON);
@@ -174,10 +175,8 @@ export default class Notes extends View {
         .when(Boolean(branch), (row) => row.child(
           sized(button("workbench-finish", `Commit or push ${branch}\n${pane.cwd}`, t))
             .on_click((_e, cx) => openBranchActions(pane, cx))
-            .child(svg("mods/workspace-chrome/git-branch.svg").size(14).flex_none())
-            .when(names, (el) => el
-              .child(div().min_w(0).max_w(Math.min(BRANCH_MAX, named - fixed)).truncate().child(branch))
-              .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none())))));
+            .child(svg(spacesIcon("git-commit")).size(14).flex_none())
+            .when(names, (el) => el.child(div().min_w(0).max_w(Math.min(BRANCH_MAX, named - fixed)).truncate().child(branch))))));
   }
 
   /** The tools for the session and the user, at the right edge of the window. @param {Record<string, Color>} t @param {Context} cx */

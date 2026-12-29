@@ -7,7 +7,7 @@ import { Button, Editor, EditorState, Input, InputState, TextView, h_flex, v_fle
 import { checking, exec, nextCommand, notify, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, window as appWindow, writeTextFile } from "herdr";
 import { readDraft, removeDraft, writeDraft } from "./draft.js";
 import { NEW_NOTE, checkNote, makeFolder, noteTitle, notesFolder } from "../../shared/notes.js";
-import { AUTOSAVE, DIRTY, EDITOR, GOTO, SAVE_ALL, baseName, errorMessage, fileKey, isKey, keepOpen, keyPlace, saveAll } from "../../shared/open.js";
+import { AUTOSAVE, DIRTY, EDITOR, GOTO, SAVE_ALL, TITLES, baseName, errorMessage, fileKey, isKey, keepOpen, keyPlace, saveAll } from "../../shared/open.js";
 import { indentOf, syntaxOf } from "./syntax.js";
 
 /** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
@@ -24,9 +24,6 @@ const PANE_POLL = 500;
 const NOTE_DELAY = 500;
 const FILE_DELAY = 1000; // without typing
 const BUSY_DELAY = 100;
-// Shared: file key to the tab name that its note gave, so that a restart does
-// not take the note's own name for one that the person chose.
-const TITLES = "workbench-editor.titles";
 // Shared: file key, start and end of the last selections, the newest last.
 // Not in localStorage, which has the draft and gets empty after each save.
 const CURSORS = "workbench-editor.cursors";

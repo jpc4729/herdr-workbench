@@ -22,7 +22,7 @@ export const { discard, planDiscard } = await import("../../../herdr-app/mods/ch
 
 export const cx = {
   notify() { app.redraws++; }, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 5))), timer: { every() {}, after() {} },
-  focus_handle: () => ({ focus() { app.keyboard = "list"; }, is_focused: () => app.keyboard === "list" }),
+  focus_handle: () => ({ name: "list", focus() { app.keyboard = this.name; }, is_focused() { return app.keyboard === this.name; } }),
   bind_keys(keys) { app.bound = keys; }, propagate() {}, stop_propagation() {},
   spawn(fn) {
     let done = false;

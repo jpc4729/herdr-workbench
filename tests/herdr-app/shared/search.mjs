@@ -516,6 +516,38 @@ test("live input follows machine and status, passes only identity fields, and ne
   assert.equal(calls.at(-1).live[0].pid, 57);
 });
 
+test("a live session is found by the name that its row shows, a sub-agent never by the name of its tab", async () => {
+  const { app, cx, calls, search } = setup(({ op }) => op === "refresh" ? { changed: false } : page([]));
+  const program = { key: "codex", name: "Codex", agent: true };
+  app.spaces = () => [{ tabs: [{ id: "one", name: "My tab", named: true }, { id: "two", name: "Its tab", named: true }] }];
+  app.panes = () => [{ pane: "p1", tab: "one", terminal: "t1", title: "Live", program }, { pane: "p2", tab: "two", terminal: "t2", title: "Helper", program }];
+  const named = async (parent) => {
+    app.terminals = () => [{ address: "t1", state: "live", program }, { address: "t2", state: "live", program, name: "review-tokens", parent }];
+    calls.length = 0;
+    search.open(cx);
+    await cx.settle();
+    return calls.find((c) => c.op === "query").live.map((s) => s.name);
+  };
+  assert.deepEqual(await named("t1"), ["My tab", "review-tokens"]);
+  assert.deepEqual(await named("ended"), ["My tab", "Its tab"], "a sub-agent whose parent ended is a session");
+  app.panes = () => app.spaces()[0].tabs.map(({ id }, i) => ({ pane: `p${i + 1}`, tab: id, terminal: `t${i + 1}`, title: ["Live", "Helper"][i], program }));
+  app.spaces = () => [{ tabs: [{ id: "one", name: "1", named: false }, { id: "two", name: "2", named: false }] }];
+  assert.deepEqual(await named("ended"), ["Live", "Helper"], "a session without a given name shows its title");
+  const all = app.panes();
+  all[1].name = "My worker";
+  app.panes = () => all;
+  assert.deepEqual(await named("t1"), ["Live", "My worker"]);
+  all[0].title = "codex";
+  app.agents = () => [{ address: "t1", title: "codex", program }]; // Herdr repeats the title there
+  all[1].name = null;
+  const terms = [{ address: "t1", state: "live", program }, { address: "t2", state: "live", program, name: "review-tokens-3f2a", labels: { herd: "/h", name: "review-tokens" }, parent: "t1" }];
+  app.terminals = () => terms;
+  calls.length = 0;
+  search.open(cx);
+  await cx.settle();
+  assert.deepEqual(calls.find((c) => c.op === "query").live.map((s) => s.name), ["Codex", "review-tokens"], "the program's name for a title that only repeats it, and the task of a worker");
+});
+
 test("Focus checks the launch ID even without a saved profile", async () => {
   const id = "00000000-0012-0034-0056-000000000000";
   const { app, cx, search, runs } = setup(({ op, live }) => {

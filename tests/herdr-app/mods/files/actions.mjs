@@ -8,9 +8,35 @@ import { app, cx, FILE_TAB, fileKey, focus, focusFile, git, open, RepoFiles, rep
 import { all, until } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
+const { openFile } = await import("../../../../herdr-app/shared/open.js");
+
 beforeEach(forget);
 
+/** The menu that is open now, as its labels and as the command of each one. */
+function popup() {
+  app.props = { ...app.overlays.pop().props, overlay: "o1" };
+  const view = new RepoFiles();
+  view.init({}, cx);
+  const items = all(view.render(cx)).filter((node) => node.$role === "menu_item");
+  app.props = { bare: true };
+  app.keys = null; // the popup had it
+  return { labels: items.map((item) => item.$accessibility_label), choose(label) {
+    app.props = { overlay: "o1" };
+    items.find((item) => item.$accessibility_label === label).$on_click({}, cx);
+    app.props = { bare: true };
+    return app.runs.pop()[0];
+  } };
+}
 const shownRing = (ui) => ui.rows().filter((row) => row.$border_color === "#ring").map((row) => row.$id.slice(5));
+
+test("a folder is not opened as a file, such as a submodule or a link to one", async () => {
+  const root = repository("sub/a.txt");
+  symlinkSync(join(root, "sub"), join(root, "link"));
+  await start(root);
+  for (const path of ["sub", "link", "gone"]) await openFile({ path: join(root, path) }, cx);
+  assert.deepEqual(app.notices.map((n) => n.body), ["This is a folder, not a file.", "This is a folder, not a file.", "This file no longer exists."]);
+  assert.deepEqual(app.runs, []);
+});
 
 test("a click opens a preview, a double-click keeps the file and Option opens it to the side", async () => {
   const root = repository("a"), ui = await start(root);
@@ -55,6 +81,58 @@ test("the row menu has what the row allows", async () => {
   assert.deepEqual(far.menu("z").labels, ["Open", "Open to the side", "New terminal here", "Copy path", "Copy relative path"]);
 });
 
+test("the menu of the panel's folder, also when the folder is empty", async () => {
+  const folder = ["New terminal here", "New file…", "New folder…", "Copy path", "Reveal in Finder"], get = (ui, id) => all(ui.draw()).find((node) => node.$id === id);
+  const root = repository("d/a"), ui = await start(root);
+  const click = () => { get(ui, "files-menu").$on_mouse_down.left({}, cx); get(ui, "files-menu").$on_click({}, cx); };
+  await ui.send("focus");
+  ui.tree().$on_key_down({ key: "right", keystroke: "right" }, cx);
+  await settle();
+  click();
+  assert.deepEqual(popup().labels, folder);
+  assert.equal(ui.view.cursor, "d", "the row of the keyboard stays");
+  click();
+  await ui.send(popup().choose("Copy path"));
+  assert.deepEqual(app.copied, [root]);
+  // Without a row, the list still takes the keyboard.
+  const none = join(temp, "none");
+  mkdirSync(none);
+  const empty = await start(none), said = "workbench-files.new-file:";
+  assert.equal(empty.names().length, 0);
+  await empty.send("focus");
+  assert.equal(app.keys, empty.view.focus);
+  empty.tree().$on_key_down({ key: "f10", keystroke: "shift-f10" }, cx);
+  assert.deepEqual(popup().labels, folder);
+  await empty.send("focus");
+  assert.equal(app.keys, empty.view.focus);
+  empty.tree().$on_mouse_down.right({}, cx);
+  assert.ok(popup().choose("New file…").startsWith(said));
+  await empty.send("focus");
+  assert.equal(app.keys, null, "a right-click leaves the keyboard in the terminal");
+  // A click on a button gives the keyboard back only if it came from the keyboard, also after a press that ended elsewhere.
+  const back = async (...events) => {
+    app.keys = null;
+    for (const [id, event] of events) event === "up" ? all(empty.draw()).find((node) => node.$id === id).$on_key_up({ keystroke: "tab" }, cx)
+      : event === "down" ? get(empty, id).$on_mouse_down.left({}, cx) : get(empty, id).$on_click({}, cx);
+    await empty.send("focus");
+    return app.keys === empty.view.focus;
+  };
+  assert.deepEqual([
+    await back(["files-menu", "down"], ["files-menu", "click"]), await back(["files-menu", "click"]),
+    await back(["files-new", "down"], ["files", "up"], ["files-menu", "click"]),
+  ], [false, true, true]);
+  get(empty, "files-new").$on_click({}, cx);
+  const dialog = await nameDialog(empty, null, null, "first.txt");
+  assert.equal(dialog.said, "");
+  assert.deepEqual([empty.names(), readdirSync(none)], [["first.txt"], ["first.txt"]]);
+  // Nothing changes a folder on another machine.
+  rmSync(join(none, "first.txt"));
+  const far = await start(none, "vps");
+  assert.equal(get(far, "files-new"), undefined);
+  get(far, "files-menu").$on_click({}, cx);
+  assert.deepEqual(popup().labels, ["New terminal here", "Copy path"]);
+});
+
 test("the menu opens from the keyboard, and only then the panel takes the keyboard back", async () => {
   const root = repository("a", "b"), ui = await start(root);
   await ui.send("focus");
@@ -88,9 +166,9 @@ test("the menu copies paths: relative to the repository, also from a folder in i
   assert.deepEqual(app.copied, ["x/a"]);
 });
 
-/** Opens the dialog for a name through the menu, and types it. */
+/** Opens the dialog for a name through the menu, and types it. Without a path, the dialog is open. */
 async function nameDialog(ui, path, label, name) {
-  await ui.send(ui.menu(path).choose(label)[0]);
+  if (path) await ui.send(ui.menu(path).choose(label)[0]);
   const spec = app.overlays.pop();
   if (!spec) return null;
   app.props = { ...spec.props, overlay: "o2" };

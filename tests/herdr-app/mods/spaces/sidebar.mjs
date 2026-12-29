@@ -39,6 +39,17 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
     assert.equal(getRow(tree, sessions[70]).tabIndex, 0);
     assert.match(getRow(tree, sessions[70]).label, /Task 70/);
 
+    // A button goes away with the keyboard, so its row is what the sidebar goes back to.
+    const more = `button-more-${sessions[70]}`;
+    scrollTo(70);
+    panel.focus.handles.set(more, handle(more));
+    panel.focus.keyboard = true;
+    focused = more;
+    draw(); // shows the button
+    draw();
+    assert.deepEqual([panel.viewport.focusedRow, panel.viewport.lastFocus], [sessions[70], sessions[70]]);
+    panel.focus.keyboard = false;
+
     focused = sessions[70];
     getRow(scrollTo(70), focused).keyDown({ keystroke: "shift-f10" }, cx);
     assert.ok(getRow(draw(), `menu-${sessions[70]}`));
@@ -167,7 +178,8 @@ await test("rail and list use the reports on ready machines and never infer reas
             assert.equal(Boolean(machine), layout !== "ready");
             if (machine) assert.match(machine.label, layout === "loading" ? /dev.*Loading/ : /dev.*Unavailable/);
             assert.equal(Boolean(getRow(tree, rail ? "space-dev/t" : "session-dev/t-p0")), layout === "ready");
-            assert.ok(getRow(tree, "waiting").tip.includes(layout === "ready" ? "2 blocked" : "1 blocked"));
+            if (!rail) assert.ok(getRow(tree, "waiting").flat(Infinity).join(" ").includes(layout === "ready" ? "2 need you" : "1 needs you"));
+            assert.ok(getRow(tree, "waiting").tip.includes(layout === "ready" ? "2 need you" : "1 needs you"));
           }
         }
         local.ps[0].status = "working";
@@ -223,13 +235,35 @@ test("four sessions and three sub-agents stay counted at every fold, even with h
       assert.deepEqual(group.totals, { blocked, done, working, idle, unreported: 0 });
       assert.deepEqual(waiting, [["blocked", blocked], ["done", done]].filter(([, n]) => n));
       const choices = sessionsIn(items);
-      assert.deepEqual(sessionCounts(choices), { all: 5, blocked, running: working, completed: 1 });
+      assert.deepEqual(sessionCounts(choices), { all: 7, blocked, running: working, completed: 1 });
       assert.deepEqual(choices.map(({ row, state }) => [row.title, state]), [
         ["Restore search", "running"], ["Check fixtures", "running"], ["Approve migration", raw === "error" ? "blocked" : "running"],
-        ["Check type names", "completed"], ["Add pinned filters", "running"],
+        ["Check type names", "completed"], ["Review settings", "idle"], ["Fix keyboard focus", "idle"], ["Add pinned filters", "running"],
       ]);
     }
   }
+});
+
+test("a chip counts the sub-agents in the state of its icon and names the others", () => {
+  const chip = (...statuses) => {
+    const [place] = run([agent("Lead", main)], statuses.map((status, i) => ({ address: `w${i}`, parent: "Lead-t0", state: "live", status })))[0].group.places;
+    const row = panelOf().herdChip(place.entries[0], true, null, {});
+    assert.equal(row.tip, row.label);
+    return [images(row)[0], row.flat(Infinity).filter((x) => typeof x === "string"), row.label];
+  };
+  assert.deepEqual(chip("blocked", "working"), ["message-square-warning", ["1"], "Hide 2 sub-agents: 1 needs you, 1 working"]);
+  assert.deepEqual(chip("working", "working", undefined), ["activity", ["2"], "Hide 3 sub-agents: 2 working, 1 unreported"]);
+});
+
+test("a pinned repo shows one pin, with sessions after its name and without them at the left", () => {
+  const panel = drawPanel(), pins = (row) => images(row).filter((name) => name === "pin").length;
+  const live = run([agent("A", main)])[0].group, idle = sidebar([], [], [], [aspenPin]).items[0].group;
+  panel.focus.keyboard = false;
+  assert.equal(pins(panel.repoRow(live, false, {})), 0);
+  assert.doesNotMatch(panel.repoRow(live, false, {}).label, /Pinned/);
+  panel.startData.pins = [aspenPin];
+  assert.deepEqual([pins(panel.repoRow(live, false, {})), pins(panel.repoRow(idle, false, {}))], [1, 1]);
+  for (const visible of [true, false]) assert.match(panel.repoRow(live, false, {}, visible).label, /Pinned/);
 });
 
 test("a session hides a matching branch suffix but keeps its full title on hover", () => {

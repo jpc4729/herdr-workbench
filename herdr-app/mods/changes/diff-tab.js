@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, writeTextFile } from "herdr";
-import { errorMessage, openFile } from "../../shared/open.js";
+import { DIFFS, errorMessage, openFile } from "../../shared/open.js";
 import { pause, refreshDue, watchRepo } from "../../shared/refresh.js";
 import { CONFIRM_TIME, MOD, agentsIn, ask, flat } from "./ask.js";
 import { addedLines, changeEnd, changeStarts, changesOf, charWidth, cutLines, diffRows, drawRow, drawSides, gutterWidth, measure, rowHeight, sideRows } from "./diff.js";
@@ -17,20 +17,19 @@ import { bodyOf } from "./patch.js";
 /** `cwd` is the folder of the terminal that it came from. @typedef {{ root: string, on: string | null, cwd?: string, file?: { group: Group, path: string, status: string, fresh: boolean }, commit?: Pick<Commit, "id" | "subject" | "author"> }} Target */
 /** @typedef {{ target: Target, name: string, at: number }} Shown */
 
-const SHOWN = `${MOD}.diff`; // each space's ID to what its tab shows
 const LIMIT = 5000; // rows
 const WIDE = 900; // px for two sides
 const OPENING = 500; // ms until Herdr shows a new tab
 const SHORT = 6, SHORT_LINE = 80; // lines and characters of a change in the question
 
-const shownDiffs = () => /** @type {Record<string, Shown>} */ (shared(SHOWN)) ?? {};
+const shownDiffs = () => /** @type {Record<string, Shown>} */ (shared(DIFFS)) ?? {};
 
 /** Shows a diff in the space's tab for diffs, or in a new one. @param {string} space @param {Target} target @param {string} name the tab's name */
 export function openDiff(space, target, name) {
   const all = spaces(), old = shownDiffs(), last = old[space], now = Date.now();
   const tabs = all.find((s) => s.id === space)?.tabs ?? [];
   const pane = panes().find((p) => p.mod === MOD && tabs.some((tab) => tab.id === p.tab));
-  setShared(SHOWN, { ...Object.fromEntries(Object.entries(old).filter(([id]) => all.some((s) => s.id === id))), [space]: { target, name, at: now } });
+  setShared(DIFFS, { ...Object.fromEntries(Object.entries(old).filter(([id]) => all.some((s) => s.id === id))), [space]: { target, name, at: now } });
   if (!pane) {
     if (last && now - last.at < OPENING) return; // its tab is on the way
     run("tab.new", { mod: MOD, props: { part: "diff", space }, name, space });

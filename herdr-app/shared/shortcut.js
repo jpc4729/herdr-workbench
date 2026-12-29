@@ -2,7 +2,7 @@
 // How the key of a command reads in a menu, such as "⇧⌘T".
 import { keys, window } from "herdr";
 
-function formatShortcut(keys, mac) {
+export function formatShortcut(keys, mac) {
   const labels = mac
     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
     : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };

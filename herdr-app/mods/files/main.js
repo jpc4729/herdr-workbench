@@ -9,7 +9,9 @@ import { Filter } from "../../shared/filter.js";
 import { RING, giveKeyboardBack } from "../../shared/focus.js";
 import { fileIcon } from "../../shared/icons.js";
 import { location } from "../../shared/last-terminal.js";
+import { LETTER_COLORS } from "../../shared/git-letters.js";
 import { DIRTY, EDITOR, baseName, errorMessage, fileKey, keyPath, openFile, replaceTab } from "../../shared/open.js";
+import { spacesIcon } from "../../shared/paths.js";
 import { popupSize } from "../../shared/popup.js";
 import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
@@ -40,9 +42,9 @@ const CONTROL = /[\x00-\x1f\x7f]/; // Herdr refuses to drag such a path
 // VS Code's Dark 2026 and Light 2026 themes.
 /** @typedef {{ text: Color, hover: Color, selected: Color, selectedText: Color, guide: Color } & Record<State, Color>} Look */
 /** @type {Look} */
-const DARK = { text: "#bfbfbf", hover: "#FFFFFF14", selected: "#2C2D2E", selectedText: "#ededed", guide: "#58585866", M: "#e5ba7d", A: "#73c991", U: "#73c991", D: "#f48771", "!": "#f48771", I: "#8C8C8C" };
+const DARK = { text: "#bfbfbf", hover: "#FFFFFF14", selected: "#2C2D2E", selectedText: "#ededed", guide: "#58585866", ...LETTER_COLORS.dark, I: "#8C8C8C" };
 /** @type {Look} */
-const LIGHT = { text: "#202020", hover: "#00000014", selected: "#DADADA99", selectedText: "#202020", guide: "#a9a9a966", M: "#667309", A: "#587c0c", U: "#587c0c", D: "#ad0707", "!": "#ad0707", I: "#8E8E90" };
+const LIGHT = { text: "#202020", hover: "#00000014", selected: "#DADADA99", selectedText: "#202020", guide: "#a9a9a966", ...LETTER_COLORS.light, I: "#8E8E90" };
 
 /** @type {Record<State, string>} */
 const FILE_STATE = { M: "Modified", A: "Added", U: "Untracked", D: "Deleted", "!": "Conflicted", I: "Ignored by Git" };
@@ -139,6 +141,8 @@ export default class RepoFiles extends View {
     this.overlayKeys = null;
     /** What the last press of the pointer asks of a click. */
     this.press = { beside: false, preview: true };
+    /** Whether the pointer pressed the button that the next click is for. */
+    this.pointer = false;
     this.clear();
     if (props()?.menu) {
       this.menu = new PopupMenu(cx, () => fileItems(props().menu));
@@ -181,6 +185,8 @@ export default class RepoFiles extends View {
     this.git = treeState([], "");
     /** The scanned repositories. @type {string[]} */
     this.roots = [];
+    /** Says which of them have no letters, because Git failed there. */
+    this.unread = "";
     /** Real paths of the listed names that Git ignores. @type {Set<string>} */
     this.ignored = new Set();
     /** The rows of each folder, kept until its listing or Git changes. @type {Map<string, Row[]>} */
@@ -353,6 +359,7 @@ export default class RepoFiles extends View {
         }
         if (context.dirtyAt <= covered) context.dirtyAt = 0;
         this.git = treeState(roots.map((root, i) => ({ root, status: results[i].status?.code === 0 ? results[i].status.stdout : "" })), this.reals.get("") ?? cwd);
+        this.unread = this.unreadNote(roots.filter((_, i) => results[i].status?.code !== 0), inside);
         this.children.clear();
         this.error = null;
       } catch (e) { if (this.current(context)) this.error = errorMessage(e); }
@@ -363,6 +370,14 @@ export default class RepoFiles extends View {
         if (this.changed()) cx.notify();
       }
     });
+  }
+
+  /** @param {string[]} failed the repositories whose status failed @param {boolean} inside the panel is in the only one */
+  unreadNote([first, ...more], inside) {
+    if (!first) return "";
+    if (inside) return "Git status failed. Changes do not show here.";
+    const name = baseName(first).replace(/[\r\n\t]/g, " ");
+    return more.length ? `Git status failed in ${name} and ${more.length} more. Their changes do not show.` : `Git status failed in ${name}. Its changes do not show.`;
   }
 
   // Each redraw draws the whole window, and most refreshes find nothing new.
@@ -542,22 +557,38 @@ export default class RepoFiles extends View {
     return { path: under(cwd, path), place, relative: root ? place.slice(under(root, "").length) : path, dir, gone, on, space };
   }
 
-  /** @param {Row} row @param {boolean} keys whether the keyboard asks for it */
-  openMenu(row, keys) {
-    const file = this.fileOf(row);
-    this.cursor = row.path;
+  /** The folder of the panel. @returns {File} */
+  rootFile() {
+    const { cwd, on, space } = this.context;
+    return { path: cwd, place: this.reals.get("") ?? cwd, relative: "", dir: true, gone: false, root: true, on, space };
+  }
+
+  /** Whether the folder of the panel is there, so that its menu cannot make it again. */
+  hasList() {
+    return this.entries.has("") && !this.error;
+  }
+
+  /** A click on a button, which can come from the keyboard too. */
+  byKeyboard() {
+    const { pointer } = this;
+    this.pointer = false;
+    return !pointer;
+  }
+
+  /** @param {File} file @param {boolean} keys whether the keyboard asks for it */
+  openMenu(file, keys) {
     this.overlayKeys = keys;
     openOverlay({ mod: "workbench-files", kind: "popup", ...popupSize(MENU_WIDTH, menuHeight(fileItems(file))), props: { menu: file } });
   }
 
-  /** @param {import("./work.js").Kind} kind @param {File} file */
-  askName(kind, file) {
+  /** @param {import("./work.js").Kind} kind @param {File} file @param {boolean} [keys] as for openMenu */
+  askName(kind, file, keys = this.focus.is_focused()) {
     // Unsaved edits belong to the path of their file.
     if (kind === "rename" && hasEdits(file)) {
       notify({ level: "warning", title: `“${baseName(file.path)}” has unsaved edits`, body: "Save them, then rename it.", timeout: 5000 });
       return;
     }
-    this.overlayKeys = this.focus.is_focused();
+    this.overlayKeys = keys;
     askName(kind, file);
   }
 
@@ -691,6 +722,12 @@ export default class RepoFiles extends View {
   /** @param {KeyEvent} e @param {Context} cx */
   keyPressed(e, cx) {
     const { rows } = this, at = this.cursorRow(), row = rows[at];
+    if (["menu", "shift-f10"].includes(e.keystroke) && (row || this.hasList())) {
+      this.keyboard = true;
+      this.openMenu(row ? this.fileOf(row) : this.rootFile(), true);
+      cx.stop_propagation();
+      return this.moveTo(at, cx);
+    }
     if (!row) return;
     const open = row.dir && this.folders.has(row.path);
     const page = Math.max(1, Math.floor(this.scroll.viewport_size().height / ROW) - 1);
@@ -713,7 +750,6 @@ export default class RepoFiles extends View {
       case "enter": if (!e.is_held) this.activate(row, cx); break;
       case "space": if (!e.is_held) this.activate(row, cx, { preview: true }); break;
       case "cmd-enter": case "ctrl-enter": if (!e.is_held && !row.dir) this.activate(row, cx, { beside: true }); break;
-      case "menu": case "shift-f10": this.keyboard = true; this.openMenu(row, true); break;
       default: return;
     }
     cx.stop_propagation(); // else the list scrolls too
@@ -806,14 +842,24 @@ export default class RepoFiles extends View {
     }).reverse();
   }
 
-  /** The folder's name, the message below the rows and the note on the limit. @param {Row[]} rows */
+  /** The folder's name, the message below the rows and the notes on the limit and on Git. @param {Row[]} rows */
   texts(rows) {
     const root = this.context.cwd, nothing = this.filter.query() ? `${this.filter.nothing()} It looks only in open folders.` : "No files";
     return [
       root?.split(/[\\/]/).pop() ?? "",
       this.error || (rows.length ? "" : this.loading ? "Loading files…" : root ? nothing : "No folder"),
       this.limited || rows.length >= TOTAL ? "File list limited to 500 entries per folder and 5,000 total" : "",
+      this.unread,
     ];
+  }
+
+  /** What the tree shows without rows. It has the ring of the keyboard, and the way to a first file. @param {string} message @param {Record<string, Color>} t @param {Color | null} ring */
+  emptyList(message, t, ring) {
+    return v_flex().size_full().p(8 - RING).gap(8).items_start().rounded(4).border_1().border_color(ring ?? "#00000000").text_size(12).text_color(t.dim).child(message)
+      .when(!this.context.on && !this.filter.query(), el => el.child(Button.new("files-new").flex().flex_none().items_center().h(26).px(10).rounded(6).border_1().border_color(t.border)
+        .text_color(t.foreground).cursor_pointer().hover(s => s.bg(t.hover)).focus(s => s.border_color(t.accent)).accessibility_label("New file…")
+        .on_mouse_down("left", () => { this.pointer = true; })
+        .on_click(() => this.askName("file", this.rootFile(), this.byKeyboard())).child("New file…")));
   }
 
   /** @param {Context} cx */
@@ -824,11 +870,14 @@ export default class RepoFiles extends View {
     else this.refreshIfDue(cx);
     const t = /** @type {Record<string, Color>} */ (theme());
     const bare = props()?.bare === true;
-    const rows = this.rows = this.visibleRows(), [name, message, limit] = this.drawn = this.texts(rows);
+    const rows = this.rows = this.visibleRows(), [name, message, limit, unread] = this.drawn = this.texts(rows);
     const look = settings().dark ? DARK : LIGHT, shown = this.shownFile(), current = this.cursorRow();
     const ring = this.keyboard && this.hasKeyboard() ? t.accent : null;
     if (ring) this.watchRing(cx);
+    const listed = this.hasList(), empty = !rows.length && listed;
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
+      // After a press that ended outside its button, a key such as Tab comes before the next click from the keyboard.
+      .on_key_up(() => { this.pointer = false; })
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
         .when(bare, el => el.text_size(12.5))
@@ -836,12 +885,16 @@ export default class RepoFiles extends View {
         .child((bare ? div().font_medium() : div().font_semibold()).child("Files"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim).child(name))
         .child(h_flex().flex_none().gap(2)
+          .when(listed, el => el.child(Button.new("files-menu").flex().flex_none().items_center().justify_center().size(22).rounded(5).cursor_pointer().text_color(t.muted)
+            .tooltip("Folder actions").accessibility_label("Folder actions").hover(s => s.bg(t.hover)).focus(s => s.bg(t.selected))
+            .on_mouse_down("left", () => { this.pointer = true; })
+            .on_click(() => this.openMenu(this.rootFile(), this.byKeyboard())).child(svg(spacesIcon("ellipsis")).size(13).flex_none())))
           .child(Button.new("files-fold").flex().flex_none().items_center().justify_center().size(22).rounded(5).cursor_pointer().text_color(t.muted)
             .tooltip("Close all folders").accessibility_label("Close all folders").hover(s => s.bg(t.hover)).focus(s => s.bg(t.selected))
             .on_click((_e, cx) => this.foldAll(cx)).child(svg("mods/workspace-chrome/minus.svg").size(13).flex_none()))
           .child(this.filter.button(t))))
       .when(this.filter.open, el => el.child(div().id("files-filter").flex_none().pt(bare ? 0 : 8).on_key_down((e, cx) => this.anyKey(e, cx)).child(this.filter.field(t))))
-      .when(rows.length > 0, el => el.child(div().id("files-tree").role("tree").accessibility_label("Files").relative().flex_1().min_h(0)
+      .when(rows.length > 0 || empty, el => el.child(div().id("files-tree").role("tree").accessibility_label("Files. Shift F10 opens the menu of a row").relative().flex_1().min_h(0)
         .when(Boolean(this.focus), el => el.track_focus(this.focus)).tab_index(0)
         .on_key_down((e, cx) => this.anyKey(e, cx))
         // The key down for Tab into this panel went to the previous view.
@@ -852,8 +905,12 @@ export default class RepoFiles extends View {
           this.press = { beside: Boolean(e.modifiers?.alt), preview: !(e.click_count > 1) };
           this.pointerPressed(cx);
         })
-        .on_mouse_down("right", (_e, cx) => this.pointerPressed(cx))
-        .child(v_virtual_list("files-rows", rows.length, ROW, i => rows[i].path, ({ start, end }) =>
+        .on_mouse_down("right", (_e, cx) => {
+          this.pointerPressed(cx);
+          if (empty) this.openMenu(this.rootFile(), false);
+        })
+        .when(empty, el => el.child(this.emptyList(message, t, ring)))
+        .when(!empty, el => el.child(v_virtual_list("files-rows", rows.length, ROW, i => rows[i].path, ({ start, end }) =>
           rows.slice(start, end).map((row, i) => this.row(row, look, !row.dir && row.real === shown, start + i === current, ring)))
           .size_full().track_scroll(this.scroll)
           .on_item_click((path, cx) => {
@@ -864,10 +921,13 @@ export default class RepoFiles extends View {
           })
           .on_item_secondary_click(path => {
             const row = this.rows.find(row => row.path === path);
-            if (row) this.openMenu(row, false);
-          }))
+            if (!row) return;
+            this.cursor = path;
+            this.openMenu(this.fileOf(row), false);
+          })))
         .child(Scrollbar.vertical("files-rows").viewport_from_layout().absolute().inset_0())))
-      .when(Boolean(message), el => el.child(div().p(8).text_size(12).text_color(t.dim).child(message)))
-      .when(Boolean(limit), el => el.child(div().flex_none().p(8).text_size(11).text_color(t.dim).child(limit)));
+      .when(Boolean(message) && !empty, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(message)))
+      .when(Boolean(limit), el => el.child(div().flex_none().p(8).text_size(11).text_color(t.dim).child(limit)))
+      .when(Boolean(unread), el => el.child(div().flex_none().p(8).text_size(11).text_color(t.muted).child(unread)));
   }
 }

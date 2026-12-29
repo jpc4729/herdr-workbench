@@ -2,15 +2,15 @@
 
 import { managedId, projects } from "../../shared/paths.js";
 import { emptySummary, liveKids, liveTree, reports, tally, topStatus, urgency } from "../../shared/live.js";
-import { addSpaceRoot, folderLabel, placeOf, terminalTitle, withoutPlace } from "../../shared/place.js";
+import { addSpaceRoot, folderLabel, hasAgent, placeOf, sessionName, withoutPlace } from "../../shared/place.js";
 
 /** @import { PaneInfo, Program, SpaceInfo, Status } from "herdr" */
 /** @import { Helper, Summary } from "../../shared/live.js" */
 /** @import { Workers } from "../../shared/runs.js" */
 /** @typedef {import("../../shared/live.js").Terminal & {created_ms?: number}} Terminal */
 /** @typedef {{path: string, machine: string}} Location */
-/** @typedef {{state: "blocked" | "running" | "completed", checkout: string, tool: string, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
-/** @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, short?: string | null, session?: SessionReport}} LiveRow */
+/** @typedef {{state: "blocked" | "running" | "completed" | "idle", checkout: string, tool: string, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
+/** `live` is the terminal's own title, also when a given name hides it. @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, live?: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, short?: string | null, session?: SessionReport}} LiveRow */
 /** @typedef {LiveRow & {key: string, branch: string, root: string}} Session */
 /** @typedef {Session & {id: string, kids: Kid[], kidStatus: Status | null, place?: never}} Entry */
 /** @typedef {LiveRow & {depth: number, lines: string[], machine: string, workbench: string | null, exited: boolean, place?: Location, key?: never, id?: never, kids?: never}} Kid */
@@ -26,10 +26,9 @@ import { addSpaceRoot, folderLabel, placeOf, terminalTitle, withoutPlace } from 
 /** @typedef {ReturnType<typeof build>} Sidebar */
 /** @typedef {ReturnType<typeof liveAgents>[number]} LiveAgent */
 
-/** @param {PaneInfo} p */
-function sessionTitle(p) {
-  return terminalTitle(p.title, p.terminal) || p.program?.name || "agent";
-}
+// The live title of a session that shows a given name in its place, or null.
+/** @param {Row} row */
+export const hiddenTitle = ({ live, title }) => live && live !== title ? live : null;
 
 // Only shorten the displayed title.
 /** @param {string} title @param {Place} place */
@@ -40,17 +39,6 @@ export function sessionLabel(title, place) {
 /** @param {Record<string, number>} totals */
 const nonzero = (totals) => Object.entries(totals).filter(([, n]) => n > 0);
 
-// Each sub-agent state's count, most urgent first, with no empty states:
-// [["done", 1], ["working", 2]] for one done and two working.
-/** @param {Kid[]} kids */
-export function counts(kids) {
-  if (!kids.length) return [];
-  /** @type {Record<string, number>} */
-  const totals = { blocked: 0, done: 0, working: 0, idle: 0 };
-  for (const k of kids) if (Object.hasOwn(totals, k.status)) totals[k.status]++;
-  return nonzero(totals);
-}
-
 /** @param {Helper} child @param {Map<string, string>} spaceOf @returns {Kid} */
 function kidRow({ terminal: k, pane, title, workbench, status, lines, exited }, spaceOf) {
   return {
@@ -60,17 +48,17 @@ function kidRow({ terminal: k, pane, title, workbench, status, lines, exited }, 
   };
 }
 
-/** @param {{program: Program, status: string}} p */
-const isAgent = (p) => p.program?.agent || Boolean(p.status);
-
-// A visible "done" marks an unread result, even for a raw "idle" report.
-// Reading a real completion changes the pane to "idle" but leaves the raw report.
+// Null for a row that is no open agent. A visible "done" marks an unread result,
+// even for a raw "idle" report. Reading a real completion changes the pane to
+// "idle" but leaves the raw report.
 /** @param {Row} row @param {Terminal} terminal @returns {SessionReport["state"] | null} */
 function sessionState(row, terminal) {
-  if (!row.status || row.program?.shell || terminal?.program?.shell || (terminal && terminal.state !== "live")) return null;
+  if (("exited" in row && row.exited) || row.program?.shell || terminal?.program?.shell || (terminal && terminal.state !== "live")) return null;
+  // Nobody knows the program of some sub-agents, but a known one, such as a server, is no agent.
+  if (!row.status && !row.program?.agent && (row.program || row.kids)) return null;
   if (row.status === "blocked") return "blocked";
   if (row.status === "working") return "running";
-  return terminal?.status === "done" ? "completed" : null;
+  return row.status && terminal?.status === "done" ? "completed" : "idle";
 }
 
 /** @param {ReturnType<typeof placeOf>} at @param {string} branch @param {string} repo */
@@ -85,7 +73,7 @@ function sessionCheckout(at, branch, repo) {
 /** @param {SpaceInfo} s @param {PaneInfo[]} own @param {Set<string>} roots @param {string} home
  * @param {(address: string) => boolean} hasKids @returns {Session[]} */
 function entriesOf(s, own, roots, home, hasKids) {
-  const sessions = own.filter((p) => p.terminal && (isAgent(p) || hasKids(p.terminal)));
+  const sessions = own.filter((p) => p.terminal && (hasAgent(p) || hasKids(p.terminal)));
   const first = own.find((p) => p.terminal) ?? null;
   const root = addSpaceRoot(s, first, roots, home);
   return (sessions.length ? sessions : [first]).map((p) => ({
@@ -94,7 +82,7 @@ function entriesOf(s, own, roots, home, hasKids) {
     tab: p?.tab ?? null,
     pane: p?.pane ?? null,
     terminal: p?.terminal ?? null,
-    title: p ? sessionTitle(p) : s.name,
+    ...(p ? sessionName(p, [s], own) : { title: s.name, live: "" }),
     status: p?.status ?? null,
     program: p?.program ?? null,
     root: p === first ? root : null,
@@ -183,7 +171,7 @@ export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = 
     const tool = row.program?.name || pane?.app || app;
     const workbench = "workbench" in row ? row.workbench : null;
     row.short = short;
-    row.detail = [[row.title, workbench, tool, ...where, detail].filter(Boolean).join(" · "), ...lines].join("\n");
+    row.detail = [[row.title, hiddenTitle(row), workbench, tool, ...where, detail].filter(Boolean).join(" · "), ...lines].join("\n");
     const state = sessionState(row, terminal);
     if (!state) return;
     if (row.place?.path && at.repo) noteRepo(at.repo, at.name);
@@ -396,10 +384,11 @@ export function sessionsIn(items) {
     .map((item) => ({ ...item, ...item.row.session }));
 }
 
+// An idle agent is only in All.
 /** @param {SessionItem[]} choices */
 export function sessionCounts(choices) {
   const totals = { all: choices.length, blocked: 0, running: 0, completed: 0 };
-  for (const { state } of choices) totals[state]++;
+  for (const { state } of choices) if (state !== "idle") totals[state]++;
   return totals;
 }
 
@@ -509,11 +498,12 @@ export function savedSessions(out, max = SAVED_MAX) {
 /** @param {Resume} s @param {string} command */
 export const resumeArgs = (s, command) => [command, "--here", "--session", s.target, "--account", s.profile];
 
-// A resume can change the title in the same pane. Reordering panes changes nothing.
+// A resume can change the live title in the same pane, also under a given name.
+// Reordering panes changes nothing.
 /** @param {Entry[]} entries */
 export function liveSessionKey(entries) {
   return entries.map((e) => JSON.stringify([
-    e.key, e.terminal, e.program?.key, isAgent(e) ? e.title : null,
+    e.key, e.terminal, e.program?.key, hasAgent(e) ? e.live : null,
   ])).sort().join("\n");
 }
 

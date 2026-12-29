@@ -99,7 +99,7 @@ test("a checkout's and a repo's menu show their recently closed sessions after t
   assert.deepEqual(closedIn(list, { repo: "kit/setup" }), []);
   const checkout = menuRows(withClosed(checkoutItems(null, null, false), closedItems(closedIn(list, { path: main }), { now })));
   assert.deepEqual(checkout.map((row) => row && (row.header ?? [row.key, row.said, row.action.hint, row.stop])), [
-    ["new", "New session…", "", 0], ["terminal", "Terminal here", "", 1], ["saved", "Saved sessions", "", 2], null,
+    ["new", "New session…", "", 0], ["terminal", "New terminal here", "", 1], ["saved", "Saved sessions", "", 2], null,
     CLOSED_HEADER, ["closed:claude-default:m", "Fix login", "1h", 3], null,
     ["copy-path", "Copy path", "", 4], ["copy-name", "Copy name", "", 5],
   ]);

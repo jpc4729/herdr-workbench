@@ -13,7 +13,7 @@
 - Visuals has pages: compact summaries, user flows and explanations of the current session. Each one opens whole in its own pane beside the terminal and fits its width. Make one in the panel, or let “Make visuals” save it. Ask a question about the open visual in the field below it. Both run outside the session and never change it.
 - The README shows how to open the spaces of Workbench in the Herdr phone app.
 - Tabs work more like in VS Code. The menu of a tab closes the others, those to the right, the saved files or all, and copies or reveals a path. You can pin tabs, mark several, reopen a closed one, go back and forward, and close with a middle-click.
-- Closing a tab or pane asks first if that stops an agent that works or a program. The shipped keys `Cmd W` and `Cmd Shift W` ask only after “Use VS Code keys…”.
+- Closing a tab or pane asks first if that stops an agent that works or a program. The shipped keys `Cmd W` and `Cmd Shift W` ask only after “Ask before ⌘W stops work…” or “Use VS Code keys…”. A notice offers the first one, at most three times.
 - “Go to file…” finds files, open tabs and agents by name. “Find text in files…” searches a repository.
 - Click a file for a preview tab, which the next preview replaces. The editor can go to a line, open a file beside the terminal, show Markdown as it reads, save all files and save by itself. `Cmd`-click a text file in a terminal to open it, with a line such as `src/main.ts:12` too.
 - Files has a menu for new files and folders, rename, Trash and paths. The tab of a renamed file follows it. You can drag a file into a terminal, type to find a row, and show the open file in the tree.
@@ -24,6 +24,15 @@
 - Rows in Agents have a menu, and a checkout in Spaces can close its idle sessions.
 - Sharpen brings back earlier prompts. Connections keeps the result of the last check until you close the panel.
 - “Use VS Code keys…” in the command palette sets the keys of VS Code. `./install.sh --restore-text` shows the last screen of a terminal after a restart. Both are off until you ask.
+- “Close space…” asks in the words of Workbench: it names the session and lists every agent and program that stops. The × of a pane now keeps a pinned tab open, as the × of a tab does.
+- “Rename…” in the menu of a session changes its name in Spaces, Sessions, Agents and usually its tab. It takes the place of “Rename space…”, which stays for a session on another machine and for a space without a terminal.
+- Spaces, Sessions and Agents use the same words: Needs you, Working, Done and Idle. “All” in Sessions also shows idle agents. The number on a session counts the sub-agents in the state of its icon.
+- The quick `+` of a repository or checkout shows at each width of the sidebar, also for the keyboard. Agents rows have a `…` button, titles there get more room, and a pinned repository keeps its pin. The counts are readable in the light theme.
+- Tabs with the same name show their folder or position, a preview tab says “preview”, and each tab has a tooltip with its whole name, folder and state. The active tab keeps its × in a narrow window. “Reopen closed tab” is in the menu of a tab.
+- The buttons of Checks and Visuals that send a prompt say that your unsent text in the terminal can go out with it.
+- Changes says when `git status` failed and the list can be old, and does not commit then. A file has a menu that can open it, long names stay readable, and “Stage all” no longer needs a staged file. Its letters have the colors of Files.
+- Files has a `…` button for the panel’s own folder, and an empty folder shows “New file…”.
+- The menus use the same words and icons for the same action. The branch button has a commit icon, and “Copy” in Sharpen confirms the copy.
 - `workbench --version` prints the version and commit that you installed.
 - The Workbench skill checks the result of a worker before it accepts the report or starts a task that depends on it. It keeps your decisions and the open tasks in a file, asks you what only you can decide, and tells you the outcome and proof of each task. A new reference shows an example brief and the common kinds of run. Agents can only suggest the skill.
 - A Workbench worker waits for a long check when its brief asks for it, and starts its report with the result.

@@ -243,7 +243,8 @@ test("each older entry is one line, and a click opens it", async () => {
   click(view, first);
   assert.deepEqual([lines(), app.revealed], [["open", "closed", "open"], 2]);
   click(view, `sharpen-copy-${entry(1).id}`);
-  assert.equal(app.clipboard, "Sharp 1.");
+  assert.deepEqual([app.clipboard, app.notices.length, app.notices[0].level], ["Sharp 1.", 1, "success"]);
+  assert(!JSON.stringify(app.notices).includes("Sharp 1."), "a prompt can be private");
   click(view, second);
   click(view, first);
   click(view, third);

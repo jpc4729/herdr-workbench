@@ -10,7 +10,9 @@ Open `…` on a checkout to pull, push, sync, stash, pop a stash or abort a stop
 
 Changes lists the staged files first, then the other changes. Click a file to see its diff in the panel.
 
-- Point at a row to stage, unstage or discard the file, or to open its diff in a tab. The title of a group has a button to stage or unstage all its files.
+- Point at a row to stage, unstage or discard the file, or to open its diff in a tab. Each group has a title, “Staged” or “Not staged”. Point at it to stage or unstage all its files.
+- Right-click a file, or press `Shift F10`, for a menu that can also open the file itself and copy its path.
+- If `git status` fails, the panel keeps the last list, says that it can be out of date, and commits nothing until “Try again” or a later refresh works.
 - Discard asks first, because Git cannot bring the changes back. It moves a new file to the Trash. If a new file has a staged version and later edits, only the version in the folder goes to the Trash, and the staged version is lost. If the file changed after the question, Workbench discards nothing. Discard on a staged file also removes its later changes. It does not offer to discard a conflict or a submodule.
 - The tab shows the diff with two sides if it is at least 900 pixels wide. `Option F5` goes to the next change and `Shift Option F5` to the one before.
 - The buttons above the diff stage, unstage or discard only the change that you are at. If the change is not on the screen, the first press only shows it. If the file changed since the diff was read, Workbench changes nothing. This works for a file that Git already had. Discard of one change works only on this Mac, and not if Git stores the file in another form, such as with other line ends, or has a version that is not UTF-8 text.

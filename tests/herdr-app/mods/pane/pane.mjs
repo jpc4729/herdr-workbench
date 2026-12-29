@@ -45,8 +45,7 @@ test("other panes keep the shipped header", () => {
   assert.equal(header({ mod: "workbench-prompt-insights", name: null, title: "workbench-prompt-insights" }).texts[0], "Insights");
 });
 
-test("the × asks before it stops an agent that works", () => {
-  assert.deepEqual(close({ status: "idle" }).runs, [["pane.close", { pane: "p" }]]);
-  const { runs, overlays: [spec] } = close({ status: "working", title: "fix login" });
-  assert.deepEqual([runs, spec.mod, spec.props.lines, spec.props.command], [undefined, "workbench-confirm", ["Claude Code, “fix login”, is working"], { name: "pane.close", args: { pane: "p" } }]);
+test("the × closes as the tab bar does, which asks and keeps a pinned tab", () => {
+  const { runs, overlays } = close({ status: "working" });
+  assert.deepEqual([runs, overlays], [[["workbench-tabs.close-pane:p"]], undefined]);
 });

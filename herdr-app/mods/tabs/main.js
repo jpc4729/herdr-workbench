@@ -1,9 +1,9 @@
 // @ts-nocheck: Herdr ships this file without types.
 // The tab row above the sheet: every open tab, files and terminals together. A
 // clone of Herdr 0.1.21's sheet-tabs mod, under the Apache License 2.0 in
-// LICENSE. What it adds for files is in files.js, the tab names are in label.js
-// and the panel buttons in workbench-notes. actions.js closes, pins and moves
-// tabs, menu.js has their menu and history.js knows which were shown. Keep the
+// LICENSE. What it adds for files is in files.js, the tab names are in label.js,
+// their tooltips in tip.js and the panel buttons in workbench-notes. actions.js
+// closes, pins and moves tabs, menu.js has their menu and history.js knows which were shown. Keep the
 // rest as shipped, so that a later version is easy to compare. Its SVGs stay in
 // sheet-tabs.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
@@ -13,16 +13,21 @@ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, railWidth, sidebarMode, sideb
 import { findNode } from "../../shared/layout.js";
 import { PanelMemory, enablePanels } from "../../shared/panels.js";
 import { fileGlyph } from "../../shared/icons.js";
-import { label, leadOf as leadIn, tabFiles } from "../../shared/label.js";
-import { isPreview, keepOpen, replacedTabs } from "../../shared/open.js";
-import { TabActions, pinned, whatOf } from "./actions.js";
+import { PREVIEW_WORD, label, leadOf as leadIn, showsPreview, tabFiles, tabNotes } from "../../shared/label.js";
+import { keepOpen, replacedTabs } from "../../shared/open.js";
+import { TabActions, openerNames, pinned, whatOf } from "./actions.js";
 import { fileCommands, unsaved, unsavedDot, unsavedMark } from "./files.js";
 import { TabHistory } from "./history.js";
 import { openItems, tabItems } from "./menu.js";
+import { tabTip } from "./tip.js";
+import { popupSize } from "../../shared/popup.js";
 import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 
-
 const TAB_HEIGHT = 35;
+// The active tab leaves this room for the counts of hidden tabs at both sides, also while they do not
+// show: they come and go with its width. Below TIGHT it leaves out the gray texts after its name.
+const COUNTS = 90, TIGHT = 180;
+const FADE = 36;
 
 // Black or white text, whichever reads better on a program's background.
 function inkOn(hex) {
@@ -78,25 +83,27 @@ export default class Tabs extends View {
     this.measuring = cx.timer.after(30, cx => {
       this.measuring = null;
       // Size observers schedule a fresh measurement when the strip gets space.
-      const next = this.hidden(), key = e => `${e.left}|${e.right}`;
+      const next = this.hidden(), key = e => `${e.left}|${e.right}|${e.clear?.left}|${e.clear?.right}`;
       if (key(next) !== key(this.edges)) { this.edges = next; cx.notify(); }
     });
   }
 
-  // Tabs at least partly scrolled out of view on each side, nearest first.
+  // Tabs at least partly scrolled out of view on each side, nearest first. `clear` has the sides
+  // where the active tab is at the edge: a fade there would dim its name or its ×.
   hidden() {
     const off = this.scroll.offset().x, view = this.scroll.viewport_size().width;
     const left = [], right = [];
     if (view <= 0) return { left, right };
-    let x = 0;
-    for (const { id } of this.shown) {
+    let x = 0, clear;
+    for (const { id, active } of this.shown) {
       const w = this.widths.get(id);
       if (w === undefined) return this.edges;
       if (x < off - 1) left.unshift(id);
       else if (x + w > off + view + 1) right.push(id);
+      if (active) clear = { left: x - off < FADE, right: off + view - x - w < FADE };
       x += w;
     }
-    return { left, right };
+    return { left, right, clear };
   }
 
   syncSidebar(sidebar) {
@@ -191,11 +198,12 @@ export default class Tabs extends View {
   renderMenu(t) {
     const close = () => closeOverlay(props().overlay);
     const allPanes = panes();
-    const tabs = (spaces().find(s => s.active)?.tabs ?? []).filter(tab => this.menu.ids.includes(tab.id));
+    const space = spaces().find(s => s.active), all = space?.tabs ?? [];
+    const tabs = all.filter(tab => this.menu.ids.includes(tab.id));
     const leadOf = tab => leadIn(tab, allPanes);
-    const files = tabFiles(spaces().find(s => s.active)?.tabs ?? [], leadOf);
+    const files = tabFiles(all, leadOf), notes = tabNotes(all, leadOf, files);
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
-    return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+    return v_flex().id("hidden-tabs").role("menu").accessibility_label("Hidden tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
@@ -209,17 +217,19 @@ export default class Tabs extends View {
         cx.notify();
       })
       .children(tabs.map((tab, i) => {
-        const lead = leadOf(tab), file = files.get(tab.id);
+        const lead = leadOf(tab), file = files.get(tab.id), note = notes.get(tab.id);
         const program = lead?.program;
+        const name = label(tab, lead, file), dirty = unsaved(allPanes.filter(p => p.tab === tab.id));
+        const about = tabTip({ name, file, lead, machine: space.machine, status: tab.status, preview: showsPreview(tab.id, allPanes), pin: pinned(tab.id), dirty });
         return h_flex().id(`hidden-tab-${tab.id}`).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
-          .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
-          .on_click(() => pick(tab)).when(Boolean(file), el => el.tooltip(file.place))
+          .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected).aria_active_descendant()).hover(s => s.bg(t.hover)).cursor_pointer()
+          .role("menu_item").accessibility_label(about.spoken).tooltip(about.tip).on_click(() => pick(tab))
           .child(file ? fileGlyph(file.name) : div().size(14).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
-          .child(div().flex_1().min_w(0).truncate().child(label(tab, lead, file)))
-          .when(Boolean(file?.folder), el => el.child(div().max_w(90).truncate().text_size(11.5).text_color(t.dim).child(file.folder)))
+          .child(div().flex_1().min_w(0).truncate().child(name))
+          .when(Boolean(note), el => el.child(div().max_w(110).truncate().text_size(11.5).text_color(t.muted).child(note)))
           .when(tab.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
           .when(tab.status === "blocked" || tab.status === "done", el => el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])))
-          .when(unsaved(allPanes.filter(p => p.tab === tab.id)), el => el.child(unsavedMark(tab.id, t.muted)));
+          .when(dirty, el => el.child(unsavedMark(tab.id, t.muted)));
       }));
   }
 
@@ -233,6 +243,9 @@ export default class Tabs extends View {
     const selected = shown[active]?.id;
     const allPanes = panes();
     this.history?.see(spaces(), allPanes, whatOf, replacedTabs());
+    // An empty name gives a tab the name of its terminal back.
+    for (const id of this.history?.leftNames(spaces(), allPanes, openerNames) ?? []) run("tab.rename", { id, name: "" });
+    this.actions?.offerKeys(selected, cx);
     for (const id of this.marked) if (!shown.some(tab => tab.id === id)) this.marked.delete(id);
     const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
     rememberWidth(root, sidebar);
@@ -263,6 +276,7 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabWidth = rowWidth - left - right - restore - captionWidth - 28;
     const narrowTab = tabWidth < 145;
+    const feet = compact ? 0 : 18, activeWidth = Math.max(Math.min(tabWidth - feet, 127), tabWidth - feet - (shown.length > 1 ? COUNTS : 0));
 
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
@@ -276,23 +290,25 @@ export default class Tabs extends View {
     const closeInk = sheetColor && mix(sheetColor, sheetInk, 0.78);
     const foot = side => svg(`mods/sheet-tabs/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const leadOf = tab => leadIn(tab, allPanes);
-    const files = tabFiles(shown, leadOf);
+    const files = tabFiles(shown, leadOf), notes = tabNotes(shown, leadOf, files);
     // A size that changes here also changes in tabsWidth, in label.js.
     const item = (c, i) => {
-      const lead = leadOf(c), file = files.get(c.id);
+      const lead = leadOf(c), file = files.get(c.id), note = notes.get(c.id);
       const program = lead?.program;
       const name = label(c, lead, file);
       const onTab = allPanes.filter(p => p.tab === c.id);
       const dirty = unsaved(onTab);
       const pin = pinned(c.id), marked = this.marked.has(c.id);
-      const preview = allPanes.some(p => p.tab === c.id && p.name && isPreview(p.name));
+      const preview = showsPreview(c.id, allPanes);
+      const about = tabTip({ name, file, lead, machine: space.machine, status: c.status, preview, pin, dirty });
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
-      const squeeze = c.active && narrowTab;
+      const squeeze = c.active && narrowTab, tight = c.active && activeWidth < TIGHT;
+      const gray = sheetInk && c.active ? ink : t.muted;
       const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).px(squeeze ? 4 : 13).gap(squeeze ? 4 : 7).rounded_t(9).items_center().flex_none().text_size(12.5)
         .when(c.active, el => el.bg(sheetColor ?? t.background).font_medium()
-          .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
-        .when(Boolean(file), el => el.tooltip(file.place))
+          .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, activeWidth))))
+        .role("tab").aria_selected(c.active).accessibility_label(about.spoken).tooltip(about.tip)
         .when(marked && !programSheet, el => el.bg(t.selected))
         .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
         .text_color(ink)
@@ -327,7 +343,8 @@ export default class Tabs extends View {
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .when(Boolean(file), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6).child(fileGlyph(file.name))))
         .child(div().min_w(0).max_w(170).truncate().when(preview, el => el.italic()).child(name))
-        .when(Boolean(file?.folder) && !squeeze, el => el.child(div().min_w(0).max_w(110).truncate().text_size(11.5).text_color(sheetInk && c.active ? ink : t.dim).child(file.folder)))
+        .when(Boolean(note) && !tight, el => el.child(div().min_w(0).max_w(110).truncate().text_size(11.5).text_color(gray).child(note)))
+        .when(preview && !tight, el => el.child(div().flex_none().text_size(11.5).text_color(gray).child(PREVIEW_WORD)))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
@@ -362,11 +379,11 @@ export default class Tabs extends View {
       .child(h_flex().id(`more-${side}`).h(22).px(7).items_center().rounded(11).text_size(11.5).font_medium()
         .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
         .accessibility_label(`${hidden.length} more tabs`).tooltip(`${hidden.length} more`)
-        .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "workbench-tabs", kind: "popup", width: 220,
-          height: Math.min(310, hidden.length * 31 + 10), props: { hidden } }))
+        .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "workbench-tabs", kind: "popup",
+          ...popupSize(320, Math.min(310, hidden.length * 31 + 10)), props: { hidden } }))
         .child(side === "left" ? `‹ ${hidden.length}` : `${hidden.length} ›`));
     const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-    const fade = side => div().absolute().top(0).h_full().w(36).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
+    const fade = side => div().absolute().top(0).h_full().w(FADE).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
       .child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, `${t.chrome}00`, t.chrome)).absolute().top(0).left(0).size_full());
     this.panels?.sync(space?.id, root, cx);
     const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
@@ -387,11 +404,11 @@ export default class Tabs extends View {
           .on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15)))))
       .when(hiddenLeft.length > 0, el => el.child(more("left", hiddenLeft)))
       .child(div().relative().flex_initial().min_w(0).h_full()
-        .child(h_flex().id("tab-scroll").h_full().items_end().overflow_x_scroll().track_scroll(this.scroll)
+        .child(h_flex().id("tab-scroll").role("tab_list").accessibility_label("Tabs").h_full().items_end().overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } this.measure(cx); })
           .children(shown.map(item)))
-        .when(hiddenLeft.length > 0, el => el.child(fade("left")))
-        .when(hiddenRight.length > 0, el => el.child(fade("right"))))
+        .when(hiddenLeft.length > 0 && !this.edges.clear?.left, el => el.child(fade("left")))
+        .when(hiddenRight.length > 0 && !this.edges.clear?.right, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "workbench-menu", kind: "popup", width: 250, height: 543 }))))

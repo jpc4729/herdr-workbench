@@ -1745,6 +1745,28 @@ test("the pointer's window px count in script px at the zoom, for the hovered ro
   }
 });
 
+await test("the cleanup reads the git of a few merged branches at once, because hundreds would run out of open files", async () => {
+  const { exec } = globalThis.herdrStandIn;
+  const found = Array.from({ length: 40 }, (_, i) => ({ branch: `feat/b${i}`, path: `/r/b${i}`, kind: "worktree" }));
+  let running = 0, most = 0;
+  globalThis.herdrStandIn.exec = async (command, args) => {
+    if (command === "python3" && args.at(-1).endsWith("/modules")) return { code: 0, stdout: "", stderr: "" };
+    if (command !== "git") return args.includes("prune") ? { code: 0, stdout: JSON.stringify(found), stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setImmediate(resolve));
+    running--;
+    // No submodules: git config finds no .gitmodules.
+    return { code: args.includes("config") ? 1 : 0, stdout: args.includes("--absolute-git-dir") ? "/r/.git\n" : "", stderr: "" };
+  };
+  try {
+    const read = await readCleanupFacts("/r");
+    assert.deepEqual(read.candidates.map((c) => c.branch), found.map((c) => c.branch));
+    assert.ok(most > 0 && most < found.length / 2, `${most} at once`);
+  } finally {
+    globalThis.herdrStandIn.exec = exec;
+  }
+});
+
 test("the actions step counts a session in a folder inside the worktree, which the remove closes; a branch row counts only its folder's", () => {
   const nested = { ...idle, path: `${featPath}/web` };
   const view = popup({ subject: { path: featPath, branch: "feat/x" }, lists: { actions: facts() }, failures: {}, hints: {}, sessions: [nested] });

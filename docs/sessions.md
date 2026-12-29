@@ -5,12 +5,14 @@ Spaces groups paths under `<root>/projects/<owner>/<repo>/<folder>` by repositor
 ## Start or resume
 
 - Click `+` in the sidebar header to find a repository, choose an empty space or enter an existing folder path. Use `~`, a path starting with `~/` or an absolute path. Press `Ctrl-S` to pin or unpin a repository. Pinned repositories stay in Spaces after the last session closes. Click an idle pin to choose a checkout.
-- On a checkout or folder, open `…` or right-click the row. Choose “New session…” to select an account or “Terminal here” for a shell. The account list shows cached usage. Choose “Saved sessions” in the account list to open the [terminal picker](../README.md#use-the-picker) in that folder.
+- On a repository, checkout or folder, point at the row, or reach it with Tab, and click `+` to start a session there. From 300 px, a second button opens a terminal, or starts a worktree on a repository. For all actions, open `…` or right-click the row. Choose “New session…” to select an account or “New terminal here” for a shell. The account list shows cached usage. Choose “Saved sessions” in the account list to open the [terminal picker](../README.md#use-the-picker) in that folder.
 - In the folder menu, “Saved sessions” shows the ten newest saved sessions below the live ones. The list updates every 30 seconds and when live sessions change. Click a session to resume it. Right-click a saved Claude session to select another profile. Saved Claude and Codex worker titles begin with `worker:`. Handoff sessions keep their titles.
 - To start a new session from another one, right-click a live session, a sub-agent, a saved session or a search result. See [Start from another session](#start-from-another-session).
 - “Recently closed” shows up to five sessions from the last seven days. If a session’s folder was removed, the menu disables its entry. To reopen the last session, choose “Agents: Reopen last closed session” in the command palette.
-- To end many sessions at once, choose “Close … idle sessions…” in the menu of a checkout or folder on this Mac. A question lists them first. Sessions that work, wait for you or are pinned, also by their tab, stay open. So does one with a sub-agent or a program that still runs.
-- Right-click a row in Agents to show, rename, pin, split or end the agent. For a sub-agent without a tab, the menu has “Peek” and “Open in a tab”.
+- To end many sessions at once, choose “Close … idle sessions…” in the menu of a checkout or folder on this Mac. A question lists them first. Sessions that work, wait for you or are pinned, also by their tab, stay open. So does one with a sub-agent that works, waits or stopped on an error, or a program that still runs.
+- To name a session, choose “Rename…” in its menu, in Spaces or in Agents. Both lists and the search show the same name. In Agents, a sub-agent with a pane has “Rename pane…”. An empty name brings the title of the tool back. The tooltip keeps that title.
+- “Close space…” in the menu of a session first lists the agents, their sub-agents and the programs that stop with the space.
+- In Agents, point at a row, or reach it with Tab, and click `…`, or right-click the row, to show, rename, pin, split or end the agent. For a sub-agent without a tab, the menu has “Peek” and “Open in a tab”.
 - On a remote folder, “New or saved session…” runs `workbench --here` on that machine. [Set up that machine](#set-up-another-machine) first.
 
 Spaces checks several folders in one request. Each folder keeps its own results and limit. “Recently closed” keeps separate entries when accounts share a session ID. Spaces checks Claude Code again after `/clear` and skips a process ID that appears in more than one account. For Codex and Antigravity, Spaces checks the running terminal. If it cannot confirm the account and session before you close the terminal, use “Saved sessions” and select the correct account. Closing a folder clears its cached list. The conversations stay on disk.
@@ -55,7 +57,9 @@ The sidebar opens in Spaces. The logo identifies the tool. The indicators show t
 
 Click a repository, checkout or folder to fold it. A folded row counts live top-level sessions and shows the highest priority state across the sessions and their children. Click the count to see who is waiting. A shell with live children stays visible beside other agents.
 
-In Spaces, click a session to focus it. Use its counts to fold the child agents. Herdr remembers the setting and reveals a hidden child when you select it. Drag repositories and folders on one machine, checkouts within a repository or sessions within a folder to change their order. Children move with their parent.
+A pin after the name of a repository marks it as pinned.
+
+In Spaces, click a session to focus it. The button on its row counts the child agents in their most urgent state. Its tooltip counts all states. Click it to fold them. Herdr remembers the setting and reveals a hidden child when you select it. Drag repositories and folders on one machine, checkouts within a repository or sessions within a folder to change their order. Children move with their parent.
 
 The row of a Workbench worker on this computer also says what its coordinator still has to do. These words change no count, no color and no “Go to next waiting”.
 
@@ -72,7 +76,7 @@ Point at the row, or reach it with Tab, to read the time in this state, the firs
 
 Click “Search or run” in the Workbench sidebar to see commands and recent sessions. The same search opens in a regular window and in full screen. Type a session name or words from a message. Choose “Prompts” to search only your messages. Press `Cmd Shift P` for Herdr’s full command palette.
 
-To filter the sidebar in place, choose Sessions and type in “Search sessions” below the status controls. All includes saved sessions during a search. Blocked, Running and Completed show matching live sessions. Clear the field or press Escape to restore the previous live list, filter and scroll position. The window and the sidebar keep separate searches.
+To filter the sidebar in place, choose Sessions and type in “Search sessions” below the status controls. All includes saved sessions during a search. “Needs you”, Working and Done show matching live sessions. Clear the field or press Escape to restore the previous live list, filter and scroll position. The window and the sidebar keep separate searches.
 
 - Try `you: bold` to find your prompts about bold text. An unquoted word matches the start of a word. Use `"bold fonts"` for adjacent whole words or `ai: "bold fonts"` for replies only.
 - Combine filters with words, as in `tool:codex repo:aspen after:7d bold`. The tools are `claude`, `codex`, `agy` and `grok`. The repository filter matches part of the folder path. The time filter uses the last seven days in this example. Use `is:running` for working agents or `is:saved` for history without a matched live terminal.
@@ -116,7 +120,7 @@ Select Prompts, Sessions, Patterns or Recommendations. Use Tab to move between c
 
 To find guidance about bold fonts, choose “All dates” and search for `"bold fonts"`. Try `bold` for a wider search. The filter matches your messages. Use “Search or run” to include replies and session names. Select a machine, tool or project to narrow the results. Only selected ready machines receive the prompt filter. An offline machine drops out of the totals until it reconnects.
 
-“Sessions updated” defaults to the last 30 days. It includes the start of the range and excludes its end. The time belongs to the session. A prompt can be older. “All dates” includes undated sessions. Opening an older search result leaves your filters in place. Use “Refresh saved history” to move the date range to the current time and check for new sessions on all selected machines.
+“Period” goes by the last update of a session and defaults to the last 30 days. It includes the start of the range and excludes its end. The time belongs to the session. A prompt can be older. “All dates” includes undated sessions. Opening an older search result leaves your filters in place. Use “Refresh saved history” to move the date range to the current time and check for new sessions on all selected machines.
 
 The lists count saved user messages once per session after merging split logs. A fork counts as a separate session. Live panes add nothing. A title alone counts as one session and zero prompts. Projects are distinct paths on each machine. With a text filter the counts cover matching prompts and the sessions that contain them. The reader marks inherited prompts and prompts of unknown origin. Missing replies, incomplete history and uncertain message order limit what you can conclude. A gray line counts these sessions, and Details explains each limit. They need no action. Red text means a problem, such as an offline machine or stale history.
 
@@ -138,10 +142,10 @@ The preview shows whole messages, instructions, omissions and an expiry. The pro
 
 Choose Sessions beside Spaces. The list follows the order in Spaces and includes agents inside folded groups and on connected machines. Each matching agent and sub-agent counts once. Shells, saved sessions, closed sessions and unavailable machines are excluded.
 
-- All combines the three filters below.
-- Blocked shows agents that need your input.
-- Running shows agents marked Working in Spaces.
-- Completed shows open agents whose latest terminal report is `done`. Reading a result on any client changes Unread to Read here and Done to Idle in Spaces. An unread result with an `idle` report does not count as Completed.
+- All shows every open agent, also those that are idle or report no state.
+- “Needs you” shows agents that need your input.
+- Working shows agents marked Working in Spaces.
+- Done shows open agents whose latest terminal report is `done`. Reading a result on any client changes Unread to Read here and Done to Idle in Spaces. An unread result with an `idle` report counts only in All.
 
 Each row shows the state icon, tool logo when available, title, age when known, checkout and status. A bent arrow marks a sub-agent. If two repositories have the same name, the checkout includes the owner. A child on another machine without a folder shows its machine name or “Local”.
 
@@ -153,9 +157,9 @@ Press Tab to reach the view switch or filters. Use Left and Right to change tabs
 - From 200 to 319 px, press Enter to open the filter menu. Use Up or Down, then Enter to choose or Escape to cancel. A reason or read status can replace the state name.
 - Below 200 px, the sidebar shows numbered spaces. Widen it to return to your view.
 
-If the filter has no matches, choose “Show all sessions”. If the focused row leaves the list, focus returns to the filter. If the agent resumed work, choose “Show running sessions” to find it.
+If the filter has no matches, choose “Show all sessions”. If the focused row leaves the list, focus returns to the filter. If the agent resumed work, choose “Show working sessions” to find it.
 
-“Agents: Go to next waiting” searches all groups for blocked agents first, then unread results. In Sessions it switches to All if the filter hides the target. It can also open an unread result outside the list.
+“Agents: Go to next waiting” searches all groups for blocked agents first, then unread results. In Sessions it switches to All if the filter hides the target.
 
 ## Use the Zsh integration
 

@@ -1,11 +1,11 @@
 // @ts-nocheck: Herdr ships this file without types.
 // The header of each pane. A clone of Herdr 0.1.21's sheet-pane mod, under the
 // Apache License 2.0 in LICENSE. A file's pane shows its icon, name and folder,
-// not its key, and its × asks before it stops work. Keep the rest as shipped, so that a later version is easy to compare.
+// not its key, and its × closes as the tab bar does: it asks before it stops
+// work and leaves a pinned tab open. Keep the rest as shipped, so that a later version is easy to compare.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home } from "herdr";
-import { closePane } from "../../shared/close.js";
 import { fileGlyph } from "../../shared/icons.js";
 import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/open.js";
 
@@ -97,6 +97,6 @@ export default class Pane extends View {
         .child(this.button(t, `ph-r-${pane}`, "split-right", () => run("pane.split", { direction: "right", pane })))
         .child(this.button(t, `ph-d-${pane}`, "split-down", () => run("pane.split", { direction: "down", pane })))
         .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", () => run("pane.zoom", { pane })))
-        .child(this.button(t, `ph-x-${pane}`, "close", () => closePane(pane))));
+        .child(this.button(t, `ph-x-${pane}`, "close", () => run(`workbench-tabs.close-pane:${pane}`))));
   }
 }

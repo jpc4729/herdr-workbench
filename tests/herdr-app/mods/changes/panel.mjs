@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { app, Changes, changes, cx, focus, openPanel, repo, reset, staged } from "../../support/changes.mjs";
 import { keepChanging, onClock, panel, pauses, refreshes } from "../../support/clock.mjs";
-import { find, texts, until } from "../../support/herdr.mjs";
+import { all, find, texts, until } from "../../support/herdr.mjs";
 
 const { READ, history, stage } = await import("../../../../herdr-app/mods/changes/git.js");
 
@@ -178,6 +178,72 @@ test("a refresh redraws only for what it changes in the panel", onTime(async (pa
   assert.equal(await redraws(view, () => pass(11000)), 1, "an error");
   assert.ok(texts(view.render(cx)).includes("Not a git repository"));
   assert.equal(await redraws(view, () => pass(20000)), 0, "the same error");
+  app.exec = async (...args) => args[1].includes("--show-toplevel") ? { code: 255, stdout: "", stderr: "Connection closed" } : exec(...args);
+  await pass(11000);
+  assert.ok(texts(view.render(cx)).some((text) => text.includes("Connection closed")), "no answer does not mean no repository");
+}));
+
+test("after a failed status the old list stays and says so, and nothing is committed until Git answers again", onTime(async (pass) => {
+  const { view } = await startOnClock(pass), commits = [];
+  const { exec } = app;
+  let broken = true;
+  app.exec = async (...args) => {
+    if (args[1].includes("commit")) commits.push(args[1]);
+    return broken && args[1].includes("status") ? { code: 128, stdout: "", stderr: "warning: x\nfatal: index file corrupt\n" } : exec(...args);
+  };
+  const get = (id) => find(view.render(cx), id), retry = () => get("changes-retry");
+  view.input.type("fix: a", cx);
+  assert.deepEqual([get("commit").$disabled, get("changes-failed")], [false, undefined]);
+  assert.equal(await redraws(view, () => pass(11000)), 1, "the failure");
+  assert.deepEqual(get("changes-files").$keys, ["#changes", "changes:a"]);
+  assert.deepEqual([texts(get("changes-failed")), get("changes-failed-why").$tooltip], [["Git status failed. This list can be out of date.", "fatal: index file corrupt", "Try again"], "fatal: index file corrupt"]);
+  assert.deepEqual([get("commit").$disabled, get("commit").$tooltip], [true, "Git status failed. Try again before you commit."]);
+  view.input.emit("submit", cx, { secondary: true });
+  await pass(1000);
+  assert.deepEqual([commits, view.input.value()], [[], "fix: a"]);
+  assert.equal(await redraws(view, () => pass(20000)), 0, "the same failure");
+  // The button does not wait for the next poll, and says that it works.
+  retry().$on_click({}, cx);
+  assert.deepEqual([texts(retry()), retry().$disabled], [["Trying again…"], true]);
+  await pass(1000);
+  assert.deepEqual([texts(retry()), retry().$disabled], [["Try again"], false]);
+  broken = false;
+  view.retry.name = "retry";
+  view.retry.focus();
+  retry().$on_click({}, cx);
+  await pass(1000);
+  assert.deepEqual([get("changes-failed"), get("commit").$disabled], [undefined, false]);
+  assert.equal(app.keyboard, "list", "the button is gone, so the list gets its keyboard");
+  // A press of the pointer leaves the keyboard in the terminal.
+  broken = true;
+  await pass(11000);
+  view.retry.focus();
+  app.runs.length = 0;
+  retry().$on_mouse_down.left({}, cx);
+  assert.deepEqual(app.runs, [], "the press alone could lose the click");
+  broken = false;
+  retry().$on_click({}, cx);
+  assert.deepEqual(app.runs.map(([name]) => name), ["pane.focus"]);
+  await pass(1000);
+  // A press that ended outside the button does not count for a later key.
+  broken = true;
+  await pass(11000);
+  app.runs.length = 0;
+  retry().$on_mouse_down.left({}, cx);
+  get("changes-failed").$on_key_down({ keystroke: "enter" }, cx);
+  broken = false;
+  retry().$on_click({}, cx);
+  assert.deepEqual(app.runs, []);
+  await pass(1000);
+  // It fails while the question about the agents is open.
+  app.terminals = [{ address: "t9", state: "live", status: "working", cwd: "/w", title: "helper" }];
+  view.commit(cx);
+  const { command } = app.overlays.at(-1).props;
+  broken = true;
+  await pass(11000);
+  view.command(command.name.replace("workbench-changes.", ""), cx);
+  await pass(1000);
+  assert.deepEqual([commits, view.note, view.input.value()], [[], "Commit failed: Git status failed. Nothing was committed.", "fix: a"]);
 }));
 
 test("the end of a load that was drawn midway redraws, also when it finds nothing new", onTime(async (pass) => {
@@ -229,8 +295,8 @@ test("the list builds the rows on screen. A path that Git lists twice has two ro
   list().$on_item_click(deleted, cx);
   assert.deepEqual([view.open, selected()], [null, [false, false, false, false, false]], "a second click closes it");
   await show(Array.from({ length: 1000 }, (_, i) => ` M f${i}\0`).join(""));
-  app.screen = { "changes-files": { start: 990, end: 1000 } };
-  assert.deepEqual([list().kids.length, list().kids[0].$id, list().$keys.length], [10, "change-changes:f990", 1000]);
+  app.screen = { "changes-files": { start: 991, end: 1001 } };
+  assert.deepEqual([list().kids.length, list().kids[0].$id, list().$keys.length], [10, "change-changes:f990", 1001]);
   app.screen = null;
   await show("");
   assert.equal(list(), undefined);
@@ -246,7 +312,7 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   const list = () => find(view.render(cx), "changes-files"), button = () => find(view.render(cx), "commit"), body = () => find(view.render(cx), "changes-body");
   const press = async (keystroke, more = {}) => { body().$on_key_down({ key: keystroke, keystroke, ...more }, cx); await settle(); };
   const answer = async () => { view.command(app.overlays.at(-1).props.command.name.replace("workbench-changes.", ""), cx); await settle(); };
-  assert.deepEqual([list().$keys, texts(button())], [["changes:a", "changes:n"], ["Commit all"]], "one group without a title");
+  assert.deepEqual([list().$keys, texts(button())], [["#changes", "changes:a", "changes:n"], ["Commit all"]]);
   // Without the keyboard, a key does nothing.
   await press("space");
   assert.deepEqual(status(), [" M a", "?? n"]);
@@ -263,25 +329,34 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   // The buttons show for the row under the pointer, also in a list that scrolled.
   const move = (y) => find(view.render(cx), "changes-rows").$on_window_mouse_move({ local_position: { x: 9, y }, bounds: { width: 300, height: 120 } }, cx);
   const icon = (id) => find(view.render(cx), id);
-  move(10);
-  assert.equal(view.hovered, "changes:a");
+  const counts = (key) => texts(icon(`change-${key}`)).slice(3);
+  move(38);
+  assert.deepEqual([view.hovered, counts("changes:a")], ["changes:a", []], "the buttons take the place of the counts");
+  move(66);
+  assert.deepEqual([view.hovered, counts("changes:a")], ["changes:n", ["+1", "−1"]]);
   app.scrolled = 28;
-  move(10);
+  move(38);
   assert.equal(view.hovered, "changes:n");
   app.scrolled = 0;
   move(121);
   assert.deepEqual([view.hovered, icon("change-stage")], [null, undefined]);
+  // The title of a group has a button for all of it, and so has the keyboard.
   move(10);
+  assert.deepEqual([view.hovered, icon("change-stage"), icon("change-all").$tooltip], ["#changes", undefined, "Stage all"]);
+  icon("change-all").$on_click({}, cx);
+  await settle();
+  assert.deepEqual(status(), ["A  n", "M  a"]);
+  move(10);
+  icon("change-all").$on_click({}, cx);
+  await settle();
+  assert.deepEqual(status(), [" M a", "?? n"]);
+  move(38);
   icon("change-stage").$on_click({}, cx);
   assert.equal(view.hovered, null, "a second click cannot take the next file");
   await settle();
   assert.deepEqual(status(), ["?? n", "M  a"]);
-  // The title of a group has a button for all of it, and so has the keyboard.
-  move(10);
-  assert.deepEqual([view.hovered, icon("change-stage"), icon("change-all").$tooltip], ["#staged", undefined, "Unstage all"]);
-  icon("change-all").$on_click({}, cx);
-  await settle();
-  assert.deepEqual(status(), [" M a", "?? n"]);
+  await press("home");
+  await press("space");
   await press("shift-space");
   assert.deepEqual(status(), ["A  n", "M  a"]);
   git("reset", "-q", "--", "n");
@@ -400,6 +475,107 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   await press("space");
   chmodSync(join(root, ".git"), 0o755);
   assert.match(view.note, /^Unstage failed: /);
+});
+
+test("a first look that fails says so and can try again, without counts of nothing", onTime(async (pass) => {
+  const { view } = await startOnClock(pass), { exec } = app;
+  app.exec = async (...args) => args[1].includes("status") ? { code: 128, stdout: "", stderr: "fatal: index file corrupt" } : exec(...args);
+  app.panes[0].cwd = app.focused.cwd = "/other";
+  view.render(cx);
+  await pass(5000);
+  const drawn = view.render(cx);
+  assert.deepEqual(texts(find(drawn, "changes-failed")), ["Git status failed.", "fatal: index file corrupt", "Try again"]);
+  assert.ok(!texts(drawn).some((text) => /^(0 files|\+0)$/.test(text)));
+  assert.equal(find(drawn, "changes-rows").$max_h, 0, "no empty band below the failure");
+}));
+
+test("the menu of a file has what Git allows, and does it in the panel", async () => {
+  const { root, git, write, status, at } = repo();
+  write("a", "changed\n");
+  write("dir/b", "changed\n");
+  git("add", "dir/b");
+  const { view, settle, key, get, cursor } = await openPanel(at);
+  const letters = (path, group, status) => ({ key: `${group}:${path}`, group, path, status });
+  /** The menu that is open now. */
+  const menu = () => {
+    app.props = { ...app.overlays.pop().props, overlay: "o1" };
+    const popup = new Changes();
+    popup.init({}, cx);
+    const items = all(popup.render(cx)).filter((node) => node.$role === "menu_item"), props = app.props;
+    app.props = { bare: true };
+    app.keyboard = null; // the popup had it
+    return { labels: items.map((item) => item.$accessibility_label), choose(label) {
+      app.props = props;
+      app.runs = [];
+      items.find((item) => item.$accessibility_label === label).$on_click({}, cx);
+      app.props = { bare: true };
+      return app.runs[0][0];
+    } };
+  };
+  const labels = (...row) => { view.openMenu(letters(...row), false); return menu().labels; };
+  assert.deepEqual(labels("a", "changes", "M"), ["Open file", "Open the diff in a tab", "Stage", "Copy path", "Discard changes…"]);
+  assert.deepEqual(labels("a", "staged", "M"), ["Open file", "Open the diff in a tab", "Unstage", "Copy path", "Discard changes…"]);
+  assert.deepEqual(labels("a", "changes", "D"), ["Open the diff in a tab", "Stage", "Copy path", "Discard changes…"]);
+  assert.deepEqual(labels("a", "changes", "!"), ["Open file", "Open the diff in a tab", "Mark as resolved…", "Copy path"]);
+  view.files.push(letters("dir/b", "changes", "D"));
+  assert.ok(!labels("dir/b", "staged", "M").includes("Open file"), "a staged file that is gone from the folder");
+  view.files.pop();
+  assert.deepEqual(labels("nested/", "changes", "U"), ["Open the diff in a tab", "Stage", "Copy path", "Discard changes…"]);
+  // As in Herdr, the press goes to the row and then to the panel around it. The diff and the keyboard stay.
+  const rightClick = (row) => {
+    app.keyboard = null;
+    get("changes-files").$on_item_secondary_click(row, {}, cx);
+    get("changes-body").$on_mouse_down.right({}, cx);
+  };
+  const send = async (command) => { view.command("focus", cx); view.command(command.replace("workbench-changes.", ""), cx); await settle(); };
+  const { open } = view;
+  rightClick("#staged");
+  assert.equal(app.overlays.length, 0, "a title has none");
+  rightClick("changes:a");
+  const file = menu().choose("Open file");
+  assert.deepEqual([file.slice(0, 20), JSON.parse(file.slice(20))], ["workbench-tabs.open:", { path: `${root}/a`, on: null, space: "s1" }]);
+  view.command("focus", cx);
+  assert.deepEqual([app.keyboard, view.open], [null, open]);
+  const copied = [], write_to_clipboard = cx.write_to_clipboard;
+  cx.write_to_clipboard = (text) => copied.push(text);
+  rightClick("changes:a");
+  await send(menu().choose("Copy path"));
+  cx.write_to_clipboard = write_to_clipboard;
+  rightClick("changes:a");
+  await send(menu().choose("Open the diff in a tab"));
+  assert.deepEqual([copied, app.runs.filter(([name]) => name === "tab.new").length], [[`${root}/a`], 1]);
+  rightClick("changes:a");
+  const late = menu().choose("Discard changes…");
+  view.writes.set(view.checkout(), { what: "Stage", waiting: [] });
+  view.command(late.replace("workbench-changes.", ""), cx);
+  view.writes.clear();
+  assert.deepEqual([app.overlays, view.note], [[], "Git still works on another change. Try again after it."]);
+  rightClick("changes:a");
+  const stage = menu().choose("Stage");
+  await send(stage);
+  assert.deepEqual([status(), app.keyboard], [["M  a", "M  dir/b"], null]);
+  // The row is gone by now.
+  await send(stage);
+  assert.deepEqual([status(), view.note], [["M  a", "M  dir/b"], "The list changed, so nothing happened."]);
+  // From the keyboard, it comes back to the row. Discard asks first.
+  app.keyboard = "list";
+  key("home");
+  key("shift-f10");
+  const discard = menu().choose("Discard changes…");
+  await send(discard);
+  await until(() => app.overlays.length, "a question");
+  assert.deepEqual([app.keyboard, cursor(), app.overlays.pop().props.title, status()], ["list", "staged:a", "Discard the changes in a?", ["M  a", "M  dir/b"]]);
+  // Another checkout can have a row with the same key.
+  const other = repo();
+  other.write("a", "changed\n");
+  other.git("add", "a");
+  app.panes[0].cwd = app.focused.cwd = other.root;
+  await send(discard); // before the panel sees the visit
+  assert.deepEqual([app.overlays, view.note], [[], "The list changed, so nothing happened."]);
+  view.refresh(cx);
+  await settle();
+  await send(discard);
+  assert.deepEqual([app.overlays, view.note, other.status()], [[], "The list changed, so nothing happened.", ["M  a"]]);
 });
 
 test("Cmd+Enter puts a line break in place of the selected text. The text from before it goes out", async () => {

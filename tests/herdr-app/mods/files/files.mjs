@@ -301,6 +301,19 @@ test("a focused file tab keeps the folder and its open folders", async () => {
   ui.draw();
   await settle();
   assert.deepEqual(ui.names(), ["d", "d/a", "sub"], "its open folders return");
+  // A page of Visuals stands beside its own terminal, also when another tab had the last one.
+  const page = { pane: "v1", tab: "t2", mod: "workbench-visuals", name: "Page", terminal: null, cwd: null };
+  const [first, second] = ["p8", "p9"].map((pane) => ({ pane, terminal: `a${pane}`, tab: "t2", cwd: `/${pane}` }));
+  app.panes.push(first, second, page);
+  const { tabs } = app.spaces[0];
+  for (const tab of tabs) tab.active = false;
+  tabs.push({ id: "t2", name: "2", active: true });
+  focus(page);
+  assert.equal(same(), "/p8");
+  focus(second);
+  same();
+  focus(page);
+  assert.equal(same(), "/p9", "the last one of this tab");
 });
 
 test("without a remembered folder: the first terminal's, then the space's", async () => {
@@ -389,6 +402,35 @@ test("a root above its repositories", async () => {
   assert.deepEqual([ui.look("group"), ui.look("one")], [TEXT, `${MODIFIED} dot`]);
 });
 
+test("a repository whose status fails says so, and the others keep their letters", async () => {
+  const work = join(temp, "partly");
+  mkdirSync(work);
+  for (const name of ["api", "web", "zed"]) {
+    const root = repository("a");
+    writeFileSync(join(root, "a"), "changed");
+    renameSync(root, join(work, name));
+  }
+  reset(work);
+  const { exec } = app, broken = new Set([join(work, "api")]);
+  app.exec = (command, args, options) => args.includes("status") && broken.has(options.cwd) ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: bad" }) : exec(command, args, options);
+  const ui = open();
+  await settle();
+  assert.deepEqual(["api", "web", "zed"].map(ui.look), [TEXT, `${MODIFIED} dot`, `${MODIFIED} dot`]);
+  assert.match(ui.text(), /Git status failed in api\. Its changes do not show\./);
+  broken.add(join(work, "zed"));
+  app.change([join(work, "zed/a")]);
+  await ui.refresh();
+  assert.match(ui.text(), /Git status failed in api and 1 more\. Their changes do not show\./);
+  broken.clear();
+  await ui.refresh();
+  assert.doesNotMatch(ui.text(), /Git status failed/);
+  broken.add(join(work, "api"));
+  app.panes[0].cwd = app.focused.cwd = join(work, "api");
+  ui.draw();
+  await settle();
+  assert.match(ui.text(), /Git status failed\. Changes do not show here\./);
+});
+
 test("many repositories: names first, then colors, a few scans at a time", async () => {
   const work = join(temp, "many");
   mkdirSync(join(work, "group"), { recursive: true });
@@ -468,14 +510,27 @@ test("messages and limits", async () => {
   reset(empty);
   let ui = open();
   assert.match(ui.text(), /Loading files…/);
+  assert.doesNotMatch(ui.text(), /New file…|Folder actions/);
   await settle();
   assert.match(ui.text(), /No files/);
+  assert.match(ui.text(), /New file…/);
+  ui.view.filter.show(cx, "x");
+  assert.match(ui.text(), /Nothing here has “x”/);
+  assert.doesNotMatch(ui.text(), /New file…/);
   assert.match(ui.text(), /"Files".*"empty"/);
   ui = await start(big);
   assert.equal(ui.names().length, 500);
   assert.match(ui.text(), /limited to 500 entries per folder/);
   ui = await start(join(temp, "nowhere"));
   assert.match(ui.text(), /Cannot list this folder/);
+  assert.doesNotMatch(ui.text(), /New file…|Folder actions/, "it would make the folder again");
+  const lost = join(temp, "lost");
+  mkdirSync(lost);
+  ui = await start(lost);
+  assert.match(ui.text(), /Folder actions/);
+  rmSync(lost, { recursive: true });
+  await ui.refresh();
+  assert.doesNotMatch(ui.text(), /New file…|Folder actions/, "also after it had a list");
   reset(null);
   app.spaces = [];
   app.focused = null;

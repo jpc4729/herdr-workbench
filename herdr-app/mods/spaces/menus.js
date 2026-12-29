@@ -20,18 +20,18 @@ export function countParts(git) {
   return [...(git.ahead ? [`↑${git.ahead}`] : []), ...(git.behind ? [`↓${git.behind}`] : [])];
 }
 
-// Below INLINE_FROM a row shows no inline actions on hover: its "…" and a
-// right-click reach the same items, and the label keeps the width.
+// Below INLINE_FROM a hovered row shows only its "+", so that its label keeps
+// the width: its "…" and a right-click reach the other inline action.
 const INLINE_FROM = 300;
 
 // The sidebar's look at `width` px: `rail`, numbered spaces, and `inline`,
-// whether a hovered row shows its inline actions.
+// whether a hovered row shows all of its inline actions.
 /** @param {number} width */
 export const sidebarLayout = (width) => ({ rail: railed(width), inline: width >= INLINE_FROM });
 
 // A row's lanes, left to right: indent, disclosure, icon, label,
 // secondary, Git, inline actions, summary, dot and "…". The inline actions of each row
-// kind, at most 2. A place without a folder ("space") has nothing to start.
+// kind, at most 2, with "+" last. A place without a folder ("space") has nothing to start.
 /** @type {Record<RowKind, string[]>} */
 const INLINE = {
   repo: ["worktree", "new"], pinned: ["worktree", "new"], checkout: ["terminal", "new"], folder: ["terminal", "new"],
@@ -45,13 +45,13 @@ const STATUS = ["alert", "counts", "changes", "herd"];
 
 // What a row of `kind` shows: `status`, the parts of its status lane among
 // `parts` (the ones it has), in order; `actions`, its inline actions; and
-// `more`, whether it shows "…". At rest a row shows its status. On hover,
-// when the sidebar is `inline`, its inline actions replace the Git counts
-// and pencil. "…" also shows while the row has the keyboard
-// (`focused`), as on hover, and while its menu is open, as the menu draws from it.
+// `more`, whether it shows "…". At rest a row shows its status. On hover, and
+// while the row has the keyboard (`focused`), its inline actions replace the
+// Git counts and pencil: all of them in an `inline` sidebar, else only "+".
+// "…" also shows then, and while its menu is open, as the menu draws from it.
 /** @param {RowKind} kind @param {{inline?: boolean, hovered?: boolean, focused?: boolean, menuOpen?: boolean, parts?: string[]}} options */
 export function rowLanes(kind, { inline = false, hovered = false, focused = false, menuOpen = false, parts = [] }) {
-  const actions = hovered && inline ? INLINE[kind] : [];
+  const actions = hovered || focused ? INLINE[kind].slice(inline ? 0 : -1) : [];
   const has = new Set(parts);
   return {
     status: STATUS.filter((part) => has.has(part) && (!actions.length || (part !== "counts" && part !== "changes"))),
@@ -102,7 +102,7 @@ export const repoMenu = ({ pinned }) => [
 /** @param {{machine: string}} options @returns {MenuOption[]} */
 export const remoteMenu = ({ machine }) => [
   ["new", "New or saved session…", chromeIcon("plus")],
-  ["terminal", `Terminal on ${machine}`, chromeIcon("terminal")],
+  ["terminal", `New terminal on ${machine}`, chromeIcon("terminal")],
   null,
   ["copy-path", "Copy path", spacesIcon("copy")],
 ];
@@ -116,22 +116,25 @@ const option = (key, label, icon) => [key, label, icon];
 const fromSession = (choices) => (choices.length ? [null, ...choices.map(({ action, label, icon }) => option(action, label, icon))] : []);
 
 // `kids`, how many sub-agents the session has; `herdOpen`, whether they show.
-/** @param {{kids: number, herdOpen: boolean, choices: Choices}} options @returns {MenuOption[]} */
-export const sessionMenu = ({ kids, herdOpen, choices }) => [
+// A row shows the name of its space only if that is `remote` or has no `terminal`.
+/** @param {{kids: number, herdOpen: boolean, choices: Choices, terminal?: boolean, remote?: boolean}} options @returns {MenuOption[]} */
+export const sessionMenu = ({ kids, herdOpen, choices, terminal = true, remote = false }) => [
   ["show", "Show", chromeIcon("square")],
-  ["rename", "Rename space…", chromeIcon("square-pen")],
+  ...(terminal ? [option("rename", "Rename…", chromeIcon("square-pen"))] : []),
+  ...(remote || !terminal ? [option("rename-space", "Rename space…", chromeIcon("square-pen"))] : []),
   ...(kids ? [option("herd", herdOpen ? "Hide sub-agents" : "Show sub-agents", chromeIcon("layers"))] : []),
   ...fromSession(choices),
   null,
-  ["close", "Close space", chromeIcon("x")],
+  ["close", "Close space…", chromeIcon("x")],
 ];
 
-// A `kept` sub-agent has a pane, which "Send back" removes, as in the shipped menu mod.
+// A `kept` sub-agent has a pane, which "Send back" removes, as in the shipped menu
+// mod. Without a pane, a peek is the only way to see it.
 /** @param {{kept: boolean, choices: Choices}} options @returns {MenuOption[]} */
 export const kidMenu = ({ kept, choices }) => [
-  ["show", "Show", chromeIcon("square")],
+  ...(kept ? [option("show", "Show", chromeIcon("square"))] : []),
   ["peek", "Peek", spacesIcon("eye")],
-  ...(kept ? [option("park", "Send back to parent", spacesIcon("undo-2"))] : []),
+  ...(kept ? [null, option("park", "Send back to parent", spacesIcon("undo-2"))] : []),
   ...fromSession(choices),
 ];
 
@@ -161,7 +164,7 @@ export function checkoutMenu(git, pr) {
   /** @type {MenuOption[]} */
   const start = [
     ["new", "New session…", chromeIcon("plus")],
-    ["terminal", "Terminal here", chromeIcon("terminal")],
+    ["terminal", "New terminal here", chromeIcon("terminal")],
     ["saved", "Saved sessions", HISTORY_ICON],
   ];
   /** @type {MenuOption[]} */
@@ -173,7 +176,7 @@ export function checkoutMenu(git, pr) {
   return [
     ...start,
     null,
-    ["finish", "Commit changes…", chromeIcon("git-branch")],
+    ["finish", "Commit changes…", spacesIcon("git-commit")],
     ["code", "Open in VS Code", chromeIcon("folder")],
     ...(pr ? [option("pr", "View PR on GitHub", chromeIcon("git-compare"))] : []),
     ["fetch", GIT_LABEL.fetch, spacesIcon("refresh-cw")],
@@ -183,7 +186,7 @@ export function checkoutMenu(git, pr) {
     null,
     ["stash", GIT_LABEL.stash, chromeIcon("archive")],
     ["pop", GIT_LABEL.pop, spacesIcon("archive-restore")],
-    ...(git.conflict ? [option("abort", `Abort ${git.conflict.op}`, spacesIcon("undo-2"))] : []),
+    ...(git.conflict ? [option("abort", `Abort ${git.conflict.op}…`, spacesIcon("undo-2"))] : []),
     null,
     ...clipboard,
     null,

@@ -14,6 +14,11 @@ export const EDITOR = "workbench-editor";
 export const DIRTY = "workbench-editor.dirty";
 // Shared: space ID to the file key of its preview, the one tab that the next preview replaces.
 export const PREVIEW = "workbench-editor.preview";
+// Shared: file key to the tab name that its note gave, so that a restart does
+// not take the note's own name for one that the person chose.
+export const TITLES = "workbench-editor.titles";
+// Shared: space ID to what its tab for diffs shows, with the name of that tab.
+export const DIFFS = "workbench-changes.diff";
 // Shared: the place that a file's editor must go to. The editor clears it.
 export const GOTO = "workbench-editor.goto";
 // Shared: a new value asks each open editor to save.
@@ -89,12 +94,13 @@ export const replaceTab = (id) => { setShared(REPLACED, [...replacedTabs(), id].
 export const saveAll = () => { setShared(SAVE_ALL, newId()); };
 
 // GNU realpath also answers for a file that is not there.
-const REAL_PATH = '[ -e "$1" ] && realpath "$1"';
+const FOLDER = 2, REAL_PATH = `[ ! -d "$1" ] || exit ${FOLDER}; [ -e "$1" ] && realpath "$1"`;
 
 /** @param {string} path @param {string | null} on */
 async function realPath(path, on) {
   const { code, stdout } = await exec("sh", ["-c", REAL_PATH, "sh", path], { on });
   if (code === 0) return stdout.replace(/\n$/, "");
+  if (code === FOLDER) throw Error("This is a folder, not a file."); // such as a submodule in Changes
   // A deleted file with unsaved edits must still open, to give them back.
   const drafts = /** @type {Record<string, boolean>} */ (shared(DIRTY));
   if (drafts?.[fileKey(path, on)]) return path;

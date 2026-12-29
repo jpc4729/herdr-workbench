@@ -122,9 +122,22 @@ test("a title drops a final | and the branch or folder of its checkout, as in Sp
 const text = (over = {}) => rowText({ label: "Analyze paper design | feat-paper-designs-match", programName: "Claude Code", status: "blocked", ageText: "36m", place: placeOf(paper()), grouped: false, ...over });
 
 test("a row names its agent first, with its checkout after it in Priority and Pinned only", () => {
-  assert.deepEqual([text().title, text().secondary], ["Analyze paper design", "aspen › feat/paper-designs-match"]);
+  assert.deepEqual([text().title, text().secondary], ["Analyze paper design", "aspen"]);
+  assert.equal(text({ place: placeOf(dotfiles()) }).secondary, ".dotfiles");
+  assert.equal(text({ place: placeOf(session("r1", "far", "/w", { machine: "dev" })) }).secondary, "far", "a remote session goes by its space");
   assert.deepEqual([text({ grouped: true }).title, text({ grouped: true }).secondary], ["Analyze paper design", null]);
   assert.equal(text({ status: "working", ageText: "22m" }).tip, "Analyze paper design | feat-paper-designs-match · Claude Code · aspen › feat/paper-designs-match · Working for 22m");
+});
+
+test("a narrow list gives a title all the room, and the label still says the checkout", () => {
+  app.sort = "priority";
+  app.sessions = [paper()];
+  app.sessions[0].agent.status = "working";
+  const list = new AgentList(null, false);
+  const draw = (tight) => Object.assign(list, { tight }).rows({}, false).find((row) => row.$id === "agent-p1-t");
+  assert.ok(content(draw(false)).includes("aspen"));
+  assert.ok(!content(draw(true)).includes("aspen"));
+  assert.ok(draw(true).$accessibility_label.includes("aspen › feat/paper-designs-match"));
 });
 
 test("a title that is only a number shows the program's name", () => {
@@ -137,7 +150,7 @@ test("a title that is only a number shows the program's name", () => {
 const app = {};
 const storage = fakeStorage(), { setItem } = localStorage;
 fakeHerdr(app, {
-  agents: () => app.sessions.map((s) => s.agent).filter(Boolean), panes: () => app.sessions.map((s) => s.pane), spaces: () => spacesOf(app.sessions),
+  agents: () => app.sessions.map((s) => s.agent).filter(Boolean), panes: () => app.panes ?? app.sessions.map((s) => s.pane), spaces: () => spacesOf(app.sessions),
   shared: (key) => key === "agents.sort" ? app.sort : app.shared[key], home: () => home, appHome: () => appDir,
   layoutOptions: () => app.layoutOptions?.() ?? {}, layout: () => { app.reads++; return { children: [{ id: "sidebar", size: { px: app.width } }] }; },
   setAgentOrder: (addresses) => { app.order = addresses; return null; }, exec: async () => app.answer, openOverlay: (spec) => { app.overlay = spec; },
@@ -145,7 +158,7 @@ fakeHerdr(app, {
 beforeEach(() => {
   storage.clear();
   Object.assign(localStorage, { setItem });
-  Object.assign(app, { sessions: [], terminals: [], machines: [], sort: "grouped", order: null, focused: null, runs: [], shared: {}, props: {}, layoutOptions: null, width: 268, zoom: 3, reads: 0, checking: true, viewport: { width: 600, height: 300 } });
+  Object.assign(app, { sessions: [], panes: null, terminals: [], machines: [], sort: "grouped", order: null, focused: null, runs: [], shared: {}, props: {}, layoutOptions: null, width: 268, zoom: 3, reads: 0, checking: true, viewport: { width: 600, height: 300 } });
 });
 const { AgentList } = await import("../../../../herdr-app/mods/agents/agents.js");
 const { agentItems } = await import("../../../../herdr-app/mods/agents/menu.js");
@@ -237,7 +250,7 @@ test("both lists count the same raw reports and kept descendants, including on t
   }
 });
 
-const handleStandIn = (focused) => ({ focused, moved: 0, is_focused() { return this.focused; }, focus() { this.moved++; } });
+const handleStandIn = (focused) => ({ focused, moved: 0, release() {}, is_focused() { return this.focused; }, focus() { this.moved++; } });
 const cx = { notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => fn(cx) } };
 
 test("a left or right press on a row leaves the keyboard on the pane it was on, not on the row", () => {
@@ -306,7 +319,7 @@ test("moving between sidebars or back to a terminal removes stale details withou
   const first = handleStandIn(true), second = handleStandIn(false);
   const tasks = [];
   let redraws = 0;
-  const ui = { notify() { redraws++; }, timer: { after(ms, fn) { tasks.push(fn); } } };
+  const ui = { notify() { redraws++; }, focus_handle: () => handleStandIn(false), timer: { after(ms, fn) { tasks.push(fn); } } };
   const render = () => {
     const rows = list.rows({}, false);
     list.focus.sync(ui);
@@ -316,21 +329,28 @@ test("moving between sidebars or back to a terminal removes stale details withou
   list.focus.handles.set("agent-a-t", first);
   list.focus.handles.set("agent-b-t", second);
   app.checking = false;
+  const wait = () => { for (const task of tasks.splice(0)) task(ui); };
   assert.deepEqual(render(), ["agent-a-t"]);
-  assert.equal(tasks.length, 1);
-  tasks.shift()(ui);
+  wait(); // the … of the row gets its handle
+  render();
+  redraws = 0;
+  wait();
   assert.equal(redraws, 0, "no redraw with unchanged focus");
   list.focus.keyMoved({ keystroke: "tab" }, ui);
   first.focused = false;
   second.focused = true;
-  tasks.shift()(ui);
+  wait();
   assert.ok(redraws);
   assert.deepEqual(render(), ["agent-b-t"]);
+  wait();
+  render();
   redraws = 0;
   second.focused = false;
-  tasks.shift()(ui);
+  wait();
   assert.equal(redraws, 1);
   assert.deepEqual(render(), []);
+  wait();
+  render();
   assert.equal(tasks.length, 0);
 });
 
@@ -371,12 +391,108 @@ test("a row's screen reader label says its name, checkout, state and time in it"
   s.pane.title = "Analyze paper design | feat-paper-designs-match";
   s.agent.program.name = "Claude Code";
   app.sessions = [s];
-  for (const [status, minutes, pinned, detail] of [["blocked", 36, false, "Needs you for 36m"], ["working", 22, true, "Working for 22m · pinned"]]) {
+  for (const [status, minutes, pinned, detail] of [["blocked", 36, false, "Needs you for 36m"], ["working", 22, true, "Working for 22m · Pinned"]]) {
     Object.assign(s.agent, { status, since: Date.now() - minutes * 60000, pinned });
     const row = new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-p1-t");
     assert.equal(row.$accessibility_label.split("\n")[0], `Analyze paper design | feat-paper-designs-match · Claude Code · aspen › feat/paper-designs-match · ${detail}`);
     assert.equal(row.$accessibility_label, row.$tooltip);
   }
+});
+
+test("Spaces and Agents give a session the same name, and Rename… changes the one that shows", () => {
+  const path = `${src}/kit/aspen/main`, live = "Fix login";
+  // The name of the pane and of the tab, if a second agent is in the tab, the title and what Rename… runs.
+  for (const [pane, tab, two, title, command] of [
+    [null, null, false, live, ["tab.rename", { id: "a-tab" }]],
+    [null, "My tab", false, "My tab", ["tab.rename", { id: "a-tab" }]],
+    ["My pane", "My tab", false, "My pane", ["pane.rename", { pane: "a-p" }]],
+    [null, "Claude Code", false, live, ["tab.rename", { id: "a-tab" }]],
+    [null, "a-t", false, live, ["tab.rename", { id: "a-tab" }]],
+    [null, "My tab", true, live, ["pane.rename", { pane: "a-p" }]],
+    ["My pane", "My tab", true, "My pane", ["pane.rename", { pane: "a-p" }]],
+  ]) {
+    const a = session("a", "aspen", path), all = two ? [a, agentIn(a, "b", path)] : [a], what = JSON.stringify([pane, tab, two]);
+    for (const s of all) s.pane.program = s.agent.program = { key: "claude", name: "Claude Code", agent: true };
+    Object.assign(a.pane, { title: live, name: pane });
+    a.agent.title = live;
+    if (tab) Object.assign(a.space.tabs[0], { name: tab, named: true });
+    Object.assign(app, { sessions: all, terminals: all.map((s) => ({ address: s.pane.terminal, state: "live" })), runs: [] });
+    const row = new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-a-t");
+    const { rows } = spaces.build(spacesOf(all), all.map((s) => s.pane), [], home, appDir);
+    assert.deepEqual([content(row)[1], rows[0].title], [title, title], what);
+    for (const tip of [row.$accessibility_label, rows[0].detail]) assert.deepEqual(tip.split(" · ").slice(0, 2), title === live ? [live, "Claude Code"] : [title, live], what);
+    // The other agent has no title of its own yet.
+    if (two) assert.deepEqual([content(new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-b-t"))[1], rows[1].title], ["Claude Code", "Claude Code"]);
+    const menu = agentItems("a-t"), rename = menu[0].find((item) => item.label === "Rename…");
+    rename.run();
+    assert.deepEqual(app.runs, [command], what);
+    menu.at(-1)[0].run();
+    assert.equal(app.overlay.props.title, `End “${title}”?`);
+  }
+});
+
+test("an agent does not take the name of a tab that opened with a file, and Rename… leaves that name alone", () => {
+  const a = session("a", "aspen", `${src}/kit/aspen/main`), file = { pane: "file", tab: "a-tab", terminal: null, name: "README.md · /w/README.md" };
+  Object.assign(a.space.tabs[0], { name: "README.md", named: true });
+  a.pane.title = a.agent.title = "Fix login";
+  // The panes in the tab, the title and what Rename… runs.
+  for (const [panes, title, command] of [
+    [[file, a.pane], "Fix login", ["pane.rename", { pane: "a-p" }]],
+    [[a.pane, file], "Fix login", ["pane.rename", { pane: "a-p" }]], // after a swap
+    [[{ ...file, name: "diff" }, a.pane], "Fix login", ["pane.rename", { pane: "a-p" }]],
+    [[a.pane, { ...file, name: "main.js · /w/main.js" }], "README.md", ["tab.rename", { id: "a-tab" }]], // a file beside a named agent
+  ]) {
+    Object.assign(app, { sessions: [a], panes, terminals: [{ address: "a-t", state: "live" }], runs: [] });
+    const row = new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-a-t");
+    assert.deepEqual([content(row)[1], spaces.build(spacesOf([a]), panes, [], home, appDir).rows[0].title], [title, title]);
+    agentItems("a-t")[0].find((item) => item.label === "Rename…").run();
+    assert.deepEqual(app.runs, [command]);
+  }
+});
+
+test("an agent that a shell started is a sub-agent for its name, though Agents lists it by itself", () => {
+  const path = `${src}/kit/aspen/main`, shell = session("sh", "aspen", path), kid = agentIn(shell, "kid", path);
+  Object.assign(shell.pane, { status: null, program: { key: "shell", name: "zsh", shell: true } });
+  shell.agent = null;
+  kid.pane.tab = kid.agent.tab = "kid-tab";
+  shell.space.tabs.push({ id: "kid-tab", name: "My tab", named: true });
+  Object.assign(app, { sessions: [shell, kid], terminals: [{ address: "sh-t", state: "live" }, { address: "kid-t", parent: "sh-t", state: "live", status: "idle", name: "review" }], runs: [] });
+  const titles = () => [content(new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-kid-t"))[1],
+    spaces.build(spacesOf([shell]), [shell.pane, kid.pane], app.terminals, home, appDir).rows[0].kids[0].title];
+  assert.deepEqual(titles(), ["review", "review"]);
+  agentItems("kid-t")[0].find((item) => item.label === "Rename pane…").run();
+  assert.deepEqual(app.runs, [["pane.rename", { pane: "kid-p" }]]);
+  kid.pane.name = "My review";
+  assert.deepEqual(titles(), ["My review", "My review"]);
+});
+
+test("the number on an agent counts the sub-agents in the state of its icon", () => {
+  app.sessions = [session("lead", "main", `${src}/kit/aspen/main`)];
+  app.terminals = ["blocked", "working"].map((status) => ({ address: status, parent: "lead-t", state: "live", status }));
+  const fold = find(new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-lead-t"), "helper-fold-lead-t");
+  assert.ok(content(fold).includes("1") && !content(fold).includes("2"));
+  assert.match(fold.$tooltip, /2 sub-agents: 1 needs you, 1 working/);
+});
+
+test("each agent in a split tab shows its own title, also beside one that has not reported", () => {
+  const path = `${src}/kit/aspen/main`, a = session("a", "aspen", path), fresh = agentIn(a, "b", path);
+  Object.assign(fresh.pane, { status: null, title: "Just started" });
+  a.pane.title = a.agent.title = "Fix login";
+  Object.assign(app, { sessions: [a], panes: [fresh.pane, a.pane], terminals: [{ address: "a-t", state: "live" }] });
+  const row = new AgentList(null, false).rows({}, false).find((r) => r.$id === "agent-a-t");
+  assert.equal(content(row)[1], "Fix login");
+});
+
+test("a sub-agent with a pane shows the name of its pane, not of its tab", () => {
+  keptWorker();
+  Object.assign(app.sessions[0].space.tabs[0], { name: "My tab", named: true });
+  app.sessions[0].pane.name = "My worker";
+  const lead = new AgentList(null, false).rows({}, false), row = lead.find((r) => r.$id === "helper-lead-t-worker-t");
+  assert.ok(content(row).includes("My worker"));
+  const rename = agentItems("worker-t")[0].find((item) => item.label === "Rename pane…");
+  app.runs = [];
+  rename.run();
+  assert.deepEqual(app.runs, [["pane.rename", { pane: "worker-p" }]]);
 });
 
 function keptWorker() {
@@ -601,7 +717,7 @@ test("a Workbench child shows its task name and puts its settings in the tooltip
   assert.doesNotMatch(plain.$tooltip, /not-workbench|worker/);
 });
 
-test("a parent keeps its own dot beside its child chip, even when pinned or focused", () => {
+test("a parent keeps its own dot beside its child chip, until the pointer or the keyboard brings its … there", () => {
   const lead = session("lead", "aspen", `${src}/kit/aspen/main`);
   lead.agent.since = null;
   lead.agent.program.name = "Claude Code";
@@ -612,7 +728,8 @@ test("a parent keeps its own dot beside its child chip, even when pinned or focu
   app.terminals = [{ address: "worker", state: "live", parent: "lead-t", status: "blocked", program: { name: "Codex", icon: "icons/codex.svg" }, report: { state: "blocked", kind: "permission", app: "Codex" } }];
   const view = new AgentList(null, false);
   view.focus.keyboard = true;
-  view.focus.handles.set("agent-lead-t", handleStandIn(true));
+  const keys = handleStandIn(false);
+  view.focus.handles.set("agent-lead-t", keys);
   for (const pinned of [false, true]) {
     lead.agent.pinned = pinned;
     const rows = view.rows({}, false);
@@ -624,12 +741,15 @@ test("a parent keeps its own dot beside its child chip, even when pinned or focu
     assert.deepEqual(content(child), ["message-square-warning", "codex", "Codex", "dot-blocked"]);
     assert.equal(view.summary.count, 1);
     assert.match(rows.find((row) => row.$id === "machine-dev").$accessibility_label, /dev.*Unavailable/);
-    for (const hover of [false, true]) {
+    for (const [hover, focused, end] of [[false, false, "dot-idle"], [true, false, "ellipsis"], [false, true, "ellipsis"]]) {
       agent.$on_hover(hover, cx);
+      keys.focused = focused;
       const parts = content(view.rows({}, false).find((r) => r.$id === agent.$id));
       assert.deepEqual(parts.slice(0, 3), ["moon", "claude", "Investigate settings"]);
-      for (const name of ["message-square-warning", "1", "dot-idle"]) assert.ok(parts.includes(name), name);
+      for (const name of ["message-square-warning", "1", end]) assert.ok(parts.includes(name), name);
+      assert.equal(parts.includes("dot-idle"), end === "dot-idle");
     }
+    keys.focused = false;
   }
   const [rail] = view.rows({}, true);
   assert.deepEqual(content(rail), ["message-square-warning", "claude", "dot-blocked"]);
@@ -638,20 +758,26 @@ test("a parent keeps its own dot beside its child chip, even when pinned or focu
   assert.equal(view.summary.count, 2);
 });
 
-test("a right-click and Shift-F10 open the menu of an agent, whose End asks first", () => {
+test("a right-click and … open the menu of an agent, whose End asks first", () => {
   const lead = session("lead", "aspen", `${src}/kit/aspen/main`);
   lead.pane.title = "Fix login";
   lead.pane.status = "working";
   app.sessions = [lead];
   app.terminals = [{ address: "lead-t", state: "live", status: "working" }, { address: "worker", name: "docs", state: "live", parent: "lead-t", status: "idle" }];
-  const rows = new AgentList(null, false).rows({}, false);
+  const list = new AgentList(null, false), draw = (id) => list.rows({}, false).find((row) => row.$id === id);
   for (const [id, address] of [["agent-lead-t", "lead-t"], ["helper-lead-t-worker", "worker"]]) {
-    rows.find((row) => row.$id === id).$on_mouse_down.right(null, { timer: { after() {} } });
+    draw(id).$on_mouse_down.right(null, { timer: { after() {} } });
     assert.deepEqual([app.overlay.mod, app.overlay.props], ["workbench-agents", { agentMenu: address }]);
+    assert.equal(find(draw(id), `more-${address}`), undefined);
+    draw(id).$on_hover(true, cx);
+    app.overlay = null;
+    let stopped = false;
+    find(draw(id), `more-${address}`).$on_click({}, { stop_propagation() { stopped = true; } });
+    assert.deepEqual([app.overlay.props, stopped, app.runs], [{ agentMenu: address }, true, []], "the click does not reach the row, which would show the agent");
   }
   const labels = (address) => agentItems(address).map((group) => group.map((item) => item.label));
   const from = ["Fork session…", "New session from a summary…", "Copy session ID"];
-  assert.deepEqual(labels("lead-t"), [["Show", "Rename pane…", "Pin to the top"], ["Split right", "Split down"], from, ["End agent…"]]);
+  assert.deepEqual(labels("lead-t"), [["Show", "Rename…", "Pin to the top"], ["Split right", "Split down"], from, ["End agent…"]]);
   assert.deepEqual(labels("worker"), [["Peek", "Open in a tab"], ["End agent…"]]);
   assert.deepEqual(labels("gone"), []);
   app.terminals.push({ address: "studio/t1", name: "far", state: "live", program: { key: "claude" } });
@@ -661,6 +787,29 @@ test("a right-click and Shift-F10 open the menu of an agent, whose End asks firs
   assert.deepEqual(app.runs, [], "nothing ends before the answer");
   const { title, lines, command } = app.overlay.props;
   assert.deepEqual([title, lines.length, command], ["End “Fix login”?", 1, { name: "terminal.kill", args: { terminal: "lead-t" } }]);
+});
+
+test("Tab reaches the … of a row, which stays while it has the keyboard, and its menu gives the keyboard back to the row", async () => {
+  const path = `${src}/kit/aspen/main`, shown = session("a", "main", path), other = session("b", "main", path);
+  shown.agent.focused = true;
+  Object.assign(app, { sessions: [shown, other], checking: false });
+  let keys = null, made = 0;
+  const ui = { notify() {}, spawn(fn) { void fn(ui); }, timer: { every() {}, after(_ms, fn) { fn(ui); } }, stop_propagation() {},
+    focus_handle: () => ({ id: made++, focus() { keys = this; }, is_focused() { return keys === this; } }) };
+  const view = new RepoAgents(), { focus } = (view.init({}, ui), view.agents), more = () => find(view.render(ui), "more-b-t");
+  view.render(ui);
+  assert.equal(more(), undefined);
+  focus.handles.get("agent-b-t").focus();
+  more();
+  assert.equal(more().$track_focus, focus.handles.get("button-more-agent-b-t"));
+  more().$track_focus.focus();
+  view.render(ui);
+  more().$on_click({}, ui);
+  assert.deepEqual(app.overlay.props, { agentMenu: "b-t" });
+  keys = null; // the popup has it
+  app.send("focus");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(keys, focus.handles.get("agent-b-t"));
 });
 
 test("Fork in the menu opens the start popup with the session of the agent", async () => {
@@ -698,7 +847,8 @@ test("Agents shows a worker's words, and an exited one that nothing counts and n
     assert.ok(content(row("ready")).includes("Not checked"));
     assert.ok(content(row("gone")).includes("Exited (1)"));
     assert.deepEqual([row("gone").$tooltip, row("gone").$on_click], ["crashed · Exited (1) 2h ago", undefined]);
+    assert.equal(row("gone").$on_hover, undefined, "no menu, so no …");
     assert.equal(list.summary.subagents, 2);
-    assert.equal(find(rows.find((r) => r.$id === "agent-lead-t"), "helper-fold-lead-t").$tooltip, "Hide 2 sub-agents · Working · 1 exited");
+    assert.equal(find(rows.find((r) => r.$id === "agent-lead-t"), "helper-fold-lead-t").$tooltip, "Hide 2 sub-agents: 1 working, 1 idle, and 1 exited");
   } finally { store.workers = before; }
 });

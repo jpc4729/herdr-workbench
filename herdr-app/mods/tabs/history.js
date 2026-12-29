@@ -23,6 +23,8 @@ export class TabHistory {
   open = null;
   /** @type {{ order: string[], at: number, time: number } | null} */
   cycling = null;
+  /** The names that each tab got from what it shows, or null for a tab of a terminal. @type {Map<string, string[] | null>} */
+  names = new Map();
 
   /**
    * Call it with each change of the tabs.
@@ -51,6 +53,28 @@ export class TabHistory {
     this.open = now;
     const shown = spaces.find((s) => s.active)?.tabs.find((t) => t.active)?.id;
     if (shown) this.visit(shown);
+  }
+
+  /**
+   * The tabs that still have the name of a file, a diff or a note whose pane closed, and now have only terminals.
+   * A tab that began with a terminal never loses its name: a person can give it the name of a file.
+   * @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes @param {(pane: PaneInfo, space: string) => string[]} namesOf the names that a tab gets from this pane
+   */
+  leftNames(spaces, panes, namesOf) {
+    const before = this.names, left = [];
+    this.names = new Map();
+    for (const space of spaces) for (const tab of space.tabs) {
+      const inTab = panes.filter((p) => p.tab === tab.id);
+      let names = before.get(tab.id);
+      if (inTab.length && inTab.every((p) => p.terminal)) {
+        if (tab.named && names?.includes(tab.name)) left.push(tab.id);
+        names = null;
+      } else if (inTab.length && names !== null) {
+        names = names || !inTab[0].terminal ? [...new Set([...names ?? [], ...inTab.flatMap((p) => namesOf(p, space.id))])] : null;
+      }
+      if (names !== undefined) this.names.set(tab.id, names);
+    }
+    return left;
   }
 
   /** @param {string} tab */

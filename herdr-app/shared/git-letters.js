@@ -1,6 +1,13 @@
 // What Git's status of a file means, as one letter.
 
+/** @import { Color } from "gpui-kit" */
 /** Conflicted, modified, added, untracked or deleted. @typedef {"!" | "M" | "A" | "U" | "D"} Letter */
+
+/** The colors of VS Code's Dark 2026 and Light 2026 themes. @type {Record<"dark" | "light", Record<Letter, Color>>} */
+export const LETTER_COLORS = {
+  dark: { M: "#e5ba7d", A: "#73c991", U: "#73c991", D: "#f48771", "!": "#f48771" },
+  light: { M: "#667309", A: "#587c0c", U: "#587c0c", D: "#ad0707", "!": "#ad0707" },
+};
 
 const CONFLICTS = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 

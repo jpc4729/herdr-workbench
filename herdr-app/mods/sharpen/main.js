@@ -527,7 +527,10 @@ export default class Sharpen extends View {
           .bg(t.accent).text_color(t.accent_foreground).font_semibold().tooltip(into.name).hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.8))
           .on_click((_e, cx) => this.paste(entry, cx))))
         .child(button(`sharpen-copy-${id}`, "Copy", "Copy the result").px(12).bg(soft).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-          .on_click((_e, cx) => this.copy(entry, cx)))
+          .on_click((_e, cx) => {
+            this.copy(entry, cx);
+            notify({ level: "success", title: "Prompt copied", timeout: 2500 }); // without the text, which can be private
+          }))
         .child(this.useAgain(entry, t))
         .child(button(`sharpen-again-${id}`, "Run again", this.again("Run again", entry, entry)).tooltip(this.again("Run again", entry, entry)).px(8).text_color(t.muted)
           .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx); })));

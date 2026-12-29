@@ -1,5 +1,7 @@
 // The live agents and terminals: their states in words, their order, and which rows they become.
 
+import { childTitle, isChild, sessionName, workbenchLabels } from "./place.js";
+
 /** @import { AgentInfo, PaneInfo, Program, SpaceInfo, Status, TerminalSelectionState } from "herdr" */
 /** @import { Worker, Workers } from "./runs.js" */
 /** @typedef {TerminalSelectionState & {address: string, parent?: string, keep?: boolean, state: string, status?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, cwd?: string, machine?: string, program?: Program, foreground?: {pid?: number, argv?: string[], name?: string}, report?: {state?: string, app?: string, kind?: string}}} Terminal */
@@ -8,6 +10,12 @@
 const STATE = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 /** @param {Status | null} status */
 export const stateWords = (status) => STATE[status] ?? "Unreported";
+// The states of the search helper as the ones of an agent.
+/** @type {Record<string, Status>} */
+export const HIT_STATES = { blocked: "blocked", running: "working", completed: "done", idle: "idle" };
+// What follows a number of agents, such as "2 need you" and "1 working".
+/** @param {Status | "unreported"} status @param {number} count */
+export const countWords = (status, count) => status === "blocked" && count !== 1 ? "need you" : stateWords(/** @type {Status} */ (status)).toLowerCase();
 
 /** @param {Status | null} status @param {string} [age] @param {string} [reason] @param {string} [words] in place of the state */
 export function stateDetail(status, age, reason, words = status === "done" ? "Done, unread" : stateWords(status)) {
@@ -94,7 +102,7 @@ export function readyRows(machines, spaces, panes, terminals, agents) {
   const stale = spaces.filter((s) => names.has(s.machine));
   const ids = new Set(stale.map((s) => s.id));
   const tabs = new Set(stale.flatMap((s) => s.tabs.map((tab) => tab.id)));
-  const hidden = new Set(panes.filter((p) => tabs.has(p.tab)).map((p) => p.terminal));
+  const hidden = new Set(panes.filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
   /** @param {string} address */
   const available = (address) => !hidden.has(address) && !(address?.includes("/") && names.has(address.split("/")[0]));
   return {
@@ -122,12 +130,25 @@ export const topStatus = (kids, own = null) => kids.reduce((top, k) => urgent(to
 /** @template {{exited: boolean}} T @param {T[]} kids */
 export const liveKids = (kids) => kids.filter((k) => !k.exited);
 
-// A parent's children in words, such as "2 sub-agents · Working · 1 exited".
+// Each state's count of the live children, most urgent first, with no empty states:
+// [["done", 1], ["working", 2]] for one done and two working.
+/** @param {{status: Status | null, exited: boolean}[]} kids */
+export function counts(kids) {
+  const live = liveKids(kids);
+  return statusOrder.map((status) => /** @type {[Status | "unreported", number]} */ ([status ?? "unreported", live.filter((k) => (k.status ?? null) === status).length]))
+    .filter(([, count]) => count > 0);
+}
+
+// A chip shows one state, so it counts only the children in that state.
+/** @param {{status: Status | null, exited: boolean}[]} kids */
+export const topCount = (kids) => counts(kids)[0]?.[1] ?? 0;
+
+// A parent's children in words, such as "3 sub-agents: 1 needs you, 2 working, and 1 exited".
 /** @param {{status: Status | null, exited: boolean}[]} kids */
 export function kidsDetail(kids) {
-  const live = liveKids(kids), exited = kids.length - live.length;
-  return [live.length && `${live.length} sub-agent${live.length === 1 ? "" : "s"} · ${stateDetail(topStatus(live))}`,
-    exited && `${exited} exited`].filter(Boolean).join(" · ");
+  const live = liveKids(kids).length, exited = kids.length - live;
+  const states = counts(kids).map(([status, count]) => `${count} ${countWords(status, count)}`).join(", ");
+  return [live && `${live} sub-agent${live === 1 ? "" : "s"}: ${states}`, exited && `${exited} exited`].filter(Boolean).join(", and ");
 }
 
 /** @typedef {{count: number, subagents: number, status: Status | null, totals: Record<Status | "unreported", number>}} Summary */
@@ -155,10 +176,12 @@ function kidStatus(k, pane) {
   return k.status === "blocked" || k.status === "working" || k.status === "idle" ? k.status : null;
 }
 
-// herd.py labels each Workbench worker's terminal with its run folder (`herd`),
-// task name and settings. Other terminals keep their own names.
-/** @param {Record<string, string> | undefined} labels */
-const workbenchLabels = (labels) => labels?.herd ? labels : null;
+// The name of the row of `pane`, in Spaces and in Agents.
+/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes @param {Terminal[]} terminals */
+export function rowName(pane, spaces, panes, terminals) {
+  const term = terminals.find((t) => t.address === pane.terminal);
+  return term && isChild(term.address, terminals, panes) ? childTitle(term, pane) : sessionName(pane, spaces, panes).title;
+}
 
 // One tooltip part, such as "reviewer · claude · opus · high · attempt 2".
 /** @param {Record<string, string>} labels */
@@ -217,9 +240,8 @@ export function liveTree(addresses, terminals, paneOf, workers = new Map()) {
       const { k, lead, last } = stack.pop();
       const pane = paneOf.get(k.address);
       const wb = workbenchLabels(k.labels);
-      const title = wb?.name || k.name || k.title || pane?.name || pane?.title || k.template || k.program?.name || k.address;
       const workbench = wb ? workbenchSettings(wb) : null;
-      rows.push({ terminal: k, pane, title, workbench, status: kidStatus(k, pane), lines: [...lead, last ? "└" : "├"], exited: k.state !== "live" });
+      rows.push({ terminal: k, pane, title: childTitle(k, pane), workbench, status: kidStatus(k, pane), lines: [...lead, last ? "└" : "├"], exited: k.state !== "live" });
       pushKids(k.address, [...lead, last ? "" : "│"]);
     }
     return rows;

@@ -1,9 +1,11 @@
-// The palette command "Use VS Code keys". Any edit of keys.json makes the
+// The palette commands "Use VS Code keys" and, for only the keys that close,
+// "Ask before ⌘W stops work". Any edit of keys.json makes the
 // whole file the user's, and Herdr then adds no new default to it. So this
 // asks first, and takes only keys that are free or still as Herdr ships them.
 // The tab bar answers most of them, so they hold only while the layout of
 // Workbench shows. In another layout Herdr's own keys work as before.
-import { appHome, notify, openOverlay, readTextFile, window, writeTextFile } from "herdr";
+import { appHome, checking, keys, notify, openOverlay, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
+import { formatShortcut } from "../../shared/shortcut.js";
 
 /** @typedef {Record<string, unknown>} Section */
 /** `text` is the new file. `kept` are the keys that already do something else. @typedef {{ text: string, added: string[], kept: string[] }} Plan */
@@ -50,8 +52,8 @@ const plain = (keys) => keys.trim().split(/\s+/).map((stroke) => {
 /** @param {unknown} action */
 const words = (action) => typeof action === "string" ? action : /** @type {{ command?: string } | null} */ (action)?.command ?? "another action";
 
-/** What the keys change in this text of keys.json. @param {string} text @returns {Plan} */
-export function planKeys(text) {
+/** What the keys change in this text of keys.json. @param {string} text @param {typeof KEYS} [wanted] @returns {Plan} */
+export function planKeys(text, wanted = KEYS) {
   const file = JSON.parse(text);
   if (!file || typeof file !== "object" || Array.isArray(file) || [file.global, file.terminal, file[SECTION]].some((s) => s && typeof s !== "object")) throw Error("keys.json has an unknown form.");
   const next = /** @type {Section} */ ({ ...file[SECTION] });
@@ -59,7 +61,7 @@ export function planKeys(text) {
   const own = new Map([file.global ?? {}, next, file.terminal ?? {}].flatMap((section, i) => Object.entries(section).map(([keys, action]) => [plain(keys), { keys, action, shared: !i }])));
   /** @type {string[]} */
   const added = [], kept = [];
-  for (const [keys, action, shipped] of KEYS) {
+  for (const [keys, action, shipped] of wanted) {
     // A key that acts at once hides each two-step key that starts with it.
     const first = keys.includes(" ") ? own.get(keys.split(" ")[0]) : undefined, same = own.get(plain(keys));
     if (!first && same?.action === action) continue;
@@ -76,46 +78,105 @@ export function planKeys(text) {
 
 const path = () => `${appHome()}/keys.json`;
 
-async function read() {
+/** @param {typeof KEYS} wanted */
+async function read(wanted) {
   if (window()?.platform !== "macos") throw Error("These keys are for macOS.");
   const text = await readTextFile(path());
   if (text === null) throw Error("There is no keys.json yet.");
   try {
-    return { text, plan: planKeys(text) };
+    return { text, plan: planKeys(text, wanted) };
   } catch (e) {
     throw Error(`keys.json cannot be read, so nothing changed. ${e instanceof Error ? e.message : ""}`);
   }
 }
 
-/** The name of a copy that does not exist yet. */
-async function freeCopy() {
+/** The name of a copy that does not exist yet. @param {string} start */
+async function freeCopy(start) {
   for (let i = 1; ; i++) {
-    const name = `keys.json.before-vscode${i > 1 ? `-${i}` : ""}`;
+    const name = `${start}${i > 1 ? `-${i}` : ""}`;
     if (await readTextFile(`${appHome()}/${name}`) === null) return name;
   }
 }
 
+/** Writes the plan, after a copy of the file as it was. @param {string} text @param {Plan} plan @param {string} start the name of the copy */
+async function save(text, plan, start) {
+  await writeTextFile(`${appHome()}/${await freeCopy(start)}`, text, null);
+  await writeTextFile(path(), plan.text, text);
+}
+
 const LINES = 6;
 
-/** Asks. The answer runs `useKeys`. */
-export async function askKeys() {
-  const { plan: { added, kept } } = await read(), copy = await freeCopy();
-  if (!added.length) return void notify({ title: "The VS Code keys are on", body: kept.length ? `Yours stay: ${kept.join(", ")}` : undefined });
+/** @param {{ title: string, detail: string, kept: string[], copy: string, command: string }} question */
+function ask({ title, detail, kept, copy, command }) {
   const lines = [...kept.slice(0, LINES).map((line) => `Stays yours: ${line}`), ...(kept.length > LINES ? [`and ${kept.length - LINES} more`] : [])];
   openOverlay({
     mod: "workbench-confirm", kind: "dialog", width: 460, height: 230 + 24 * lines.length,
     props: {
-      title: `Set ${added.length} VS Code key${added.length === 1 ? "" : "s"}?`, lines, verb: "Set keys", destructive: false,
-      detail: `Such as ⌘P for Go to file, ⇧⌘F for text in files and ⇧⌘T to reopen a tab. They work in the layout of Workbench. This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`,
-      command: { name: "workbench-tabs.use-keys-now" },
+      title, lines, verb: "Set keys", destructive: false,
+      detail: `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`,
+      command: { name: command },
     },
   });
 }
 
+const VSCODE_COPY = "keys.json.before-vscode";
+
+/** Asks. The answer runs `useKeys`. */
+export async function askKeys() {
+  const { plan: { added, kept } } = await read(KEYS), copy = await freeCopy(VSCODE_COPY);
+  if (!added.length) return void notify({ title: "The VS Code keys are on", body: kept.length ? `Yours stay: ${kept.join(", ")}` : undefined });
+  ask({
+    title: `Set ${added.length} VS Code key${added.length === 1 ? "" : "s"}?`, kept, copy, command: "workbench-tabs.use-keys-now",
+    detail: "Such as ⌘P for Go to file, ⇧⌘F for text in files and ⇧⌘T to reopen a tab. They work in the layout of Workbench.",
+  });
+}
+
 export async function useKeys() {
-  const { text, plan } = await read();
+  const { text, plan } = await read(KEYS);
   if (!plan.added.length) return;
-  await writeTextFile(`${appHome()}/${await freeCopy()}`, text, null);
-  await writeTextFile(path(), plan.text, text);
+  await save(text, plan, VSCODE_COPY);
   notify({ level: "success", title: `${plan.added.length} VS Code keys are on`, body: "The menus and Help show them." });
+}
+
+const CLOSING = ["cmd-w", "cmd-shift-w"], REOPEN = "cmd-shift-t";
+const CLOSE_KEYS = KEYS.filter(([keys]) => keys === REOPEN || CLOSING.includes(keys));
+const CLOSE_COPY = "keys.json.before-ask";
+/** The keys that close, such as "⌘W and ⇧⌘W". @param {string[]} keys */
+const closers = (keys) => keys.filter((one) => CLOSING.includes(one)).map((one) => formatShortcut(one, true)).join(" and ");
+
+// Shared: how often the offer showed. It stops at OFFERS, and once the question opened.
+const OFFERED = "workbench-tabs.close-keys-offers", OFFERS = 3;
+
+/** Asks. The answer runs `useCloseKeys`. */
+export async function askCloseKeys() {
+  setShared(OFFERED, OFFERS);
+  const { text, plan: { added, kept } } = await read(CLOSE_KEYS), names = closers(added);
+  if (!names) {
+    const own = planKeys(text, KEYS.filter(([keys]) => CLOSING.includes(keys))).kept;
+    return void notify(own.length ? { title: "Your own keys stay", body: own.join(", ") } : { title: `${closers(CLOSING)} already ask first` });
+  }
+  const one = !names.includes(" ");
+  ask({
+    title: `Make ${names} ask first?`, kept, copy: await freeCopy(CLOSE_COPY), command: "workbench-tabs.use-close-keys-now",
+    detail: `${names} then ${one ? "asks" : "ask"} before ${one ? "it stops" : "they stop"} a program or a working agent, and ${one ? "leaves" : "leave"} a pinned tab open.${added.includes(REOPEN) ? ` ${formatShortcut(REOPEN, true)} reopens a closed tab.` : ""} The keys work in the layout of Workbench.`,
+  });
+}
+
+export async function useCloseKeys() {
+  const { text, plan } = await read(CLOSE_KEYS), names = closers(plan.added);
+  if (!names) return;
+  await save(text, plan, CLOSE_COPY);
+  notify({ level: "success", title: `${names} ${names.includes(" ") ? "ask" : "asks"} first now` });
+}
+
+/** Offers the question, unless the person changed ⌘W or had enough offers. False if the window is hidden, to try again later. */
+export function offerCloseKeys() {
+  if (window()?.visible === false) return false;
+  const offers = Number(shared(OFFERED)) || 0;
+  // A key of two steps that starts with ⌘W keeps it from changing.
+  const bound = keys().filter((one) => ["global", "terminal", SECTION].includes(one.section) && plain(one.keys).split(" ")[0] === "cmd-w");
+  if (checking() || window()?.platform !== "macos" || offers >= OFFERS || bound.length !== 1 || bound[0].section !== "global" || bound[0].action !== "tab.close") return true;
+  setShared(OFFERED, offers + 1);
+  notify({ level: "warning", title: "⌘W closes without asking", body: "Click to make it ask before it stops work.", timeout: 12000, action: { name: "workbench-tabs.use-close-keys" } });
+  return true;
 }

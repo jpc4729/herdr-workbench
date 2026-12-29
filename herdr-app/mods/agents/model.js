@@ -8,7 +8,7 @@ import { projects } from "../../shared/paths.js";
 /** @import { Helper, Terminal } from "../../shared/live.js" */
 /** @import { Workers } from "../../shared/runs.js" */
 /** @typedef {Record<string, import("gpui-kit").Color>} Palette */
-/** @typedef {{ key: string, label: string, names: (string | null)[], isCheckout: boolean }} Checkout */
+/** @typedef {{ key: string, label: string, short: string, names: (string | null)[], isCheckout: boolean }} Checkout */
 /** @typedef {import("../../shared/place.js").Space} AgentSpace */
 /** @typedef {{ agent: AgentInfo, state: Status | null, kids: Helper[] }} Item */
 /** @typedef {{ id: string, label: string, members: Item[], state?: Status | null, isCheckout?: boolean }} Group */
@@ -26,7 +26,8 @@ function firstTerminals(sp, ps) {
   return first;
 }
 
-// Agents shows the repo and branch together in one checkout header.
+// Agents shows the repo and branch together in one checkout header. A row has
+// room only for `short`, the repo, folder or remote space.
 /** @param {ReturnType<typeof placeOf>} place @param {string | null} branch @returns {Checkout} */
 function checkoutOf(place, branch) {
   const folder = folderLabel(place);
@@ -34,7 +35,7 @@ function checkoutOf(place, branch) {
   let label = place.label;
   if (place.repo) label = `${place.name} › ${branch || folder}`;
   else if (folder && branch) label = `${folder} ${branch}`;
-  return { key: place.key, label, names, isCheckout: Boolean(place.repo || branch) };
+  return { key: place.key, label, short: place.repo ? place.name : place.label, names, isCheckout: Boolean(place.repo || branch) };
 }
 
 // Each agent's checkout or folder by its address.
@@ -105,17 +106,17 @@ export function agentTree(list, ps, ts, rail, workers) {
 }
 
 // What an agent's row says: `title`, its label without its checkout's branch
-// or folder, or the program's name for a bare number; `secondary`, the checkout
-// at its right, null for a row under its checkout's header (`grouped`); `tip`,
-// the full name, app, checkout and report.
-/** @param {{ label: string, programName?: string, status: Status, ageText: string, reason?: string, place: Checkout, grouped: boolean, pinned?: boolean }} row */
-export function rowText({ label, programName, status, ageText, reason, place, grouped, pinned = false }) {
+// or folder, or the program's name for a bare number; `secondary`, the repo or
+// folder at its right, null for a row under its checkout's header (`grouped`);
+// `tip`, the full name, the `live` title that a given name hides, app, checkout and report.
+/** @param {{ label: string, live?: string, programName?: string, status: Status, ageText: string, reason?: string, place: Checkout, grouped: boolean, pinned?: boolean }} row */
+export function rowText({ label, live = "", programName, status, ageText, reason, place, grouped, pinned = false }) {
   const short = withoutPlace(label, place.names);
   const title = /^\d+$/.test(short) ? programName || short : short;
-  const tip = [label, programName !== label && programName, place.label, stateDetail(status, ageText, reason), pinned && "pinned"].filter(Boolean).join(" · ");
+  const tip = [label, live !== label && live !== programName && live, programName !== label && programName, place.label, stateDetail(status, ageText, reason), pinned && "Pinned"].filter(Boolean).join(" · ");
   return {
     title,
-    secondary: grouped ? null : place.label,
+    secondary: grouped ? null : place.short,
     tip,
   };
 }

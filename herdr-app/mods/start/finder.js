@@ -5,6 +5,7 @@ import { Button, h_flex, Input, InputState, Scrollbar, ScrollHandle, v_flex, v_v
 import { checking, run } from "herdr";
 import { filter, lineAt } from "./model.js";
 import { SessionSearch, SORTS, canAnalyze, nextSort, searchCheckout } from "../../shared/search.js";
+import { HIT_STATES, stateWords } from "../../shared/live.js";
 import { openInsights } from "../../shared/insights.js";
 
 /** @import { Color, Context, KeyEvent } from "gpui-kit" */
@@ -24,7 +25,7 @@ const FILTERS = 'Try "exact words", you:, ai:, tool:, repo:, after:7d, is:runnin
 /** @param {string} role */
 const speaker = (role) => role === "user" ? "You" : "Assistant";
 /** @param {Hit} hit */
-const identity = (hit) => [hit.profile || hit.tool, hit.machine, searchCheckout(hit) || hit.cwd, hit.state || "saved"].filter(Boolean).join(" · ");
+const identity = (hit) => [hit.profile || hit.tool, hit.machine, searchCheckout(hit) || hit.cwd, hit.state ? stateWords(HIT_STATES[hit.state]) : "Saved"].filter(Boolean).join(" · ");
 /** @param {Detail} d */
 const canOpenInsights = (d) => !d.error && !d.loading && !d.acting && canAnalyze(d.hit);
 

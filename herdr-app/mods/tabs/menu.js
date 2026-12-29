@@ -1,8 +1,8 @@
 // The menus of a tab and of a terminal. The tab bar runs their commands, so
 // that a close, a move and a shortcut all go the same way.
 import { panes, props, run, spaces, terminals } from "herdr";
-import { leadOf } from "../../shared/label.js";
-import { isPreview } from "../../shared/open.js";
+import { leadOf, showsPreview } from "../../shared/label.js";
+import { spacesIcon } from "../../shared/paths.js";
 import { revealLabel } from "../../shared/reveal.js";
 import { fileOf, inTab, pinned, savedFiles } from "./actions.js";
 
@@ -21,18 +21,18 @@ export function tabItems(ids) {
   const inside = inTab(tab.id), lead = leadOf(tab, inside), file = fileOf(lead);
   const others = space.tabs.filter((t) => !ids.includes(t.id) && !pinned(t.id));
   const files = space.tabs.some((t) => !pinned(t.id) && savedFiles(t.id));
-  const allPinned = ids.every(pinned);
+  const allPinned = ids.every(pinned), free = ids.filter((id) => !pinned(id)).length;
   const close = [
-    ...(ids.some((id) => !pinned(id)) ? [item(many ? `Close ${ids.length} tabs` : "Close", "x", "close")] : []),
+    ...(free ? [item(many ? `Close ${free} tab${free === 1 ? "" : "s"}` : "Close", "x", "close")] : []),
     ...(others.length ? [item("Close others", "x", "close-others")] : []),
     ...(!many && space.tabs.slice(at + 1).some((t) => !pinned(t.id)) ? [item("Close to the right", "x", "close-right")] : []),
     ...(!many && files ? [item("Close saved files", "x", "close-files")] : []),
     ...(!many && space.tabs.some((t) => !pinned(t.id)) ? [item("Close all", "x", "close-all")] : []),
   ];
   const keep = [
-    ...(!many && inside.some((p) => p.name && isPreview(p.name)) ? [item("Keep open", "check", "keep-open")] : []),
+    ...(!many && showsPreview(tab.id, inside) ? [item("Keep open", "check", "keep-open")] : []),
     item(allPinned ? "Unpin" : "Pin", allPinned ? "pin-off" : "pin", "pin"),
-    ...(many ? [] : [{ label: "Rename", icon: "square-pen", run: () => run("tab.rename", { id: tab.id }), keys: tab.active ? "tab.rename" : undefined }]),
+    ...(many ? [] : [{ label: "Rename…", icon: "square-pen", run: () => run("tab.rename", { id: tab.id }), keys: tab.active ? "tab.rename" : undefined }]),
   ];
   if (many) return [close, keep];
   /** @param {"right" | "down"} direction @returns {() => void} */
@@ -42,15 +42,17 @@ export function tabItems(ids) {
   };
   return [close, keep, [
     { label: "New tab", icon: "plus", run: () => run("tab.new", { space: space.id }), keys: "tab.new" },
+    // This popup cannot see what closed. With nothing to reopen, the tab bar says so.
+    { label: "Reopen closed tab", icon: spacesIcon("undo-2"), run: () => run("workbench-tabs.reopen-closed"), keys: "workbench-tabs.reopen-closed" },
     ...(lead ? [
       { label: "Split right", icon: "panel-right", run: split("right"), keys: "pane.split:right" },
       { label: "Split down", icon: "panel-bottom", run: split("down"), keys: "pane.split:down" },
     ] : []),
     ...(space.tabs.length > 1 && inside.length && inside.every((p) => p.terminal) ? [item(at ? "Join the tab at the left" : "Join the tab at the right", "layers", "join")] : []),
   ], [
-    ...(file || lead?.cwd ? [item(file ? "Copy path" : "Copy folder path", "file-text", "copy-path"), item("Copy relative path", "file-text", "copy-relative-path")] : []),
+    ...(file || lead?.cwd ? [item("Copy path", spacesIcon("copy"), "copy-path"), item("Copy relative path", spacesIcon("copy"), "copy-relative-path")] : []),
     ...((file ? !file.on : lead?.cwd && !space.machine) ? [item(revealLabel(), "folder", "reveal")] : []),
-    ...(file ? [item("Show in Files", "folder", "show-in-files")] : []),
+    ...(file ? [item("Show in Files", "mods/files/file.svg", "show-in-files")] : []),
   ]].filter((group) => group.length);
 }
 
@@ -64,7 +66,7 @@ function paneItems({ pane, terminal }) {
   return [
     // A terminal in a window of its own has no pane to split, move or close.
     here ? [
-      host("Rename", "square-pen", "pane.rename", { pane }),
+      host("Rename pane…", "square-pen", "pane.rename", { pane }),
       host("Split right", "panel-right", "pane.split", { direction: "right", pane }, "pane.split:right"),
       host("Split down", "panel-bottom", "pane.split", { direction: "down", pane }, "pane.split:down"),
       ...(inTab(here.tab).length > 1 ? [
@@ -75,7 +77,7 @@ function paneItems({ pane, terminal }) {
     term ? [
       program ? host("Use Herdr right-click menu", "terminal", "terminal.right_click", { terminal, to: "menu" })
         : host("Send right-clicks to pane", "terminal", "terminal.right_click", { terminal, to: "program" }),
-      ...(parent ? [host(`Send back to ${parent.name || parent.address}`, "terminal", "terminal.park", { terminal })] : []),
+      ...(parent ? [host("Send back to parent", spacesIcon("undo-2"), "terminal.park", { terminal })] : []),
     ] : [],
     here ? [host("Close pane", "x", `workbench-tabs.close-pane:${pane}`, {}, "workbench-tabs.close-pane")] : [],
   ].filter((group) => group.length);

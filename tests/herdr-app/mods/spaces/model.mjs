@@ -2,12 +2,13 @@
 // How the sidebar groups spaces, checkouts, sessions and workers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reorder, moves, counts, liveAgents, nextWaiting, sessionsIn, waitingIn, placeAt, startContext } from "../../../../herdr-app/mods/spaces/model.js";
+import { reorder, moves, liveAgents, liveSessionKey, nextWaiting, sessionsIn, waitingIn, placeAt, startContext } from "../../../../herdr-app/mods/spaces/model.js";
 import { idleSessions } from "../../../../herdr-app/mods/spaces/idle.js";
 import {
   home, src, aspen, main, space, agent, sidebar, run, setup, aspenPin, setupPin,
 } from "../../support/spaces-host.mjs";
 
+const { counts } = await import("../../../../herdr-app/shared/live.js");
 const { herdLabel } = await import("../../../../herdr-app/mods/spaces/rows.js");
 
 const titles = (items) => items.flatMap(({ group, place }) =>
@@ -177,7 +178,18 @@ test("a kept descendant counts once, even before its parent, with a missing pane
   assert.deepEqual(rows.map((r) => [r.terminal, r.status]), [["B-t0", null], ["A-t0", null], ["child", null], ["Kept-t0", null]]);
   assert.deepEqual([group.count, group.subagents, group.status, group.totals.unreported], [2, 2, null, 4]);
   assert.deepEqual([empty.count, empty.subagents, empty.status, empty.totals.unreported], [0, 0, null, 0]);
-  assert.deepEqual(sessionsIn(items), [], "a kept pane with no report overrides its terminal");
+  assert.deepEqual(sessionsIn(items).map(({ row, state }) => [row.terminal, state]), ["B-t0", "A-t0", "child", "Kept-t0"].map((t) => [t, "idle"]), "a kept pane with no report overrides its terminal");
+});
+
+test("another session that resumes in a pane with a given name loads the saved sessions again", () => {
+  const one = agent("A", main);
+  one.ps[0].name = "Mine";
+  const key = () => liveSessionKey(run([one])[0].group.places[0].entries);
+  const before = key();
+  one.ps[0].name = "Yours";
+  assert.equal(key(), before);
+  one.ps[0].title = "Another session";
+  assert.notEqual(key(), before);
 });
 
 // A row of `herd.py view`, 133 minutes in its state.
@@ -239,7 +251,7 @@ test("an exited worker has a row under a visible parent, and no total, list or c
   assert.deepEqual(counts(kids), [["working", 1]]);
   assert.equal(herdLabel(kids, true), "Hide 1 sub-agent: 1 working, and 2 exited");
   assert.equal(herdLabel(kids.slice(1), false), "Show 2 exited");
-  assert.deepEqual([sessionsIn(view.items).length, waitingIn(group), nextWaiting(view).row], [1, [], null]);
+  assert.deepEqual([sessionsIn(view.items).length, waitingIn(group), nextWaiting(view).row], [2, [], null]);
   assert.equal(liveAgents(group.places[0]).length, 1);
   const alone = sidebar(lead, [], [], [], new Map([["b", workers.get("b")]]));
   assert.equal(idleSessions(alone.items[0].group.places[0], new Set()).length, 1, "it does not keep its idle parent open");

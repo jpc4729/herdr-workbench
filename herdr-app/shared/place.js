@@ -1,6 +1,7 @@
 // Which folder a session belongs to, and what a row shows as its title and folder.
 
-/** @import { PaneInfo, SpaceInfo } from "herdr" */
+/** @import { PaneInfo, Program, SpaceInfo, TabInfo } from "herdr" */
+/** What the names need of a terminal. @typedef {{ address: string, state?: string, parent?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, program?: Program }} Titled */
 /** @typedef {Pick<SpaceInfo, "id" | "name"> & Partial<SpaceInfo>} Space */
 
 // Herdr names an unnamed space after its first terminal's repo or folder.
@@ -54,11 +55,77 @@ export const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?
 
 // Check for a path before cleaning can strip the leading slash or tilde.
 /** @param {string} title @param {string} terminal */
-export function terminalTitle(title, terminal) {
+function terminalTitle(title, terminal) {
   const path = /^[~/]|^[A-Za-z]:\\/.test((title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const live = clean(title);
   return path || live.includes("@") || live === terminal ? "" : live;
 }
+
+/** @param {Pick<PaneInfo, "program" | "status">} p */
+export const hasAgent = (p) => Boolean(p.program?.agent || p.status);
+
+// A tab with one agent can carry its name. Two agents need a name each.
+/** @param {PaneInfo} pane @param {PaneInfo[]} panes */
+const alone = (pane, panes) => !panes.some((p) => p !== pane && p.tab === pane.tab && hasAgent(p));
+
+/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @returns {TabInfo | undefined} */
+function tabOf(pane, spaces) {
+  for (const space of spaces) for (const tab of space.tabs ?? []) if (tab.id === pane.tab) return tab;
+}
+
+// A tab that opened with a file, a diff or a note has the name of that. An agent that joins it does
+// not own the name. The first pane tells, and a file also after a swap: its pane is "<name> · <path>".
+/** @param {PaneInfo} pane @param {TabInfo | undefined} tab @param {PaneInfo[]} panes */
+function ownsTab(pane, tab, panes) {
+  const inTab = panes.filter((p) => p.tab === pane.tab);
+  return alone(pane, panes) && Boolean(inTab[0]?.terminal) && !inTab.some((p) => !p.terminal && p.name?.startsWith(`${tab?.name} · `));
+}
+
+// The name that a person gave the session in `pane`, or "". Herdr itself names
+// a tab after its program or terminal, which says nothing about the session.
+/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes */
+export function givenName(pane, spaces, panes) {
+  if (pane.name) return pane.name;
+  const tab = tabOf(pane, spaces), named = tab?.named && tab.name !== pane.program?.name && tab.name !== pane.terminal;
+  return named && ownsTab(pane, tab, panes) ? tab.name : "";
+}
+
+// What each list shows for the session in `pane`, and `live`, the terminal's own title if that says more than the program.
+/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes @returns {{ title: string, live: string }} */
+export function sessionName(pane, spaces, panes) {
+  const { program } = pane, own = terminalTitle(pane.title, pane.terminal);
+  const live = own !== program?.name && own.toLowerCase() !== program?.key ? own : "";
+  return { title: givenName(pane, spaces, panes) || live || program?.name || "agent", live };
+}
+
+// The command that sets givenName. The name of a tab also shows at the top of the window.
+/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes @returns {[command: string, args: Record<string, string>]} */
+export const renameCommand = (pane, spaces, panes) =>
+  !pane.name && ownsTab(pane, tabOf(pane, spaces), panes) ? ["tab.rename", { id: pane.tab }] : ["pane.rename", { pane: pane.pane }];
+
+// Whether a terminal is a sub-agent in the lists: a terminal that started it, also a shell, has a pane.
+// Such a row never has the name of its tab.
+/** @param {string} address @param {Titled[]} terminals @param {PaneInfo[]} panes */
+export function isChild(address, terminals, panes) {
+  const seen = new Set();
+  let at = terminals.find((t) => t.address === address);
+  while (at?.parent && !seen.has(at.parent)) {
+    const { parent } = at;
+    if (panes.some((p) => p.terminal === parent)) return true;
+    seen.add(parent);
+    at = terminals.find((t) => t.address === parent && t.state === "live");
+  }
+  return false;
+}
+
+// herd.py labels each Workbench worker's terminal with its run folder (`herd`),
+// task name and settings. Other terminals keep their own names.
+/** @param {Record<string, string> | undefined} labels */
+export const workbenchLabels = (labels) => labels?.herd ? labels : null;
+
+// What a child's row shows. A name that a person gave its pane comes first.
+/** @param {Titled} k @param {PaneInfo | null} [pane] */
+export const childTitle = (k, pane) => pane?.name || workbenchLabels(k.labels)?.name || k.name || k.title || pane?.title || k.template || k.program?.name || k.address;
 
 // Remote rows show the space name, which is not a folder suffix.
 /** @param {{path: string | null, machine: string, label: string}} place */

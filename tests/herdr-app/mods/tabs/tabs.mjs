@@ -13,8 +13,8 @@ fakeHerdr(app, {
   ScrollHandle: { new: () => ({ offset: () => ({ x: 0 }), viewport_size: () => ({ width: app.view }), scroll_to_item() {} }) },
   // As in Herdr, each call gives new objects.
   spaces: () => app.spaces.map((s) => ({ ...s, tabs: s.tabs.map((t, i) => ({ ...t, index: i + 1 })) })), props: () => app.props,
-  theme: () => ({ foreground: "#f", muted: "#m" }), window: () => ({ platform: "macos", titlebar: "system", buttons: false }), appHome: () => "/app", keys: () => app.keys ?? [],
-  run: (...args) => { app.log.push(args); app.onRun?.(...args); }, openOverlay: (spec) => { app.log.push(["overlay", spec]); }, closeOverlay: (id) => { app.log.push(["close", id]); },
+  theme: () => ({ foreground: "#f", muted: "#m" }), window: () => ({ platform: app.platform ?? "macos", visible: app.visible ?? true, titlebar: "system", buttons: false }), appHome: () => "/app", keys: () => app.keys ?? [],
+  run: (...args) => { app.log.push(args); app.onRun?.(...args); }, openOverlay: (spec) => `o${app.log.push(["overlay", spec])}`, closeOverlay: (id) => { app.log.push(["close", id]); },
   nextCommand: () => new Promise((resolve) => { app.listeners++; app.send = resolve; }),
   pickFiles: (options) => { app.picks.push(options); return new Promise((resolve, reject) => Object.assign(app, { pick: resolve, fail: reject })); },
   exec: async (command, args, options) => {
@@ -32,6 +32,7 @@ fakeHerdr(app, {
 const { default: Tabs } = await import("../../../../herdr-app/mods/tabs/main.js");
 const { DIRTY, fileKey, replaceTab } = await import("../../../../herdr-app/shared/open.js");
 const { label, tabsWidth, textWidth } = await import("../../../../herdr-app/shared/label.js");
+const { ask } = await import("../../../../herdr-app/shared/close.js");
 const { fileIcon } = await import("../../../../herdr-app/shared/icons.js");
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
@@ -121,6 +122,24 @@ test("files with the same name show the folder that tells them apart", () => {
   assert.deepEqual([text(start().tab("f0")), text(start().tab("f1"))], ["mine", "index.js"], "a tab with the person's name needs no folder");
 });
 
+test("terminals with the same name show their folder, or the place of their tab if they share it", () => {
+  const show = (...shells) => {
+    app.tabs.splice(0, 9, ...shells.map(([, name], i) => tab(`t${i}`, name ?? String(i + 1), { active: !i, named: Boolean(name) })));
+    app.panes = shells.map(([cwd], i) => terminal(`t${i}`, zsh, { cwd }));
+    const ui = start();
+    return shells.map((_, i) => text(ui.tab(`t${i}`)));
+  };
+  assert.deepEqual(show(["/r/api"], ["/r/web"]), ["zsh api", "zsh web"]);
+  assert.deepEqual(show(["/r/api"], ["/r/api"], ["/r/web"], [null]), ["zsh 1", "zsh 2", "zsh web", "zsh 4"]);
+  assert.deepEqual(show(["/r/a/src"], ["/r/b/src"], ["/"], ["/home/me"], ["/home/me/b"]), ["zsh a/src", "zsh b/src", "zsh /", "zsh ~", "zsh b"]);
+  assert.deepEqual(show(["/r/api", "server"], ["/r/api"]), ["server", "zsh"], "one that the person named, and a lone one");
+  show(["/r/api"], ["/r/web"]);
+  assert.equal(text(find(start({ hidden: ["t1"], overlay: "o1" }).draw(), "hidden-tab-t1")), "zsh web", "also in the list of hidden tabs");
+  const ui = start();
+  ui.view.rowWidth = 230;
+  assert.deepEqual([text(ui.tab("t0")), text(ui.tab("t1"))], ["zsh", "zsh web"], "a small active tab keeps the room for its name");
+});
+
 test("the toolbar reserves the size that each tab draws, with all its marks", () => {
   const drawn = (el) => {
     if (typeof el === "string") return textWidth(el);
@@ -132,13 +151,16 @@ test("the toolbar reserves the size that each tab draws, with all its marks", ()
   };
   const busy = { status: "working" }, long = "x".repeat(40), twins = ["/r/a/index.js", `/r/${long}/index.js`];
   app.tabs.splice(0, 9, tab("a", "zsh", { ...busy, active: true }), tab("b", long, busy), tab("c", "修复登录页面的错误", { ...busy, zoomed: true }),
-    tab("d", "index.js", busy), tab("e", "index.js", { ...busy, active: true }), tab("f", "agent and file", busy));
-  app.panes = [terminal("a", zsh), terminal("b", { ...zsh, icon: null }), terminal("c", claude), file("d", twins[0]), file("e", twins[1]), terminal("f", claude), file("f", TS)];
+    tab("d", "index.js", busy), tab("e", "index.js", { ...busy, active: true }), tab("f", "agent and file", busy),
+    tab("g", "1", { ...busy, named: false }), tab("h", "2", { ...busy, named: false }), tab("i", "README.md", busy));
+  app.panes = [terminal("a", zsh), terminal("b", { ...zsh, icon: null }), terminal("c", claude), file("d", twins[0]), file("e", twins[1]), terminal("f", claude), file("f", TS),
+    terminal("g", { ...zsh, name: "npm" }, { cwd: "/r/api" }), terminal("h", { ...zsh, name: "npm" }, { cwd: `/r/${long}` }), file("i", MD)];
+  app.shared["workbench-editor.preview"] = { s1: fileKey(MD) };
   app.shared[DIRTY] = { [fileKey(TS)]: true };
   const ui = start({ workbench: true });
   let sum = 0;
   for (const { id } of app.tabs) sum += drawn(find(ui.draw(), `tab-slot-${id}`));
-  assert.equal(tabsWidth(app.tabs, app.panes), sum);
+  assert.equal(tabsWidth(globalThis.fakeHerdr.spaces()[0].tabs, app.panes), sum);
   assert.ok(textWidth("修复") >= 25, "wide letters");
 });
 
@@ -180,10 +202,30 @@ test("a saved Notes panel opens nothing, from the layout or from a space's choic
   assert.deepEqual(saved().s1, ["files"]);
 });
 
-test("a file's tab tells its full path", () => {
-  const ui = start();
-  assert.match(String(ui.tab("a").$tooltip), /\/repo\/main\.ts/);
-  assert.equal(ui.tab("b").$tooltip, undefined);
+test("each tab and its row in the hidden list tell the whole name, the place and the state", () => {
+  const long = "Fix the login redirect after a sign out in another window";
+  Object.assign(app.tabs[1], { name: long, named: true, status: "blocked" });
+  app.tabs[2].status = "done";
+  app.panes[1].cwd = "/home/me/api";
+  const ui = start(), list = start({ hidden: ["a", "b", "c", "d"], overlay: "o1" }).draw();
+  const says = (id) => {
+    const el = ui.tab(id), row = find(list, `hidden-tab-${id}`);
+    assert.deepEqual([row.$tooltip, row.$accessibility_label], [el.$tooltip, el.$accessibility_label]);
+    return [el.$tooltip.split("\n"), el.$accessibility_label];
+  };
+  assert.deepEqual(says("a"), [["/repo/main.ts"], "/repo/main.ts"]);
+  assert.deepEqual(says("b"), [[long, "~/api", "Needs you"], `${long}, ~/api, Needs you`]);
+  assert.deepEqual(says("c")[0], ["/repo/README.md", "Done, unread"]);
+  assert.deepEqual(says("d")[0], ["Claude Code", "Working"]);
+  assert.deepEqual(["a", "b"].map((id) => ui.tab(id).$aria_selected), [true, false]);
+  // A given name stands beside the place of the file, and a folder of another machine keeps its own home.
+  app.tabs[0].name = "mine";
+  app.shared[DIRTY] = { [fileKey(TS)]: true };
+  app.shared["workbench-tabs.pinned"] = { a: true };
+  app.spaces[0].machine = "vps";
+  assert.equal(ui.tab("a").$tooltip, "/repo/main.ts\nmine\nPinned");
+  assert.equal(ui.tab("a").$accessibility_label, "/repo/main.ts, mine, Pinned, unsaved edits");
+  assert.match(ui.tab("b").$tooltip, /\/home\/me\/api/);
 });
 
 test("another mod's tab stays as shipped", () => {
@@ -239,6 +281,18 @@ test("a narrow active tab has no × but keeps its dot", () => {
   assert.equal(ui.tab("a").kids.at(-1).$id, "unsaved-a");
 });
 
+test("beside other tabs, the active one leaves the counts of hidden tabs their room", () => {
+  const most = (tabs, rowWidth) => {
+    app.spaces[0].tabs = app.tabs.slice(0, tabs);
+    const ui = start();
+    ui.view.rowWidth = rowWidth;
+    return ui.tab("a").$max_w;
+  };
+  assert.equal(most(1, 400) - most(4, 400), 90);
+  assert.equal(most(4, 220), 127, "it stays wide enough for its ×");
+  assert.ok(most(4, 160) < 127);
+});
+
 test("the count of hidden tabs opens this mod's list, with icons and dots", () => {
   app.shared[DIRTY] = { [fileKey(MD)]: true };
   const ui = start();
@@ -247,7 +301,7 @@ test("the count of hidden tabs opens this mod's list, with icons and dots", () =
   for (const { id } of app.tabs) find(ui.draw(), `tab-slot-${id}`).$on_size_change({ width: 100 }, cx);
   for (const fn of app.timers.splice(0)) fn(cx);
   find(ui.draw(), "more-right").$on_click();
-  const spec = { mod: "workbench-tabs", kind: "popup", width: 220, height: 72, props: { hidden: ["c", "d"] } };
+  const spec = { mod: "workbench-tabs", kind: "popup", width: 320, height: 72, props: { hidden: ["c", "d"] } };
   assert.deepEqual(app.log.at(-1), ["overlay", spec]);
 
   app.listeners = 0;
@@ -260,6 +314,20 @@ test("the count of hidden tabs opens this mod's list, with icons and dots", () =
   assert.deepEqual(pictures(rows.kids[1]), ["icons/claude.svg", "mods/workspace-chrome/spinner.svg"]);
   row.$on_click();
   assert.deepEqual(app.log.slice(-2), [["close", "o1"], ["tab.select", { id: "c" }]]);
+});
+
+test("the edge does not fade where the active tab ends", () => {
+  const faded = (view) => {
+    app.view = view;
+    const ui = start();
+    ui.draw();
+    for (const { id } of app.tabs) find(ui.draw(), `tab-slot-${id}`).$on_size_change({ width: 100 }, cx);
+    for (const fn of app.timers.splice(0)) fn(cx);
+    const row = ui.draw();
+    assert.ok(find(row, "more-right"));
+    return all(row).some((el) => "$absolute" in el && el.$right === 0 && el.$h_full);
+  };
+  assert.deepEqual([100, 200].map(faded), [false, true]);
 });
 
 test("open-file opens the picked file in the space of the command", async () => {
@@ -365,6 +433,8 @@ test("a close asks before it stops a working agent or a program, not an idle age
   let log = await did("close:d");
   assert.deepEqual(closed(log), []);
   assert.deepEqual([question(log).mod, question(log).props.lines, question(log).props.destructive], ["workbench-confirm", ["Claude Code is working"], true]);
+  app.panes[3].status = "blocked";
+  assert.deepEqual(question(await did("close:d")).props.lines, ["Claude Code waits for you"]);
   app.panes[3].status = "idle";
   assert.deepEqual(closed(await did("close:d")), ["d"]);
   log = await did("close-others:a");
@@ -377,13 +447,52 @@ test("a close asks before it stops a working agent or a program, not an idle age
   app.panes[1].program = { key: "npm", name: "npm", shell: false, agent: false };
   assert.deepEqual(question(await did("close:b")).props.lines, ["npm is running"]);
   app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: "working" }];
-  assert.deepEqual(question(await did("close:d")).props.lines, ["1 sub-agent is working for Claude Code"]);
+  assert.deepEqual(question(await did("close:d")).props.lines, ["1 sub-agent of Claude Code is busy"]);
+  app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: "error" }];
+  assert.deepEqual(question(await did("close:d")).props.lines, ["1 sub-agent of Claude Code is busy"], "it waits for the user, as the lists say");
+  app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: null, program: claude }];
+  assert.deepEqual(question(await did("close:d")).props.lines, ["1 sub-agent of Claude Code is busy"], "one that just started has no status yet");
+  app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: "idle" }];
+  assert.deepEqual(closed(await did("close:d")), ["d"], "an idle sub-agent alone asks nothing");
+  assert.ok(question(await did("close-others:a")).props.lines.includes("1 sub-agent of Claude Code is idle"));
+  Object.assign(app.tabs[3], { name: "Billing", named: true });
+  app.panes[3].status = "working";
+  assert.deepEqual(question(await did("close:d")).props.lines, ["Claude Code, “Billing”, is working"], "by the name that the lists show");
+  Object.assign(app.tabs[3], { name: "Claude Code", named: false });
+  app.panes[3].status = "idle";
   // A server that the agent started ends with it, and reports no status. A shell at its prompt has no work.
   app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: null, program: zsh }, { address: "s2", parent: "s1", state: "live", status: null, name: "npm run dev" }];
   assert.deepEqual(question(await did("close:d")).props.lines, ["npm run dev, which Claude Code started, is running"]);
   // One that outlives its parent goes on, so the close does not stop it.
   app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: "idle" }, { address: "s3", parent: "t-d", state: "live", status: "working", die_with_parent: false }];
   assert.deepEqual(closed(await did("close:d")), ["d"]);
+});
+
+test("a second close takes the place of the open question", async () => {
+  start().draw();
+  await did("close:d");
+  const open = `o${app.log.length}`;
+  assert.deepEqual((await did("close:d")).map(([name, what]) => [name, what.mod ?? what]), [["close", open], ["overlay", "workbench-confirm"]]);
+});
+
+test("the close of one pane of a split asks for that pane only", async () => {
+  start().draw();
+  app.panes.push({ ...terminal("d", zsh), pane: "p-e", terminal: "t-e" });
+  const { title, lines, command } = question(await did("close-pane:p-d")).props;
+  assert.deepEqual([title, lines, command], ["Close this pane?", ["Claude Code is working"], { name: "pane.close", args: { pane: "p-d" } }]);
+  assert.deepEqual(await did("close-pane:p-e"), [["pane.close", { pane: "p-e" }]], "a shell at its prompt has no work");
+  app.panes[3].status = "idle";
+  assert.deepEqual(await did("close-pane:p-d"), [["pane.close", { pane: "p-d" }]]);
+});
+
+test("the question grows with its text", () => {
+  const height = (detail, ...lines) => {
+    app.log = [];
+    ask({ title: "Close?", verb: "Close", detail, ends: lines.map((line) => ({ line, busy: true, terminal: "t" })), command: { name: "x" } });
+    return question(app.log).height;
+  };
+  const short = height("It stops.");
+  assert.ok(height("It stops what runs there. ".repeat(6)) > short && height("It stops.", "npm is running") > short);
 });
 
 test("a late answer closes only the work that the question named", async () => {
@@ -413,6 +522,7 @@ test("a middle click and the × of another tab close it, and a pinned tab stays"
   assert.equal(find(ui.tab("c"), "close-c").$accessibility_label, "Unpin tab");
   await did("close:c");
   assert.equal(app.notices.at(-1).title, "This tab is pinned");
+  assert.deepEqual(await did(`close-pane:p-${MD}`), [], "the × of its only pane leaves it open too");
   Object.assign(app.panes[3], { status: null, program: zsh });
   assert.deepEqual(closed(await did("close-all")), ["a", "b", "d"]);
   assert.deepEqual(closed(app.log.slice(before)), ["a", "b", "d"]);
@@ -445,12 +555,15 @@ test("a press on the × that ends outside the row leaves the next click alone", 
   assert.deepEqual(app.log.at(-1), ["tab.select", { id: "c" }]);
 });
 
-test("a preview has a slanted name, and a double click keeps it", () => {
+test("a preview has a slanted name and says so, and a double click keeps it", () => {
   app.shared["workbench-editor.preview"] = { s1: fileKey(MD) };
   const ui = start(), slanted = (id) => all(ui.tab(id)).some((el) => "$italic" in el);
   assert.deepEqual(["a", "c"].map(slanted), [false, true]);
+  assert.deepEqual(["a", "c"].map((id) => text(ui.tab(id))), ["main.ts", "README.md preview"]);
+  assert.match(ui.tab("c").$tooltip, /\nPreview: /);
   ui.tab("c").$on_mouse_down.left({ click_count: 2 }, cx);
   assert.equal(slanted("c"), false);
+  assert.equal(text(ui.tab("c")), "README.md");
   assert.equal(app.log.some(([name]) => name === "tab.rename"), false);
 });
 
@@ -608,6 +721,57 @@ test("Reopen works after its space closed, and stays on the machine of the tab",
   assert.equal((await did("reopen-closed"))[0][1].folder, "/gone");
 });
 
+test("a tab loses the name of a file that closes beside a terminal, but not a name of its own", () => {
+  /** What the bar renames while tab c has these panes, one list after the other. */
+  const renames = (name, ...steps) => {
+    app.tabs[2].name = name;
+    const ui = start();
+    app.log = [];
+    for (const panes of steps) {
+      app.panes = panes;
+      ui.draw();
+    }
+    ui.draw();
+    return app.log.filter(([command]) => command === "tab.rename");
+  };
+  const readme = file("c", "/work/README.md"), agent = terminal("c", claude);
+  const drop = (name, panes) => renames(name, [readme], [readme, agent], panes);
+  assert.deepEqual(drop("README.md", [terminal("c", claude)]), [["tab.rename", { id: "c", name: "" }]]);
+  assert.deepEqual(drop("My docs", [terminal("c", claude)]), []);
+  assert.deepEqual(drop("README.md", [terminal("c", claude), file("c", "/work/README.md")]), [], "a swap closes nothing");
+  assert.deepEqual(drop("README.md", []), [], "a list can be empty for a moment");
+  assert.deepEqual(renames("README.md", [readme], [file("c", "/work/x.py")], [file("c", "/work/x.py"), agent], [agent]).length, 1, "the tab showed another file since");
+  assert.deepEqual(renames("README.md", [agent], [agent, readme], [agent]), [], "a person named the tab of the agent as the file");
+  assert.deepEqual(renames("README.md", [agent], [agent, readme], [readme], [agent, readme], [agent]), [], "also when the agent was away");
+  assert.deepEqual(renames("README.md", [agent], [agent, readme], [], [readme], [readme, agent], [agent]), [], "also after an empty list");
+  assert.deepEqual(renames("README.md", [agent, readme], [agent]), [], "also after a restart");
+});
+
+test("a tab loses the name of a note or a diff that closes beside a terminal, also after a restart", () => {
+  const note = file("c", "/notes/2026.md"), diff = { ...note, mod: "workbench-changes", name: null }, agent = terminal("c", claude);
+  const names = (name) => { app.shared["workbench-changes.diff"] = { s1: { name } }; };
+  /** Whether tab c loses `name` when `pane` closes. `before` runs while an agent is beside it. */
+  const loses = (name, pane, { restart = false, before = () => {} } = {}) => {
+    app.tabs[2].name = name;
+    app.panes = restart ? [pane, agent] : [pane];
+    const ui = start();
+    ui.draw();
+    app.panes = [pane, agent];
+    before();
+    ui.draw();
+    app.panes = [agent];
+    ui.draw();
+    return app.log.splice(0).some(([command]) => command === "tab.rename");
+  };
+  names("a.ts (diff)");
+  app.shared["workbench-editor.titles"] = { [note.name]: "New note" };
+  for (const restart of [false, true]) {
+    assert.deepEqual([loses("New note", note, { restart }), loses("a.ts (diff)", diff, { restart }), loses("Mine", note, { restart }), loses("Mine", diff, { restart })], [true, true, false, false], `restart ${restart}`);
+  }
+  assert.equal(loses("Buy milk", note, { before() { app.shared["workbench-editor.titles"] = { [note.name]: "Buy milk" }; } }), true, "the person typed its first line beside the agent");
+  assert.equal(loses("README.md", file("c", "/work/README.md"), { before() { app.tabs[2].name = "My docs"; } }), false, "the person renamed the tab after it opened");
+});
+
 test("Cmd and Shift mark tabs, and the menu closes the marked ones", () => {
   const ui = start();
   const click = (id, modifiers) => { ui.tab(id).$on_mouse_down.left({ click_count: 1, modifiers }, cx); ui.tab(id).$on_mouse_up.left({ modifiers }, cx); };
@@ -621,6 +785,9 @@ test("Cmd and Shift mark tabs, and the menu closes the marked ones", () => {
   assert.ok(text(menu).includes("Close 2 tabs"));
   all(menu).find((el) => el.$accessibility_label === "Close 2 tabs").$on_click();
   assert.deepEqual(app.log.slice(-2), [["close", "o1"], ['workbench-tabs.close:["c","d"]']]);
+  app.shared["workbench-tabs.pinned"] = { c: true };
+  assert.ok(text(start({ menu: ["b", "c", "d"], overlay: "o1" }).draw()).includes("Close 2 tabs"), "a pinned tab stays");
+  app.shared["workbench-tabs.pinned"] = {};
   click("b", {});
   assert.deepEqual(ui.view.group("c"), ["c"]);
 });
@@ -628,12 +795,17 @@ test("Cmd and Shift mark tabs, and the menu closes the marked ones", () => {
 test("the menu of a tab has what fits it", () => {
   const labels = (props) => all(start({ ...props, overlay: "o" }).draw()).map((el) => el.$accessibility_label).filter(Boolean);
   const file = labels({ menu: ["a"] });
-  for (const label of ["Close", "Close others", "Close to the right", "Close saved files", "Close all", "Pin", "Rename", "Split right", "Copy path", "Copy relative path", "Reveal in Finder", "Show in Files"]) assert.ok(file.includes(label), label);
+  for (const label of ["Close", "Close others", "Close to the right", "Close saved files", "Close all", "Pin", "Rename…", "Reopen closed tab", "Split right", "Copy path", "Copy relative path", "Reveal in Finder", "Show in Files"]) assert.ok(file.includes(label), label);
   assert.ok(!file.some((label) => label.startsWith("Join")), "a file has no terminal to move");
+  all(start({ menu: ["a"], overlay: "o" }).draw()).find((el) => el.$accessibility_label === "Reopen closed tab").$on_click();
+  assert.deepEqual(app.log.at(-1), ["workbench-tabs.reopen-closed"]);
+  assert.ok(!labels({ menu: ["a", "b"] }).includes("Reopen closed tab"));
   assert.ok(labels({ menu: ["b"] }).includes("Join the tab at the left"));
   assert.ok(!labels({ menu: ["d"] }).includes("Close to the right"));
   app.terminals = [{ address: "t-b", state: "live" }];
-  assert.deepEqual(labels({ tab: "pane", target: { pane: "p-b", terminal: "t-b" } }), ["Rename", "Split right", "Split down", "Send right-clicks to pane", "Close pane"]);
+  assert.deepEqual(labels({ tab: "pane", target: { pane: "p-b", terminal: "t-b" } }), ["Rename pane…", "Split right", "Split down", "Send right-clicks to pane", "Close pane"]);
+  app.terminals = [{ address: "t-b", state: "live", parent: "t-d" }, { address: "t-d", state: "live", name: "Lead" }];
+  assert.ok(labels({ target: { pane: "p-b", terminal: "t-b" } }).includes("Send back to parent"));
   // A tab that just opened has no pane for a moment, and is no saved file.
   app.panes = app.panes.filter((p) => !p.mod);
   assert.ok(!labels({ menu: ["b"] }).includes("Close saved files"));
@@ -793,6 +965,81 @@ test("the keys change only after the question, with a copy of the old file", asy
   await send("use-keys");
   await turn();
   assert.match(app.notices.at(-1).body, /nothing changed/);
+});
+
+test("the question about the keys that close changes only those, and says which ones stay as they are", async () => {
+  start().draw();
+  /** What the command does with this file, and what the answer to its question then does. */
+  const choose = async (file) => {
+    const text = JSON.stringify(file);
+    Object.assign(app, { disk: { "/app/keys.json": text }, log: [], notices: [] });
+    await send("use-close-keys");
+    await turn();
+    const spec = app.log[0]?.[1], first = app.notices.at(-1);
+    assert.equal(app.disk["/app/keys.json"], text, "nothing changes before the answer");
+    if (spec) await send(spec.props.command.name.replace("workbench-tabs.", ""));
+    await turn();
+    return { text, spec, notice: first ?? app.notices.at(-1), keys: JSON.parse(app.disk["/app/keys.json"])["layout:workbench"] };
+  };
+  const ours = { "cmd-w": "workbench-tabs.close", "cmd-shift-w": "workbench-tabs.close-pane", "cmd-shift-t": "workbench-tabs.reopen-closed" };
+  const all = await choose(SHIPPED);
+  assert.deepEqual([all.spec.mod, all.spec.props.title, all.spec.props.destructive, all.keys], ["workbench-confirm", "Make ⌘W and ⇧⌘W ask first?", false, ours]);
+  assert.match(all.spec.props.detail, /⇧⌘T reopens.*stays in keys\.json\.before-ask\.$/);
+  assert.deepEqual([app.disk["/app/keys.json.before-ask"], all.notice.title], [all.text, "⌘W and ⇧⌘W ask first now"]);
+  assert.equal(planKeys(app.disk["/app/keys.json"]).added.length, KEYS.length - 3, "the VS Code keys add the rest later");
+  const mine = await choose({ ...SHIPPED, global: { ...SHIPPED.global, "cmd-w": "mine", "cmd-T": "tab.new" } });
+  assert.deepEqual([mine.spec.props.title, mine.spec.props.lines, mine.notice.title, mine.keys], ["Make ⇧⌘W ask first?", ["Stays yours: cmd-w: mine", "Stays yours: cmd-T: tab.new"], "⇧⌘W asks first now", { "cmd-shift-w": ours["cmd-shift-w"] }]);
+  assert.match(mine.spec.props.detail, /^⇧⌘W then asks before it stops/, "no promise for the key that stays");
+  assert.doesNotMatch(mine.spec.props.detail, /reopens/);
+  for (const [keys, title] of [
+    [{ "cmd-w": "mine", "cmd-shift-w": "mine" }, "Your own keys stay"], [{ ...ours, "cmd-shift-t": "mine" }, "⌘W and ⇧⌘W already ask first"],
+  ]) {
+    const none = await choose({ ...SHIPPED, "layout:workbench": keys });
+    assert.deepEqual([none.spec, none.notice.title, none.keys], [undefined, title, keys]);
+  }
+});
+
+test("⌘W as Herdr ships it brings an offer to ask, once in a start and three times in all", async () => {
+  const bind = (keys, action, section = "global") => ({ section, keys, action }), shipped = [bind("cmd-w", "tab.close")];
+  /** How many offers a new start shows. `change` runs before it. */
+  const offers = (change = () => {}, keys = shipped, later = () => {}) => {
+    Object.assign(app, { keys, notices: [], timers: [] });
+    app.tabs.forEach((t) => { t.active = t.id === "d"; });
+    app.panes[3].status = "working";
+    change();
+    const ui = start();
+    for (let i = 0; i < 3; i++) {
+      ui.draw();
+      later();
+      for (const fn of app.timers.splice(0)) fn(cx);
+    }
+    return app.notices.filter((n) => n.action?.name === "workbench-tabs.use-close-keys").length;
+  };
+  const idle = () => { app.panes[3].status = "idle"; };
+  assert.equal(offers(idle), 0, "nothing would be lost");
+  assert.equal(offers(undefined, shipped, idle), 0, "it was over after a moment");
+  for (const [key, value, usual] of [["platform", "linux", "macos"], ["visible", false, true], ["checking", true, false]]) {
+    app[key] = value;
+    assert.equal(offers(), 0, key);
+    app[key] = usual;
+  }
+  assert.equal(app.shared["workbench-tabs.close-keys-offers"], undefined, "none of these used an offer up");
+  let looks = 0;
+  assert.equal(offers(() => { app.visible = false; }, shipped, () => { app.visible = looks++ > 0; }), 1, "it waits for a window that shows");
+  app.shared["workbench-tabs.close-keys-offers"] = 0;
+  for (const keys of [[], [bind("cmd-w", "mine")], [...shipped, bind("cmd-w", "workbench-tabs.close", "layout:workbench")], [...shipped, bind("cmd-w", "send:x", "terminal")], [...shipped, bind("cmd-w y", "mine")]]) assert.equal(offers(undefined, keys), 0, JSON.stringify(keys));
+  assert.equal(offers(undefined, [...shipped, bind("cmd-w", "mine", "layout:other")]), 1);
+  assert.equal(offers(() => { idle(); app.shared["workbench-tabs.pinned"] = { d: true }; }), 1, "a pinned tab");
+  app.shared["workbench-tabs.pinned"] = {};
+  assert.deepEqual([offers(), offers()], [1, 0]);
+  // The question ends the offers, also if the answer is no.
+  app.shared["workbench-tabs.close-keys-offers"] = 0;
+  assert.equal(offers(), 1);
+  app.disk = { "/app/keys.json": JSON.stringify(SHIPPED) };
+  await send("use-close-keys");
+  await turn();
+  assert.equal(offers(), 0);
+  app.keys = null;
 });
 
 test("a bad list stops no later command", async () => {

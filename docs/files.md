@@ -2,13 +2,15 @@
 
 Choose Files at the right of the tab bar. The panel shows the folder of the focused terminal. It shares its place with Changes, [Visuals](visuals.md) and [Sharpen](sharpen.md), so only one of them shows at a time. [Checks](checks.md) can show above it.
 
+In a small window, the sidebar and an open panel leave little room for the terminal. Hide the sidebar, or choose “Focus mode” in the command palette to hide both.
+
 While the window is active, Files and Changes refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. They stop while the panel is closed. A panel that you open again can take about two seconds to catch up. A new folder, a commit in Changes and a return to the window can refresh sooner.
 
 A file tab has no folder of its own. While you are in one, or in an Insights tab, Files, Changes, the branch button, Checks, Visuals and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. A [page](visuals.md#pages) of Visuals stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
 
 ## Open a file
 
-Click a file in the panel to see it in a preview tab. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file…”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
+Click a file in the panel to see it in a preview tab. The tab says “preview” after the name. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file…”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
 
 The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. Tabs of files with the same name also show the folder.
 
@@ -16,7 +18,7 @@ In a terminal, `Cmd`-click the path of a file, such as `src/main.ts` or `src/mai
 
 ## Work with the list
 
-Right-click a row, or press `Shift F10`, for its menu.
+Right-click a row, or press `Shift F10`, for its menu. The `…` button at the top has the menu of the panel’s own folder, such as to make a file in it. An empty folder on this Mac shows a “New file…” button too.
 
 - Create a file or folder, or rename one. The name of a new one can have folders, such as `api/users.ts`. Workbench never replaces a file that is there. After a rename, the open files show under their new name, each in a tab of its own with the place and the pin of the old one. If you type in the old tab during the rename, it stays open.
 - Move to Trash asks first.
@@ -66,7 +68,7 @@ In an open file, as in VS Code, the file's name picks the language, such as Type
 | D      | Deleted. The name is struck through and does not open |
 | !      | Conflicted, in the same red as Deleted                |
 
-Changes uses the same letters. In Files, names that Git ignores are gray.
+Changes uses the same letters and colors. If `git status` fails, both panels say so. A folder whose repository Git cannot open at all, for example because of a broken `.git/config`, looks like one without a repository. In Files, names that Git ignores are gray.
 
 A folder shows a dot in the color of its most important change. Conflicts take priority over modifications, then added or untracked files. As in VS Code, a deleted file does not color its folder.
 

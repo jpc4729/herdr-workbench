@@ -57,9 +57,9 @@ test("only a linked worktree has Remove worktree…, and each menu item has an i
 
 test("a checkout's menu ends its stash group with Abort while a merge or rebase is stopped", () => {
   const stopped = checkoutMenu({ conflict: { op: "merge", files: 1 } });
-  assert.deepEqual(labels(stopped).slice(11, 15), ["Stash changes", "Pop stash", "Abort merge", "|"]);
+  assert.deepEqual(labels(stopped).slice(11, 15), ["Stash changes", "Pop stash", "Abort merge…", "|"]);
   assert.equal(stopped[13][0], "abort");
-  assert.equal(labels(checkoutMenu({ conflict: { op: "rebase", files: 1 } }))[13], "Abort rebase");
+  assert.equal(labels(checkoutMenu({ conflict: { op: "rebase", files: 1 } }))[13], "Abort rebase…");
 });
 
 test("a checkout's menu keeps each item that is off, with its reason at its right, where the arrows reach it", () => {
@@ -255,24 +255,108 @@ await test("a menu that a press opened gives the keyboard back to the focused pa
   });
 });
 
-test("Rename space… and Close space, whose prompts are Herdr's, leave the keyboard after them where an overlay of the sidebar's would", () => {
-  const [place] = run([agent("Fix", main)])[0].group.places;
+await test("Rename…, Rename space… and Close space… leave the keyboard after their prompts where an overlay of the sidebar's would", () => {
+  const list = [agent("Fix", main)], [place] = run(list)[0].group.places;
   const e = place.entries[0];
-  for (const [item, command] of [["rename", "space.rename"], ["close", "space.close"]]) {
-    for (const had of [false, true]) {
-      const panel = panelOf();
-      let focusCalls = 0, menu = null;
-      panel.focus.listed = [e.id];
-      panel.focus.handles.set(e.id, { is_focused: () => had, focus() { focusCalls++; } });
-      panel.more = (_id, m) => { menu = m; return []; };
-      panel.hovered = e.id;
-      panel.sessionRow(e, place, 0, true, null, {});
-      app.runs = [];
-      menu.choose(item, { notify() {} });
-      assert.deepEqual(app.runs, [[command, { id: e.space }]]);
-      panel.focusCommand();
-      assert.equal(focusCalls, had ? 1 : 0, `the "focus" after ${command}'s prompt, opened while ${had ? "a row" : "nothing here"} had the keyboard`);
+  return withSpaces(list, [], () => {
+    for (const [item, command] of [["rename", ["tab.rename", { id: e.tab }]], ["rename-space", ["space.rename", { id: e.space }]], ["close", null]]) {
+      for (const had of [false, true]) {
+        const panel = panelOf();
+        let focusCalls = 0, menu = null;
+        panel.focus.listed = [e.id];
+        panel.focus.handles.set(e.id, { is_focused: () => had, focus() { focusCalls++; } });
+        panel.more = (_id, m) => { menu = m; return []; };
+        panel.hovered = e.id;
+        panel.sessionRow(e, place, 0, true, null, {});
+        app.runs = [];
+        menu.choose(item, { notify() {} });
+        assert.deepEqual(app.runs, command ? [command] : []);
+        panel.focusCommand();
+        assert.equal(focusCalls, had ? 1 : 0, `the "focus" after the prompt of ${item}, opened while ${had ? "a row" : "nothing here"} had the keyboard`);
+      }
     }
+  });
+});
+
+await test("Close space… names the row and all that ends with the space, and gives the tab bar the tabs and only the busy terminals", async () => {
+  const lead = { cwd: main, branch: "main", agent: true, title: "Rotate tokens", status: "working" };
+  const list = [space("api", [[lead], [{ cwd: main, agent: true, title: "Explain limits", status: "idle" }]])], [place] = run(list)[0].group.places;
+  const live = [{ address: "api-t0", state: "live" }, { address: "w1", parent: "api-t0", state: "live", status: "blocked" }, { address: "w2", parent: "api-t0", state: "live", status: "working" }];
+  const ask = (list, live, e, place) => withSpaces(list, live, () => {
+    Object.assign(app, { runs: [], overlays: [] });
+    panelOf().entryMenu(e, place, null).choose("close", { notify() {} });
+    return app.overlays[0]?.props;
+  });
+  const props = await ask(list, live, place.entries[0], place);
+  assert.deepEqual([props.title, props.verb, props.destructive, app.runs], ["Close the space of “Rotate tokens”?", "Close", true, []]);
+  assert.match(props.detail, /^The space “api” closes with its 2 tabs\. This stops what runs there\. “Saved sessions” can resume/);
+  assert.deepEqual(props.lines, ["Claude Code, “Rotate tokens”, is working", "2 sub-agents of Claude Code are busy", "Claude Code, “Explain limits”, is idle"]);
+  const [name, arg] = props.command.name.split(/:(.*)/s);
+  // closeAnswered in the Tabs mod reads this.
+  assert.deepEqual([name, JSON.parse(arg)], ["workbench-tabs.close-now", { ids: ["api-tab0", "api-tab1"], named: ["api-t0", "w1", "w2"], space: "api" }]);
+
+  live[1].status = live[2].status = "idle";
+  assert.deepEqual((await ask(list, live, place.entries[0], place)).lines.slice(1), ["2 sub-agents of Claude Code are idle", "Claude Code, “Explain limits”, is idle"]);
+  Object.assign(list[0].ps[1], { title: "✳ Explain limits | main", branch: "main" });
+  assert.equal((await ask(list, live, place.entries[0], place)).lines.at(-1), "Claude Code, “Explain limits”, is idle", "as its row shows it");
+  Object.assign(list[0].s.tabs[1], { name: "Limits", named: true });
+  assert.equal((await ask(list, live, place.entries[0], place)).lines.at(-1), "Claude Code, “Limits”, is idle", "by the name that its row shows");
+  const long = run([agent("A title that is much too long for one line of the question", main)])[0].group.places[0];
+  assert.match((await ask(list, live, { ...place.entries[0], title: long.entries[0].title }, place)).title, /^Close the space of “A title that is much too.{1,12}…”\?$/);
+
+  const shell = [space("sh", [[{ cwd: main, program: { name: "zsh", shell: true } }]])], [there] = run(shell)[0].group.places;
+  const quiet = await ask(shell, [], there.entries[0], there);
+  assert.deepEqual([quiet.title, quiet.detail, quiet.lines], ["Close the space of “zsh”?", "The space “sh” closes with its only tab.", []], "a shell at its prompt still gets the question");
+
+  const empty = [space("e", [], { name: "empty" })], { place: none } = run(empty)[0];
+  assert.equal(await ask(empty, [], none.entries[0], none), undefined);
+  assert.deepEqual(app.runs, [["space.close", { id: "e" }]], "the tab bar closes tabs, so Herdr closes a space without one");
+});
+
+test("only a row that shows the name of its space can rename the space", () => {
+  const names = (options) => labels(sessionMenu({ kids: 0, herdOpen: false, choices: [], ...options })).filter((label) => label.startsWith("Rename"));
+  assert.deepEqual([names({}), names({ remote: true }), names({ terminal: false })], [["Rename…"], ["Rename…", "Rename space…"], ["Rename space…"]]);
+  const panel = panelOf(), items = (list, place) => labels(panel.entryMenu(place.entries[0], place, null).items());
+  const empty = run([space("e", [], { name: "empty" })])[0].place, far = run([agent("Far", "/w", { machine: "dev" })])[0].place;
+  assert.ok(!items([], empty).includes("Rename…") && items([], empty).includes("Rename space…"));
+  assert.ok(items([], far).includes("Rename…") && items([], far).includes("Rename space…"));
+});
+
+test("a hovered or focused row shows its + at each width, and a second button from 300 px", () => {
+  for (const [kind, wide] of [["repo", ["worktree", "new"]], ["pinned", ["worktree", "new"]], ["checkout", ["terminal", "new"]], ["folder", ["terminal", "new"]], ["remote", ["new"]]]) {
+    for (const reached of [{ hovered: true }, { focused: true }]) {
+      assert.deepEqual([rowLanes(kind, reached).actions, rowLanes(kind, { ...reached, inline: true }).actions], [["new"], wide], kind);
+    }
+    assert.deepEqual(rowLanes(kind, { inline: true }).actions, [], "at rest");
+  }
+  assert.deepEqual(rowLanes("session", { hovered: true }).actions, []);
+  assert.deepEqual(rowLanes("checkout", { hovered: true, parts: ["alert", "counts", "changes"] }).status, ["alert"], "the + takes the place of the counts");
+});
+
+test("a row keeps its buttons while one of them has the keyboard, and an overlay that one opened gives the keyboard back to the row", () => {
+  const { group } = run([agent("Fix", main)])[0], [checkout] = group.places, [e] = checkout.entries;
+  const panel = panelOf();
+  Object.assign(panel, { folded: new Set(), agents: [], engine: { git: new Map() } });
+  let keys = null;
+  const handle = (id) => ({ is_focused: () => keys === id, focus() { keys = id; } });
+  for (const [id, names, draw] of [
+    [checkout.id, ["new", "more"], () => panel.placeRow(checkout, 1, group.key, false, {})],
+    [e.id, ["more"], () => panel.sessionRow(e, checkout, 0, true, null, {})],
+  ]) {
+    const stops = [id, ...names.map((name) => `button-${name}-${id}`)];
+    for (const stop of stops) panel.focus.handles.set(stop, handle(stop));
+    for (const stop of stops) {
+      keys = stop;
+      const row = draw();
+      // The panel's own handle, so that the row knows when a button has the keyboard.
+      assert.deepEqual(names.map((name) => getRow(row, `${name}-${id}`)?.focusHandle), names.map((name) => panel.focus.handles.get(`button-${name}-${id}`)), stop);
+    }
+    panel.focus.listed = [id];
+    panel.viewport.lastFocus = id;
+    panel.focus.overlayOpening();
+    keys = "overlay";
+    panel.focusCommand();
+    assert.equal(keys, id);
   }
 });
 
@@ -346,8 +430,9 @@ await test("a session in the Sessions view or in the search results has the same
   const keys = (menu) => menu.items().filter((item) => item && item.key !== null).map((item) => item[0]);
   const from = ["fork", "summary", "copy-id"];
   assert.deepEqual(keys(panel.entryMenu(place.entries[0], place, null)), ["show", "rename", ...from, "close"]);
-  assert.deepEqual(keys(panel.entryMenu(place.entries[0], { ...place, machine: "studio" }, null)), ["show", "rename", "copy-id", "close"]);
-  assert.deepEqual(keys(panel.workerMenu({ terminal: "studio/t2", title: "W", pane: null, program: { key: "claude" } })), ["show", "peek", "copy-id"]);
+  assert.deepEqual(keys(panel.entryMenu(place.entries[0], { ...place, machine: "studio" }, null)), ["show", "rename", "rename-space", "copy-id", "close"]);
+  assert.deepEqual(keys(panel.workerMenu({ terminal: "studio/t2", title: "W", pane: null, program: { key: "claude" } })), ["peek", "copy-id"], "without a pane, Show would do the same");
+  assert.deepEqual(keys(panel.workerMenu({ terminal: "t2", title: "W", pane: "p2" })), ["show", "peek", "park"]);
 
   // The index knows the ID and the account of a saved session, so nothing asks for them.
   const hit = { key: "k", tool: "grok", profile: "grok-default", id, cwd: "/w", machine: "", name: "Old", state: "", terminal: "" };
@@ -463,13 +548,15 @@ test("Close idle sessions names and closes only the idle ones, and a space that 
 });
 
 await test("a session that starts to work, or gets a pin, between the question and the answer stays open", async () => {
-  const list = [agent("Idle", main, { status: "idle" }), agent("Woke", main, { status: "idle" }), agent("Pinned", main, { status: "idle" })];
+  const list = [agent("Idle", main, { status: "idle" }), agent("Woke", main, { status: "idle" }), agent("Pinned", main, { status: "idle" }), agent("Rests", main, { status: "idle" }), agent("Leads", main, { status: "idle" })];
+  const below = (id, parent, status) => ({ address: id, parent: `${parent}-t0`, state: "live", status, program: { key: "claude", agent: true } });
   const panel = drawPanel(), [place] = run(list)[0].group.places, { command } = idleQuestion(place, idleSessions(place, new Set()));
   Object.assign(app, { runs: [], notes: [], requests: { "workbench-tabs.pinned": { [list[2].ps[0].tab]: true } } });
   list[1].ps[0].status = "working";
   list.push(agent("Later", main, { status: "idle" })); // the question did not name it
-  await withSpaces(list, [], () => panel.closeIdle(command.name.slice("workbench-spaces.close-idle:".length)));
-  assert.deepEqual(app.runs, [["space.close", { id: "Idle", confirmed: true }]]);
-  assert.equal(app.notes[0].title, "Closed 1 of 3 sessions");
+  // A sub-agent that works keeps its session, and an idle one does not.
+  await withSpaces(list, [below("h1", "Rests", "idle"), below("h2", "Leads", "working")], () => panel.closeIdle(command.name.slice("workbench-spaces.close-idle:".length)));
+  assert.deepEqual(app.runs, [["space.close", { id: "Idle", confirmed: true }], ["space.close", { id: "Rests", confirmed: true }]]);
+  assert.equal(app.notes[0].title, "Closed 2 of 5 sessions");
   app.requests = {};
 });

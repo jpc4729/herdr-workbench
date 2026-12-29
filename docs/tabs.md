@@ -4,17 +4,26 @@ Most of these actions are also in the command palette (`Cmd Shift P`).
 
 ## Tabs
 
+A tab shows a gray note when its name is not enough: the folder of a file or terminal with the same name as another, the position of a terminal that shares its folder too, or “preview” for a file that the [next one replaces](files.md#open-a-file). Rename a tab to give it a name of your own. A tab that opened with a file, a diff or a note loses that name when you close it and a terminal stays. Point at a tab for its whole name, its folder and its state, such as “Needs you”.
+
 Right-click a tab for its menu.
 
 - Close the tab, the others, those to the right, the files without unsaved edits, or all tabs. A middle-click also closes a tab.
 - Pin a tab to keep it at the left. The actions that close many tabs skip it, and a pinned tab has no ×.
 - `Cmd`-click tabs to mark several, or `Shift`-click for a range. The menu then acts on all of them.
+- Open a new tab, or reopen the closed one.
 - Copy the path, or show the file in Finder. For a terminal, this is its folder.
 - Split the tab, or join it with the tab beside it. “Move to its own tab” in the menu of a terminal takes a pane out of a split.
 
 Workbench asks before a close that stops a program in a shell, or an agent that works, waits or has not reported its state. The close of one tab with an idle agent does not ask. “Saved sessions” can [resume it](sessions.md#start-or-resume) if it is Claude Code, Codex or Antigravity. Unsaved edits of a file always [stay](files.md#edit-and-save).
 
-This holds for the menus, a click on × and a middle-click. As shipped, `Cmd W` and `Cmd Shift W` are Herdr’s own keys, which close without this question. To get it there too, [use the keys of VS Code](#use-the-keys-of-vs-code).
+This holds for the menus, a click on ×, also the one at the top of a pane, and a middle-click. These also leave a pinned tab open. As shipped, `Cmd W` and `Cmd Shift W` are Herdr’s own keys, which close without this question. `Cmd W` closes a pinned tab too, and so does `Cmd Shift W` if the tab has one pane. To get the question there too, choose “Ask before ⌘W stops work…” in the command palette, or [use all the keys of VS Code](#use-the-keys-of-vs-code).
+
+“Ask before ⌘W stops work…” asks, then sets only these two keys and `Cmd Shift T`, which reopens a closed tab. It follows the [same rules](#use-the-keys-of-vs-code) for `keys.json` and for your own keys, and keeps the earlier file in `keys.json.before-ask`. While `Cmd W` is still Herdr’s own key and the tab that shows is pinned or has work that would stop, a notice offers this. It shows at most three times in all, and not again after you open the question.
+
+With these keys on, close Settings or the command palette with Escape and not with `Cmd W`, which goes to the tab behind them.
+
+These always close without the question of Workbench: “Close tab” and “Close pane” in the command palette and in the menu bar of macOS, and the keys in other layouts.
 
 After a close, the tab that you used before shows. “Reopen closed tab” brings back the last file, a terminal in the same folder, or the agent session. A session needs some seconds until it is saved, and one on another machine does not come back from here. A program that ran in the terminal does not start again.
 

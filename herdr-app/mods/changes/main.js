@@ -4,24 +4,28 @@
 // goes to the repository that Files shows, and the letters are those of Files.
 // refresh.js has the Git scan, the folder watch and the refresh times, which
 // both panels share. A refresh redraws only for a visible change, and the list
-// of files draws only the rows on screen. The two groups, the buttons of a row,
-// the keyboard, the questions, the history and the tab for a diff are not
-// Herdr's. git.js has what runs in Git.
+// of files draws only the rows on screen. The two groups, the buttons and the
+// menu of a row, the keyboard, the questions, the history, the tab for a diff and
+// the notice of an old list are not Herdr's. git.js has what runs in Git.
 import { View, div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Scrollbar, Textarea, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, exec, nextCommand, props, readTextFile, settings, theme } from "herdr";
+import { checking, exec, nextCommand, notify, openOverlay, props, readTextFile, settings, theme } from "herdr";
 import { giveKeyboardBack } from "../../shared/focus.js";
 import { location as place } from "../../shared/last-terminal.js";
 import { MessageField } from "../../shared/message.js";
 import { baseName, errorMessage } from "../../shared/open.js";
+import { popupSize } from "../../shared/popup.js";
+import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
-import { splitStatus } from "../../shared/git-letters.js";
+import { LETTER_COLORS, splitStatus } from "../../shared/git-letters.js";
+import { gitError } from "../../shared/git-state.js";
 import { CONFIRM_TIME, MOD, agentCount, agentsIn, ask, flat } from "./ask.js";
 import { DiffTab, openDiff } from "./diff-tab.js";
 import { addedLines, charWidth, countLines, cutLines, diffRows, drawRow, gutterWidth, measure, rowHeight } from "./diff.js";
 import { CommitError, amend, commit, countArgs, discard, fileDiff, isMerging, messages, planDiscard, stage, stageAll, stagedNow, undo, unstage, unstageAll } from "./git.js";
 import { bodyOf } from "./patch.js";
 import { HEADER, History, MORE, commitStop } from "./history.js";
+import { fileItems } from "./menu.js";
 
 function location() {
   const { cwd, on } = place();
@@ -31,7 +35,9 @@ const key = () => JSON.stringify(location());
 const LIMIT = 1500; // lines of the preview in the panel
 const ROW = 28, PAD = 6;
 const NOTE = 10, NOTE_LINE = 160, NOTE_HEIGHT = 160; // the last lines of an error, and the characters of each
-const GROUPS = { staged: "Staged", changes: "Changes" };
+const NO_REPO = 128, NO_REPO_TEXT = "Not a git repository"; // the exit code of Git outside a repository, and after some other fatal errors
+const GROUPS = { staged: "Staged", changes: "Not staged" };
+const ACTIONS = 80; // the room of the buttons of a row
 const FIELD = "WorkbenchCommit"; // the key context of a message field that Up and Down can fill
 
 /** The lines of an error as the panel shows it. The end of a long one says what went wrong. */
@@ -46,7 +52,11 @@ export default class Changes extends View {
       this.diff = new DiffTab(cx);
       return;
     }
-    this.files = []; this.drawn = { files: [] }; this.lines = []; this.rows = []; this.size = measure([]); this.message = ""; this.handle = cx.focus_handle();
+    if (props()?.menu) {
+      this.menu = new PopupMenu(cx, () => fileItems(props().menu));
+      return;
+    }
+    this.files = []; this.drawn = { files: [] }; this.lines = []; this.rows = []; this.size = measure([]); this.message = ""; this.handle = cx.focus_handle(); this.retry = cx.focus_handle(); this.retryPressed = false;
     this.scroll = VirtualListScrollHandle.new(); this.noteScroll = ScrollHandle.new();
     this.writes = new Map(); // what runs, by checkout: { what, waiting }
     this.failures = new Map(); // why the last write failed, by checkout, until the user acts there: { note, message, context }
@@ -102,7 +112,35 @@ export default class Changes extends View {
       if (Date.now() > until || !this.current(context)) this.note = "The question expired. Nothing changed.";
       else act(cx);
       cx.notify();
+    } else if (name.startsWith("row:")) this.chosen(JSON.parse(name.slice(4)), cx);
+  }
+
+  /** What the user chose in the menu of a row. The list can be another one by now. */
+  chosen({ act, checkout, key: row, path }, cx) {
+    if (act === "copy") {
+      cx.write_to_clipboard(path);
+      notify({ title: "Path copied", body: path, level: "success", timeout: 2500 });
+      return;
     }
+    const file = this.files.find((f) => f.key === row);
+    if (!file || checkout !== this.checkout() || !this.current(this.context)) {
+      this.note = "The list changed, so nothing happened.";
+      cx.notify();
+    } else if (act === "discard" && this.busy) {
+      this.note = "Git still works on another change. Try again after it.";
+      cx.notify();
+    } else if (act === "stage") this.toggleStaged(file, cx);
+    else if (act === "discard") this.askDiscard(file, cx);
+    else this.openFile(file);
+  }
+
+  /** `keys`: the keyboard asks for it, and gets the list back. After a right-click it stays where it was. */
+  openMenu({ key, group, path, status: letter }, keys) {
+    // A staged file can be gone from the folder.
+    const status = this.files.some((f) => f.key === `changes:${path}` && f.status === "D") ? "D" : letter;
+    const { space } = place(), menu = { path: `${this.root}/${path}`, on: this.on, space, checkout: this.checkout(), key, group, status };
+    this.asked = keys ? "list" : "elsewhere";
+    openOverlay({ mod: MOD, kind: "popup", ...popupSize(MENU_WIDTH, menuHeight(fileItems(menu))), props: { menu } });
   }
 
   refreshIfDue(cx) {
@@ -151,7 +189,8 @@ export default class Changes extends View {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (!this.current(context)) return;
-        if (top.code !== 0) { this.root = null; this.files = []; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
+        if (top.code !== 0 && top.code !== NO_REPO) throw Error(gitError(top, "rev-parse")); // such as a lost connection
+        if (top.code) { this.root = null; this.files = []; this.setLines([]); this.open = null; this.error = NO_REPO_TEXT; return; }
         const root = top.stdout.replace(/\n$/, "");
         this.watch(root, context, cx);
         const scan = await repoStatus(root, on, request, cx, () => this.context === context);
@@ -163,7 +202,7 @@ export default class Changes extends View {
         // A failed scan still answers the edit that asked for it: retrying at once would spin.
         if (context.dirtyAt <= started) context.dirtyAt = 0;
         if (scan.error) throw scan.error;
-        if (status.code !== 0) throw new Error(status.stderr);
+        if (status.code !== 0) throw Error(gitError(status, "status"));
         if (request.urgent && request.after > started) context.catchUp = true;
         const entries = status.stdout.split("\0").filter(Boolean), isStaged = (entry) => Boolean(splitStatus(entry.slice(0, 2)).staged);
         // The limit must not hide a staged file, because the commit button goes by them.
@@ -176,7 +215,7 @@ export default class Changes extends View {
           const counted = new Map(files.filter(f => f.group === group && !f.fresh).map(f => [f.path, f]));
           if (!counted.size) continue;
           const result = await exec("git", countArgs(group), { cwd: root, on });
-          if (result.code !== 0) throw new Error(result.stderr);
+          if (result.code !== 0) throw Error(gitError(result, "diff"));
           for (const entry of result.stdout.split("\0")) {
             const [a, d, ...parts] = entry.split("\t"), file = counted.get(parts.join("\t"));
             if (file) Object.assign(file, { add: file.add + (Number(a) || 0), del: file.del + (Number(d) || 0), binary: a === "-" });
@@ -201,9 +240,11 @@ export default class Changes extends View {
           catch { if (this.current(context)) this.setLines(["Cannot preview this diff (too large or unreadable)"]); }
         }
         await this.history.load(this.at(), () => this.current(context));
-      } catch (e) { if (this.current(context)) this.error = String(e); }
+      } catch (e) { if (this.current(context)) this.error = errorMessage(e); }
       finally {
         if (this.context === context) { this.loading = false; pause(context); }
+        // The button goes away with the failure, and GPUI would drop the keyboard.
+        if (!this.look().failed && this.retry.is_focused()) { this.handle.focus(); this.keyboard = true; }
         if (this.changed()) cx.notify();
       }
     });
@@ -226,11 +267,13 @@ export default class Changes extends View {
 
   // What render() draws of the data that a refresh can change.
   look() {
+    // The list of the last good look stays, but it can be old. Without a repository, there is nothing to try again.
+    const failed = this.error && this.error !== NO_REPO_TEXT ? this.error : "";
     return {
-      files: this.files, rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(),
+      files: this.files, rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), failed, retrying: Boolean(failed && this.loading),
       // A merge can need its commit without a change, such as one that kept all of this side.
-      enabled: Boolean(this.message.trim() && this.root && (this.files.length || this.merging) && !this.busy && !this.loading),
-      text: this.files.length ? "" : this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
+      enabled: Boolean(this.message.trim() && this.root && (this.files.length || this.merging) && !this.busy && !this.loading && !this.error),
+      text: this.files.length || failed ? "" : this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
     };
   }
 
@@ -419,9 +462,10 @@ export default class Changes extends View {
   }
 
   commit(cx) {
-    if (!this.message.trim() || !this.root || this.busy || this.loading || this.context?.key !== key()) return;
+    if (!this.message.trim() || !this.root || this.busy || this.loading || this.error || this.context?.key !== key()) return;
     const message = this.message.trim(), group = this.group(), agents = this.agents();
     const run = (cx) => this.write(cx, "Commit", async (at, context) => {
+      if (this.error) throw Error("Git status failed. Nothing was committed."); // since the question
       await commit(at, message, group);
       // The message can be another one by now.
       if (this.current(context) && this.message.trim() === message) { this.setMessage(""); this.recalled = null; }
@@ -510,10 +554,9 @@ export default class Changes extends View {
     this.input.set_selected_range({ start: 0, end: 0 }); // where Up and Down go on
   }
 
-  // The rows of the list: the files, and a title above each group if something is staged.
+  // The rows of the list: the files, and a title above each group that has some.
   items() {
     const groups = Object.keys(GROUPS).map((group) => this.files.filter((f) => f.group === group));
-    if (!groups[0].length) return groups[1];
     return Object.keys(GROUPS).flatMap((group, i) => groups[i].length ? [{ key: `#${group}`, title: GROUPS[group], count: groups[i].length }, ...groups[i]] : []);
   }
 
@@ -557,7 +600,10 @@ export default class Changes extends View {
       }
     } else if (file && !e.is_held && e.keystroke === "shift-space") this.toggleAll(file.group, cx);
     else if (file && !e.is_held && e.keystroke === "backspace") this.askDiscard(file, cx);
-    else return;
+    else if (file && ["menu", "shift-f10"].includes(e.keystroke)) {
+      this.cursor = stop; this.cursorAt = at;
+      this.openMenu(file, true);
+    } else return;
     this.keyboard = true;
     cx.stop_propagation(); // else the list scrolls too
   }
@@ -599,12 +645,14 @@ export default class Changes extends View {
   fileRow(f, t, open, ring) {
     const parts = f.path.split("/"), name = parts.pop(), state = { M: "Modified", A: "Added", U: "Untracked", D: "Deleted", "!": "Conflicted" }[f.status];
     const about = [flat(f.path), state, f.group === "staged" ? "Staged" : ""].filter(Boolean).join(" · ");
+    const pointed = f.key === this.hovered; // the buttons are over its right end
     return h_flex().id(`change-${f.key}`).role("list_item").aria_selected(open === f.key).accessibility_label(about).tooltip(about)
-      .w_full().h(ROW).flex_none().px(7).gap(8).items_center().rounded(7).border_1().border_color(ring === f.key ? t.accent : "#00000000").cursor_pointer().when(open === f.key, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .w_full().h(ROW).flex_none().px(7).when(pointed, (e) => e.pr(ACTIONS)).gap(8).items_center().rounded(7).border_1().border_color(ring === f.key ? t.accent : "#00000000").cursor_pointer().when(open === f.key, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .when(ring === f.key, (e) => e.aria_active_descendant())
-      .child(div().w(14).text_size(11).text_color(f.status === "A" || f.status === "U" ? t.ansi2 : f.status === "D" || f.status === "!" ? t.ansi1 : t.blocked).child(f.status))
-      .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? flat(parts.join("/")) + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(flat(name))))
-      .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
+      .child(div().w(14).text_size(11).text_color(LETTER_COLORS[settings().dark ? "dark" : "light"][f.status]).child(f.status))
+      // A long path loses the end of its folder first.
+      .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.dim).truncate().child(parts.length ? flat(parts.join("/")) + "/" : "")).child(div().flex_none().min_w(0).max_w(parts.length ? "75%" : "100%").truncate().child(flat(name))))
+      .when(!pointed && f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(!pointed && f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
   }
 
   titleRow({ key, title, count }, t) {
@@ -628,12 +676,31 @@ export default class Changes extends View {
         .child(button("change-stage", toggle, verb, (cx) => this.toggleStaged(file, cx))));
   }
 
+  // Between the title and the list, while the last look at Git failed.
+  failure(failed, retrying, t) {
+    const said = retrying ? "Trying again…" : "Try again";
+    return v_flex().id("changes-failed").on_key_down(() => { this.retryPressed = false; }) // that press ended outside the button
+      .role("alert").flex_none().px(14).py(6).gap(4).border_b(1).border_color(t.border).text_size(11).text_color(t.ansi1)
+      .child(div().w_full().child(`Git status failed.${this.files.length ? " This list can be out of date." : ""}`))
+      .child(h_flex().w_full().gap(8).items_center().child(div().id("changes-failed-why").flex_1().min_w(0).truncate().tooltip(failed).child(flat(failed)))
+        .child(Button.new("changes-retry").track_focus(this.retry).disabled(retrying).accessibility_label(said).flex().flex_none().items_center().h(22).px(8).rounded(5).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
+          .text_color(retrying ? t.dim : t.foreground).when(!retrying, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))).on_mouse_down("left", () => { this.retryPressed = true; })
+          .on_click((_e, cx) => {
+            if (this.retryPressed) giveKeyboardBack(); // at the press, that could cancel the click
+            this.retryPressed = false;
+            this.refresh(cx, true);
+            cx.notify();
+          }).child(said)));
+  }
+
   render(cx) {
     if (this.diff) return this.diff.render(cx);
+    if (this.menu) return this.menu.render();
     if (key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme(), size = settings().font_size, add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
-    const { files, open, enabled, text } = this.drawn = this.look();
+    const { files, open, enabled, text, failed, retrying } = this.drawn = this.look();
+    const blank = Boolean(failed && !files.length); // the failure says it all
     const bare = props()?.bare === true, items = this.items(), staged = this.group() === "staged", count = new Set(files.map((f) => f.path)).size;
     const ring = this.keyboard && this.handle.is_focused() ? this.stops()[this.cursorIndex()] : "", actions = this.actions(items, t);
     if (ring) this.watchRing(cx);
@@ -644,22 +711,31 @@ export default class Changes extends View {
         .when(bare, el => el.text_size(12.5))
         .when(!bare, el => el.border_b(1).border_color(t.border))
         .child((bare ? div().font_medium() : div().font_semibold()).child("Changes"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
-        .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
+        .when(files.length > 0 || !failed, (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
+          .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`))))
+      .when(Boolean(failed), (el) => el.child(this.failure(failed, retrying, t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).track_focus(this.handle).tab_index(0)
-        .role("list").accessibility_label("Changed files. Space stages or unstages, Shift Space does it for the whole group, Enter opens the diff, Backspace discards")
+        .role("list").accessibility_label("Changed files. Space stages or unstages, Shift Space does it for the whole group, Enter opens the diff, Backspace discards, Shift F10 opens the menu")
         .on_key_down((e, cx) => this.keyPressed(e, cx))
         // The key down for Tab into this panel went to the previous view.
         .on_key_up((e, cx) => { if ((e.keystroke === "tab" || e.keystroke === "shift-tab") && this.handle.is_focused()) this.moveTo(this.cursorIndex(), cx); })
         .on_mouse_down("left", (_e, cx) => this.pointerPressed(cx))
-        .on_mouse_down("right", (_e, cx) => this.pointerPressed(cx))
+        .on_mouse_down("right", (_e, cx) => {
+          const { asked } = this; // the row came first, and its menu is open
+          this.pointerPressed(cx);
+          this.asked = asked;
+        })
         // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
-        .child(div().id("changes-rows").flex_1().min_h(44).max_h(items.length * ROW + 2 * PAD).relative().overflow_hidden().border_b(1).border_color(t.border)
+        .child(div().id("changes-rows").flex_1().min_h(blank ? 0 : 44).max_h(blank ? 0 : items.length * ROW + 2 * PAD).relative().overflow_hidden().border_b(blank ? 0 : 1).border_color(t.border)
           .on_window_mouse_move((e, cx) => this.pointerMoved(e, items, cx))
           .on_scroll_wheel((_e, cx) => { if (this.hovered) { this.hovered = null; cx.notify(); } })
           .when(files.length > 0, (e) => e.child(div().absolute().inset_0().child(v_virtual_list("changes-files", items.length, ROW, (i) => items[i].key, ({ start, end }) =>
             items.slice(start, end).map((row) => row.title ? this.titleRow(row, t) : this.fileRow(row, t, open, ring)))
-            .size_full().p(PAD).track_scroll(this.scroll).on_item_click((key, cx) => { if (!key.startsWith("#")) this.pick(key, cx); }))).child(Scrollbar.vertical("changes-files").viewport_from_layout().absolute().inset_0()))
+            .size_full().p(PAD).track_scroll(this.scroll).on_item_click((key, cx) => { if (!key.startsWith("#")) this.pick(key, cx); })
+            .on_item_secondary_click((key) => {
+              const file = this.files.find((f) => f.key === key);
+              if (file) this.openMenu(file, false);
+            }))).child(Scrollbar.vertical("changes-files").viewport_from_layout().absolute().inset_0()))
           .when(Boolean(actions), (e) => e.child(actions))
           .when(!files.length, (e) => e.child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).child(div().p(8).text_color(t.dim).child(text)))
             .child(Scrollbar.vertical("changes-list").absolute().inset_0())))
@@ -689,7 +765,7 @@ export default class Changes extends View {
             cx.stop_propagation(); cx.notify();
           })
           .child(Textarea.new(this.input).accessibility_label("Commit message. Cmd+Enter commits, Up in the empty field brings earlier messages").w_full().text_size(12).line_height("18px").text_color(t.foreground)))
-        .child(Button.new("commit").disabled(!enabled).accessibility_label(verb).tooltip(staged ? "Commit only the staged files (⌘↵)" : "Stage and commit all files (⌘↵)")
+        .child(Button.new("commit").disabled(!enabled).accessibility_label(verb).tooltip(failed ? "Git status failed. Try again before you commit." : staged ? "Commit only the staged files (⌘↵)" : "Stage and commit all files (⌘↵)")
           .flex().flex_none().h(32).px(14).items_center().rounded(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb)));
   }
 }

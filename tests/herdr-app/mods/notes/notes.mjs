@@ -200,10 +200,11 @@ test("the rail has Visuals, Checks, Sharpen, Sources and Connections at the top,
   assert.equal(railButtons(rail).length, 8, "the shared list hides no button of the rail");
 });
 
-test("the top bar has only Files, Changes and the branch menu, each with its icon, name, tooltip and accessibility label", () => {
+test("the top bar has only Files, Changes and the branch button, each with its icon, name, tooltip and accessibility label", () => {
   const tools = block("tools"), row = element(tools.render(cx), "toolbar-buttons");
   assert.deepEqual(bar(tools), IDS.map((id, i) => [id, NAMES[i]]));
-  ["files/file.svg", "workbench-tabs/changes.svg", "workspace-chrome/git-branch.svg"].forEach((icon, i) => hasIcon(row[i], icon));
+  ["files/file.svg", "workbench-tabs/changes.svg", "workbench-spaces/icons/git-commit.svg"].forEach((icon, i) => hasIcon(row[i], icon));
+  assert.ok(!element(row, "mods/workspace-chrome/chevron-down.svg"), "no arrow, because no menu opens");
   assert.match(readFileSync(new URL("../../../../herdr-app/mods/tabs/changes.svg", import.meta.url), "utf8"), /stroke-width="2"/);
   for (app.viewport.width of [1720, 700]) {
     const buttons = [...element(tools.render(cx), "toolbar-buttons")];
@@ -236,11 +237,11 @@ test("all names go at the same width, which leaves the active tab its room", () 
     }
     assert.deepEqual([changes, last], [1, true]);
   }
-  // Paper's buttons are 336 px wide with this branch.
+  // Paper's buttons are 336 px wide with this branch, and had an arrow of 12 px with a gap of 6.
   Object.assign(app, { zoom: 1, sidebar: { id: "sidebar", size: { px: 248 } } });
   app.pane.branch = "feat/invoice-table";
   for (app.viewport.width = 300; label(element(tools.render(cx), "workbench-finish")) === "" || element(tools.render(cx), "workbench-finish").find((el) => "most" in el).most < 108;) app.viewport.width++;
-  assert.ok(room() >= 336, "the names fit where the branch has its whole name");
+  assert.ok(room() >= 336 - 18, "the names fit where the branch has its whole name");
 });
 
 test("the names stay only while every open tab fits beside them, and the icons keep their place", () => {

@@ -57,7 +57,7 @@ export default class RepoAgents extends View {
       for (;;) {
         if (await nextCommand() !== "focus") continue;
         const shown = agents().find(a => a.focused);
-        this.agents.focus.focusCommand(shown && this.agents.agentRows.get(shown.address));
+        this.agents.focus.focusCommand(this.agents.takeMenuRow() ?? (shown && this.agents.agentRows.get(shown.address)));
         cx.notify();
       }
     });

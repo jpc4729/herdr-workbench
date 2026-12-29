@@ -1,6 +1,7 @@
 // SVG paths are relative to the Herdr home.
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { theme } from "herdr";
 import { ROW_HEIGHT } from "./layout.js";
 import { spacesIcon } from "./paths.js";
 
@@ -39,7 +40,7 @@ export const note = (text, tint) => div().flex_none().text_size(11).text_color(t
 
 /** @param {number} count */
 export const number = (count) => div().flex_none().min_w(9).text_center().text_size(11).font_medium()
-  .text_color("#CCCCCC").child(count > 99 ? "99+" : String(count));
+  .text_color(/** @type {Palette} */ (theme()).foreground).child(count > 99 ? "99+" : String(count));
 
 /** @param {number} n @param {string} noun */
 export const total = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -57,7 +58,7 @@ export function machineRows(offline, rail, t, visible) {
       .when(!rail, (el) => el.px(6))
       .child(symbol("server").text_color(t.muted))
       .when(!rail, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(name)))
-      .child(symbol(loading ? "loader" : "cloud-off").text_color("#A6A7AA"))
-      .when(!rail, (el) => el.child(div().flex_none().text_color("#A6A7AA").child(state)));
+      .child(symbol(loading ? "loader" : "cloud-off").text_color(t.muted))
+      .when(!rail, (el) => el.child(div().flex_none().text_color(t.muted).child(state)));
   });
 }

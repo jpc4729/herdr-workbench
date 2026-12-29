@@ -2,25 +2,30 @@
 // The sidebar's header, its Sessions view and the search in it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { build, sessionsIn, waitingIn } from "../../../../herdr-app/mods/spaces/model.js";
+import { build, sessionCounts, sessionsIn, waitingIn } from "../../../../herdr-app/mods/spaces/model.js";
 import { readyRows } from "../../../../herdr-app/shared/live.js";
 import {
   home, appDir, src, bin, main, space, agent, sidebar, run, app, storage, RepoSpaces, context, withStandIn, nodes,
   getRow, frameContext, setup, feat, images, drawPanel,
 } from "../../support/spaces-host.mjs";
 
+const { emptySessions } = await import("../../../../herdr-app/mods/spaces/rows.js");
+
 test("Sessions keeps a live completion across reads but never treats the unread flag as proof of completion", () => {
   const review = agent("Review", main);
   const raw = { address: "Review-t0", state: "live", status: "done" };
   for (const [status, visible, expected] of [
     ["done", "done", "completed"], ["done", "idle", "completed"], ["working", "working", "running"],
-    ["blocked", "blocked", "blocked"], ["idle", "done", null], ["idle", "idle", null], [null, "done", null],
+    ["blocked", "blocked", "blocked"], ["idle", "done", "idle"], ["idle", "idle", "idle"], [null, "done", "idle"], [null, null, "idle"],
   ]) {
     raw.status = status;
     review.ps[0].status = visible;
     const report = { address: raw.address, status: visible, since: Date.now() - 6 * 60000 };
     const { items, waiting } = build([review.s], review.ps, [raw], home, appDir, [], [], [report]);
-    assert.deepEqual(sessionsIn(items).map(({ state, ageText }) => [state, ageText]), expected ? [[expected, "6m"]] : []);
+    const choices = sessionsIn(items);
+    assert.deepEqual(choices.map(({ state, ageText }) => [state, ageText]), [[expected, visible && "6m"]]);
+    const { all, ...others } = sessionCounts(choices);
+    assert.deepEqual([all, Object.entries(others).filter(([, n]) => n)], [1, expected === "idle" ? [] : [[expected, 1]]], "an idle agent is only in All");
     assert.deepEqual(waiting, visible === "done" || visible === "blocked" ? [[visible, 1]] : []);
   }
 });
@@ -52,6 +57,8 @@ test("Sessions keeps the children of a shell beside another agent without listin
   const { items, waiting } = sidebar([mixed], [child]);
   assert.deepEqual(sessionsIn(items).map(({ row, state }) => [row.terminal, state]), [["Mixed-t0", "running"], ["worker", "blocked"]]);
   assert.deepEqual(waiting, [["blocked", 1]]);
+  const others = [{ ...child, status: undefined, program: { name: "Vite", agent: false } }, { ...child, address: "worker2", status: undefined, program: { name: "Codex", agent: true } }];
+  assert.deepEqual(sessionsIn(run([mixed], others)).map(({ row }) => row.terminal), ["Mixed-t0", "worker2"], "a server that an agent started is no agent");
 });
 
 test("Sessions includes owners when only a sub-agent uses the other repository", () => {
@@ -88,6 +95,13 @@ test("Sessions excludes shell, closed and offline terminals and keeps ready remo
     assert.deepEqual(sessionsIn(items).map(({ row, checkout }) => [row.terminal, checkout]),
       layout === "ready" ? [["dev/helper", "dev"], ["dev/task-t0", "dev › /r"]] : []);
   }
+});
+
+test("an offline machine with an open file hides none of the files on this computer", () => {
+  const file = { cwd: null, terminal: null, mod: "workbench-editor", program: null };
+  const far = space("far", [[file]], { machine: "dev" }), near = space("near", [[file, { cwd: main, agent: true }]]);
+  const { panes } = readyRows([{ name: "dev", layout: "unavailable" }], [far.s, near.s], [...far.ps, ...near.ps], [], []);
+  assert.deepEqual(panes, near.ps);
 });
 
 // Paint a second frame after the host gives new rows their keyboard handles.
@@ -269,6 +283,7 @@ await test("Sessions labels its search at both widths, searches after a paste an
     assert.equal(calls[0].q, pasted);
     assert.equal(calls[0].state, "running");
     assert.deepEqual(getRow(draw(), "filter-all").flat(Infinity), ["All", "2"]);
+    assert.match(results().kids[0].label, /Working/);
     assert.equal(results().kids.length, 1);
     assert.match(results().kids[0].label, /Assistant.*I added tests/);
     assert.notEqual(results().scroll, liveList.scroll);
@@ -446,12 +461,12 @@ await test("Sessions shows two-line results across folds and opens the exact pan
       assert.match(getRow(tree, "machine-dev").label, /Unavailable/);
       const rows = getRow(tree, "sessions-list").kids;
       assert.deepEqual(rows.map((row) => row.flat(Infinity)), [
-        ["Lead", "aspen › main", "Running"], ["Choose", "4m", "aspen › main", "Blocked · Question"],
-        ["Kept", "aspen › feat/x", "Completed · Read"], ["Other", "setup › main", "Completed · Unread"],
+        ["Lead", "aspen › main", "Working"], ["Choose", "4m", "aspen › main", "Needs you · Question"],
+        ["Kept", "aspen › feat/x", "Done · Read"], ["Other", "setup › main", "Done · Unread"],
       ]);
       assert.equal(rows[0].fillColor, "selected");
       assert.equal(rows[1].tip, rows[1].label);
-      for (const text of ["Sub-agent", "Lead", "Choose", "Codex", main, "Blocked · Question", "4m"]) assert.ok(rows[1].label.includes(text), text);
+      for (const text of ["Sub-agent", "Lead", "Choose", "Codex", main, "Needs you · Question", "4m"]) assert.ok(rows[1].label.includes(text), text);
       assert.doesNotMatch(rows[2].label, /Idle/);
       panel.focusCommand();
       assert.ok(rows[0].focusHandle.is_focused());
@@ -590,7 +605,7 @@ await test("Sessions filters show live counts, keep their choice and reject resu
     click(getRow(draw(), "view-sessions"));
     const tree = draw(320);
     assert.deepEqual(getRow(tree, "session-tabs").kids.map((tab) => tab.flat(Infinity)), [
-      ["All", "3"], ["Blocked", "1"], ["Running", "1"], ["Completed", "1"],
+      ["All", "3"], ["Needs you", "1"], ["Working", "1"], ["Done", "1"],
     ]);
     const stale = getRow(tree, "sessions-list").kids[0];
     click(getRow(tree, "filter-blocked"));
@@ -607,11 +622,12 @@ await test("Sessions filters show live counts, keep their choice and reject resu
     assert.equal(getRow(draw(), "filter-running").selected, true);
     assert.deepEqual([...storage], before);
     child.status = "working";
-    assert.deepEqual(getRow(draw(), "filter-running").flat(Infinity), ["Running", "2"]);
+    assert.deepEqual(getRow(draw(), "filter-running").flat(Infinity), ["Working", "2"]);
     click(getRow(draw(), "filter-blocked"));
     const empty = draw();
     assert.equal(getRow(empty, "filter-blocked").selected, true);
-    assert.deepEqual(getRow(empty, "sessions-empty").flat(Infinity), ["No blocked sessions", "2 running · 1 completed", "Show all sessions"]);
+    assert.deepEqual(getRow(empty, "sessions-empty").flat(Infinity), ["No sessions need you", "2 working · 1 done", "Show all sessions"]);
+    assert.equal(emptySessions("running", { all: 0, blocked: 0, running: 0, completed: 0 }, {}, () => {}).flat(Infinity)[0], "No working sessions");
     click(getRow(empty, "show-all"));
     assert.equal(getRow(draw(), "filter-all").selected, true);
     assert.equal(getRow(draw(), "sessions-list").kids.length, 3);
@@ -694,7 +710,7 @@ await test("the compact session picker cancels with Escape and survives the numb
     click(getRow(compact, "session-picker"));
     const menu = draw(268);
     assert.deepEqual(getRow(menu, "filter-options").kids.map((row) => row.flat(Infinity)), [
-      ["All", "2"], ["Blocked", "1"], ["Running", "1"], ["Completed", "0"],
+      ["All", "2"], ["Needs you", "1"], ["Working", "1"], ["Done", "0"],
     ]);
     key(getRow(menu, "session-picker"), "down");
     assert.equal(getRow(draw(), "filter-blocked").highlight, true);
@@ -710,7 +726,7 @@ await test("the compact session picker cancels with Escape and survives the numb
     key(getRow(draw(), "session-picker"), "enter");
     const small = draw(200);
     assert.equal(getRow(small, "filter-options"), undefined);
-    assert.deepEqual(getRow(small, "session-picker").flat(Infinity), ["Completed", "0"]);
+    assert.deepEqual(getRow(small, "session-picker").flat(Infinity), ["Done", "0"]);
     assert.deepEqual(getRow(small, "waiting").flat(Infinity), []);
     assert.deepEqual(images(getRow(small, "waiting")), ["arrow-right"]);
     click(getRow(small, "session-picker"));
@@ -723,7 +739,7 @@ await test("the compact session picker cancels with Escape and survives the numb
   });
 });
 
-await test("Next waiting reveals a hidden child in All and still visits raw idle unread outside the results", () => {
+await test("Next waiting reveals a hidden child in All and shows an unread result with an idle report only there", () => {
   const list = [agent("Work", main, { active: true, status: "working" }), agent("Unread", setup, { status: "done" })];
   const child = { address: "child", parent: "Work-t0", name: "Help", state: "live", status: "blocked" };
   return sessionsPanel(list, [child, { address: "Unread-t0", state: "live", status: "idle" }], ({ draw, click }) => {
@@ -739,8 +755,8 @@ await test("Next waiting reveals a hidden child in All and still visits raw idle
     click(getRow(draw(), "waiting"));
     tree = draw();
     assert.equal(getRow(tree, "filter-all").selected, true);
-    assert.deepEqual(getRow(tree, "filter-completed").flat(Infinity), ["Completed", "0"]);
-    assert.equal(getRow(tree, "sessions-list").kids.length, 2);
+    assert.deepEqual(getRow(tree, "filter-completed").flat(Infinity), ["Done", "0"]);
+    assert.deepEqual(getRow(tree, "sessions-list").kids.map((row) => row.flat(Infinity).at(-1)), ["Working", "Working", "Unread"]);
     assert.deepEqual(app.runs.at(-1), ["pane.focus", { pane: "Unread-p0" }]);
     child.status = "blocked";
     click(getRow(draw(), "filter-blocked"));
@@ -770,7 +786,7 @@ await test("a resumed result returns focus to its filter without activating the 
       const remaining = getRow(changed, "sessions-list").kids;
       assert.deepEqual(remaining.map((row) => row.flat(Infinity)[1]), ["setup › main"]);
       key(remaining[0], "enter");
-      assert.deepEqual(getRow(changed, "session-resumed").flat(Infinity), ["Check resumed.", "aspen › main", "Show running sessions"]);
+      assert.deepEqual(getRow(changed, "session-resumed").flat(Infinity), ["Check resumed.", "aspen › main", "Show working sessions"]);
       click(getRow(changed, "show-running"));
       const running = draw(320);
       assert.equal(getRow(running, "filter-running").selected, true);

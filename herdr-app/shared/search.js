@@ -1,10 +1,11 @@
 // Each view owns a search. The helper joins live and saved sessions on one
 // machine. Only machine-qualified hits cross between the sidebar and popup.
-import { agents, appHome, checking, exec, machines, panes, run, terminals } from "herdr";
+import { agents, appHome, checking, exec, machines, panes, run, spaces, terminals } from "herdr";
 import { managedId, workbenchPath } from "./paths.js";
-import { clean } from "./place.js";
+import { childTitle, clean, givenName, isChild, sessionName } from "./place.js";
 
 /** @import { Context } from "gpui-kit" */
+/** @import { Titled } from "./place.js" */
 /** @typedef {{tool: string, profile: string, id: string, name: string, time: number, cwd: string}} Session */
 /** @typedef {Session & {terminal: string, state: string, pid: number, terminalPid: number, created: number}} Live */
 /** @typedef {Session & {key: string, role: "name" | "user" | "assistant", nameMatch?: boolean, excerpt: string, at: number, count: number, terminal?: string, state?: string}} Match */
@@ -84,10 +85,11 @@ function resumed(tool, fg) {
 // pane, when the pane status changes to idle. Keep idle agents in All.
 function liveByMachine() {
   const reports = new Map(agents().map((a) => [a.address, a]));
-  const visible = new Map(panes().map((p) => [p.terminal, p]));
+  const all = panes(), visible = new Map(all.map((p) => [p.terminal, p]));
+  const places = spaces(), running = /** @type {(ReturnType<typeof terminals>[number] & Titled)[]} */ (terminals());
   /** @type {Map<string, Live[]>} */
   const groups = new Map();
-  for (const t of terminals()) {
+  for (const t of running) {
     const terminal = t.address;
     if (!terminal || t.state !== "live" || t.program?.shell) continue;
     const pane = visible.get(terminal), agent = reports.get(terminal);
@@ -98,11 +100,14 @@ function liveByMachine() {
     const status = pane ? pane.status : agent?.status ?? (t.status === "error" ? "blocked" : t.status);
     const state = status === "blocked" ? "blocked" : status === "working" ? "running"
       : status && t.status === "done" ? "completed" : "idle";
+    // As the row in Spaces and Agents, but a session without a name of its own keeps that of its terminal.
+    const child = !pane || isChild(terminal, running, all);
+    const shown = child ? childTitle({ ...t, program }, pane) : givenName(pane, places, all) || sessionName({ ...pane, program }, places, all).live;
     const machine = t.machine || (terminal.includes("/") ? terminal.split("/")[0] : "");
     if (!groups.has(machine)) groups.set(machine, []);
     groups.get(machine).push({
       terminal, tool, state, profile: "", id: resumed(tool, t.foreground ?? {}),
-      name: clean(t.name || pane?.name || pane?.title || agent?.title || t.title) || t.template || program.name || tool,
+      name: clean(shown || t.name) || program.name || tool,
       cwd: pane?.cwd || t.cwd || "", time: agent?.since ?? t.created_ms ?? 0,
       pid: t.foreground?.pid ?? 0, terminalPid: t.pid ?? 0, created: t.created_ms ?? 0,
     });
