@@ -8,7 +8,7 @@ import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "g
 import { appHome, checking, focused, nextCommand, notify, run, setShared, settings, shared, theme, writeTextFile } from "herdr";
 import { workbenchRoot } from "../../shared/paths.js";
 import { location, shownTerminal } from "../../shared/last-terminal.js";
-import { CHANGED as RUNS, RECENT, choices, entryId, provider } from "../../shared/sharpen-model.js";
+import { CHANGED as RUNS, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
 import {
   PROMPT_CHARACTERS, choose, inScope, isLive, label, modeName, modelName, otherChoice, preview, titleOf, when,
   withChoice,
@@ -483,7 +483,7 @@ export default class Sharpen extends View {
   /** What a click on a button that runs an entry again does. @param {string} start @param {Entry} entry @param {Choice} choice */
   again(start, { session, repo }, choice) {
     const reads = session ? `the session “${session.name}”` : repo ? `the instructions, README and file names of ${repo.name}` : "";
-    return `${start} with ${label(choice)}${reads ? `, and send ${reads} to ${provider(choice)}` : ""}`;
+    return `${start} with ${label(choice)}${reads ? `, and send ${reads} to ${toolName(choice)}` : ""}`;
   }
 
   /** @param {Entry} entry @param {boolean} newest @param {number} child @param {ReturnType<typeof shownTerminal>} to @param {Record<string, Color>} t */
@@ -542,7 +542,7 @@ export default class Sharpen extends View {
 
   /** What Enter sends, before the user presses it. @param {Mode} mode @param {Record<string, Color>} t */
   sends(mode, t) {
-    const { state, session, reason, last } = this.source.found, { repo } = this.repo.found, to = provider(this.recent()[0]), blocked = this.blocked(mode);
+    const { state, session, reason, last } = this.source.found, { repo } = this.repo.found, to = toolName(this.recent()[0]), blocked = this.blocked(mode);
     this.drawn = this.sending();
     const first = state === "new" && mode !== "session" ? `${reason} ` : "";
     const said = blocked || {

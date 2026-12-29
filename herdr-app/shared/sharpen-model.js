@@ -10,8 +10,8 @@
 export const RECENT = "workbench-sharpen.recent";
 /** The shared value that is new when another mod started or ended a run. */
 export const CHANGED = "workbench-sharpen.changed";
-/** Who gets the text of a run with this tool. @type {Record<string, string>} */
-const PROVIDERS = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", agy: "Google" };
+/** The tool whose account a run uses, as the user knows it. @type {Record<string, string>} */
+const NAMES = { claude: "Claude", codex: "Codex", grok: "Grok", agy: "Antigravity" };
 /** @type {Choice} */
 const FIRST = { tool: "claude", model: "opus", name: "Opus", effort: "low" };
 
@@ -23,7 +23,7 @@ export function choices(saved) {
 }
 
 /** @param {{ tool: string }} choice */
-export const provider = ({ tool }) => PROVIDERS[tool] ?? tool;
+export const toolName = ({ tool }) => NAMES[tool] ?? tool;
 
 /** @param {number} at */
 export const entryId = (at) => `${at}-${Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, "0")}`;

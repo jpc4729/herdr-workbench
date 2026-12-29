@@ -20,7 +20,7 @@ package_app() {
   package_mod "$emit" confirm model.js LICENSE shared/popup.js
   package_mod "$emit" git model.js shared/{paths,popup}.js
   package_mod "$emit" notes {quick,recent,stack,stickies}.js {sticky-note,wand-sparkles}.svg \
-    shared/{fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
+    shared/{focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
   package_mod "$emit" agents LICENSE {agents,menu,model}.js \
     shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,search,shortcut,sidebar,status}.js
   package_mod "$emit" accounts model.js shared/{accounts,paths,popup}.js
@@ -55,7 +55,7 @@ package_app() {
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js
   package_mod "$emit" sources model.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
   package_mod "$emit" connections {brands,form,model,page,parts,table}.js plug.svg \
-    shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,viewport}.js \
+    shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,text-width,viewport}.js \
     logos/LICENSES.md \
     logos/{airtable,antigravity,asana,atlassian,aws,azure,brave,canva,chrome,claude,claude-code,clerk,clickup}.svg \
     logos/{cloudflare,codex,context7,convex,cursor,datadog,digitalocean,docker,dropbox,elasticsearch,elevenlabs,exa}.svg \
@@ -70,7 +70,7 @@ package_app() {
   )
   package_mod "$emit" checks checks.svg recipe.js "${checks[@]}"
   package_mod "$emit" visuals {claims,diagram,lanes,map,pictures,proof,record,sets,steps,store,ui}.js \
-    visuals.svg shared/popup.js "${checks[@]}"
+    visuals.svg shared/{popup,text-width}.js "${checks[@]}"
 }
 
 package_mod() {

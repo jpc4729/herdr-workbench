@@ -26,7 +26,7 @@ Object.assign(localStorage, {
 /** An element of these tests is an array of its children, with the values of some calls under a shorter name. */
 const SHORT = {
   id: "name", on_hover: "hovered", disabled: "off", tooltip: "tip", on_click: "click", on_key_down: "keyDown", on_mouse_down_out: "outside", aria_selected: "selected", selected: "open",
-  border_color: "border", w: "width", h: "height", max_h: "bound", max_w: "most", on_size_change: "resize", bg: "surface", accessibility_label: "label",
+  border_color: "border", w: "width", h: "height", max_h: "bound", max_w: "most", on_size_change: "resize", on_window_mouse_move: "windowMove", bg: "surface", accessibility_label: "label",
 };
 const div = () => new Proxy([], {
   get: (row, key, self) => key in row || key === "then" ? row[key] : (arg, fn) => {
@@ -36,6 +36,8 @@ const div = () => new Proxy([], {
     else if (key === "focus") { const ring = div(); arg(ring); row.ring = ring.border; }
     else if (key === "line_height" && Object(row[0]) === row[0]) row[0].lineHeight = arg;
     else if (key.startsWith("overflow_y_scroll")) row.scrollMode = key;
+    else if (key === "on_mouse_down" && arg === "left") row.down = fn;
+    else if (key === "on_window_mouse_up" && arg === "left") row.windowUp = fn;
     else if (key in SHORT) row[SHORT[key]] = arg;
     return self;
   },
@@ -52,6 +54,8 @@ fakeHerdr(app, {
 const { default: Notes } = await import("../../../../herdr-app/mods/notes/main.js");
 drawsAsHerdr(Notes);
 const { noteDate } = await import("../../../../herdr-app/mods/notes/recent.js");
+const { default: Sharpen } = await import("../../../../herdr-app/mods/sharpen/main.js");
+drawsAsHerdr(Sharpen);
 
 // Each test has its own home. The commands for the notes folder run for real.
 const command = (name, args) => new Promise((resolve) => {
@@ -64,6 +68,7 @@ const cx = {
   notify() { app.redraws++; }, stop_propagation() {}, spawn(fn) { tasks.push(fn(cx)); },
   sleep: async () => app.sleep?.(),
   focus_handle: () => focusHandle(app),
+  timer: { after(ms, run) { const timer = { ms, run, cancel() { app.timers.delete(timer); } }; app.timers.add(timer); return timer; } },
 };
 async function settle() {
   while (tasks.length) await Promise.all(tasks.splice(0));
@@ -119,7 +124,7 @@ beforeEach(() => {
     pane: { pane: "p", terminal: "t", tab: "a", focused: true, cwd: "/repo/main/src", branch: "main" }, others: [],
     tabs: [{ id: "a", name: "zsh", active: true }], viewport: { width: 1720, height: 690 }, zoom: 1, keyboard: null, revealed: null, tools: { id: "repo-tools", size: { px: 208 } },
     sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: ["files", "changes", "sharpen"].map((id) => ({ id })) }] },
-    terminals: [], runs: [], notices: [], shared: {}, machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
+    terminals: [], runs: [], notices: [], shared: {}, timers: new Set(), machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
     missing: null, writes: [], redraws: 0, stackReads: 0, sleep: null,
     exec: async (cmd, args, { cwd } = {}) => {
       if (cmd !== "env") return command(cmd, args);
@@ -967,7 +972,7 @@ test("one Sharpen icon opens the panel, and its card sharpens the text in the te
   assert.ok(app.runs.some(([name, args]) => name === "layout.select" && args.child === "sharpen"), "a click still opens the panel");
   assert.deepEqual(app.calls, [], "nothing looks at the session before the pointer is there");
   await hover();
-  assert.match(card(), /^Sharpen what I typed Sends the session “Orders” and your text to Anthropic\. .*Nothing presses Enter\.$/);
+  assert.match(card(), /^Sharpen what I typed Uses Claude with your text and the session “Orders”\. .*Nothing presses Enter\.$/);
   assert.deepEqual(app.calls, ["session"]);
   press();
   assert.ok(element(draw(), "sharpen-runs"), "the icon shows the run");
@@ -988,10 +993,10 @@ test("one Sharpen icon opens the panel, and its card sharpens the text in the te
 test("the card says what goes where for a tool with no readable session, and why a click does nothing", async () => {
   const grok = typed("grok");
   await grok.hover();
-  assert.match(grok.card(), /Sends the instructions, README and file names of shop and your text to Anthropic/);
+  assert.match(grok.card(), /Uses Claude with your text and the instructions, README and file names of shop/);
   const outside = typed("antigravity", { repo: false });
   await outside.hover();
-  assert.match(outside.card(), /Sends only your text to Anthropic/);
+  assert.match(outside.card(), /Uses Claude with your text alone/);
   outside.press();
   await until(() => !outside.rail.quick.running.size);
   assert.equal(Object.values(app.files)[0].draft.tool, "agy");
@@ -1065,27 +1070,27 @@ test("the command looks again at each run, waits for the answer and says what th
     await until(() => Object.keys(app.files).length && !rail.quick.running.size);
     const [{ session, repo }] = Object.values(app.files);
     assert.equal(app.notices.length, 1);
-    assert.deepEqual([app.notices[0].level, app.notices[0].title], ["info", "Sharpening your text with Anthropic"]);
+    assert.deepEqual([app.notices[0].level, app.notices[0].title], ["info", "Sharpening your text with Claude"]);
     return [session?.name, repo?.name, app.notices[0].body];
   };
   const [none, outside, said] = await use();
   assert.deepEqual([none, outside], [undefined, undefined]);
-  assert.match(said, /^Sends only your text to Anthropic\./);
+  assert.match(said, /^Uses Claude with your text alone\./);
   app.repo = true; // git init, in the same folder
   const [, repo, more] = await use();
   assert.equal(repo, "shop");
-  assert.match(more, /^Sends the instructions, README and file names of shop and your text to Anthropic\./);
+  assert.match(more, /^Uses Claude with your text and the instructions, README and file names of shop\./);
   app.readable = true; // the agent answers
   const [session, , all] = await use();
   assert.equal(session, "Orders");
-  assert.match(all, /^Sends the session “Orders” and your text to Anthropic\./);
+  assert.match(all, /^Uses Claude with your text and the session “Orders”\./);
 });
 
 test("the card sends nothing before it says what, also when the pointer comes back", async () => {
   const { draw, card, hover, press, rail } = typed("claude", { repo: false });
   app.readable = false;
   await hover();
-  assert.match(card(), /Sends only your text to Anthropic/);
+  assert.match(card(), /Uses Claude with your text alone/);
   element(draw(), "quick-sharpen-spot").hovered(false, cx);
   app.readable = app.repo = true;
   element(draw(), "quick-sharpen-spot").hovered(true, cx);
@@ -1093,7 +1098,7 @@ test("the card sends nothing before it says what, also when the pointer comes ba
   const button = element(draw(), "quick-sharpen");
   assert.ok(button.off && !("click" in button));
   await looked(card);
-  assert.match(card(), /Sends the session “Orders”/);
+  assert.match(card(), /and the session “Orders”/);
   press();
   await until(() => !rail.quick.running.size);
   assert.equal(Object.values(app.files)[0].session.name, "Orders");
@@ -1107,12 +1112,12 @@ test("a card from before a switch to another terminal sends nothing", async () =
   app.pane = { ...app.pane, terminal: "t2", title: "Payroll" };
   app.terminals[0] = { ...app.terminals[0], address: "t2", name: "Payroll" };
   app.live = { ...app.live, id: "bbbbbbbb-0000-4000-8000-000000000001" };
-  assert.match(card(), /Sends the session “Orders”/);
+  assert.match(card(), /and the session “Orders”/);
   press();
   await until(() => !rail.quick.running.size);
   assert.match(app.notices.at(-1).body, /nothing was sent/);
   assert.deepEqual(app.files, {});
-  const now = /Sends the session “([^”]+)”/.exec(card())[1];
+  const now = /and the session “([^”]+)”/.exec(card())[1];
   assert.notEqual(now, "Orders", "the card says the new one");
   press();
   await until(() => !rail.quick.running.size);
@@ -1147,4 +1152,100 @@ test("the command during a run says so and offers to stop it, also from another 
   assert.ok(app.calls.includes("stop"));
   states[0] = { state: "failed", error: "You stopped this run." };
   await until(() => !quick.running.size);
+});
+
+/** The Sharpen panel beside `typed`. Its helper lists the files of the runs, with the text that it took. */
+async function sharpenPanel() {
+  const { exec } = app, folder = `${app.home}/state/workbench/sharpen`;
+  app.exec = async (cmd, args, options) => {
+    if (args[2] === "models") return { code: 0, stdout: JSON.stringify({ groups: [] }), stderr: "" };
+    if (args[2] !== "list") return exec(cmd, args, options);
+    const entries = Object.entries(app.files).map(([path, entry]) => ({ ...entry, id: path.slice(9, -5), at: Date.now(), state: "done", prompt: "fix login pls", result: "Fix the login bug.", title: "Fix login" }));
+    return { code: 0, stdout: JSON.stringify({ folder, entries }), stderr: "" };
+  };
+  const own = { ...cx, bind_keys() {}, spawn(fn) { fn(own); }, timer: { after(_ms, fn) { setImmediate(() => fn(own)); } } };
+  const view = new Sharpen();
+  view.init({}, own);
+  const shows = () => label(view.render(own));
+  await until(() => /No prompts yet/.test(shows()) && view.source.found.state === "ready");
+  return { shows, mode: (name) => element(view.render(own), `sharpen-mode-${name}`).click({}, own), close: () => view.close() };
+}
+
+/** What a pointer does on the Sharpen icon. As in Herdr, a release on it also clicks, after the window has seen it. */
+function pointer(draw) {
+  const bounds = { x: 0, y: 0, width: 28, height: 28 }, on = { local_position: { x: 9, y: 9 }, bounds }, off = { local_position: { x: -9, y: 9 }, bounds };
+  const spot = () => element(draw(), "quick-sharpen-spot"), icon = () => element(draw(), "panel-sharpen");
+  return {
+    down() { icon().down(on, cx); },
+    move(there = true, pressed_button = "left") { spot().windowMove({ ...there ? on : off, pressed_button }, cx); },
+    up(there = true) { spot().windowUp(there ? on : off, cx); if (there) icon().click({}, cx); },
+    click() { icon().click({}, cx); }, // also Enter on the icon
+    /** The time of a hold goes by. */
+    wait() { for (const timer of [...app.timers]) { assert.ok(timer.ms >= 700 && timer.ms <= 1300, "about a second"); app.timers.delete(timer); timer.run(cx); } },
+  };
+}
+const panelOpened = () => app.runs.some(([name, args]) => name === "layout.select" && args.child === "sharpen");
+
+test("a hold of the Sharpen icon sharpens the text at once, does not open the panel, and is in its history", async () => {
+  const { rail, draw } = typed("claude", { states: [{ state: "running" }, { state: "done" }] }), mouse = pointer(draw), panel = await sharpenPanel();
+  app.calls.length = 0;
+  mouse.down();
+  mouse.move(); // a hand is not still
+  assert.equal(rail.quick.running.size, 0);
+  mouse.wait();
+  assert.equal(rail.quick.running.size, 1, "before the release");
+  await until(() => app.calls.includes("run"));
+  mouse.up();
+  await until(() => !rail.quick.running.size);
+  assert.deepEqual(app.runs, [["pane.focus", { pane: "p" }]], "no panel opens, and Enter goes to the terminal again");
+  assert.equal(app.calls.filter((call) => call === "run").length, 1);
+  assert.deepEqual(app.notices.map(({ title }) => title), ["Sharpening your text with Claude"], "a hold can come before the card, so a notice says what it uses");
+  assert.match(app.notices[0].body, /^Uses Claude with your text and the session “Orders”\./);
+  assert.deepEqual(Object.values(app.files)[0].draft, { terminal: "t1", tool: "claude", pid: 77 }, "the result takes the place of the text there");
+  await until(() => /fix login pls .*Fix the login bug\./.test(panel.shows()), "the open panel shows the run");
+  for (const name of ["repo", "global"]) {
+    panel.mode(name);
+    assert.match(panel.shows(), /fix login pls/, name);
+  }
+  panel.close();
+  mouse.down();
+  mouse.up();
+  assert.ok(panelOpened(), "the next click opens the panel");
+});
+
+test("a click, or a press that leaves the Sharpen icon, sharpens nothing", async () => {
+  const { rail, draw } = typed(), mouse = pointer(draw);
+  mouse.down();
+  mouse.up();
+  assert.ok(panelOpened());
+  for (const end of [() => mouse.move(false), () => mouse.up(false), () => mouse.move(true, null)]) {
+    app.runs.length = 0;
+    mouse.down();
+    end();
+    assert.equal(app.timers.size, 0);
+    assert.deepEqual(app.runs, [["pane.focus", { pane: "p" }]], "Enter goes to the terminal again");
+    mouse.move(false, null);
+    assert.equal(app.runs.length, 1, "a later move takes the keyboard from nothing");
+  }
+  mouse.down();
+  await rail.close();
+  assert.equal(app.timers.size, 0, "nothing runs after the rail closes");
+  assert.deepEqual([app.calls, app.files, app.notices, rail.quick.running.size], [[], {}, [], 0]);
+});
+
+test("a hold that ends outside the icon does not take the next click, and one during a run starts no second one", async () => {
+  const states = [{ state: "running" }], { rail, draw } = typed("claude", { states }), mouse = pointer(draw);
+  mouse.down();
+  mouse.wait();
+  mouse.up(false);
+  await until(() => app.calls.includes("state"));
+  mouse.click();
+  assert.ok(panelOpened());
+  app.notices.length = 0;
+  mouse.down();
+  mouse.wait();
+  assert.deepEqual(app.notices.map(({ title }) => title), ["Sharpen already runs in “Orders”"]);
+  assert.equal(app.calls.filter((call) => call === "run").length, 1);
+  states[0] = { state: "done" };
+  await until(() => !rail.quick.running.size);
 });

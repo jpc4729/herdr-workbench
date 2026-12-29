@@ -259,12 +259,20 @@ export function markOf(servers) {
 
 /**
  * A name for the column of each account, not the same for two accounts of a tool.
- * @param {Pick<Account, "id" | "tool">[]} accounts @param {number} [most] the letters that fit @returns {Map<string, string>}
+ * @param {Pick<Account, "id" | "tool">[]} accounts @param {number} [most] letters of a name @param {(text: string) => boolean} [fits] whether the column has room for a text, because an m needs more than an i
+ * @returns {Map<string, string>}
  */
-export function labels(accounts, most = 4) {
+export function labels(accounts, most = 4, fits = () => true) {
   const named = accounts.map(({ id, tool }) => ({ id, tool, name: id.slice(tool.length + 1) }));
+  /** The whole name, or the longest cut that fits. @param {string} name @param {(letters: number) => string} cut */
+  const longest = (name, cut) => {
+    if (name.length <= most && fits(name)) return name;
+    let letters = Math.min(most, name.length) - 1;
+    while (letters > 1 && !fits(cut(letters))) letters--;
+    return cut(letters);
+  };
   /** @type {((name: string) => string)[]} */
-  const short = [(name) => name.length <= most ? name : `${name.slice(0, most - 1)}.`, (name) => name.length <= most ? name : `.${name.slice(1 - most)}`];
+  const short = [(name) => longest(name, (letters) => `${name.slice(0, letters)}.`), (name) => longest(name, (letters) => `.${name.slice(-letters)}`)];
   return new Map(named.map(({ id, tool, name }) => {
     const mine = named.filter((other) => other.tool === tool);
     const cut = short.find((cut) => mine.every((other) => other.id === id || cut(other.name) !== cut(name)));

@@ -46,7 +46,7 @@ const tick = async () => { app.tick(cx); await settle(); }, draw = () => panel.r
 const press = async (id) => { assert.ok(find(id)?.$on_click, id); find(id).$on_click({}, cx); await settle(); };
 const shows = (words) => text(draw()).includes(words), said = (id) => find(id)?.$accessibility_label ?? "";
 const key = (name) => { draw(); panel.keyPressed({ key: name }, cx); };
-const signs = (id) => all(find(id)).filter((node) => node.$w === 24).map((node) => text(node) || (all(node).some((kid) => kid.$bg && kid.$size === 8) ? "on" : all(node).some((kid) => kid.$size === 8) ? "off" : all(node).some(picture) ? "ok" : "-")).join(" ");
+const signs = (id) => all(find(id)).filter((node) => node.$w === 26).map((node) => text(node) || (all(node).some((kid) => kid.$bg && kid.$size === 8) ? "on" : all(node).some((kid) => kid.$size === 8) ? "off" : all(node).some(picture) ? "ok" : "-")).join(" ");
 const pictures = (id) => all(find(id)).map(picture).filter(Boolean);
 const shared = "repo-/home/me/repo/.mcp.json-shared";
 const sentry = sid("claude-default", "sentry");
@@ -90,6 +90,21 @@ test("each service has one line, with a mark for each account in its column", as
   assert.ok(text(find("row-sentry")).includes("On in 2 of 5") && !find("head-codex-default") && !find("legend"));
   find("connections").$on_size_change({ width: 368 }, cx);
   assert.ok(find("head-codex-default") && find("legend"));
+});
+
+test("the name of a column stays on one line, and is cut to the room that its letters need", async () => {
+  reply.accounts = ["claude-default", "claude-mode", "claude-mammogram", "codex-default", "codex-research", "agy-default", "grok-default"].map((id) => small(id, [server("sentry")]));
+  await reread();
+  const names = (width) => {
+    find("connections").$on_size_change({ width }, cx);
+    return all(draw()).filter(({ $id }) => /^head-/.test($id)).map((head) => {
+      assert.ok(all(head).some((node) => node.$whitespace_nowrap && text(node) === text(head)), `${text(head)} can wrap`);
+      return text(head);
+    });
+  };
+  assert.deepEqual(names(368), ["def.", "mode", "ma.", "def.", "res.", "def.", "def."]);
+  assert.deepEqual(names(315), ["def.", "mod.", "ma.", "def.", "res.", "def.", "def."], "a pane with less room has smaller columns");
+  assert.deepEqual(names(760), ["default", "mode", "mammogra.", "default", "research", "default", "default"]);
 });
 
 test("the same answer is good for some seconds, and nothing of another folder shows or acts", async () => {

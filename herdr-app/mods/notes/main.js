@@ -106,14 +106,14 @@ function toolbarRoom(zoom, tabs) {
   return Math.max(ICONS, Math.floor(window.viewport_size().width / zoom - sidebar - around - tabs));
 }
 
-/** `hint`: whether the name shows below the pointer. @param {string} id @param {string} tip @param {Record<string, Color>} t */
-function button(id, tip, t, on = false, hint = true) {
+/** `hint`: whether the name shows below the pointer. `down` runs at the press, before the click. @param {string} id @param {string} tip @param {Record<string, Color>} t @param {(cx: Context) => void} [down] */
+function button(id, tip, t, on = false, hint = true, down) {
   return Button.new(id).h(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
     .text_color(on ? t.foreground : t.muted).selected(on).when(on, (el) => el.font_medium().bg(t.selected))
     .when(hint, (el) => el.tooltip(tip)).accessibility_label(tip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); down?.(cx); });
 }
 
 export default class Notes extends View {
@@ -183,19 +183,20 @@ export default class Notes extends View {
   /** The tools for the session and the user, at the right edge of the window. @param {Record<string, Color>} t @param {Context} cx */
   rail(t, cx) {
     const open = openPanels();
-    /** @param {string} id @param {string} name @param {string} icon @param {boolean} on @param {(cx: Context) => void} click */
-    const tool = (id, name, icon, on, click) => button(id, name, t, on, id !== "panel-sharpen").w(ICON).relative()
+    /** @param {string} id @param {string} name @param {string} icon @param {boolean} on @param {(cx: Context) => void} click @param {(cx: Context) => void} [down] */
+    const tool = (id, name, icon, on, click, down) => button(id, name, t, on, id !== "panel-sharpen", down).w(ICON).relative()
       .on_click((_e, cx) => click(cx)).child(svg(icon).size(16).flex_none())
       // The bar at the edge says "open" also without the color.
       .when(on, (el) => el.child(div().id(`${id}-open`).absolute().right(-(RAIL_EDGE + RING)).top(5).w(2).h(16).rounded(1).bg(t.foreground)));
     const notes = tool("notes", "Notes", "mods/workspace-chrome/file-text.svg", Boolean(this.recent?.menu) || noteShown(notesFolder()), (cx) => this.recent.toggle(cx));
     return v_flex().id("rail").role("toolbar").accessibility_label("Tools").size_full().px(RAIL_EDGE).gap(4)
       .children(PANELS.filter((panel) => !panel.top).map(({ id, name, icon }) => {
-        const runs = id === "sharpen" && this.quick?.running.size > 0;
-        const panel = tool(`panel-${id}`, runs ? `${name}, a run is active` : name, icon, open.includes(id), () => togglePanel(id));
-        if (id !== "sharpen" || !this.quick) return panel;
-        // One icon for both: a click opens the panel, and a card beside it sharpens the text in the terminal.
-        return this.quick.render(panel.when(runs, (el) => el
+        const quick = id === "sharpen" ? this.quick : undefined, runs = quick?.running.size > 0;
+        const panel = tool(`panel-${id}`, runs ? `${name}, a run is active` : name, icon, open.includes(id),
+          () => { if (!quick?.endsHold()) togglePanel(id); }, (cx) => quick?.press(cx));
+        if (!quick) return panel;
+        // One icon for both: a click opens the panel, and a hold or the card beside it sharpens the text in the terminal.
+        return quick.render(panel.when(runs, (el) => el
           .child(div().id("sharpen-runs").absolute().right(2).top(2).size(6).rounded(3).bg(t.accent))), t, cx);
       }))
       .child(div().flex_1())

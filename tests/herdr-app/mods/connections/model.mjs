@@ -166,6 +166,9 @@ test("the mark of a service in an account, and a short label for each account", 
   const has = (...list) => markOf(list.map(([more, checked]) => ({ server: server("a", more), checked })));
   assert.deepEqual([has(), has([{ on: false }]), has([{}]), has([{}, "connected"]), has([{}, "connected"], [{}]), has([{}, "connected"], [{ on: false }]), has([{}, "connected"], [{}, "failed"]), has([{ auth: "needed" }]), has([{}, "off"]), has([{}, "rejected"]), has([{}, "pending"])], ["none", "off", "on", "ok", "on", "ok", "wants", "wants", "off", "off", "off"]);
   assert.deepEqual([...labels(["claude-default", "claude-mode", "claude-work-us", "claude-work-eu", "claude-abcdxyz", "claude-abcxxyz", "codex-default"].map((id) => ({ id, tool: id.split("-")[0] }))).values()], ["def.", "mode", ".-us", ".-eu", "#5", "#6", "def."]);
+  const narrow = (text) => !/m.*m|mode/.test(text);
+  assert.deepEqual([...labels(["claude-mode", "claude-mammogram", "claude-work"].map((id) => ({ id, tool: "claude" })), 4, narrow).values()], ["mod.", "ma.", "work"], "wide letters need more room");
+  assert.deepEqual([...labels(["claude-mode", "claude-modern"].map((id) => ({ id, tool: "claude" })), 4, narrow).values()], [".ode", ".ern"], "a shorter cut still tells two accounts apart");
 });
 
 test("the form gets the same server for another account, or nothing if its address is not whole", () => {

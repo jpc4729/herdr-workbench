@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { home, run } from "herdr";
 import { tilde } from "../../shared/paths.js";
+import { widthOf } from "../../shared/text-width.js";
 import { logo, toolBrand } from "./brands.js";
 import { accountName, labels, runs, split, wantsUser } from "./model.js";
 import { button, buttons, caption, copying, edge, note, picture, quiet, sign, warned } from "./parts.js";
@@ -15,7 +16,8 @@ import { button, buttons, caption, copying, edge, note, picture, quiet, sign, wa
 /** @import ConnectionsPanel from "./main.js" */
 
 const ROW = 26; // the px of a service in the table
-const COL = 24; // the px of an account in the table
+const COL = 26; // the px of an account in the table, for most names of 4 letters
+const SMALL = 24; // of a column, if the panel has less room
 const LONG = 62; // of a column with a longer name, if all accounts have room for it
 const NAME = 120; // the least room for the name of a service
 const MOST = 3; // of the services that need the user, before “more”
@@ -26,7 +28,7 @@ const ROWS = 40, TILES = 72, MORE = 60, CELLS = 700;
 /** The px of the column of each account, or 0 in a narrow panel, which has only the total. @param {number} width of the panel @param {Account[]} accounts */
 export function column(width, accounts) {
   const room = width - 24, many = accounts.length;
-  return room - many * LONG >= 2 * NAME ? LONG : room - many * COL >= NAME ? COL : 0;
+  return room - many * LONG >= 2 * NAME ? LONG : [COL, SMALL].find((col) => room - many * col >= NAME) ?? 0;
 }
 
 /**
@@ -95,7 +97,7 @@ function needs(panel, list, t) {
 
 /** The names of the columns, which stay above the list. A click filters it by the account. @param {ConnectionsPanel} panel @param {Account[]} accounts @param {number} width of a column @param {Theme} t */
 export function heads(panel, accounts, width, t) {
-  const names = labels(accounts, width > COL ? 9 : 4), query = panel.filter.query();
+  const long = width === LONG, size = long ? 10 : 9, names = labels(accounts, long ? 9 : 4, (text) => widthOf(text, size) <= width), query = panel.filter.query();
   return h_flex().id("heads").flex_none().pl(14).pr(10).pb(2).items_end().text_color(t.muted)
     .child(div().flex_1().min_w(0).pb(2).truncate().text_size(12).child("Service"))
     .children(accounts.map(({ id, tool, shown }) => {
@@ -104,7 +106,7 @@ export function heads(panel, accounts, width, t) {
       return Button.new(`head-${id}`).selected(only).flex().flex_col().w(width).flex_none().items_center().gap(2).py(2).rounded(5).cursor_pointer()
         .border_1().border_color(edge(only, t)).tooltip(about).accessibility_label(about).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
         .on_click((_e, cx) => only ? panel.filter.hide(cx) : panel.filter.show(cx, id))
-        .child(logo(toolBrand(tool), t)).child(div().text_size(width > COL ? 10 : 9).line_height("11px").text_color(quiet(only, t)).child(names.get(id) ?? ""));
+        .child(logo(toolBrand(tool), t)).child(div().whitespace_nowrap().text_size(size).line_height("11px").text_color(quiet(only, t)).child(names.get(id) ?? ""));
     }));
 }
 

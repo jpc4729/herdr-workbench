@@ -306,9 +306,9 @@ test("Session is the default, and names the session before Enter", async () => {
     enter(view, "too early");
     assert.deepEqual([app.files, view.input.value()], [{}, "too early"]);
     await idle();
-    assert.deepEqual([chosen(view), sends(view)], ["session", "Enter sends the session “Sidebar speed” and your text to Anthropic. Its last prompt: “prompt of " + live.id[0] + "”"]);
+    assert.deepEqual([chosen(view), sends(view)], ["session", "Enter sends the session “Sidebar speed” and your text to Claude. Its last prompt: “prompt of " + live.id[0] + "”"]);
     view.setChoice({ tool: "codex", model: "gpt-6.2-sol", name: "GPT-6.2-Sol", effort: "low" }, cx);
-    assert.match(sends(view), /to OpenAI\. Its/);
+    assert.match(sends(view), /to Codex\. Its/);
     enter(view, "do the next step");
     await until(() => actions().includes("run"), "the run starts");
     const [request] = requests();
@@ -327,7 +327,7 @@ test("Session is the default, and names the session before Enter", async () => {
 test("Global sends no session, and stays chosen for its terminal", async () => {
   const view = await withSession();
   click(view, "sharpen-mode-global");
-  assert.deepEqual([chosen(view), sends(view)], ["global", "Enter sends only your text to Anthropic. The result stands alone."]);
+  assert.deepEqual([chosen(view), sends(view)], ["global", "Enter sends only your text to Claude. The result stands alone."]);
   enter(view, "write a parser");
   await until(() => actions().includes("run"), "the run starts");
   assert.equal(requests()[0].session, null);
@@ -399,14 +399,14 @@ test("each scope shows its own prompts, and Clear deletes only those", async () 
 
 test("Repo is the default with no session, and sends only what names the repo", async () => {
   const view = await panel([], { ...agent("zsh", { program: { key: "zsh", name: "zsh", shell: true } }), repos: { "/repo": ["/src/shop/main", "/src/shop/.git"], "/tree": ["/src/shop/feat", "/src/shop/.git"] } });
-  assert.deepEqual([chosen(view), sends(view)], ["repo", "Enter sends the instructions, README and file names of shop and your text to Anthropic. The result is for a new session there."]);
+  assert.deepEqual([chosen(view), sends(view)], ["repo", "Enter sends the instructions, README and file names of shop and your text to Claude. The result is for a new session there."]);
   enter(view, "add dark mode");
   await until(() => actions().includes("run"), "the run starts");
   assert.deepEqual([requests()[0].session, requests()[0].repo], [null, SHOP]);
   Object.assign(app.entries[0], { state: "done", result: "Add it." });
   await idle();
   assert.match(text(view.render(cx)), /Repo: shop Opus 5\.6 · low add dark mode Add it\. Paste into/);
-  assert.equal(starting(view.render(cx), "sharpen-again-")[0].$accessibility_label, "Run again with Opus 5.6 · low, and send the instructions, README and file names of shop to Anthropic");
+  assert.equal(starting(view.render(cx), "sharpen-again-")[0].$accessibility_label, "Run again with Opus 5.6 · low, and send the instructions, README and file names of shop to Claude");
   // Another worktree is the same repo.
   app.panes[0].cwd = "/tree";
   view.render(cx);
@@ -554,7 +554,7 @@ test("a session that starts is found a moment later", async () => {
 test("with nothing to read, Global is the default", async () => {
   for (const args of [["nvim"], ["zsh", { program: { key: "zsh", name: "zsh", shell: true } }]]) {
     const view = await withSession(...args);
-    assert.deepEqual([chosen(view), sends(view), app.looks], ["global", "Enter sends only your text to Anthropic. The result stands alone.", []]);
+    assert.deepEqual([chosen(view), sends(view), app.looks], ["global", "Enter sends only your text to Claude. The result stands alone.", []]);
   }
   const view = await panel([], { ...agent(), unread: { [ORDERS.profile]: "This session has no reply to continue yet." } });
   view.render(cx);
@@ -633,7 +633,7 @@ test("the result of a session goes only to that session, with no Enter", async (
   assert.match(app.notices[0].body, /No open terminal has the session “Sidebar speed” now/);
   // Another run uses the session of the entry, and its button says so.
   const again = find(view.render(cx), `sharpen-again-${entry(1).id}`);
-  assert.equal(again.$accessibility_label, "Run again with Opus 5.6 · low, and send the session “Sidebar speed” to Anthropic");
+  assert.equal(again.$accessibility_label, "Run again with Opus 5.6 · low, and send the session “Sidebar speed” to Claude");
   click(view, `sharpen-again-${entry(1).id}`);
   await until(() => actions().includes("run"), "the run starts");
   assert.deepEqual(requests()[0].session, ORDERS);

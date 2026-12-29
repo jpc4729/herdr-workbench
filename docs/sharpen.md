@@ -16,10 +16,10 @@ You can close the panel during a run. The result waits in the thread. A run ends
 You can also sharpen the text that is already in the input box of Claude Code, Codex, Grok or Antigravity.
 
 1. Type your rough prompt there, and do not press Enter.
-2. Rest the pointer on the Sharpen icon and choose “Sharpen what I typed”. From the keyboard, choose it in the command palette (`Cmd Shift P`).
+2. Hold the Sharpen icon for about a second. Or rest the pointer on it and choose “Sharpen what I typed”. From the keyboard, choose it in the command palette (`Cmd Shift P`).
 3. Read the result, which takes the place of your text. Then press Enter yourself.
 
-The card says what a click sends and to which provider. From the command palette, a message says this when the run starts. Sharpen uses your last model. The model also gets the session if Sharpen can read it, else the repo, else only your text.
+The card says which tool a click uses and what that tool gets. If you hold the icon or use the command palette, a message says this when the run starts. A hold does not open the panel. If you release the icon or move off it earlier, nothing is sharpened. Sharpen uses your last model. The model also gets the session if Sharpen can read it, else the repo, else only your text.
 
 A dot on the icon shows a run. To stop it, use the same card, or “Stop sharpening” in the command palette for the run of the last terminal. If you choose “Sharpen what I typed” again during a run, a message says so. Click the message to stop the run. The run is also in the Sharpen list, with the text that you typed, if you want your own words back.
 
@@ -42,7 +42,7 @@ What it needs, and what it cannot do:
 
 ## Session, Repo or Global
 
-The three buttons at the top choose what the model gets and which prompts the list shows. The line under your text says what Enter sends and to which provider. Herdr remembers your choice for each terminal until you close it. Each space keeps its own unsent text until Herdr restarts or you change its layout.
+The three buttons at the top choose what the model gets and which prompts the list shows. The line under your text says what Enter sends and to which tool. Herdr remembers your choice for each terminal until you close it. Each space keeps its own unsent text until Herdr restarts or you change its layout.
 
 | Scope | The model gets | The result is for | The list shows |
 | --- | --- | --- | --- |

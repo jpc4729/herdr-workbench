@@ -15,6 +15,7 @@
 // is left out, and only the tooltip of the box where the arrow starts has it.
 import { PathBuilder, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { widthOf } from "../../shared/text-width.js";
 import { filesOf } from "./sets.js";
 
 /** @import { Color, Element, Path } from "gpui-kit" */
@@ -183,22 +184,6 @@ export function plan({ boxes, arrows }) {
 }
 
 // ---- The positions ---------------------------------------------------------
-
-/** The width of a character in em, a little more than usual. @param {string} char */
-const emOf = (char) => char > "~" ? char < "\u1100" ? 0.66 : 1.1 : /[ !'(),.:;I[\]fijlrt|]/.test(char) ? 0.36 : /[MW@mw%]/.test(char) ? 0.92 : /[A-Z0-9]/.test(char) ? 0.68 : 0.58;
-/** @type {Map<string, number>} */
-const ems = new Map();
-/** A mod cannot measure text, so this is a guess. @param {string} text @param {number} size */
-function widthOf(text, size) {
-  if (!size) return 0;
-  let width = 0;
-  for (const char of text) {
-    let em = ems.get(char);
-    if (em === undefined) ems.set(char, em = emOf(char));
-    width += em;
-  }
-  return Math.ceil(width * size) + 2;
-}
 
 /**
  * The start and size of boxes and gaps in turn, first and last a gap. Each one gets its least size, then the boxes
