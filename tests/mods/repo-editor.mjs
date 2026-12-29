@@ -183,9 +183,10 @@ async function test(name, fn) {
         return { code: 0, stdout: "", stderr: "" };
       }
       if (command === "sleep") return app.cx.sleep(Number(path) * 1000).then(() => ({ code: 0 }));
-      assert.equal(command, "realpath");
+      assert.equal(command, "sh");
+      assert.match(args[1], /realpath/);
       app.execOptions = options;
-      const real = app.links[path] ?? path;
+      const real = app.links[args[3]] ?? args[3];
       return disk.has(real) || app.folders.has(real) ? { code: 0, stdout: `${real}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "No such file" };
     },
     read: async (path, options) => {

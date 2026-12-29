@@ -42,9 +42,9 @@ const host = `
   export const nextCommand = () => new Promise((resolve) => { app.listeners++; app.send = resolve; });
   export const pickFiles = (options) => { app.picks.push(options); return new Promise((resolve, reject) => Object.assign(app, { pick: resolve, fail: reject })); };
   export const exec = async (command, args, options) => {
-    const [path] = args;
+    const path = command === "sh" ? args[3] : args[0]; // openFile looks up the real path
     if (command === "git") return { code: 0, stdout: "/repo\\n", stderr: "" };
-    app.execs.push(command === "realpath" ? [path, options] : [command, ...args]);
+    app.execs.push(command === "sh" ? [path, options] : [command, ...args]);
     return { code: app.missing ? 1 : 0, stdout: path + "\\n", stderr: "" };
   };
   export const terminals = () => app.terminals, keys = () => app.keys ?? [], appHome = () => "/app";

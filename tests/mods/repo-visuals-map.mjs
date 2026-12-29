@@ -169,7 +169,7 @@ const host = `
   export const panes = () => [...app.tabs.map(({ props: { path } }, i) => ({ pane: "e" + i, tab: "e", mod: "workbench-editor", name: path.split("/").pop() + " · " + path })), { pane: "p", terminal: app.terminal, tab: "t", focused: true, cwd: "/repo", title: "Invoices", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }];
   export const terminals = () => [{ address: app.terminal, foreground: { pid: 72 } }], agents = () => [{ address: app.terminal, since: 1, status: "idle" }], machines = () => [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
   export const hc = async () => { throw Error("nothing talks to a session"); }, focused = () => null, window = () => ({ visible: true });
-  export const exec = async (cmd, args, options) => { app.requests.push([cmd, args, options]); if (cmd === "realpath") return { code: 0, stdout: args[0] + "\\n" }; return { code: 0, stdout: JSON.stringify(await app.reader(JSON.parse(args[0]))) }; };
+  export const exec = async (cmd, args, options) => { app.requests.push([cmd, args, options]); if (cmd === "sh") return { code: 0, stdout: args[3] + "\\n" }; return { code: 0, stdout: JSON.stringify(await app.reader(JSON.parse(args[0]))) }; };
 `;
 registerHooks({
   resolve: (name, ctx, next) => ["gpui-kit", "gpui-base", "herdr"].includes(name) || name === "fs/promises" && ctx.parentURL?.startsWith(mods.href)
@@ -278,7 +278,7 @@ const PANEL = {
   "a click on a changed file opens it": async () => {
     const view = await map(work("c49e"));
     await click(view, "map-file-b.js");
-    assert.deepEqual(app.requests, [["realpath", ["/repo/b.js"], { on: null }]]);
+    assert.deepEqual(app.requests.map(([cmd, args, options]) => [cmd, args.at(-1), options]), [["sh", "/repo/b.js", { on: null }]]);
     assert.deepEqual(app.tabs.map(({ space, props }) => [space, props]), [["s", { path: "/repo/b.js" }]]);
     view.tabs.map.lines.choose("map-file-gen.json");
     await press(view, "enter");

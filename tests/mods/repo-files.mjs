@@ -1110,7 +1110,7 @@ await test("the open files of a renamed folder follow it, and an old tab stays i
     }
     place();
   } } });
-  app.exec = (command, args, options) => command === "realpath" && args[0].endsWith("gone.ts") ? Promise.resolve({ code: 1, stdout: "", stderr: "" }) : exec(command, args, options);
+  app.exec = (command, args, options) => command === "sh" && args.at(-1).endsWith("gone.ts") ? Promise.resolve({ code: 1, stdout: "", stderr: "" }) : exec(command, args, options);
   renameSync(join(root, "d"), join(root, "new"));
   const file = { path: `${root}/d`, place: `${root}/d`, relative: "d", dir: true, gone: false, on: null, space: "s1" };
   await ui.send(`made:${JSON.stringify({ kind: "rename", file, to: `${root}/new` })}`);

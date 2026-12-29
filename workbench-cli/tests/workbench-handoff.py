@@ -76,6 +76,11 @@ elif run:
 def main(home):
     accounts = ("claude-default", "claude-team", "codex-default", "codex-team", "agy-default", "grok-default")
     bin_ = install(home, *accounts)
+    # An installed launcher is no link. On Linux it would find the helpers of the checkout through one.
+    core = bin_ / "workbench-core"
+    real = core.resolve()
+    core.unlink()
+    shutil.copy(real, core)
     for helper in (CLI / "helpers").iterdir():
         # Without workbench-setup.py, a session starts with no setup folder.
         if helper.is_file() and helper.name != "workbench-setup.py":

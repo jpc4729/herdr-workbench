@@ -88,9 +88,12 @@ export const replaceTab = (id) => { setShared(REPLACED, [...replacedTabs(), id].
 /** Saves the edits of each open file, except over newer text on disk or a read-only file. */
 export const saveAll = () => { setShared(SAVE_ALL, newId()); };
 
+// GNU realpath also answers for a file that is not there.
+const REAL_PATH = '[ -e "$1" ] && realpath "$1"';
+
 /** @param {string} path @param {string | null} on */
 async function realPath(path, on) {
-  const { code, stdout } = await exec("realpath", [path], { on });
+  const { code, stdout } = await exec("sh", ["-c", REAL_PATH, "sh", path], { on });
   if (code === 0) return stdout.replace(/\n$/, "");
   // A deleted file with unsaved edits must still open, to give them back.
   const drafts = /** @type {Record<string, boolean>} */ (shared(DIRTY));

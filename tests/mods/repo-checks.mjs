@@ -1202,11 +1202,12 @@ const PANEL = {
     await sent();
     assert.match(app.notices[0].body, /no longer exists/);
     const { exec } = app;
-    app.exec = async (...args) => { app.calls.push(args); return args[0] === "realpath" ? { code: 0, stdout: "/there/b.js\n", stderr: "" } : exec(...args); };
+    app.exec = async (...args) => { app.calls.push(args); return args[0] === "sh" ? { code: 0, stdout: "/there/b.js\n", stderr: "" } : exec(...args); };
     const shown = { target: { machine: "box" }, tree: { root: "/there" } };
     view.file(shown, { path: "b.js", added: 1, removed: 0 }, {}).stops[0].press(cx);
     await sent();
-    assert.deepEqual([app.calls.at(-1), app.tabs.at(-1).props], [["realpath", ["/there/b.js"], { on: "box" }], { on: "box", path: "/there/b.js" }]);
+    const [command, args, options] = app.calls.at(-1);
+    assert.deepEqual([[command, args.at(-1), options], app.tabs.at(-1).props], [["sh", "/there/b.js", { on: "box" }], { on: "box", path: "/there/b.js" }]);
   },
   "the filter finds rows and files, also in a folded group": async () => {
     const { root, write } = checkout();
