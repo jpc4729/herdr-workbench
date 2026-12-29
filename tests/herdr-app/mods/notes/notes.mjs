@@ -972,9 +972,11 @@ test("one Sharpen icon opens the panel, and its card sharpens the text in the te
   assert.ok(app.runs.some(([name, args]) => name === "layout.select" && args.child === "sharpen"), "a click still opens the panel");
   assert.deepEqual(app.calls, [], "nothing looks at the session before the pointer is there");
   await hover();
-  assert.match(card(), /^Sharpen what I typed Uses Claude with your text and the session “Orders”\. .*Nothing presses Enter\.$/);
+  assert.match(card(), /^Sharpen what I typed Uses Claude with your text and the session “Orders”\. .*Nothing presses Enter\. You can also hold the icon for a second\.$/);
   assert.deepEqual(app.calls, ["session"]);
+  app.runs.length = 0;
   press();
+  assert.deepEqual(app.runs, [["pane.focus", { pane: "p" }]], "Enter goes to the terminal, and not to the card");
   assert.ok(element(draw(), "sharpen-runs"), "the icon shows the run");
   assert.equal(element(draw(), "panel-sharpen").label, "Sharpen, a run is active", "also to a screen reader");
   assert.match(card(), /Reading your text…/);
