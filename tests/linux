@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Run tests/run on Linux in a container, as CI does, with the uncommitted changes of this checkout.
+# It takes the same words as tests/run. Docker keeps the image and the build for the next run.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+name=herdr-workbench-linux
+# The tools of .github/workflows/checks.yml.
+docker build --quiet --tag "$name" - > /dev/null << 'EOF'
+FROM ubuntu:24.04
+RUN apt-get update -qq && apt-get install -y -qq build-essential ca-certificates curl git jq lsof procps python3 ripgrep zsh zstd > /dev/null
+COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/
+COPY --from=rust:1-slim-bookworm /usr/local/rustup /usr/local/rustup
+COPY --from=rust:1-slim-bookworm /usr/local/cargo/bin /usr/local/bin/
+RUN set -e; case $(dpkg --print-architecture) in \
+    amd64) file=fzf-0.77.0-linux_amd64.tar.gz sum=20d43040c0e5f188a0c7b24590dd77b7a8ad511dadd37407312ecbdeb7a28831 ;; \
+    arm64) file=fzf-0.77.0-linux_arm64.tar.gz sum=9411e9793b2f01e355b01ff20e9ebf31eed485b8ff85c9fd9ce0e8ef22f52c3e ;; \
+  esac; \
+  curl -fsSLo /tmp/fzf.tar.gz "https://github.com/junegunn/fzf/releases/download/v0.77.0/$file"; \
+  echo "$sum  /tmp/fzf.tar.gz" | sha256sum -c > /dev/null; tar -xzf /tmp/fzf.tar.gz -C /usr/local/bin fzf
+RUN git config --system user.name Test && git config --system user.email test@example.org
+# Root can read and write each file, so some tests need an ordinary user.
+RUN useradd --create-home runner && mkdir -p /src/workbench-cli/target && chown -R runner /src
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/src/workbench-cli/target/cargo-home
+USER runner
+WORKDIR /src
+EOF
+
+# Git lists a deleted file until it is staged.
+git ls-files -z --cached --others --exclude-standard |
+  while IFS= read -r -d '' file; do if [[ -e $file || -L $file ]]; then printf '%s\0' "$file"; fi; done |
+  COPYFILE_DISABLE=1 tar --null --files-from - --no-xattrs -cf - |
+  docker run --rm --interactive --init --volume "$name:/src/workbench-cli/target" "$name" bash -c '
+    set -euo pipefail
+    tar -xf -
+    (cd workbench-cli && cargo build --quiet --locked --release --target-dir target)
+    tests/run "$@"' tests/linux "$@"

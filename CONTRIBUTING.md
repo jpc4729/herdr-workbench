@@ -2,6 +2,8 @@
 
 Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for the mod tests. They use `node:module` registration hooks. Test provider flows with fake commands and a temporary home.
 
+Before you push from macOS, run `tests/linux`. It runs the same tests on Linux in a Docker container, as CI does, with your uncommitted changes. It takes the same words as `tests/run`. To delete what it keeps, run `docker volume rm herdr-workbench-linux` and `docker rmi herdr-workbench-linux`.
+
 | Folder           | What it has                                                                                     |
 | ---------------- | ----------------------------------------------------------------------------------------------- |
 | `bin/`           | The `workbench` launcher and `scratch`                                                          |
