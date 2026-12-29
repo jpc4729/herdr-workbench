@@ -127,11 +127,11 @@ test("an account that is not ready has one row, and a removed one only under its
   ]);
   // An agy account that is not set up asks for its setup, not for a new login.
   const agy = withStatus([], "agy-2\tpending\t\t0\n")[0];
-  assert.deepEqual([agy.tool, actionOf(agy, null), due(agy, NOW)], ["agy", "retry", false]);
+  assert.deepEqual([agy.tool, actionOf(agy, null), due(agy, NOW), removable(agy)], ["agy", "retry", false, true]);
   assert.deepEqual(withStatus(list, ""), list);
 });
 
-test("only Claude Code and Codex accounts can be removed, also the default ones", () => {
+test("only Claude Code and Codex accounts can be removed once they are ready, also the default ones", () => {
   assert.deepEqual(list.filter(removable).map((a) => a.id), [
     "claude-default", "claude-team1", "claude-team2", "claude-broken", "codex-default", "codex-regular",
   ]);
@@ -150,6 +150,11 @@ test("the Remove step offers only the answers that Workbench allows, and its fir
   assert.deepEqual([hint("keep"), hint("delete")], ["The history stays on this computer", "The history goes to the Trash"]);
   assert.deepEqual(step("claude-a\tready\t\t2\t4 KB\tkeep,delete\tclaude (pid 7)"), ["claude-a is open in claude (pid 7). Close it, then check again.", ["again", "cancel"]]);
   assert.deepEqual(choices(null, null), []);
+  // A setup of the other tools that did not finish has no history and no logout.
+  const setup = (tsv) => { const facts = removalFacts(`${tsv}\n`); return [removalText(facts, "agy-default"), choices(facts, null).map((c) => c.hint ? `${c.label}: ${c.hint}` : c.label)]; };
+  assert.deepEqual(setup("agy-default\tpending\t\t0\t4 KB\tdelete\t"), ["Remove agy-default? Its setup did not finish. Workbench logs nothing out.", ["Cancel", "Delete folder: Moves to the Trash"]]);
+  assert.deepEqual(setup("agy-default\tpending\t\t0\t4 KB\t\t"), ["Its folder cannot be deleted here, because this system has no Trash.", ["Cancel"]]);
+  assert.deepEqual(setup("agy-default\tremoving\t\t0\t4 KB\tdelete\t"), ["This removal did not finish. Finish it now?", ["Finish removal: The folder goes to the Trash", "Cancel"]]);
 });
 
 test("managed names are limited to 32 safe characters, and default is reserved", () => {
@@ -644,6 +649,19 @@ test("an agy account has no Remove, and the default Claude Code account has one"
   assert.deepEqual([d.view.step, d.find("acc-remove-agy-default"), d.calls], [null, undefined, []]);
   await d.key("up", "up", "delete");
   assert.deepEqual(d.calls, ["claude-default --show"]);
+});
+
+test("a setup of agy or Grok that did not finish can be removed, and nothing says that it logs out", async () => {
+  for (const id of ["agy-default", "grok-default"]) {
+    const d = await dialog({ ready: [], others: { [id]: "pending" }, show: "delete\t" });
+    assert.equal(d.find(`acc-remove-${id}`).$accessibility_label, `Remove ${id}`);
+    await d.key("delete");
+    assert.equal(d.spoken(), "Cancel");
+    assert.doesNotMatch(d.text(), /logs the account out|history/);
+    await d.key("down", "enter");
+    assert.deepEqual(d.calls, [`${id} --show`, `${id} --history delete`]);
+    assert.deepEqual(app.toasts.map((toast) => toast.body), ["Its folder is in the Trash. Nothing was logged out."]);
+  }
 });
 
 test("the wait for a removal ends when its lock is free, or no removal ever ran", async () => {

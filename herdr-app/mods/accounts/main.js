@@ -395,7 +395,8 @@ export default class Accounts extends View {
         const linked = step.facts.answers.includes("unlink"), kept = act === "keep" || (act === "finish" && step.facts.answers.includes("keep"));
         if (kept && !linked) this.open.add(a.tool);
         if (this.step === step) this.back();
-        notify({ level: "success", title: `${account} is removed`, body: linked ? "Its login and history did not change." : `Its history is ${kept ? "kept" : "in the Trash"}.` });
+        const body = linked ? "Its login and history did not change." : step.facts.logsOut ? `Its history is ${kept ? "kept" : "in the Trash"}.` : "Its folder is in the Trash. Nothing was logged out.";
+        notify({ level: "success", title: `${account} is removed`, body });
       }
       cx.notify();
     });
@@ -763,7 +764,7 @@ export default class Accounts extends View {
       this.stepTitle(`${a.status === "removed" ? "Delete the history of" : "Remove"} ${account}`, t),
       h_flex().pt(12).gap(8).items_center().text_size(12.8).text_color(t.muted)
         .child(logo(this.agent(a.tool), t)).child(div().flex_1().min_w(0).truncate().child(known || "No saved email")),
-      ...(a.status === "removed" || !facts || facts.answers.includes("unlink") ? [] : [div().pt(6).text_size(12).text_color(t.muted).child("A removal logs the account out on this computer.")]),
+      ...(a.status === "removed" || !facts?.logsOut ? [] : [div().pt(6).text_size(12).text_color(t.muted).child("A removal logs the account out on this computer.")]),
       ...(list.length ? [
         div().pt(14).text_size(13).line_height("19px").role(error || facts.users ? "alert" : "status").accessibility_label(text).child(text),
         v_flex().pt(10).gap(6).role("list_box").accessibility_label("Answers").children(list.map((choice, i) => this.choice(step, choice, i, t))),

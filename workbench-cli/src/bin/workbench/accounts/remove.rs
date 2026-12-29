@@ -5,17 +5,21 @@
 //! `.removed` marks an account that is logged out and keeps its history, and has
 //! the email. No session starts while either exists, and a removal that stopped
 //! goes on with the answer it has.
+//!
+//! Workbench never logs Antigravity or Grok out. It removes an account of these only
+//! if the first sign-in never finished and its folder has no login and no session.
 
 use super::{
     Account, Accounts, PENDING, READY, REMOVED, REMOVING, handoffs, parse, private_file,
-    remove_marker,
+    remove_marker, template,
 };
 use crate::{child, cli, paths};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::flag;
-use std::io::{self, IsTerminal, Write};
+use std::ffi::OsStr;
+use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
@@ -89,6 +93,25 @@ fn count(folder: &Path, depth: u8, matches: &dyn Fn(&str) -> bool) -> usize {
         .sum()
 }
 
+// The first file at or below `path` that `matches`. A folder that cannot be read is an
+// error, because it can have anything.
+fn find(path: &Path, matches: &dyn Fn(&OsStr) -> bool) -> Result<Option<PathBuf>> {
+    let info = match path.symlink_metadata() {
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        info => info.with_context(|| format!("cannot read {}", path.display()))?,
+    };
+    if !info.is_dir() {
+        let found = path.file_name().is_some_and(matches);
+        return Ok(found.then(|| path.to_owned()));
+    }
+    for entry in fs::read_dir(path).with_context(|| format!("cannot read {}", path.display()))? {
+        if let Some(found) = find(&entry?.path(), matches)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
 impl Accounts {
     // Each account that is not ready: its ID, status, email and number of sessions.
     pub fn list_not_ready(&self, dir: &Path) -> Result<ExitCode> {
@@ -141,10 +164,17 @@ impl Accounts {
         }
         // agy can only log out of the keyring that it shares with your personal
         // login, and Workbench has not verified how Grok logs out.
-        ensure!(
-            matches!(account.tool, "claude" | "codex"),
-            "Workbench can remove only Claude Code and Codex accounts"
-        );
+        if !account.logs_out() {
+            ensure!(
+                account.home.join(READY).symlink_metadata().is_err()
+                    && matches!(
+                        account.state()?,
+                        State::Pending | State::Removing(History::Delete)
+                    ),
+                "Workbench can remove only Claude Code and Codex accounts, and others whose first sign-in did not finish"
+            );
+            account.check_nothing_to_lose(id)?;
+        }
         Ok(account)
     }
 
@@ -170,7 +200,8 @@ impl Accounts {
             account.email(dir),
             account.sessions(),
             account.size(),
-            answers(state)
+            account
+                .answers(state)
                 .into_iter()
                 .map(History::name)
                 .collect::<Vec<_>>()
@@ -207,30 +238,43 @@ impl Accounts {
             ));
             return Ok(ExitCode::SUCCESS);
         }
+        ensure!(
+            history != Some(History::Keep) || account.logs_out(),
+            "{id} has no history to keep. Remove it with --history delete"
+        );
         account.in_use()?.check(id)?;
+        let what = account.deletes();
         let history = if let State::Removing(saved) = state {
             ensure!(
                 history.is_none_or(|answer| answer == saved),
                 "its removal already started with --history {}. Finish that with workbench --remove-account {id}",
                 saved.name()
             );
-            say(match saved {
-                History::Keep => "Finishing its removal. The history stays on this computer.",
-                History::Delete => "Finishing its removal. The history goes to the Trash.",
+            say(&match saved {
+                History::Keep => {
+                    "Finishing its removal. The history stays on this computer.".to_owned()
+                }
+                History::Delete => {
+                    format!("Finishing its removal. The {what} goes to the Trash.")
+                }
             });
             saved
         } else if let Some(answer) = history {
             answer
         } else {
             ensure!(
+                io::stdin().is_terminal() || account.logs_out(),
+                "nothing was removed. Confirm it with --history delete"
+            );
+            ensure!(
                 io::stdin().is_terminal(),
                 "nothing was removed. Say what to do with the history: --history keep or --history delete"
             );
-            ask(id, state)?.context("canceled. Nothing was removed")?
+            ask(&account, id, state)?.context("canceled. Nothing was removed")?
         };
         ensure!(
             history == History::Keep || cli::on_path("trash"),
-            "its history cannot be deleted here, because this system has no trash command"
+            "its {what} cannot be deleted here, because this system has no trash command"
         );
 
         let _lock = account.lock_login()?;
@@ -253,7 +297,8 @@ impl Accounts {
             format!("the removal is not finished. Try again with workbench --remove-account {id}");
         let checked = account.release(id).and_then(|()| {
             ensure!(!stopped.load(Ordering::Relaxed), "stopped");
-            Ok(())
+            // A sign-in can have ended since the first check.
+            account.check_nothing_to_lose(id)
         });
         if let Err(err) = checked {
             if matches!(state, State::Removing(_)) {
@@ -313,29 +358,27 @@ impl Accounts {
     }
 }
 
-fn answers(state: State) -> Vec<History> {
-    let trash = cli::on_path("trash").then_some(History::Delete);
-    match state {
-        State::Removing(saved) => vec![saved],
-        State::Removed => trash.into_iter().collect(),
-        State::Ready | State::Pending => [History::Keep].into_iter().chain(trash).collect(),
-    }
-}
-
 // None on Cancel and at the end of the input.
-fn ask(id: &str, state: State) -> Result<Option<History>> {
-    let answers = answers(state);
+fn ask(account: &Account, id: &str, state: State) -> Result<Option<History>> {
+    let answers = account.answers(state);
+    let what = account.deletes();
     let keep = answers.contains(&History::Keep);
     if keep {
         say("Keep the session history, so that you can reconnect this account later?");
         say("  k  Keep history (default)");
-    } else {
+    } else if account.logs_out() {
         say(&format!("Delete the session history of {id}?"));
+    } else {
+        say(&format!(
+            "Remove {id}? Its sign-in did not finish. Workbench logs nothing out."
+        ));
     }
     if answers.contains(&History::Delete) {
-        say("  d  Delete history: it goes to the Trash");
+        say(&format!("  d  Delete {what}: it goes to the Trash"));
     } else {
-        say("  Its history cannot be deleted here, because this system has no trash command.");
+        say(&format!(
+            "  Its {what} cannot be deleted here, because this system has no trash command."
+        ));
     }
     say("  c  Cancel");
     loop {
@@ -381,6 +424,58 @@ impl Account {
         } else {
             State::Pending
         })
+    }
+
+    fn answers(&self, state: State) -> Vec<History> {
+        let trash = cli::on_path("trash").then_some(History::Delete);
+        match state {
+            State::Removing(saved) => vec![saved],
+            State::Ready | State::Pending if self.logs_out() => {
+                [History::Keep].into_iter().chain(trash).collect()
+            }
+            _ => trash.into_iter().collect(),
+        }
+    }
+
+    fn logs_out(&self) -> bool {
+        matches!(self.tool, "claude" | "codex")
+    }
+
+    // What a removal can move to the Trash, as the user sees it.
+    fn deletes(&self) -> &'static str {
+        if self.logs_out() { "history" } else { "folder" }
+    }
+
+    // A login can be there when only the check after it failed, and a session of an
+    // earlier use. The tools write other files, such as logs, at any start.
+    fn check_nothing_to_lose(&self, id: &str) -> Result<()> {
+        let sessions: &[&str] = match self.tool {
+            "agy" => &[
+                "antigravity-cli/conversations",
+                "antigravity-cli/brain",
+                "antigravity-cli/implicit",
+                "antigravity-cli/conversation_summaries.db",
+                "antigravity-cli/history.jsonl",
+            ],
+            "grok" => &[
+                "sessions",
+                "agent-host/sessions",
+                "agent-host-daemon/sessions",
+            ],
+            _ => return Ok(()),
+        };
+        let mut found = find(&self.home, &template::is_login)?;
+        for place in sessions {
+            found = found.or(find(&self.config.join(place), &|_| true)?);
+        }
+        if let Some(found) = found {
+            bail!(
+                "{id} stays, because {} can be a login or session history. If you do not need it, move {} to the Trash yourself",
+                found.display(),
+                self.home.display()
+            );
+        }
+        Ok(())
     }
 
     // Its first sign-in did not finish, and it has no session, as an import can have.
@@ -578,7 +673,9 @@ impl Account {
         history: History,
         email: &str,
     ) -> Result<()> {
-        self.log_out(dir, id)?;
+        if self.logs_out() {
+            self.log_out(dir, id)?;
+        }
         if let Err(err) = self.clear_usage(dir, id) {
             warn(&format!("{err:#}"));
         }
@@ -616,7 +713,11 @@ impl Account {
         if self.home.symlink_metadata().is_ok() {
             bail!("could not move {} to the Trash", self.home.display());
         }
-        say(&format!("{id} is removed."));
+        say(&if self.logs_out() {
+            format!("{id} is removed.")
+        } else {
+            format!("{id} is removed. Nothing was logged out.")
+        });
         Ok(())
     }
 }

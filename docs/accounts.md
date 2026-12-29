@@ -83,7 +83,7 @@ Import creates a new profile. It copies Claude conversation files or Codex rollo
 
 ## Remove an account
 
-Workbench can remove Claude Code and Codex accounts, including the `default` ones. Close the sessions of the account first. In Accounts, select the account and choose “Remove” or press Delete. You can also use its ID in this command.
+Workbench can remove Claude Code and Codex accounts, including the `default` ones, and [some others](#antigravity-and-grok). Close the sessions of the account first. In Accounts, select the account and choose “Remove” or press Delete. You can also use its ID in this command.
 
 ```sh
 "$workbench" --remove-account claude-team
@@ -100,4 +100,6 @@ The removal stops an idle Codex background server of the account. It refuses an 
 
 Scripts can add `--history keep` or `--history delete`. `--show` changes nothing. It prints the ID, status, email, number of sessions, size, possible answers and the programs that have the account open, separated by tabs. `"$workbench" --list not-ready` prints the first four fields for each account with an unfinished setup, an unfinished removal or kept history.
 
-For Antigravity and Grok, sign out in the provider's CLI. The logout of Antigravity can also affect a personal login in the shared Keychain. The logout of Grok is not verified.
+### Antigravity and Grok
+
+For Antigravity and Grok, sign out in the provider's CLI. The logout of Antigravity can also affect a personal login in the shared Keychain. The logout of Grok is not verified. So Workbench never logs these out, and it removes only an account whose first sign-in did not finish. That moves the folder of the account to the Trash, and scripts add `--history delete`. If the folder has a file that can be a login or session history, Workbench names the file and removes nothing. If you do not need that file, move the folder `<root>/accounts/<id>` to the Trash yourself.

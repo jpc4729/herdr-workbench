@@ -154,7 +154,7 @@ fn read(folder: &Path, inside: &Path, files: &mut Vec<File>) -> Result<()> {
     Ok(())
 }
 
-fn is_login(name: &OsStr) -> bool {
+pub(super) fn is_login(name: &OsStr) -> bool {
     LOGINS.iter().any(|login| name.eq_ignore_ascii_case(login))
 }
 

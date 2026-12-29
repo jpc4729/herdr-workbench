@@ -19,6 +19,9 @@
 import { tilde } from "../../shared/paths.js";
 import { DAY, NONE, TOOLS, until } from "../../shared/accounts.js";
 
+// The tools that a removal logs out.
+const LOGS_OUT = ["claude", "codex"];
+
 /** @type {Windows & Pick<Account, "plan" | "saved" | "tried" | "shares" | "pools">} */
 const NO_USAGE = { plan: "", fiveHour: NONE, week: NONE, saved: null, tried: null, shares: "", pools: [] };
 
@@ -98,10 +101,10 @@ export function emptyNote({ name, accounts: rows }) {
 export const keyOf = (a) => ("row" in a ? `${a.tool}/${a.row}` : a.id);
 
 // Whether the row can remove `a`: a Claude Code or Codex account that a removal has
-// not started. Workbench has no safe logout for the others, and needs none for
-// a folder of the user that it only uses.
+// not started. Workbench has no safe logout for the others, and needs none for one
+// whose setup did not finish or for a folder of the user that it only uses.
 /** @param {CursorRow} a */
-export const removable = (a) => !("row" in a) && (["claude", "codex"].includes(a.tool) || !a.home.includes(`/accounts/${a.id}/`)) && a.status !== "removing";
+export const removable = (a) => !("row" in a) && (LOGS_OUT.includes(a.tool) || a.status === "pending" || !a.home.includes(`/accounts/${a.id}/`)) && a.status !== "removing";
 
 // Workbench probes an account at most once in this many seconds.
 const REFRESH_EVERY = 300;
@@ -325,15 +328,22 @@ export function nameError(name) {
 export const listedRow = (a, list) => list.find((r) => r.id.toLowerCase() === a.id.toLowerCase()) ?? null;
 
 // The facts that `workbench --remove-account <account> --show` prints, with its
-// answers as a list, and in `users` the programs that have the account open.
+// answers as a list, and in `users` the programs that have the account open. `logsOut`
+// is false for a folder of the user, and for a setup of Antigravity or Grok that did
+// not finish, which has no history and goes away as a whole.
 /** @param {string} tsv */
 export function removalFacts(tsv) {
-  const [, status, email, sessions, size, answers, users] = tsv.replace(/\n$/, "").split("\t");
-  return { status, email, sessions: Number(sessions), size, answers: answers.split(",").filter(Boolean), users };
+  const [account, status, email, sessions, size, answers, users] = tsv.replace(/\n$/, "").split("\t");
+  const logsOut = LOGS_OUT.includes(account.split("-", 1)[0]) && answers !== "unlink";
+  return { status, email, sessions: Number(sessions), size, answers: answers.split(",").filter(Boolean), users, logsOut };
 }
 
 /** @type {Choice} */
 const CANCEL = { act: "cancel", label: "Cancel" };
+
+// What a removal can move to the Trash.
+/** @param {RemovalFacts} facts */
+const deletes = (facts) => (facts.logsOut ? "history" : "folder");
 
 // What the Remove step offers for `facts`, null while it reads them, or after
 // an `error`. The first choice is the default, and it never deletes.
@@ -344,9 +354,9 @@ export function choices(facts, error) {
   if (facts.users) return [{ act: "again", label: "Check again" }, CANCEL];
   if (facts.answers.includes("unlink")) return [{ act: "keep", label: "Stop using it here", hint: "Its login and history do not change" }, CANCEL];
   const keep = facts.answers.includes("keep"), size = facts.size && ` and uses ${facts.size}`;
-  if (facts.status === "removing") return [{ act: "finish", label: "Finish removal", hint: `The history ${keep ? "stays on this computer" : "goes to the Trash"}` }, CANCEL];
+  if (facts.status === "removing") return [{ act: "finish", label: "Finish removal", hint: keep ? "The history stays on this computer" : `The ${deletes(facts)} goes to the Trash` }, CANCEL];
   /** @type {Choice[]} */
-  const list = facts.answers.includes("delete") ? [{ act: "delete", label: "Delete history", hint: "Moves to the Trash" }] : [];
+  const list = facts.answers.includes("delete") ? [{ act: "delete", label: `Delete ${deletes(facts)}`, hint: "Moves to the Trash" }] : [];
   return keep ? [{ act: "keep", label: "Keep history", hint: `Stays on this computer${size}` }, ...list, CANCEL] : [CANCEL, ...list];
 }
 
@@ -356,9 +366,9 @@ export function removalText(facts, account) {
   if (facts.users) return `${account} is open in ${facts.users}. Close it, then check again.`;
   if (facts.status === "removing") return "This removal did not finish. Finish it now?";
   if (facts.answers.includes("unlink")) return `Remove ${account} from Workbench? It is your own folder, so nothing in it changes.`;
-  const fixed = facts.answers.includes("delete") ? "" : "Its history cannot be deleted here, because this system has no Trash.";
+  const fixed = facts.answers.includes("delete") ? "" : `Its ${deletes(facts)} cannot be deleted here, because this system has no Trash.`;
   if (facts.answers.includes("keep")) return `Keep the session history, so that you can reconnect this account later? ${fixed}`.trimEnd();
-  return fixed || `Delete the session history of ${account}?`;
+  return fixed || (facts.logsOut ? `Delete the session history of ${account}?` : `Remove ${account}? Its setup did not finish. Workbench logs nothing out.`);
 }
 
 // The command that ends once no removal of `account` runs, also one that an

@@ -355,5 +355,103 @@ def first_login(w):
     assert ["auth", "logout"] in [call[1] for call in calls(accounts / "claude-4")]
 
 
+def never_signed_in(w):
+    """Workbench logs Antigravity and Grok out of nothing, so it removes only an account that has nothing to lose."""
+    run, accounts, trash = w.run, w.base / "accounts", w.root / "Trash"
+    w.workspace()
+    trash.mkdir()
+    for tool in ("du", "lsof", "ps"):
+        (w.tools / tool).symlink_to(shutil.which(tool))
+
+    def fake_trash(text):
+        (w.tools / "trash").write_text(f"#!/bin/sh\n{text}\n")
+        (w.tools / "trash").chmod(0o755)
+
+    def show(name):
+        fields = run("--remove-account", name, "--show").stdout.removesuffix("\n").split("\t")
+        return [fields[1], fields[5]]
+
+    def refused(name, *args):
+        home = accounts / name
+        before = sorted(home.rglob("*"))
+        message = run("--remove-account", name, *args, error=True).stderr
+        assert sorted(home.rglob("*")) == before, message
+        return message
+
+    for tool, folder, login, places in (
+        ("agy", ".gemini", "antigravity-cli/antigravity-oauth-token", (
+            "antigravity-cli/conversations/one.db", "antigravity-cli/brain/one/log",
+            "antigravity-cli/implicit/one.pb", "antigravity-cli/conversation_summaries.db", "antigravity-cli/history.jsonl",
+        )),
+        ("grok", ".grok", "auth.json", (
+            "sessions/%2Fdir/prompt_history.jsonl", "agent-host/sessions/one/session.sqlite",
+            "agent-host-daemon/sessions/one/meta.json",
+        )),
+    ):
+        name = f"{tool}-default"
+        home, answer = accounts / name, "yes\n" * 2
+        (w.root / "fail").write_text(f"{tool} login")
+        run("--connect", tool, answer=answer, error=True)
+        # What the tools write at any start is no reason to keep the folder.
+        (home / folder / "logs/sessions").mkdir(parents=True)
+        (home / folder / "logs/unified.jsonl").touch()
+        (home / folder / places[0]).parent.mkdir(parents=True)
+
+        (w.tools / "trash").unlink(missing_ok=True)
+        assert show(name) == ["pending", ""]
+        assert "no trash command" in refused(name, "--history", "delete")
+        fake_trash("exit 0")
+        assert show(name) == ["pending", "delete"]
+        assert "--history delete" in refused(name)
+        assert "no history to keep" in refused(name, "--history", "keep")
+
+        # A login can be there when only the check after it failed, and Workbench does not end it.
+        for place in (login, *places):
+            path = home / folder / place
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o600)
+            for args in (["--show"], ["--history", "delete"]):
+                message = refused(name, *args)
+                assert str(path) in message and str(home) in message, message
+            path.unlink()
+        # A folder that cannot be read can have a session.
+        closed = (home / folder / places[0]).parent
+        closed.chmod(0)
+        message = refused(name, "--history", "delete")
+        closed.chmod(0o700)
+        assert f"cannot read {closed}" in message, message
+        # A sign-in can end after the first check. This lsof, which runs between the two, ends it.
+        lsof, path = w.tools / "lsof", home / folder / login
+        lsof.unlink()
+        lsof.write_text(f'#!/bin/sh\ntouch "{path}"\nexec "{shutil.which("lsof")}" "$@"\n')
+        lsof.chmod(0o755)
+        late = run("--remove-account", name, "--history", "delete", error=True).stderr
+        assert "nothing was removed" in late and str(path) in late and not (home / ".removing").exists(), late
+        path.unlink()
+        lsof.unlink()
+        lsof.symlink_to(shutil.which("lsof"))
+
+        # A removal that stopped goes on, and no session or sign-in starts before that.
+        failed = run("--remove-account", name, "--history", "delete", error=True)
+        assert "could not move" in failed.stderr and show(name) == ["removing", "delete"]
+        assert f"--remove-account {name}" in run("--relogin", name, answer=answer, error=True).stderr
+        fake_trash(f'exec /bin/mv "$1" "{trash}/"')
+        done = run("--remove-account", name)
+        assert "Nothing was logged out." in done.stdout and "history" not in done.stdout, done
+        assert not home.exists() and run("--list", "not-ready").stdout == ""
+        assert not any("logout" in call[1] for call in w.calls(trash / name))
+
+        # A finished account stays, also when a later sign-in fails.
+        (w.root / "fail").write_text("")
+        run("--connect", tool, answer=answer)
+        assert (home / ".ready").exists(), "the ID is free again"
+        for step in ("", f"{tool} login"):
+            (w.root / "fail").write_text(step)
+            if step:
+                run("--relogin", name, answer=answer, error=True)
+            for args in (["--show"], ["--history", "delete"]):
+                assert "Workbench can remove only" in refused(name, *args)
+
+
 if __name__ == "__main__":
-    test(removal, first_login)
+    test(removal, first_login, never_signed_in)

@@ -164,27 +164,27 @@ def templates(w):
         login.unlink()
     for name, text in (
         (".claude.json", '{"oauthAccount":{"emailAddress":"mine@example.org"}}'),
-        (".claude.json", '{"primaryApiKey":"private"}'),
-        (".Claude.json", '{"primaryApiKey":"private"}'),
+        (".claude.json", '{"primaryApiKey":"hidden-key"}'),
+        (".Claude.json", '{"primaryApiKey":"hidden-key"}'),
         (".claude.json", "{"),
     ):
         (root / name).write_text(text)
         for link in (folder / name, folder / "state.json"):
             link.symlink_to(root / name)
             failed = run("--connect", "claude", "bad", answer="1\n", error=True)
-            assert "no oauthAccount" in failed.stderr and "private" not in failed.stderr, failed
+            assert "no oauthAccount" in failed.stderr and "hidden-key" not in failed.stderr, failed
             link.unlink()
     # A login in the settings would win over the login of the account.
     (dotfiles / "kept.json").write_text((dotfiles / "claude.json").read_text())
     for text, reason in (
-        *(('{"env":{"%s":"private"}}' % name, f"sets {name} in env")
+        *(('{"env":{"%s":"hidden-key"}}' % name, f"sets {name} in env")
           for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")),
-        ('\ufeff{"env":{"ANTHROPIC_API_KEY":"private"}}', "sets ANTHROPIC_API_KEY in env"),
-        ('{"env":{"ANTHROPIC_API_KEY":"private"', "is not valid JSON"),
+        ('\ufeff{"env":{"ANTHROPIC_API_KEY":"hidden-key"}}', "sets ANTHROPIC_API_KEY in env"),
+        ('{"env":{"ANTHROPIC_API_KEY":"hidden-key"', "is not valid JSON"),
     ):
         (dotfiles / "claude.json").write_text(text)
         failed = run("--connect", "claude", "bad", answer="1\n", error=True)
-        assert reason in failed.stderr and "private" not in failed.stderr, failed
+        assert reason in failed.stderr and "hidden-key" not in failed.stderr, failed
         assert "Which settings" not in failed.stderr, failed
     code, shown = waits(env, "--connect", "claude", "bad")
     assert code == 1 and "is not valid JSON" in shown, shown
