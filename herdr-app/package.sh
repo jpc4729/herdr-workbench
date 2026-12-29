@@ -69,8 +69,8 @@ package_app() {
     shared/{place,pr,prompts,prs,read-pr,refresh,search,send,session,target,viewport}.js shared/LICENSE
   )
   package_mod "$emit" checks checks.svg recipe.js "${checks[@]}"
-  package_mod "$emit" visuals {claims,diagram,lanes,map,pictures,proof,record,sets,steps,store,ui}.js \
-    visuals.svg shared/{popup,text-width}.js "${checks[@]}"
+  package_mod "$emit" visuals {ask,claims,diagram,jobs,lanes,map,page,pictures,proof,record,sets,steps,store,ui}.js \
+    visuals.svg shared/{popup,sharpen-model,text-width}.js "${checks[@]}"
 }
 
 package_mod() {

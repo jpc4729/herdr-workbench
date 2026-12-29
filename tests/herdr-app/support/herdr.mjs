@@ -108,7 +108,7 @@ function standard(app) {
     },
     agents: () => app.agents ?? [], machines: () => app.machines ?? [{ name: null, layout: "ready" }], panes: () => app.panes ?? [], spaces: () => app.spaces ?? [], terminals: () => app.terminals ?? [],
     focused: () => app.focused ?? null, layout: () => app.layout ?? null, layoutOptions: () => ({}), keys: () => [], props: () => app.props ?? {},
-    settings: () => ({ zoom: app.zoom ?? 1, dark: app.dark ?? true }), theme: () => ({}), window: () => ({ active: app.active ?? true, visible: app.visible ?? true, platform: "macos" }),
+    settings: () => ({ zoom: app.zoom ?? 1, dark: app.dark ?? true }), theme: () => ({}), window: () => ({ active: app.active ?? true, visible: app.visible ?? true, platform: app.platform ?? "macos" }),
     home: () => app.home ?? "/home/me", appHome: () => "/root dir/herdr-app", checking: () => app.checking ?? false,
     shared: (key) => app.shared?.[key], setShared: (key, value) => { (app.shared ??= {})[key] = value; },
     run: (...args) => { (app.runs ??= []).push(args); }, notify: (note) => { (app.notices ??= []).push(note); },

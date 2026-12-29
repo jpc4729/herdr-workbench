@@ -1,12 +1,13 @@
 // Sends one prompt to the session that a panel shows. The buttons of all panels
 // use it, and share what was sent, so a second click anywhere sends nothing.
 import { agents, hc, terminals } from "herdr";
-import { NOT_SENT, SENDING, SENT, UNSURE, refusal } from "./prompts.js";
+import { NOT_SENT, SENDING, SENT, UNSURE, WAITING, refusal } from "./prompts.js";
 import { confirmSession, redrawPanels } from "./session.js";
 
 /** @import { Context } from "gpui-kit" */
 
 const LIMIT = 65000; // up to 30 s each for the session check and hc
+const SLOW = 2000; // `hc` takes less, unless it waits for an unsent draft
 const REST = 5000; // until the session says that it works
 const REST_FAILED = 15000; // to read why
 const REFUSED = [3, 9, 10]; // no such terminal, blocked, another state: `hc` typed nothing
@@ -46,6 +47,13 @@ export function sendPrompt(shown, text, cx) {
     try {
       if (await confirmSession(shown) && statusOf(terminal) === status) {
         result = UNSURE;
+        const sending = holds.get(terminal);
+        cx.spawn(async (cx) => {
+          await cx.sleep(SLOW);
+          if (holds.get(terminal) !== sending) return;
+          hold(terminal, WAITING, LIMIT);
+          cx.notify();
+        });
         // `--if idle` refuses `done`, a session whose end the user has not seen.
         const { code } = await hc(["send", ...status === "idle" ? ["--if", "idle"] : [], "--", terminal, text]);
         if (code === 0) result = SENT;

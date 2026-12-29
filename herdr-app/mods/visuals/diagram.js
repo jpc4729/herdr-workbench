@@ -411,8 +411,9 @@ function boxOf({ box, lines, x, y, width, height }, i, size, arrows, relative, t
 }
 
 /** Where each screen of a diagram that scrolls starts, once it is laid out. @param {Diagram} visual @param {Room} room */
-export function pagesOf(visual, room) {
+export function screensOf(visual, room) {
   const height = known.get(visual.boxes)?.sizes.large?.layout.height ?? 0;
+  if (room.height < 1) return []; // a low window can have no space for it
   return Array.from({ length: Math.ceil(height / room.height) }, (_, i) => Math.min(i * room.height, height - room.height));
 }
 

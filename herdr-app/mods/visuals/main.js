@@ -1,13 +1,15 @@
 // The Visuals panel: what a session or a PR looks like, how it went and the
 // evidence for its claims. A second copy of this mod is the large view, a
-// dialog. sets.js has the rules, store.js the saved sets and session.js the
-// session. Each tab is a class with `panel`, and with `large` if it has a large
-// view.
+// dialog, and a third one the pane of a page, beside the terminal. sets.js has
+// the rules, store.js the saved sets and session.js the session. Each tab is a
+// class with `panel`, and with `large` if it has a large view.
 import { View, div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, nextCommand, props, run, theme } from "herdr";
-import { Opening } from "../../shared/panels.js";
+import { Opening, panelShown } from "../../shared/panels.js";
+import { doWork, shareJobs } from "./jobs.js";
 import { SessionMap } from "./map.js";
+import { PageSession, keepPage, namePane, pageShown, restorePage, takePage, takesKeyboard } from "./page.js";
 import { Pictures } from "./pictures.js";
 import { Proof } from "./proof.js";
 import { recordOf, recordVersion } from "./record.js";
@@ -34,16 +36,20 @@ import { segments } from "./ui.js";
 /** @type {{ id: Tab, name: string }[]} */
 const TABS = [{ id: "pictures", name: "Pictures" }, { id: "map", name: "Map" }, { id: "proof", name: "Proof" }];
 
+const NAMING = 200; // ms between two looks for the new pane
+
 export default class VisualsPanel extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
-    /** What the large view shows. @type {{ tab?: Tab, scope?: Scope, at?: string } | null} */
+    /** What the large view or the pane shows. @type {{ tab?: Tab, part?: "page", scope?: Scope, at?: string } | null} */
     const opened = props();
     this.large = Boolean(opened?.tab);
+    /** Whether this is the pane of a page. */
+    this.isPane = opened?.part === "page";
     /** @type {Tab} */
     this.tab = opened?.tab ?? "pictures";
     /** Whether the user chose the tab. Else `defaultTab` does, once for each session. */
-    this.chosen = this.large;
+    this.chosen = this.large || this.isPane;
     /** The key of that session. @type {string} */
     this.settled = "";
     /** @type {Scope} */
@@ -54,23 +60,33 @@ export default class VisualsPanel extends View {
       this.tabs[tab].show(at, cx);
       this.choose(tab, cx);
     };
+    this.pictures = new Pictures(go, this.large, (cx) => this.focus(cx), this.isPane);
     /** @type {Record<Tab, TabView>} */
-    this.tabs = { pictures: new Pictures(go, this.large), map: new SessionMap(go, this.large, (cx) => this.focus(cx)), proof: new Proof(go) };
-    this.session = new SessionData("visuals");
+    this.tabs = { pictures: this.pictures, map: new SessionMap(go, this.large, (cx) => this.focus(cx)), proof: new Proof(go) };
+    this.session = this.isPane ? new PageSession("visuals") : new SessionData("visuals");
     this.session.follow(cx);
-    this.saved = new SavedSets("visuals");
+    this.saved = new SavedSets(this.isPane ? pageShown : () => panelShown("visuals"));
     this.handle = cx.focus_handle();
     /** @type {{ key: string, model: Model | null }} */
     this.last = { key: "", model: null };
     this.opening = new Opening("visuals");
     if (checking()) return;
+    shareJobs(cx);
     if (this.large) {
       if (opened.at) this.tabs[this.tab].show(opened.at, cx);
       return this.handle.focus();
     }
+    if (this.isPane) {
+      this.showPage(takePage() ?? restorePage());
+      if (takesKeyboard()) this.handle.focus();
+      cx.spawn(async (cx) => { while (!namePane()) await cx.sleep(NAMING); }); // Herdr shows a new pane a moment after its mod starts
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
+        if (command === "work") doWork(cx);
+        if (command === "page") cx.notify();
+        if (command === "back" && this.isPane) continue; // it is for the panel, which opened the large view
         if (command === "back") this.tabs[this.tab].back?.(cx);
         if (command === "back" || command === "focus") this.focus(cx);
       }
@@ -117,8 +133,11 @@ export default class VisualsPanel extends View {
   /** @param {KeyEvent} event @param {Context} cx */
   keyPressed(event, cx) {
     const { key } = event, tab = this.tabs[this.tab];
+    const asked = this.pictures.ask.key(key, cx);
+    if (asked === "text") return;
+    if (asked) return cx.stop_propagation();
     if (this.large && key === "escape") closeOverlay(props().overlay);
-    else if (!(this.large ? tab.largeKey(key, cx) : tab.panelKey(event, this.handle.is_focused(), cx))) return;
+    else if (!(this.isPane ? this.pictures.paneKey(key, cx) : this.large ? tab.largeKey(key, cx) : tab.panelKey(event, this.handle.is_focused(), cx))) return;
     cx.stop_propagation();
   }
 
@@ -143,14 +162,27 @@ export default class VisualsPanel extends View {
       }));
   }
 
+  /** In the pane of a page. @param {{ at: string, scope: Scope } | null} page */
+  showPage(page) {
+    if (!page) return;
+    this.scope = page.scope;
+    if (page.at) this.pictures.at = page.at;
+  }
+
   /** @param {Context} cx */
   render(cx) {
+    if (this.isPane && !checking()) {
+      this.showPage(takePage());
+      keepPage(this.pictures.at, this.scope);
+    }
     const t = /** @type {Record<string, Color>} */ (theme()), model = this.model(cx);
-    if (!this.large && this.opening.now(cx, (cx) => this.focus(cx))) this.settled = "";
+    if (!this.large && !this.isPane && this.opening.now(cx, (cx) => this.focus(cx))) this.settled = "";
     this.defaultTab(model);
+    if (!this.large) doWork(cx); // the command does not reach a panel that is hidden
     const tab = this.tabs[this.tab];
     const root = v_flex().id("visuals").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .accessibility_label("Visuals").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx));
+    if (this.isPane) return root.bg(t.background).child(this.pictures.pane(model, t, cx));
     if (this.large) return root.child(tab.large(model, t, cx));
     return root.child(this.header(model, t)).child(this.tabRow(t)).child(tab.panel(model, t, !checking() && this.handle.is_focused(), cx));
   }

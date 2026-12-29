@@ -1,4 +1,4 @@
-"""Save pictures, diagrams and claims of this session for the Visuals panel of Herdr.
+"""Save pages, pictures, diagrams and claims of this session for the Visuals panel of Herdr.
 
 python3 -I visuals.py save < doc.json   check the document and save it as one set
 python3 -I visuals.py list              print the saved sets of this session as JSON, newest first
@@ -28,7 +28,10 @@ THE DOCUMENT
     {"kind": "table", "when": "after", "label": "tables", "caption": "Each retry has its own row",
      "boxes": [
        {"name": "retries", "state": "new", "column": 1, "row": 1, "file": "db/0042_retries.sql",
-        "fields": [{"name": "webhook_id uuid", "state": "new"}]}]}
+        "fields": [{"name": "webhook_id uuid", "state": "new"}]}]},
+    {"kind": "page", "when": "after", "label": "summary", "caption": "A failed webhook is tried again",
+     "lead": "The shop tries four times in one hour. Before, a failed webhook was lost.", "files": ["src/send.ts"],
+     "blocks": [{"type": "list", "title": "Still open", "items": [{"text": "Who gets the alert?", "state": "open"}]}]}
   ],
   "claims": [
     {"text": "The table fits at 1024 px", "visual": 1},
@@ -46,6 +49,7 @@ files     the changed files that the picture shows, 0 to 20. All files are relat
 boxes     1 to 12, each with its own name and its own cell: column 1 to 3, row 1 to 4. `state` is
           new, changed or unchanged. Leave out `file` for a part outside the repo. In a table, a
           box can have 1 to 8 `fields`.
+page      text, steps, tables and numbers that become one HTML and CSS file: see A PAGE below.
 arrows    0 to 16, between two different boxes by name, one for each direction. `label` is optional.
 claims    0 to 12. The evidence is one picture, by its place in `visuals` from 1, or one command,
           or nothing if you did not check it. A diagram is no evidence. Give the whole text of the command as you ran it in
@@ -58,6 +62,8 @@ claims    0 to 12. The evidence is one picture, by its place in `visuals` from 1
           command and as whole output, such as `npm test > log 2>&1; echo "exit=$?"; tail log`.
           Do not rely on `set -e`, because the way that some tools run commands turns it off.
 length    label 24, name 40, label of an arrow 30, caption 120 and text 160 characters, on one line.
+
+@PAGE@
 
 THE SAVED SET
 
@@ -75,7 +81,11 @@ checkout, branch, commit    branch is null with a detached HEAD, all four are nu
 visuals     as in the document, plus `at` and with absolute `files`, which for a diagram are the
             files of its boxes. A picture has, in place of `picture`: `image` and `thumb`, two file
             names in the folder; `width` and `height` of the image; `source`, the path that the
-            agent gave. Its `at` is when that file was last written.
+            agent gave. Its `at` is when that file was last written. A page has also `page`, the name
+            of its HTML file, `text`, its words, and `views`: {image, width, height, look} for each
+            width and look, light or dark
+by          panel for the pages that the user made in the panel, else null. A save of yours never
+            replaces them, and `list` does not give them
 claims      {text, visual, command, run}. `run` is null if the record has no finished run of the
             command, else {step, agent, at, end, folder, here, masked, exit} of the newest run in
             this checkout, or of the newest run elsewhere if there is none:
@@ -92,6 +102,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import struct
@@ -110,9 +121,25 @@ VISUALS, FILES, BOXES, FIELDS, ARROWS, CLAIMS = 6, 20, 12, 8, 16, 12
 COLUMNS, ROWS = 3, 4
 LABEL, NAME, ARROW_LABEL, CAPTION, CLAIM, PATH, COMMAND = 24, 40, 30, 120, 160, 1000, 20_000
 STATES = ("new", "changed", "unchanged")
+BLOCKS, LEAD, TITLE, COLUMN_NAMES, CELL, UNIT = 8, 300, 80, 5, 120, 12
+PAGE_STATES = (*STATES, "done", "open", "problem")
+PAGE_TEXTS = {"text": 200, "detail": 300, "who": 30, "when": 80, "name": 40, "value": 16, "label": 60, "from": 30, "does": 40, "to": 30}
+# Of each block with items: the least and the most of them, the keys that each one needs, and those that it can have.
+PAGE_ITEMS = {"facts": (1, 4, ("value", "label"), ("state",)), "list": (1, 12, ("text",), ("detail", "state")),
+              "flow": (1, 12, ("text",), ("who", "detail", "state", "branches")), "compare": (2, 3, ("name", "items"), ()),
+              "links": (1, 10, ("from", "does", "to"), ("detail", "state")),
+              "bars": (1, 10, ("label", "value"), ("state",)), "groups": (1, 6, ("name", "items"), ())}
+INNER_ITEMS = {"flow": (1, 3, ("when", "text"), ("state",)), "compare": (1, 8, ("text",), ("detail", "state")),
+               "groups": (1, 8, ("text",), ("detail", "state"))}
+LANGUAGE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 PICTURE_BYTES = 50 * 1024 * 1024
 FORMATS = ("png", "jpeg", "webp", "gif", "heic", "tiff")
 VIEW, THUMB = 1600, 720  # pixels of the longest side. The panel's preview is 368 points wide.
+# Herdr cannot draw CSS, so a page is drawn for each of these widths, in points of two pixels each. The panel takes the next larger one and makes it
+# at most an eighth smaller, so the page fits each pane with its own layout and is never enlarged.
+PAGE_WIDTHS = (250, 280, 315, 355, 400, 450, 505, 565, 635, 710, 795, 890, 1000)
+PAGE_VIEWS = tuple(f"{width}x{look}" for look in ("light", "dark") for width in PAGE_WIDTHS)
+PAGE_PIXELS = 6_000  # of its height at the smallest width, where it is longest. All views of such a page take about 20 MB.
 
 KEEP = 200
 KEEP_MS = 90 * 24 * 60 * 60 * 1000
@@ -120,15 +147,57 @@ KEEP_BYTES = 500 * 1000 * 1000
 LEFT_SECONDS = 60 * 60  # A save takes seconds, so an older work folder is from one that was killed.
 ID = re.compile(r"\d{13}-[0-9a-f]{16}")
 WORK = ".work-"
-OWN = re.compile(r"set\.json|[1-6](-thumb)?\.png")
+OWN = re.compile(r"set\.json|[1-6]\.html|[1-6](-thumb|-\d+-(light|dark))?\.png")
+PANEL = "panel"
 
 ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
 READER = ROOT / "bin/workbench-search"
 TOOLS = ("claude", "codex")
 
 
+# The panel gives this part to the model that makes a page.
+GUIDE = """A PAGE
+
+A page answers one question of the reader. Choose the blocks by what they must show, 1 to 8 of them.
+The caption is the title and says the result in one sentence of at most 120 characters. `lead` is optional: one or two sentences,
+with what the reader must do or decide, if anything.
+Give each block a `title` that says its point, unless it is the only one.
+
+facts     1 to 4 numbers or short values: {"value": "41 of 41", "label": "tests passed"}
+list      1 to 12 findings, decisions or open points: {"text", "detail"}
+flow      1 to 12 steps in their order, for a user flow, a process or the work over time:
+          {"who": "Customer", "text": "Confirms the amount", "detail", "branches"}. `who` is the person
+          or the part that acts. `branches` are 1 to 3 other ways from this step:
+          {"when": "The card is declined", "text": "The shop says why"}
+links     1 to 10 links between parts, to show how something works:
+          {"from": "Shop", "does": "puts the event in", "to": "Queue", "detail"}. `does` says what moves or
+          happens, never only "uses". Show the links that explain it, not all parts.
+compare   2 or 3 options or before and after, side by side: {"name": "Before", "items": [{"text"}]}
+table     the same facts of several things: "columns": 2 to 5 names, "rows": 1 to 12 lists of text
+bars      1 to 10 amounts on one scale: {"label", "value": 120}, with "unit": "ms" beside `items`
+groups    1 to 6 parts and what is in each, such as files or services: {"name", "items": [{"text", "detail"}]}
+
+Each block but a table has `items`, with 1 to 8 inner items in compare and groups. An item can have a
+`state` where it tells something: new, changed, unchanged, done, open or problem. Inner items can have one too,
+but an item with `name` has none. `detail` is optional. All text is plain, with no HTML or Markdown.
+A page is for a small panel, so keep it short: most need 2 to 4 blocks and texts of a few words.
+Use the fewest blocks that answer the question. Show an amount as facts or bars, an order as a flow, a
+mechanism as links and a repeated fact as a table, not as sentences. Say each fact once, in one block, with
+its limits beside it. In bars, give a state only to those that matter: the others are then gray. Say what was
+not checked as open, and never as done.
+`language` is the code of the language of the text, else en. `files` are the paths of the
+files that the page explains, or [].
+Length: title 80, lead 300, text 200, detail 300, when 80, name 40, does 40, who, from and to 30, value 16,
+label 60, cell 120 and unit 12 characters, on one line."""
+
+
 class Failure(Exception):
     """What is wrong with the document or the save. It never has text of the document."""
+
+
+class NotDrawn(Failure):
+    """This computer cannot draw a page, so another document does not help."""
 
 
 class NoSession(Exception):
@@ -342,6 +411,56 @@ def diagram(value, where, top):
     return {"at": now(), "files": list(files), "boxes": boxes, "arrows": arrows}
 
 
+def page_items(value, where, shapes, kind):
+    least, most, needed, optional = shapes[kind]
+    checked = []
+    for n, entry in enumerate(items(value, where, most, least), 1):
+        at = f"{where} {n}"
+        keys(entry, at, needed, optional)
+        item = {}
+        for name in (*needed, *optional):
+            given = entry.get(name)
+            if given is None and name in optional:
+                continue
+            if name == "state":
+                item[name] = one_of(given, f"{at}: state", PAGE_STATES)
+            elif name in ("items", "branches"):
+                item[name] = page_items(given, f"{at}: {name}", INNER_ITEMS, kind)
+            elif name == "value" and kind == "bars":
+                if type(given) not in (int, float) or not 0 <= given < 1e12:
+                    raise Failure(f"{at}: value must be a number from 0.")
+                item[name] = given
+            else:
+                item[name] = text(given, f"{at}: {name}", PAGE_TEXTS[name])
+        checked.append(item)
+    return checked
+
+
+def page_block(value, where):
+    kind = one_of(value.get("type") if isinstance(value, dict) else None, f"{where}: type", (*PAGE_ITEMS, "table"))
+    keys(value, where, ("type", *(("columns", "rows") if kind == "table" else ("items",))), ("title", "unit") if kind == "bars" else ("title",))
+    title, unit = value.get("title"), value.get("unit")
+    block = {"type": kind, "title": None if title is None else text(title, f"{where}: title", TITLE)}
+    if kind != "table":
+        block["items"] = page_items(value["items"], f"{where}: items", PAGE_ITEMS, kind)
+        return {**block, "unit": None if unit is None else text(unit, f"{where}: unit", UNIT)} if kind == "bars" else block
+    block["columns"] = [text(name, f"{where}: column {n}", PAGE_TEXTS["name"]) for n, name in enumerate(items(value["columns"], f"{where}: columns", COLUMN_NAMES, 2), 1)]
+    block["rows"] = []
+    for n, row in enumerate(items(value["rows"], f"{where}: rows", PAGE_ITEMS["list"][1], 1), 1):
+        cells = items(row, f"{where}: row {n}", len(block["columns"]), len(block["columns"]))
+        block["rows"].append([text(cell, f"{where}: row {n}, cell {m}", CELL) for m, cell in enumerate(cells, 1)])
+    return block
+
+
+def page(value, where, top):
+    files, lead, language = items(value.get("files"), f"{where}: files", FILES), value.get("lead"), value.get("language") or "en"
+    if not isinstance(language, str) or len(language) > 20 or not LANGUAGE.fullmatch(language):
+        raise Failure(f"{where}: language must be a code such as en or pt-BR.")
+    return {"at": now(), "files": [file_path(entry, f"{where}, file {n}", top) for n, entry in enumerate(files, 1)],
+            "lead": None if lead is None else text(lead, f"{where}: lead", LEAD), "language": language,
+            "blocks": [page_block(entry, f"{where}, block {n}") for n, entry in enumerate(items(value["blocks"], f"{where}: blocks", BLOCKS, 1), 1)]}
+
+
 def picture(value, where, top):
     files = items(value.get("files"), f"{where}: files", FILES)
     source = os.path.abspath(os.path.expanduser(text(value["picture"], f"{where}: picture", PATH)))
@@ -349,13 +468,13 @@ def picture(value, where, top):
 
 
 def visual(value, where, top):
-    kind = one_of(value.get("kind") if isinstance(value, dict) else None, f"{where}: kind", ("picture", "flow", "table"))
-    details, optional = ("picture", "files") if kind == "picture" else ("boxes", "arrows")
-    keys(value, where, ("kind", "when", "label", "caption", details), (optional,))
+    kind = one_of(value.get("kind") if isinstance(value, dict) else None, f"{where}: kind", ("picture", "page", "flow", "table"))
+    details, *optional = {"picture": ("picture", "files"), "page": ("blocks", "lead", "language", "files")}.get(kind, ("boxes", "arrows"))
+    keys(value, where, ("kind", "when", "label", "caption", details), optional)
     return {"kind": kind, "when": one_of(value["when"], f"{where}: when", ("after", "before")),
             "label": text(value["label"], f"{where}: label", LABEL),
             "caption": text(value["caption"], f"{where}: caption", CAPTION),
-            **(picture if kind == "picture" else diagram)(value, where, top)}
+            **{"picture": picture, "page": page}.get(kind, diagram)(value, where, top)}
 
 
 def claim(value, where, visuals):
@@ -365,7 +484,7 @@ def claim(value, where, visuals):
         raise Failure(f"{where} can have a visual or a command, not both.")
     pictures = [n for n, entry in enumerate(visuals, 1) if entry["kind"] == "picture"]
     if shown is not None and (type(shown) is not int or shown not in pictures):
-        raise Failure(f"{where}: visual must be the place of a picture in `visuals`, from 1. A diagram is no evidence.")
+        raise Failure(f"{where}: visual must be the place of a picture in `visuals`, from 1. A diagram is no evidence, nor is a page.")
     return {"text": text(value["text"], f"{where}: text", CLAIM), "visual": shown,
             "command": None if command is None else text(command, f"{where}: command", COMMAND, lines=True), "run": None}
 
@@ -428,6 +547,29 @@ def convert(entry, n, work, folder):
     entry.update(at=at, image=image.name, thumb=thumb.name, width=width, height=height)
 
 
+def draw(entry, n, folder):
+    """Put the HTML file of a page and its views in the folder, and their facts in its entry."""
+    where, maker, file = f"Visual {n}", runpy.run_path(str(HERE / "page.py")), folder / f"{n}.html"
+    file.write_text(maker["html"](entry), encoding="utf-8")
+    printed = program("/usr/bin/osascript", "-l", "JavaScript", HERE / "snapshot.js", file, folder, n, *PAGE_VIEWS, seconds=90)
+    views = []
+    for view, line in zip(PAGE_VIEWS, printed.splitlines()):
+        image, width, height = line.split(" ")
+        views.append({"image": image, "width": int(width), "height": int(height), "look": view.split("x")[1]})
+    if len(views) < len(PAGE_VIEWS):
+        raise NotDrawn(f"{where}: macOS could not draw the page. This needs a Mac, and a sandbox can stop it.")
+    if max(view["height"] for view in views) > PAGE_PIXELS:
+        raise Failure(f"{where}: the page is too long for a small panel. Use fewer blocks, fewer items or shorter texts.")
+    entry.update(page=file.name, text=maker["words"](entry), views=views)
+
+
+def add_files(entry, n, work, stage):
+    if entry["kind"] == "picture":
+        convert(entry, n, work, stage)
+    elif entry["kind"] == "page":
+        draw(entry, n, stage)
+
+
 # The folder of the sets
 
 
@@ -463,7 +605,8 @@ def size(path):
     total = 0
     with os.scandir(path) as entries:
         for entry in entries:
-            if not OWN.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+            # Finder can leave a .DS_Store in each folder that it shows.
+            if not (OWN.fullmatch(entry.name) or entry.name == ".DS_Store") or not entry.is_file(follow_symlinks=False):
                 return None
             total += entry.stat(follow_symlinks=False).st_size
     return total
@@ -489,17 +632,40 @@ def sweep(folder):
                 shutil.rmtree(path, ignore_errors=True)  # It refuses a link.
 
 
+def keep_pages(old, stage, content):
+    """Add the pages of the last set to this one, which has one new page. A page with the same label goes."""
+    try:
+        before = json.loads((old / "set.json").read_text(encoding="utf-8"))["visuals"]
+        for entry in before:
+            if len(content["visuals"]) == VISUALS:
+                break
+            if entry["label"] == content["visuals"][0]["label"]:
+                continue
+            n, moved = len(content["visuals"]) + 1, {}
+            for name in (entry["page"], *(view["image"] for view in entry["views"])):
+                if not OWN.fullmatch(name):
+                    raise ValueError
+                moved[name] = f"{n}{name[1:]}"
+                shutil.copyfile(old / name, stage / moved[name], follow_symlinks=False)
+            views = [{**view, "image": moved[view["image"]]} for view in entry["views"]]
+            content["visuals"].append({**entry, "page": moved[entry["page"]], "views": views})
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # The new page is worth more than a damaged old set.
+
+
 def publish(folder, stage, content):
     """Add a complete set, then remove the one that it replaces."""
     session_key = content["session"]
-    owner = [session_key["tool"], session_key["profile"], session_key["id"], content["repo"], content["branch"]]
+    owner = [session_key["tool"], session_key["profile"], session_key["id"], content["repo"], content["branch"], *([PANEL] if content["by"] else [])]
     key = hashlib.sha256(json.dumps(owner).encode()).hexdigest()[:16]
     lock = os.open(folder / ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         # The save that ends last is the newest, also in the same ms or after a change of the clock.
-        last = max((int(path.name[:13]) for path in folders(folder) if path.name.endswith(key)), default=0)
-        at = max(now(), last + 1)
+        old = next((path for path in folders(folder) if path.name.endswith(key)), None)
+        at = max(now(), int(old.name[:13]) + 1 if old else 0)
+        if old and content["by"]:
+            keep_pages(old, stage, content)
         with (stage / "set.json").open("x", encoding="utf-8") as file:
             json.dump({"schema": SCHEMA, "at": at, **content}, file, ensure_ascii=False, indent=1)
             file.flush()
@@ -543,16 +709,26 @@ def save(data):
         stage = Path(work) / "set"
         stage.mkdir()
         with ThreadPoolExecutor(VISUALS) as pool:
-            list(pool.map(lambda pair: pair[1]["kind"] == "picture" and convert(pair[1], pair[0], Path(work), stage),
-                          enumerate(visuals, 1)))
+            list(pool.map(lambda pair: add_files(pair[1], pair[0], Path(work), stage), enumerate(visuals, 1)))
         runs = {command: last_run(live, owner, command, top)
                 for command in dict.fromkeys(entry["command"] for entry in claims) if command}
         for entry in claims:
             entry["run"] = runs.get(entry["command"])
-        target = publish(folder, stage, {"session": owner, **where, "visuals": visuals, "claims": claims})
+        target = publish(folder, stage, {"session": owner, "by": None, **where, "visuals": visuals, "claims": claims})
     print(f"Saved {counted(visuals, 'visual')} and {counted(claims, 'claim')} in {target}")
     for n, entry in enumerate(claims, 1):
         print(f"Claim {n}: {evidence(entry)}")
+
+
+def save_page(owner, where, entry, check_stop):
+    """Save one checked page that the panel made for a session, for the place() where the user asked. `check_stop` raises if the user stopped it. Returns its set."""
+    folder = root()
+    with work_folder(folder) as work:
+        stage = Path(work) / "set"
+        stage.mkdir()
+        draw(entry, 1, stage)
+        check_stop()
+        return publish(folder, stage, {"session": owner, "by": PANEL, **where, "visuals": [entry], "claims": []})
 
 
 def show():
@@ -565,7 +741,7 @@ def show():
             content = json.loads(file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue  # A newer save can remove a set at any time.
-        if isinstance(content, dict) and owns(owner, content.get("session")):
+        if isinstance(content, dict) and owns(owner, content.get("session")) and not content.get("by"):
             sets.append({"folder": str(path), **content})
     print(json.dumps(sets, ensure_ascii=False, indent=1))
 
@@ -573,7 +749,7 @@ def show():
 def main(args):
     os.umask(0o077)
     if args in (["--help"], ["-h"]):
-        print(__doc__.strip())
+        print(__doc__.strip().replace("@PAGE@", GUIDE))
     elif args == ["save"]:
         save(sys.stdin.buffer.read(DOCUMENT_BYTES + 1))
     elif args == ["list"]:

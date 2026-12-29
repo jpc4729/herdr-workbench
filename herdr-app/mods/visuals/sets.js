@@ -16,12 +16,14 @@ import { changedAfter, changedDuring, clock, compare, reasonOf } from "../../sha
 /** `image` and `thumb` are names in the folder of the set, or null if the file is gone. `source` is the path that the agent gave. @typedef {Common & { kind: "picture", image: string | null, thumb: string | null, width: number, height: number, source: string | null }} Picture */
 /** @typedef {Common & { kind: "flow" | "table", boxes: Box[], arrows: Arrow[] }} Diagram */
 /** How old evidence is. `edit` is what changed after it. If that is null, `known` says if the record can tell, and `edited` if the session changed something before it. `during` is a file that a command with more parts changed, or "". @typedef {{ edit: Edit | null, during: string, known: boolean, edited: boolean }} Age */
-/** @typedef {Picture | Diagram} SavedVisual */
+/** The HTML file of a page, and pictures of it, because Herdr cannot draw CSS. `look` is the theme, and the sizes are in pixels, two for each point. @typedef {{ image: string | null, width: number, height: number, look: "light" | "dark" }} PageView */
+/** `page` is null if the HTML file is gone, and `text` has the words of the page. @typedef {Common & { kind: "page", page: string | null, text: string, views: PageView[] }} Page */
+/** @typedef {Picture | Diagram | Page} SavedVisual */
 /** One that the panel shows. @typedef {SavedVisual & { age: Age }} Visual */
 /** `exit` is null if the run was stopped or elsewhere, or if the shell hid it (`masked`). `folder` is where it ran, or null if nobody can tell, and `here` says if that is in the checkout of the set. A set of an older helper has no `here`. @typedef {{ step: string, agent: string, folder: string | null, here: boolean | null, at: number, end: number | null, exit: number | null, masked: boolean }} Run */
 /** With the place of a picture, a command or no evidence. `run` is null if the record has no finished run. @typedef {{ place: number, text: string, visual: number | null, command: string | null, run: Run | null }} Claim */
 /** One that the panel shows. `own`: the shown session made it. `picture` is null if the set has no such visual, and `age` with no run. `ran` says if the command ran in the checkout, and is "" if nobody can tell. @typedef {Claim & { set: string, own: boolean, picture: Visual | null, age: Age | null, ran: "here" | "elsewhere" | "" }} ShownClaim */
-/** `owner` is null if nobody can tell whose it is. `lost` counts the visuals and claims that are damaged. @typedef {{ id: string, owner: Owner | null, problem: "" | "damaged" | "format", visuals: SavedVisual[], claims: Claim[], lost: { visuals: number, claims: number } }} Saved */
+/** `owner` is null if nobody can tell whose it is. `panel`: the user made it in this panel. `lost` counts the visuals and claims that are damaged. @typedef {{ id: string, owner: Owner | null, problem: "" | "damaged" | "format", panel: boolean, visuals: SavedVisual[], claims: Claim[], lost: { visuals: number, claims: number } }} Saved */
 /** @typedef {"session" | "pr"} Scope */
 /** `why` says why there are no visuals, and `make` if the session could make some. `problems` are of whole sets, and `notes` also of visuals. `rest` are the changed files of this session in no visual. @typedef {{ sets: Saved[], visuals: Visual[], claims: ShownClaim[], problems: string[], notes: string[], why: string, make: boolean, rest: File[] }} Look */
 /** What main.js gives to each tab. `record` is null before the first reply. @typedef {{ shown: Shown, scope: Scope, look: Look, record: StepRecord | null }} Model */
@@ -31,11 +33,13 @@ const VISUALS = 6, FILES = 20, BOXES = 12, FIELDS = 8, ARROWS = 16, CLAIMS = 12;
 const LABEL = 24, NAME = 40, ARROW_LABEL = 30, CAPTION = 120, CLAIM = 160, COMMAND = 20_000;
 const LONG = 4096; // an ID, a branch or a path
 const PIXELS = 1600;
+const VIEWS = 40, PAGE_PIXELS = 6_000, WORDS = 200_000; // of a page
 
 /** The folder of a set. A higher name is newer. */
 export const SET = /^\d{13}-[0-9a-f]{16}$/;
 /** No path, and no hidden file. */
 const PICTURE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const PAGE = /^[1-6]\.html$/;
 const COMMIT = /^[0-9a-f]{40,64}$/;
 const CONTROL = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
 
@@ -127,17 +131,25 @@ function diagram(data) {
 
 /** @param {unknown} value @param {{ id: string, owner: Owner, place: number }} of @param {string[]} names the files in the folder @returns {SavedVisual} */
 function visualOf(value, { id, owner, place }, names) {
-  const data = object(value), kind = oneOf(data.kind, /** @type {SavedVisual["kind"][]} */ (["picture", "flow", "table"]));
+  const data = object(value), kind = oneOf(data.kind, /** @type {SavedVisual["kind"][]} */ (["picture", "page", "flow", "table"]));
   const common = {
     key: `${id}/${place}`, set: id, owner, place, when: oneOf(data.when, /** @type {Common["when"][]} */ (["after", "before"])),
     label: text(data.label, LABEL), caption: text(data.caption, CAPTION), at: integer(data.at), files: list(data.files, FILES).map(path),
   };
-  if (kind !== "picture") return { ...common, kind, ...diagram(data) };
+  if (kind === "flow" || kind === "table") return { ...common, kind, ...diagram(data) };
   /** @param {unknown} value */
-  const file = (value) => {
-    const name = matching(value, PICTURE);
+  const file = (value, allowed = PICTURE) => {
+    const name = matching(value, allowed);
     return names.includes(name) ? name : null;
   };
+  if (kind === "page") {
+    const views = list(data.views, VIEWS).map((value) => {
+      const { image, width, height, look } = object(value);
+      return { image: file(image), width: integer(width, 1, PAGE_PIXELS), height: integer(height, 1, PAGE_PIXELS), look: oneOf(look, /** @type {PageView["look"][]} */ (["light", "dark"])) };
+    });
+    if (!views.length) throw damaged();
+    return { ...common, kind, page: file(data.page, PAGE), text: text(data.text, WORDS, /\n/g), views };
+  }
   return { ...common, kind, image: file(data.image), thumb: file(data.thumb), width: integer(data.width, 1, PIXELS), height: integer(data.height, 1, PIXELS), source: orNull(data.source, path) };
 }
 
@@ -163,7 +175,7 @@ function claimOf(value, place, visuals) {
 export function readSet(id, json, names) {
   const data = attempt(() => object(JSON.parse(json))) ?? {}, owner = attempt(() => ownerOf(data));
   /** @type {Saved} */
-  const saved = { id, owner, problem: "damaged", visuals: [], claims: [], lost: { visuals: 0, claims: 0 } };
+  const saved = { id, owner, problem: "damaged", panel: data.by === "panel", visuals: [], claims: [], lost: { visuals: 0, claims: 0 } };
   if (Number.isSafeInteger(data.schema) && data.schema !== FORMAT) return { ...saved, problem: "format" };
   const visuals = attempt(() => list(data.visuals, VISUALS)), claims = attempt(() => list(data.claims, CLAIMS));
   if (data.schema !== FORMAT || !owner || !visuals || !claims) return saved;
@@ -232,15 +244,16 @@ const agesOf = (work, tree, found) => (/** @type {{ id: string | null, start: nu
 /** Where the command of a claim ran. The reader looked at the disk when the set was saved. @param {Run | null} run @returns {ShownClaim["ran"]} */
 const placeOf = (run) => !run?.folder || run.here === null ? "" : run.here ? "here" : "elsewhere";
 
+/** Whether a session shows this set: the last one that its agent saved, and the last one of its panel. A newer one that cannot be read gives a note. @param {Saved} set @param {Saved[]} own the newest first */
+const isLast = (set, own) => !own.slice(0, own.indexOf(set)).some(({ panel, problem }) => panel === set.panel && !problem);
+
 /** @param {{ sets: Saved[] | null, failed: boolean }} saved the newest first, or null before the first read @param {Pick<Shown, "target" | "work" | "tree">} shown @param {Scope} scope @returns {Look} */
 export function look({ sets: all, failed }, shown, scope) {
   const { work, tree } = shown, why = closed(shown, scope) || (all ? "" : "Reading the visuals…");
   if (why || work?.status !== "ok") return { sets: [], visuals: [], claims: [], problems: [], notes: [], why, make: false, rest: [] };
   const branch = tree?.ref?.slice("refs/heads/".length);
   const own = all.filter(({ owner }) => owner && (scope === "pr" ? owner.repo === tree.repo && owner.branch === branch : isOwn(owner, work)));
-  // Of a session, the newest one that can be read. A newer one that cannot gives a note.
-  const readable = own.findIndex(({ problem }) => !problem);
-  const sets = scope === "pr" || readable < 0 ? own : own.slice(0, readable + 1);
+  const sets = scope === "pr" ? own : own.filter((set) => isLast(set, own));
   const found = tree && compare(work, tree), ageOf = agesOf(work, tree, found);
   const aged = sets.map((set) => ({ set, visuals: set.visuals.map((visual) => ({ ...visual, age: ageOf({ id: null, start: visual.at }, set.owner) })) }));
   const visuals = aged.flatMap(({ visuals }) => visuals), claims = aged.flatMap(({ set: { id, owner, claims }, visuals }) => claims.map((claim) => ({
@@ -268,7 +281,7 @@ export function filesOf({ files, owner }, tree) {
 /** The same visual before or after the change. @param {Visual[]} visuals @param {Visual} visual */
 export const otherOf = (visuals, visual) => visuals.find(({ set, label, when }) => set === visual.set && label === visual.label && when !== visual.when);
 
-const KINDS = { picture: "Screenshot", flow: "Flow diagram", table: "Table diagram" };
+const KINDS = { picture: "Screenshot", page: "Page", flow: "Flow diagram", table: "Table diagram" };
 /** @param {Visual} visual */
 export const titleOf = ({ when, label }) => `${when === "after" ? "After" : "Before"}, ${label}`;
 

@@ -5,12 +5,13 @@
 import { focused, panes, spaces } from "herdr";
 
 const EDITOR = "workbench-editor";
-const NO_TERMINAL = [EDITOR, "workbench-prompt-insights", "workbench-changes"];
+const PAGE = "workbench-visuals"; // a pane beside the terminal that it belongs to
+const NO_TERMINAL = [EDITOR, PAGE, "workbench-prompt-insights", "workbench-changes"];
 
 /** @import { PaneInfo, SpaceInfo } from "herdr" */
 /** @typedef {{ cwd: string, on: string | null, space?: string }} Place */
 
-/** The pane of the last focused terminal of each space. @type {Map<string, string>} */
+/** The pane of the last focused terminal of each space, and the address of that of each tab. @type {Map<string, string>} */
 const last = (/** @type {any} */ (globalThis))[Symbol.for("workbench-files.terminals")] ??= new Map();
 
 /** How many folders two paths share. @param {string} a @param {string} b */
@@ -31,23 +32,43 @@ function lastTerminal(space) {
     ?? terminals.sort((a, b) => commonFolders(path, b.cwd) - commonFolders(path, a.cwd))[0];
 }
 
+/** @param {string} tab */
+const inTab = (tab) => `tab ${tab}`;
+
+/** The page of a tab belongs to this terminal from now on. @param {string} tab @param {string} terminal its address */
+export function keepTerminal(tab, terminal) {
+  last.set(inTab(tab), terminal);
+}
+
+/** After a restart, the terminal that the page of a tab belongs to. @param {string} tab @param {string} terminal its address */
+export function restoreTerminal(tab, terminal) {
+  if (!last.has(inTab(tab))) last.set(inTab(tab), terminal);
+}
+
+/** For a page, the last terminal of its own tab, and never one of another tab. Else the space's last one. @param {SpaceInfo | undefined} space @param {PaneInfo | undefined} pane the focused pane */
+function terminalFor(space, pane) {
+  if (pane?.mod !== PAGE) return lastTerminal(space);
+  const beside = panes().filter((p) => p.tab === pane.tab && p.terminal && p.cwd);
+  return beside.find((p) => p.terminal === last.get(inTab(pane.tab))) ?? beside[0];
+}
+
 /** The folder that Files and Changes show. @returns {Place} */
 export function location() {
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : undefined;
-  if (space && pane?.terminal) last.set(space.id, pane.pane);
+  if (space && pane?.terminal) last.set(space.id, pane.pane).set(inTab(pane.tab), pane.terminal);
   // A terminal in the layout can be on another machine than the space.
   const layoutTerminal = f?.pane === null && f.cwd ? f.terminal : null;
   const on = layoutTerminal ? (layoutTerminal.includes("/") ? layoutTerminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || lastTerminal(space)?.cwd || space?.folder, on, space: space?.id };
+  return { cwd: pane?.cwd || f?.cwd || terminalFor(space, pane)?.cwd || space?.folder, on, space: space?.id };
 }
 
-/** The active tab's terminal, or for the tab of a file, a diff or Insights the space's last one. @param {SpaceInfo | undefined} space */
+/** The active tab's terminal, also from the page beside it, or for the tab of a file, a diff or Insights the space's last one. @param {SpaceInfo | undefined} space */
 export function activeTerminal(space) {
   location(); // remember it, also while the panels are hidden
   const tab = space?.tabs.find((t) => t.active);
   const pane = tab && panes().find((p) => p.tab === tab.id && p.focused);
-  if (NO_TERMINAL.includes(pane?.mod)) return lastTerminal(space);
+  if (NO_TERMINAL.includes(pane?.mod)) return terminalFor(space, pane);
   return pane?.terminal && pane.cwd ? pane : undefined;
 }
 

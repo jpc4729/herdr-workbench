@@ -4,7 +4,7 @@ Choose Files at the right of the tab bar. The panel shows the folder of the focu
 
 While the window is active, Files and Changes refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. They stop while the panel is closed. A panel that you open again can take about two seconds to catch up. A new folder, a commit in Changes and a return to the window can refresh sooner.
 
-A file tab has no folder of its own. While you are in one, or in an Insights tab, Files, Changes, the branch button, Checks, Visuals and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
+A file tab has no folder of its own. While you are in one, or in an Insights tab, Files, Changes, the branch button, Checks, Visuals and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. A [page](visuals.md#pages) of Visuals stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
 
 ## Open a file
 

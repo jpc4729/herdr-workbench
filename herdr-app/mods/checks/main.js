@@ -12,7 +12,7 @@ import { openFile } from "../../shared/open.js";
 import { Opening } from "../../shared/panels.js";
 import { actionButton, alarm, fileRow, files } from "../../shared/parts.js";
 import { pullRow, pullUrl } from "../../shared/pr.js";
-import { everythingPrompt, recipePrompt, retestPrompt, reviewPrompt } from "../../shared/prompts.js";
+import { DRAFT, everythingPrompt, recipePrompt, retestPrompt, reviewPrompt } from "../../shared/prompts.js";
 import { Recipe } from "./recipe.js";
 import { sendBlock, sendPrompt } from "../../shared/send.js";
 import { SessionData } from "../../shared/session.js";
@@ -149,7 +149,7 @@ export default class ChecksPanel extends View {
     const edit = { id: "edit", button: "Edit", about: "Opens the recipe in this panel.", press: (/** @type {Context} */ cx) => { recipe.edit(); cx.notify(); } };
     if (exists) return this.actionRow(row("Saved for this repository", "Agents follow it when they try a change.", ...draft), [edit], t);
     const about = "Asks the session to write how to try a change in this repository.";
-    return this.actionRow(row("None for this repository", block || about, ...draft), [edit, { button: "Write recipe", about, block, press: (cx) => sendPrompt(shown, recipePrompt(shown.tree.root), cx) }], t);
+    return this.actionRow(row("None for this repository", block || about, ...draft), [edit, { button: "Write recipe", about: `${about} ${DRAFT}`, block, press: (cx) => sendPrompt(shown, recipePrompt(shown.tree.root), cx) }], t);
   }
 
   /** @param {Record<string, Color>} t */
@@ -175,13 +175,13 @@ export default class ChecksPanel extends View {
     if (!tree) return result.rows.map(plain);
     const block = sendBlock(target.terminal);
     /** @param {Row} row @param {Action} action @param {string} prompt */
-    const send = (row, action, prompt) => this.actionRow(row, [{ ...action, block, press: (cx) => sendPrompt(shown, prompt, cx) }], t);
+    const send = (row, action, prompt) => this.actionRow(row, [{ ...action, about: `${action.about} ${DRAFT}`, block, press: (cx) => sendPrompt(shown, prompt, cx) }], t);
     const open = pull.state === "open" ? pull : null, pr = pullRow(pull, tree.head);
     const one = "Starts one fresh reviewer.", test = "Runs only the test that failed.", all = "Runs only the missing or stale checks that the risks require.";
     return [
       ...result.rows.map((row) => row.id === "tests" && row.state === "failed" ? send({ ...row, details: [...row.details, block || test] }, { button: "Run again", about: test, primary: true }, retestPrompt(row.text))
         : row.id !== "review" ? plain(row) : send({ ...row, details: [...row.details, block || one] }, { button: row.ran ? "Review again" : "Review", about: one, primary: isGap(row.state) }, reviewPrompt(row.ran))),
-      send({ id: "everything", name: "All checks", state: "none", text: block || all, details: [] }, { button: "Check everything", about: all }, everythingPrompt(open)),
+      send({ id: "everything", name: "All checks", state: "none", text: block || all, details: block ? [] : [DRAFT] }, { button: "Check everything", about: all }, everythingPrompt(open)),
       open ? this.actionRow(pr, [{ button: "Open PR", about: "Opens the page on GitHub.", press: (cx) => cx.open_url(pullUrl(open)) }], t) : plain(pr),
       this.recipeRow(shown, block, plain, t),
     ];

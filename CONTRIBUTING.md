@@ -45,7 +45,7 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | `files`, `changes`, `checks`, `visuals`, `sources`, `connections`, `sharpen` | The panels at the right                                                               |
 | `prompt-insights`                                                       | The Insights tab                                                                           |
 
-A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. When you add, split or delete a file of a mod, change its line in [herdr-app/package.sh](herdr-app/package.sh). The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
+A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. When you add, split or delete a file of a mod, change its line in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
 
 ## Tests
 

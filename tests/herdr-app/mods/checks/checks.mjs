@@ -708,7 +708,7 @@ test("Checks shows with another panel, and opens with the keyboard", async () =>
 test("a click sends one prompt to the shown session", async () => {
   const { view, commit } = await branch();
   assert.match(row(view, "review"), /Starts one fresh reviewer\. Review$/);
-  assert.match(row(view, "everything"), /Runs only the missing or stale checks that the risks require\. Check everything$/);
+  assert.match(row(view, "everything"), /Runs only the missing or stale checks that the risks require\. Clear your unsent text in the terminal first, or it goes out with the prompt\. Check everything$/);
   assert.deepEqual(app.sent, [], "nothing without a click");
   click(view, "everything-action");
   click(view, "everything-action");
@@ -814,6 +814,18 @@ test("what `hc` refused or did not answer shows, with none of its words", async 
     app.now += 15000;
     assert.match(row(view, "review"), /Starts one fresh reviewer/);
   }
+});
+
+test("a send that waits says why, until it ends", async () => {
+  const { view } = await branch(), sending = Promise.withResolvers();
+  app.hc = () => sending.promise;
+  click(view, "review-action");
+  await sent();
+  assert.match(row(view, "review"), /unsent text in the terminal/);
+  assert.equal(find(view, "review-action").$disabled, true);
+  sending.resolve({ code: 0 });
+  await sent();
+  assert.match(row(view, "review"), /Sent to the session/);
 });
 
 test("the row of the pull request, and its button", async () => {

@@ -42,7 +42,7 @@ Choose the search button, or start to type, to filter the rows and files. Escape
 
 A click types a fixed prompt into the session and presses Enter. The session and the agents that it starts use your quota. The prompts tell the session to post nothing on GitHub.
 
-If you have an unfinished draft in the terminal, the prompt waits for it for up to 30 seconds. If the panel says that the prompt may not have arrived, look at the session before you click again.
+Send or delete your own unsent text in the terminal before you click. Else it can go out with the prompt, as one message. Herdr waits for unsent text only until about a minute after your last key, and Workbench cannot see it. If the wait takes more than 2 seconds, the panel says so, and you can still delete the text. After 30 seconds the panel stops the wait and nothing goes out. If the panel says that the prompt may not have arrived, look at the session before you click again.
 
 The buttons are off while the session works, waits for your answer, stopped on an error or has ended. The panel says why.
 

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import struct
@@ -85,6 +86,20 @@ else:
 '''
 
 
+# And the one of a page, which prints and draws each view as snapshot.js does.
+OSASCRIPT = r'''#!@PYTHON@ -I
+import runpy, sys
+from pathlib import Path
+file, folder, name, *views = sys.argv[4:]
+page = Path(file).read_bytes()
+for n, view in enumerate(views):
+    width, look = view.split("x")
+    width, height = int(width) * 2, 100 + len(page) % 50 + (look == "dark")
+    Path(folder, f"{name}-{width // 2}-{look}.png").write_bytes(runpy.run_path(@FIXTURE@)["png"](width, height))
+    print(f"{name}-{width // 2}-{look}.png", width, height)
+'''
+
+
 def dimensions(path):
     return struct.unpack(">16x2I", path.read_bytes()[:24])
 
@@ -99,6 +114,19 @@ def box(name="one", column=1, row=1, **more):
 
 def flow(boxes, arrows=(), **more):
     return {"kind": "flow", "when": "after", "label": "flow", "caption": SECRET, "boxes": boxes, "arrows": list(arrows), **more}
+
+
+ALLOWED = set("html meta title style main header section h1 h2 h3 p b span ul ol li dl dt dd div table thead tbody tr th td".split())
+# One block of each type.
+EVERY = [
+    {"type": "facts", "items": [{"value": "41 of 41", "label": "tests passed", "state": "done"}]},
+    {"type": "flow", "title": "Pay", "items": [{"who": "Customer", "text": "Pays", "detail": "At once", "state": "new", "branches": [{"when": "The card is declined", "text": "The shop says why"}]}]},
+    {"type": "links", "items": [{"from": "Shop", "does": "puts the event in", "to": "Queue", "state": "new", "detail": "At once"}]},
+    {"type": "compare", "items": [{"name": "Before", "items": [{"text": "Lost"}]}, {"name": "Now", "items": [{"text": "Tried again"}]}]},
+    {"type": "table", "columns": ["One", "Two"], "rows": [["1", "2"]]},
+    {"type": "bars", "unit": "ms", "items": [{"label": "Now", "value": 1200}, {"label": "Before", "value": 0}]},
+    {"type": "groups", "items": [{"name": "Sending", "items": [{"text": "send.ts", "state": "changed"}]}]},
+]
 
 
 class Visuals(unittest.TestCase):
@@ -120,18 +148,21 @@ class Visuals(unittest.TestCase):
         self.app = self.home / "herdr-app"
         self.script = self.home / "skills/demo/scripts/visuals.py"
         self.script.parent.mkdir(parents=True)
-        shutil.copy(SCRIPT, self.script)
+        for file in SCRIPT.parent.iterdir():
+            if file.is_file():
+                shutil.copy(file, self.script.parent)
         self.sets = self.app / "data/session-visuals"
         self.repo = self.home / "repo"
         for path in (self.app, self.repo, self.home / "bin"):
             path.mkdir()
         for name in PROGRAMS:
             (self.home / "bin" / name).hardlink_to(self.programs / name)
-        if not Path("/usr/bin/sips").is_file():
-            fake = self.home / "bin/sips"
-            fake.write_text(SIPS.replace("@PYTHON@", sys.executable).replace("@FIXTURE@", repr(str(Path(__file__).resolve()))))
-            fake.chmod(0o700)
-            self.script.write_text(self.script.read_text().replace('"/usr/bin/sips"', repr(str(fake))))
+        for name, code in (("sips", SIPS), ("osascript", OSASCRIPT)):
+            if not Path("/usr/bin", name).is_file():
+                fake = self.home / "bin" / name
+                fake.write_text(code.replace("@PYTHON@", sys.executable).replace("@FIXTURE@", repr(str(Path(__file__).resolve()))))
+                fake.chmod(0o700)
+                self.script.write_text(self.script.read_text().replace(f'"/usr/bin/{name}"', repr(str(fake))))
         # A managed provider has a private HOME and XDG paths of its own.
         account = self.home / "accounts/claude-work"
         account.mkdir(parents=True)
@@ -278,6 +309,32 @@ class Visuals(unittest.TestCase):
         listed = json.loads(self.run_("list").stdout)
         self.assertEqual([s["branch"] for s in listed], ["other", "main"])
         self.assertEqual(listed[1], {"folder": str(second), **content})
+
+    def test_a_replaced_set_goes_also_after_finder_showed_it(self):
+        first, _ = self.save({"claims": [{"text": "a"}]})
+        (first / ".DS_Store").write_bytes(b"x")
+        self.save({"claims": [{"text": "a"}]})
+        self.assertFalse(first.exists())
+
+    def test_the_list_has_no_page_of_the_panel(self):
+        folder, content = self.save({"claims": [{"text": "a"}]})
+        other = folder.with_name(f"{content['at'] + 1}-{1:016x}")
+        shutil.copytree(folder, other)
+        (other / "set.json").write_text(json.dumps({**content, "by": "panel"}))
+        self.assertEqual([one["folder"] for one in json.loads(self.run_("list").stdout)], [str(folder)])
+
+    @unittest.skipUnless(sys.platform == "darwin", "WebKit of macOS draws a page")
+    def test_a_page_has_two_pixels_for_each_point_on_each_display(self):
+        script, page = (SCRIPT.parent / "snapshot.js").read_text(), self.home / "page.html"
+        page.write_text("<main>Text</main>")
+        for factor in (1, 2):
+            with self.subTest(factor=factor):
+                copy = self.home / "snapshot.js"
+                copy.write_text(script.replace("  view.appearance =", f'  view.setValueForKey({factor}, "overrideDeviceScaleFactor");\n  view.appearance ='))
+                self.assertIn("overrideDeviceScaleFactor", copy.read_text())
+                done = sp.run(["/usr/bin/osascript", "-l", "JavaScript", copy, page, self.home, "x", "250xlight", "355xdark"], capture_output=True, text=True, timeout=60, check=True)
+                self.assertEqual([line.split(" ")[1] for line in done.stdout.splitlines()], ["500", "710"])
+                self.assertEqual([dimensions(self.home / f"x-{view}.png")[0] for view in ("250-light", "355-dark")], [500, 710])
 
     def test_copied_session_has_its_own_visuals_and_evidence(self):
         first, _ = self.save({"claims": [{"text": "original"}]})
@@ -455,12 +512,83 @@ class Visuals(unittest.TestCase):
         work = json.loads((self.home / "log").read_text().splitlines()[-1])
         self.assertEqual(json.loads(work["stdin"])["folder"], str(self.home))
 
+    def page(self, *blocks, **more):
+        return {"kind": "page", "when": "after", "label": "summary", "caption": SECRET, "blocks": list(blocks) or [EVERY[0]], **more}
+
+    def test_a_page_is_one_file_with_no_script_and_a_view_for_each_width_and_theme(self):
+        bad = '<script>alert(1)</script><img src="https://example.com/x.png" onerror=alert(1)>'
+        blocks = [*EVERY, {"type": "list", "title": bad[:80], "items": [{"text": bad, "detail": bad, "state": "problem"}]}]
+        folder, saved = self.save({"visuals": [self.page(*blocks, lead=bad, files=["a.js"])]})
+        (entry,) = saved["visuals"]
+        html = (folder / entry["page"]).read_text()
+        self.assertEqual(entry["page"], "1.html")
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
+        self.assertIn("default-src 'none'", html)
+        self.assertEqual(set(re.findall(r"<([a-z][a-z0-9]*)", html)) - ALLOWED, set())
+        self.assertEqual(re.findall(r"<[^>]*\s(?:on\w+|src|href|action)=[^>]*>|url\(|@import", html), [])
+        self.assertEqual(entry["files"], [str(self.repo / "a.js")])
+        for words in ("41 of 41", "Customer: Pays (New). At once", "If The card is declined: The shop says why", "- Shop → puts the event in → Queue (New). At once", "Before: Lost", "One: 1; Two: 2", "Now: 1,200 ms", "Sending: send.ts (Changed)"):
+            self.assertIn(words, entry["text"])
+        # One view for each step of the width. A step is small, so the text of a page keeps its size in each pane.
+        widths = [view["width"] for view in entry["views"] if view["look"] == "light"]
+        self.assertEqual((widths[0], widths[-1]), (500, 2000))
+        self.assertTrue(all(small < large <= small * 1.13 for small, large in zip(widths, widths[1:])), widths)
+        self.assertEqual([(view["image"], view["width"], view["look"]) for view in entry["views"]],
+                         [(f"1-{width // 2}-{look}.png", width, look) for look in ("light", "dark") for width in widths])
+        for view in entry["views"]:
+            self.assertEqual(dimensions(folder / view["image"]), (view["width"], view["height"]))
+            self.assertEqual(mode(folder / view["image"]), 0o600)
+        self.assertNotEqual((folder / "1-355-light.png").read_bytes(), (folder / "1-355-dark.png").read_bytes())
+        # The next save can remove it, so nothing in the folder is unknown.
+        self.save({"visuals": [self.page()]})
+        self.assertFalse(folder.exists())
+
+    def test_each_text_of_a_page_is_escaped(self):
+        def marked(value, key=""):
+            if isinstance(value, dict):
+                return {name: marked(one, name) for name, one in value.items()}
+            if isinstance(value, list):
+                return [marked(one) for one in value]
+            return f'"<i>&{value[:7]}' if isinstance(value, str) and key not in ("type", "state") else value
+
+        helper, maker = (runpy.run_path(str(SCRIPT.parent / name)) for name in ("visuals.py", "page.py"))
+        blocks = [marked({**block, "title": "Title"}) for block in EVERY]
+        entry = helper["visual"](self.page(*blocks, caption=marked("caption"), lead=marked("lead")), "Visual 1", "/")
+        html = maker["html"](entry)
+        self.assertNotIn("<i>", html)
+        self.assertEqual(re.findall(r'="[^"]*"[^\s>]', html), [])
+        self.assertIn('="&quot;&lt;i&gt;&amp;', html)  # an attribute
+
+    def test_refuses_an_invalid_page(self):
+        step = {"text": "a"}
+        for message, blocks in {
+            "blocks must be a list of 1 to 8": [EVERY[0]] * 9,
+            "block 1: type must be": [{"type": SECRET, "items": [step]}],
+            "block 1: items must be a list of 1 to 12": [{"type": "flow", "items": [step] * 13}],
+            "block 1: items 1: state must be": [{"type": "list", "items": [{**step, "state": SECRET}]}],
+            "items 1 can have only": [{"type": "list", "items": [{**step, SECRET: 1}]}],
+            "items 1: branches 1 needs when": [{"type": "flow", "items": [{**step, "branches": [step]}]}],
+            "items 1 needs does": [{"type": "links", "items": [{"from": "a", "to": "b"}]}],
+            "items must be a list of 2 to 3": [{"type": "compare", "items": [{"name": "a", "items": [step]}]}],
+            "value must be a number from 0": [{"type": "bars", "items": [{"label": "a", "value": -1}]}],
+            "row 1 must be a list of 2 to 2": [{"type": "table", "columns": ["a", "b"], "rows": [["1"]]}],
+            "has a line break": [{"type": "list", "items": [{"text": "a\nb"}]}],
+        }.items():
+            with self.subTest(message):
+                done = self.run_("save", json.dumps({"visuals": [self.page(*blocks)]}))
+                self.assertEqual((done.returncode, done.stdout), (1, ""))
+                self.assertIn(message, done.stderr)
+        self.assertIn("language must be", self.run_("save", json.dumps({"visuals": [self.page(language='en"><script>')]})).stderr)
+        self.assertIn("no evidence", self.run_("save", json.dumps({"visuals": [self.page()], "claims": [{"text": "a", "visual": 1}]})).stderr)
+        self.assertEqual(self.saved(), [])
+
     def test_the_example_in_the_help_is_a_valid_document(self):
         text = self.run_("--help").stdout
         example = json.loads(re.search(r"^\{\n.*?^\}$", text, re.MULTILINE | re.DOTALL)[0])
         example["visuals"][0]["picture"] = str(self.wide)
         _, saved = self.save(example)
-        _, diagram, table = saved["visuals"]
+        _, diagram, table, page = saved["visuals"]
+        self.assertEqual((page["files"], page["blocks"][0]["items"]), ([str(self.repo / "src/send.ts")], [{"text": "Who gets the alert?", "state": "open"}]))
         self.assertEqual(diagram["files"], [str(self.repo / "src/send.ts"), str(self.repo / "src/queue.ts")])
         self.assertEqual(diagram["boxes"][2], {"name": "Customer API", "state": "unchanged", "column": 2, "row": 2, "file": None})
         self.assertEqual(diagram["arrows"][1], {"from": "Retry queue", "to": "Customer API", "label": None})

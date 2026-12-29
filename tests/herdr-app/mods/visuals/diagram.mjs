@@ -15,13 +15,15 @@ const ROOMS = { panel: { width: 338, height: 226 }, large: { width: 944, height:
 const NARROW = { width: 508, height: 326 }; // of the large view in a window of 700 px
 const DARK = { foreground: "#dark-ink", muted: "#dark-muted", accent: "#dark-accent", raised: "#dark-raised", canvas: "#dark-canvas", input: "#dark-input" };
 const STATES = ["new", "changed", "unchanged"];
+/** The panel reads the earlier questions while it draws. Here there are none. */
+const quiet = { notify() {}, spawn: () => ({ is_done: () => true }) };
 
 const box = (name, state, column, row, more = {}) => ({ name, state, column, row, file: null, fields: [], ...more });
 const arrow = (from, to, label = null) => ({ from, to, label });
 let made = 0;
 /** As sets.js gives it to the tab. */
 const visual = (boxes, arrows, more = {}) => ({
-  key: `set/${++made}`, set: "set", owner: { session: { tool: "claude", id: "s" }, checkout: "/repo" }, place: made, when: "after", label: `${made}`, caption: "A caption", at: 1,
+  key: `set/${++made}`, set: "set", owner: { session: { tool: "claude", profile: "claude", id: "s" }, checkout: "/repo" }, place: made, when: "after", label: `${made}`, caption: "A caption", at: 1,
   files: boxes.flatMap(({ file }) => file ?? []), kind: boxes.some(({ fields }) => fields.length) ? "table" : "flow", boxes, arrows, age: { edit: null, known: false, edited: false }, ...more,
 });
 /** The one on the board. */
@@ -146,7 +148,7 @@ test("a screen reader gets the boxes, their state and the arrows", () => {
 test("the frame gives a diagram its size, and the label its text", () => {
   const one = webhooks(), tab = new Pictures(), model = { shown: { work: null, tree: null, target: null }, scope: "session", look: { visuals: [one], notes: [], rest: [] } };
   let redraws = 0;
-  const cx = { notify() { redraws++; } }, panel = () => all(tab.panel(model, DARK, false)), find = (nodes, id) => nodes.find((node) => node.$id === id);
+  const cx = { notify() { redraws++; } }, panel = () => all(tab.panel(model, DARK, false, quiet)), find = (nodes, id) => nodes.find((node) => node.$id === id);
   assert.equal(text(find(panel(), "visuals-preview")), "", "its size is not known yet");
   app.zoom = 2;
   for (let i = 0; i < 2; i++) find(panel(), "visuals-view").$on_size_change({ width: 676, height: 452 }, cx);
@@ -160,17 +162,17 @@ test("the frame gives a diagram its size, and the label its text", () => {
 
 test("the large view goes through a high diagram with Page Down and Page Up", () => {
   const tab = new Pictures("x"), cx = { notify() {} }, model = { shown: { work: null, tree: null }, scope: "session", look: { visuals: [tables(), webhooks()] } };
-  const stage = () => all(tab.large(model, DARK)).find((node) => node.$id === "visuals-stage");
+  const stage = () => all(tab.large(model, DARK, quiet)).find((node) => node.$id === "visuals-stage");
   stage().$on_size_change(ROOMS.large, cx);
-  const [drawing, ...pages] = stage().kids;
-  assert.equal(pages.length, 2);
-  assert.deepEqual([pages[0].$top, pages[0].$h, pages[1].$top + pages[1].$h], [0, 590, drawing.$h]);
+  const [drawing, ...screens] = stage().kids;
+  assert.equal(screens.length, 2);
+  assert.deepEqual([screens[0].$top, screens[0].$h, screens[1].$top + screens[1].$h], [0, 590, drawing.$h]);
   app.scrolled = [];
   for (const key of ["pagedown", "pagedown", "pageup"]) assert.ok(tab.largeKey(key, cx));
   assert.deepEqual(app.scrolled, [2, 2, 1]);
   tab.largeKey("right", cx);
-  assert.equal(tab.page, 0);
-  assert.equal(stage().kids.length, 2, "this one needs no other page");
+  assert.equal(tab.screen, 0);
+  assert.equal(stage().kids.length, 2, "this one needs no other screen");
 });
 
 test("a frame starts only the layouts that it has time for, and the next frames do the rest", () => {
@@ -180,7 +182,7 @@ test("a frame starts only the layouts that it has time for, and the next frames 
   Date.now = () => time += 6; // each look at the clock is a layout later
   try {
     do {
-      const nodes = all(tab.panel(model, DARK, false)), drawn = nodes.filter((node) => node.$path).length, before = late?.$id;
+      const nodes = all(tab.panel(model, DARK, false, quiet)), drawn = nodes.filter((node) => node.$path).length, before = late?.$id;
       late = nodes.find((node) => /^visuals-late-/.test(node.$id));
       if (late) assert.notEqual(late.$id, before, "a new element, which reports its size again");
       else assert.equal(drawn, 24);

@@ -6,7 +6,7 @@ import { proofs } from "./claims.js";
 import { Lines } from "../../shared/lines.js";
 import { actionButton, alarm } from "../../shared/parts.js";
 import { drawing } from "./pictures.js";
-import { claimPrompt } from "../../shared/prompts.js";
+import { DRAFT, claimPrompt } from "../../shared/prompts.js";
 import { sendBlock, sendPrompt } from "../../shared/send.js";
 import { titleOf } from "./sets.js";
 import { stepOf } from "./steps.js";
@@ -65,7 +65,7 @@ export class Proof {
           .child(div().text_color(color).child(status))
           .children([...details, ...ask && block ? [block] : []].map((detail) => note(detail, t))))
         .when(Boolean(step), (el) => el.child(link(stepId, "Show step", "Show the step with this evidence in Map", t).when(chosen === stepId, (el) => el.bg(t.selected)).on_click((_e, cx) => show(cx))))
-        .child(ask ? actionButton(askId, { button: "Ask to check", about: `Asks the session to check claim ${place} and to save the result.`, block }, chosen === askId, t).on_click((_e, cx) => send(cx))
+        .child(ask ? actionButton(askId, { button: "Ask to check", about: `Asks the session to check claim ${place} and to save the result. ${DRAFT}`, block }, chosen === askId, t).on_click((_e, cx) => send(cx))
           : visual ? link(openId, "Open", `Open large: ${visual.caption}`, t).on_click(open) : div())) };
   }
 

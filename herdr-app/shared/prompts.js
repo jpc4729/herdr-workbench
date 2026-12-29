@@ -29,7 +29,7 @@ export function retestPrompt(failure) {
 /** The session can be in another checkout than the one that the panel shows. @param {string} root */
 export const recipePrompt = (root) => `Write a verify recipe: use the verify-recipe skill, in the folder ${JSON.stringify(root)}, to write and save the recipe of that repository. Change no file in the repository. ${QUIET}`;
 
-export const VISUALS_PROMPT = "Make visuals: use the demo skill to save the pictures, diagrams and claims of the work of this session.";
+export const VISUALS_PROMPT = "Make visuals: use the demo skill to save the pictures, pages, diagrams and claims of the work of this session.";
 
 /** `list` gives the sets of the session, and the claims of each in this order. A newer save removes the set that it replaces. @param {string} set its ID, the name of its folder @param {number} place of the claim, from 1 */
 export const claimPrompt = (set, place) => `Ask to check: use the demo skill for claim ${place} of the saved set ${set}. \`visuals.py list\` gives the set with that folder name: count its claims from 1. If the set is not there, a newer save replaced it, so save nothing and say so. Else check if the claim is true, and run any test ${TESTS}. Then save all visuals and claims again, with the new evidence for this claim. If it is false, say so and correct its text.`;
@@ -46,7 +46,10 @@ export function refusal(status) {
   }
 }
 
-export const SENDING = "Sending. Your draft goes first.";
+export const SENDING = "Sending to the session.";
+// `hc` waits for a draft only until a minute after the last key, and cannot tell if there is one.
+export const DRAFT = "Clear your unsent text in the terminal first, or it goes out with the prompt.";
+export const WAITING = "Waiting, probably for unsent text in the terminal. Delete it now, or it goes out with the prompt.";
 export const SENT = "Sent to the session.";
 export const NOT_SENT = "Not sent. The session changed.";
 export const UNSURE = "The prompt may not have arrived. Look at the session first.";

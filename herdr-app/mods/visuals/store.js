@@ -2,7 +2,6 @@
 // never changes, so each one is read once. Only a read that failed runs again.
 import { exists, readdir } from "fs/promises";
 import { appHome, checking, readTextFile, watchFolder, window } from "herdr";
-import { panelShown } from "../../shared/panels.js";
 import { SET, readSet } from "./sets.js";
 
 /** @import { Context, Task } from "gpui-kit" */
@@ -61,9 +60,9 @@ async function load() {
 
 /** The sets for one copy of the mod, which stay fresh while its panel shows. */
 export class SavedSets {
-  /** @param {string} panel its block in the layout */
-  constructor(panel) {
-    this.panel = panel;
+  /** @param {() => boolean} visible whether the user can see this copy */
+  constructor(visible) {
+    this.visible = visible;
     this.drawn = 0;
     /** @type {Task | null} */
     this.task = null;
@@ -71,7 +70,7 @@ export class SavedSets {
   }
 
   shown() {
-    return window()?.visible !== false && panelShown(this.panel);
+    return window()?.visible !== false && this.visible();
   }
 
   /** Whether the folder was read since the panel shows. A save can come while it is hidden. */

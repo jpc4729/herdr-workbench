@@ -25,7 +25,7 @@ xcode-select --install
 brew install jq ripgrep fzf
 ```
 
-For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Visuals uses macOS `sips` to prepare pictures.
+For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Visuals uses `sips` and WebKit of macOS to prepare pictures and pages.
 
 Clone this repository anywhere. The preview lists the files relative to the future root. It skips builds, dependency checks and installation.
 
@@ -85,13 +85,13 @@ Press `Cmd Shift P` to open the command palette. The line above the sidebar foot
 Open [Files](docs/files.md) or Changes beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the bar on the right for these tools.
 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
-- [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session.
+- [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session. It can make a compact page about the work and answer questions about it outside the session.
 - [Sources](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
-Sharpen, a new session from a summary or a transcript, and buttons that send prompts to an agent can use provider quota. The skills that Checks and Visuals ask for, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
+Sharpen, pages and questions in Visuals, a new session from a summary or a transcript, and buttons that send prompts to an agent can use provider quota. The skills that Checks and Visuals ask for, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
 
 ## Use the picker
 
@@ -172,6 +172,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   state/workbench/recovery/  records for local session recovery
   state/workbench/insights/  daily totals and session details
   state/workbench/sharpen/   prompts and results
+  state/workbench/visuals/   questions about visuals and their answers
   state/workbench/handoffs/  what a new session got from another one
   cache/workbench-search/    history, reviews and work indexes
   cache/ tmp/             cache and working files
