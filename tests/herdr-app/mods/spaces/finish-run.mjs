@@ -1,0 +1,300 @@
+#!/usr/bin/env node
+// The commit flow of the sidebar, from its button to the commit, push or PR.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  GitEngine, answer, app, confirmFinish, duringFirstScan, engineRepos, panelOf, space, withSpaces, withStandIn, working,
+} from "../../support/spaces-host.mjs";
+import { withGithubRemote, withWt } from "../../support/spaces-worktree.mjs";
+
+const { finishCommand, openFinish, performFinish } = await import("../../../../herdr-app/mods/spaces/finish-run.js");
+const { actionsCommand, worktreeCommand } = await import("../../../../herdr-app/mods/spaces/worktree-run.js");
+
+await test("a palette commit during the first scan refreshes the root and selected subfolder", () => engineRepos(async ({ a, git, write, engine, cx }) => {
+  const cwd = join(a, "src");
+  mkdirSync(cwd);
+  write(a, "2");
+  git(a, ["add", "f"]);
+  const here = space("a", [[{ cwd, branch: "main", focused: true }]], { active: true });
+  await duringFirstScan(engine, [a, cwd], () => withSpaces([here], [], async () => {
+    finishCommand(engine, "finish-current", cx);
+    await cx.settle();
+    confirmFinish(engine, cx, "staged");
+    await cx.settle();
+    assert.equal(app.notes.at(-1).level, "success");
+  }));
+  assert.deepEqual([a, cwd].map((path) => engine.git.get(path).ahead), [1, 1]);
+}));
+
+await test("an evicted Finish answer clears only its own message and cannot commit", () => engineRepos(async ({ a, git, write, engine, cx }) => {
+  write(a, "2");
+  git(a, ["add", "f"]);
+  await openFinish(engine, { folder: a, branch: "main", git: engine.git.get(a) });
+  const command = answer(app.overlays.at(-1));
+  for (let i = 0; i < 64; i++) engine.confirmation("stash");
+  const other = new GitEngine();
+  const payload = { command, action: "staged", message: "private" };
+  app.requests["workbench-spaces.finish"] = payload;
+  other.gitCommand(command, cx);
+  assert.equal(app.requests["workbench-spaces.finish"], payload, "another sidebar leaves the answer for its owner");
+  confirmFinish(engine, cx, "staged");
+  await cx.settle();
+  assert.equal(git(a, ["show", "HEAD:f"]), "1\n");
+  assert.deepEqual(app.notes, []);
+}));
+
+await test("the tab and palette use only the active local checkout, including a subfolder", () => engineRepos(async ({ a, b, git, engine, cx, write }) => {
+  const cwd = join(a, "src");
+  mkdirSync(cwd);
+  write(a, "2");
+  git(a, ["add", "f"]);
+  const here = space("a", [[{ cwd, branch: "main", focused: true }]], { active: true });
+  await withSpaces([here], [], async () => {
+    // Beside a file's tab, whose pane has no folder, the space's terminal counts.
+    here.s.tabs[0].active = here.ps[0].focused = false;
+    here.s.tabs.push({ id: "file-tab", active: true });
+    here.ps.push({ tab: "file-tab", pane: "file-pane", mod: "workbench-editor", terminal: null, cwd: null, focused: true, name: `f · ${a}/f` });
+    finishCommand(engine, "finish-current", cx);
+    await cx.settle();
+    assert.deepEqual(app.overlays.map((o) => [o.mod, o.props.branch]), [["workbench-finish", "main"]]);
+    app.overlays = [];
+    here.s.tabs.pop();
+    here.ps.pop();
+    here.s.tabs[0].active = here.ps[0].focused = true;
+    const tab = (request) => {
+      app.requests["workbench-notes.finish"] = { path: a, branch: "main", at: Date.now(), ...request };
+      finishCommand(engine, "finish", cx);
+      assert.equal(app.requests["workbench-notes.finish"], null);
+    };
+    for (const invalid of [{ at: Date.now() - 60_000 }, { path: b }, { branch: "other" }]) {
+      tab(invalid);
+      await cx.settle();
+    }
+    here.s.machine = "remote";
+    finishCommand(engine, "finish-current", cx);
+    await cx.settle();
+    here.s.machine = null;
+    assert.equal(app.overlays.length, 0);
+    tab();
+    finishCommand(engine, "finish", cx);
+    await cx.settle();
+    assert.equal(app.overlays.length, 1);
+    const review = app.overlays[0];
+    assert.deepEqual([review.mod, review.kind, review.width, review.props.branch, review.props.staged], ["workbench-finish", "dialog", 560, "main", 1]);
+    assert.ok(review.props.expires > Date.now() + 9 * 60_000);
+    assert.doesNotMatch(JSON.stringify(review), /remote\.git|\.git"|[a-f0-9]{40}/);
+    finishCommand(engine, "finish-current", cx);
+    await cx.settle();
+    assert.equal(app.overlays.length, 2);
+    assert.equal(app.overlays[1].mod, "workbench-finish");
+    confirmFinish(engine, cx, "push", undefined, review);
+    await cx.settle();
+    assert.match(app.notes.at(-1).title, /expired/i);
+    here.ps[0].cwd = b;
+    confirmFinish(engine, cx, "push");
+    await cx.settle();
+    assert.equal(git(a, ["show", "HEAD:f"]), "1\n");
+    assert.equal(git(b, ["show", "HEAD:f"]), "1\n");
+  });
+}));
+
+await test("the menu commits staged files only once, under the Git locks, without logging the title or remote URL", () => engineRepos(async ({ dir, a, git, write, engine, cx }) => {
+  const panel = Object.assign(panelOf(), { engine });
+  const state = engine.git.get(a);
+  const choose = (branch) => panel.choosePlace("finish", { path: a, branch }, {}, cx, null, state);
+  write(a, "2");
+  git(a, ["add", "f"]);
+  write(a, "3");
+  choose("other");
+  await cx.settle();
+  assert.equal(app.overlays.length, 0);
+  choose("main");
+  await cx.settle();
+  const { props } = app.overlays[0];
+  assert.equal(props.partial, true);
+  assert.equal(props.target, "origin/main");
+  const { exec } = globalThis.herdrStandIn;
+  let commits = 0;
+  await withStandIn("exec", async (cmd, args, opts) => {
+    if (args.includes("commit")) {
+      commits++;
+      assert.equal(engine.net.get(state.common).op, "finish");
+      assert.equal(engine.busy.get(state.gitDir), "finish");
+      assert.equal(engine.stashing.has(state.common), true);
+      assert.match(engine.actionsOf(a, state, null).finish.tip, /Committing on main/);
+    }
+    return exec(cmd, args, opts);
+  }, async () => {
+    const command = confirmFinish(engine, cx, "staged");
+    engine.gitCommand(command, cx);
+    await cx.settle();
+  });
+  assert.equal(commits, 1);
+  assert.equal(git(a, ["show", "HEAD:f"]), "2\n");
+  assert.equal(git(a, ["show", "origin/main:f"]), "1\n");
+  assert.deepEqual([engine.net.size, engine.busy.size, engine.stashing.size], [0, 0, 0]);
+  assert.equal(app.notes.at(-1).level, "success");
+  assert.match(app.notes.at(-1).title, /main/);
+  assert.doesNotMatch(readFileSync(join(dir, "herdr-app/git.log"), "utf8"), /private title|remote\.git/);
+}));
+
+await test("the idle timer frees abandoned Finish reviews and notifications, and an expired receipt cannot open output", () => engineRepos(async ({ a, git, write, engine, cx }) => {
+  write(a, "2");
+  git(a, ["add", "f"]);
+  const selected = { folder: a, branch: "main", git: engine.git.get(a) };
+  await openFinish(engine, selected);
+  confirmFinish(engine, cx, "staged");
+  await cx.settle();
+  const receipt = app.notes.at(-1).action.name.slice("workbench-spaces.".length);
+  write(a, "3");
+  await openFinish(engine, selected);
+  const review = app.overlays.at(-1);
+  const unused = actionsCommand(engine, { branch: "topic" }, a);
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 61_000;
+    const count = app.overlays.length;
+    engine.gitCommand(receipt, cx);
+    assert.equal(app.overlays.length, count);
+    engine.expireCommands();
+    assert.ok(engine.pending);
+    assert.equal(engine.notifications.size, 0);
+    Date.now = () => review.props.expires;
+    engine.expireCommands();
+    assert.equal(engine.pending, null);
+  } finally {
+    Date.now = now;
+  }
+  worktreeCommand(engine, unused, cx);
+  assert.deepEqual(app.starts, []);
+  confirmFinish(engine, cx, "push", undefined, review);
+  await cx.settle();
+  assert.match(app.notes.at(-1).title, /expired/i);
+  assert.equal(git(a, ["show", "HEAD:f"]), "2\n");
+}));
+
+await test("a stale, busy or agent-owned checkout never commits or pushes", () => engineRepos(async ({ a, git, write, engine, cx, view }) => {
+  const state = engine.git.get(a);
+  const open = () => openFinish(engine, { folder: a, branch: "main", git: state });
+  write(a, "2");
+  view.items = [working(a)];
+  await open();
+  assert.equal(app.overlays.length, 0);
+  assert.match(JSON.stringify(app.notes.at(-1)), /agent/);
+  view.items = [];
+  for (const status of ["working", "blocked"]) {
+    await withSpaces([], [{ address: "other", state: "live", status, cwd: join(a, "sub") }], open);
+    assert.equal(app.overlays.length, 0, "a live terminal without a pane is still working here");
+  }
+  for (const lock of [engine.net, engine.stashing, engine.busy]) {
+    await open();
+    lock.set(state.common, "busy");
+    assert.equal(engine.actionsOf(a, state, null).finish.enabled, false);
+    confirmFinish(engine, cx, "push");
+    await cx.settle();
+    assert.match(JSON.stringify(app.notes.at(-1)), /busy|another git/i);
+    assert.equal(lock.size, 1);
+    lock.delete(state.common);
+  }
+  await open();
+  view.items = [working(a)];
+  view.items[0].place.entries[0].status = "blocked";
+  confirmFinish(engine, cx, "push");
+  await cx.settle();
+  assert.match(JSON.stringify(app.notes.at(-1)), /agent/);
+  view.items = [];
+  await open();
+  write(a, "3");
+  confirmFinish(engine, cx, "push");
+  await cx.settle();
+  assert.match(JSON.stringify(app.notes.at(-1)), /review/i);
+  assert.equal(git(a, ["diff", "--cached", "--name-only"]), "");
+  assert.equal(git(a, ["show", "HEAD:f"]), "1\n");
+  assert.equal(git(a, ["show", "origin/main:f"]), "1\n");
+}));
+
+await test("the direct push reports a local commit even when publication fails", () => engineRepos(async ({ a, dir, git, write, engine, cx }) => {
+  write(a, "2");
+  writeFileSync(join(dir, "remote.git/hooks/pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await openFinish(engine, { folder: a, branch: "main", git: engine.git.get(a) });
+  confirmFinish(engine, cx, "push");
+  await cx.settle();
+  assert.equal(git(a, ["show", "HEAD:f"]), "2\n");
+  assert.equal(git(a, ["show", "origin/main:f"]), "1\n");
+  assert.equal(app.notes.at(-1).level, "error");
+  assert.match(app.notes.at(-1).body, /commit is in/);
+  assert.deepEqual([engine.net.size, engine.busy.size, engine.stashing.size], [0, 0, 0]);
+}));
+
+await test("a closing sidebar protects a running commit until its timeout and cannot release the next copy's lock", () => engineRepos(async ({ a, git, write, engine, cx, view }) => {
+  const panel = Object.assign(panelOf(), { engine });
+  const other = new GitEngine(() => view, () => {}, () => {}, () => {});
+  const locks = () => [other.net.size, other.busy.size, other.stashing.size];
+  const state = engine.git.get(a);
+  write(a, "2");
+  git(a, ["add", "f"]);
+  await openFinish(engine, { folder: a, branch: "main", git: state });
+  const { exec } = globalThis.herdrStandIn;
+  const started = Promise.withResolvers(), commit = Promise.withResolvers(), fetch = Promise.withResolvers();
+  await withStandIn("exec", (cmd, args, opts) => {
+    if (args.includes("commit")) {
+      started.resolve(opts.timeout);
+      return commit.promise;
+    }
+    if (args.includes("fetch")) return fetch.promise;
+    return exec(cmd, args, opts);
+  }, async () => {
+    const finishing = performFinish(engine, engine.pending, { action: "staged", message: "test commit" }, cx);
+    const timeout = await started.promise;
+    const now = Date.now;
+    let time = now() + 300_000;
+    Date.now = () => time;
+    try {
+      assert.deepEqual(locks(), [1, 1, 1], "a live sidebar keeps all three locks");
+      panel.close(cx);
+      assert.equal(panel.menuScroll.released, true);
+      assert.equal(panel.sessionScroll.released, true);
+      assert.equal(panel.viewFocus.released, true);
+      assert.equal(panel.filterFocus.released, true);
+      time += timeout - 1;
+      assert.deepEqual(locks(), [1, 1, 1], "the commit can outlive its sidebar");
+      time += 300_000;
+      assert.deepEqual(locks(), [0, 0, 0], "all abandoned locks expire");
+      const replacement = other.fetchRepo(state.common, a, cx);
+      commit.resolve({ code: 1, stdout: "", stderr: "timeout" });
+      await finishing;
+      await cx.settle();
+      assert.equal(other.net.get(state.common)?.op, "fetch", "late cleanup leaves the new owner alone");
+      fetch.resolve({ code: 0, stdout: "", stderr: "" });
+      await replacement;
+      await cx.settle();
+    } finally {
+      Date.now = now;
+    }
+  });
+}));
+
+await withWt("a successful move reports the worktree, PR and backup and invalidates its PR cache", async ({ dir, a, write, git, engine, cx, logged }) => {
+  write(a, "moved");
+  const repo = "kit/aspen";
+  engine.prs.set(repo, {});
+  writeFileSync(join(dir, "prs.json"), "https://github.com/kit/aspen/pull/123\n");
+  await withGithubRemote(dir, async () => {
+    await openFinish(engine, { folder: a, branch: "main", git: engine.git.get(a) });
+    confirmFinish(engine, cx, "pr", "feat/add-search");
+    await cx.settle();
+  });
+  assert.equal(app.notes.at(-1).level, "success", JSON.stringify(app.notes));
+  assert.match(app.notes.at(-1).title, /#123/);
+  assert.match(app.notes.at(-1).body, /stash|backup/i);
+  assert.equal(engine.prs.has(repo), false);
+  assert.equal(git(a, ["show", "HEAD:f"]), "1\n");
+  assert.doesNotMatch(JSON.stringify(logged()), /private title|git@github/);
+  const calls = () => readFileSync(join(dir, "gh-args"), "utf8");
+  assert.doesNotMatch(calls(), /pr view/);
+  engine.gitCommand(app.notes.at(-1).action.name.slice("workbench-spaces.".length), cx);
+  await cx.settle();
+  assert.match(calls(), /pr view 123 --web --repo github.com\/kit\/aspen/);
+});

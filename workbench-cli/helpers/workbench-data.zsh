@@ -1,5 +1,20 @@
-# Shell data providers and per-picker fzf callbacks for the Rust workbench binary.
-# Source this file for individual probes or execute it with a command below.
+# The entry point of the Zsh helpers: the lists and the picker feed of the Rust
+# workbench binary. Execute it with a command below, or source it for one probe.
+# It sources the others, which use its functions and each other's:
+#   workbench-discovery.zsh  the project folders, their Git state and the pins
+#   workbench-sessions.zsh   live and saved sessions, and the rows of the picker
+#   workbench-accounts.zsh   the accounts and the one to start
+#   workbench-usage.zsh      the usage limits and their refresh
+#   workbench-render.zsh     the text around the rows: prompt, preview and hints
+#   workbench-keys.zsh       the keys and events of fzf
+# The picker saves all _workbench_* functions in its file ctl, which each key runs.
+
+# A managed file can be absent, but never a pipe, symlink or shared inode.
+_workbench_private_file() {
+  [[ -e $1 || -L $1 ]] || return 0
+  local -a files=("$1"(N.l1))
+  (( $#files == 1 ))
+}
 
 source "${${(%):-%N}:a:h}/workbench-discovery.zsh" || return 1
 if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
@@ -132,7 +147,6 @@ if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
       _workbench_rows "$1" sessions "" "${(@u)@}" < /dev/null ;;
     copy) _workbench_copy "$2" "$3" ;;
     prepare) shift; _workbench_feed "$@" ;;
-    cleanup) _workbench_stop "$2" ;;
     *) print -u2 "workbench: unknown data request"; exit 1 ;;
   esac
 fi

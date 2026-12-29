@@ -2,6 +2,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ROW_HEIGHT } from "./layout.js";
+import { spacesIcon } from "./paths.js";
 
 /** @import { Program, Status } from "herdr" */
 /** @import { Machine } from "./live.js" */
@@ -12,7 +13,7 @@ const GLYPHS = { blocked: "message-square-warning", done: "circle-check", workin
 const COLORS = { blocked: "#F14C4C", done: "#23D18B", working: "#BD93F9", idle: "#A6A7AA" };
 
 /** @param {string} name @param {number} [size] */
-export const symbol = (name, size = 12) => svg(`mods/workbench-spaces/icons/${name}.svg`).size(size).flex_none();
+export const symbol = (name, size = 12) => svg(spacesIcon(name)).size(size).flex_none();
 
 /** @param {Status | null} status @param {string} [fallback] */
 export const stateIcon = (status, fallback = "circle-help") =>

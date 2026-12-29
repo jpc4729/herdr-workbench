@@ -1,3 +1,6 @@
+# The text around the rows of the picker, from its folder: the prompt, limits,
+# preview, hints and pane size. workbench-render draws the rows themselves.
+
 # The same foregrounds as workbench-render, for the limits and preview.
 _workbench_palette() {
   text=$'\e[38;2;204;204;204m' dim=$'\e[38;2;145;153;166m' bold=$'\e[1;38;2;229;229;229m' accent=$'\e[38;2;189;147;249m'
@@ -249,6 +252,7 @@ _workbench_details() {
     [cp]) _workbench_chosen "$dir"
       _workbench_agent "$REPLY" && tool=${REPLY/#codex/Codex}
       action="Start $tool" ;;
+    # herdr sets HERDR_ENV and Herdr Core sets HC_TERMINAL_ID. See _workbench_live.
     s) if [[ -n ${HERDR_ENV-} || -n ${HC_TERMINAL_ID-} ]]; then action="Focus $target in herdr"
        else
          key=Ctrl-T action="Open a shell in" title="$target in herdr · $title"
@@ -398,6 +402,7 @@ _workbench_hint() {
   elif [[ $3 == [srxa] ]]; then
     local action=resume enter="$k⏎$t "
     if [[ $3 == s ]]; then
+      # As in _workbench_details: only a terminal of herdr or Herdr Core can focus.
       if [[ -n ${HERDR_ENV-} || -n ${HC_TERMINAL_ID-} ]]; then action=focus
       else action= enter=; fi
     fi
@@ -419,10 +424,10 @@ _workbench_hint() {
 
 # Keep the renderer with the picker, like ctl. A build or apply can replace
 # the installed executable while an older picker still has rows to redraw.
+# picker.rs sets WORKBENCH_RENDERER in a checkout, where it is not beside this file.
 _workbench_renderer() {
   local dir=${functions_source[_workbench_renderer]:a:h}
   local renderer=${WORKBENCH_RENDERER:-$dir/workbench-render}
-  [[ -z ${WORKBENCH_RENDERER-} && $dir == */workbench-cli/helpers ]] && renderer=${dir:h}/target/release/workbench-render
   # The installer replaces the executable. Keep the old inode so macOS
   # need not check a new copy on every open. TMPDIR can be on another volume.
   if [[ -x $renderer ]]; then

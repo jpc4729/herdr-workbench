@@ -1,5 +1,5 @@
 // The Accounts dialog, over `workbench --list accounts`: the accounts of each tool
-// with the usage that Workbench saved, of any age. shared/accounts.js has its data. It shows
+// with the usage that Workbench saved, of any age. model.js has its data. It shows
 // cached limits at once, then refreshes the due accounts. Workbench isolates login,
 // status and usage probes in each managed home.
 // A removal goes on when the dialog closes, and holds a lock until its end, for
@@ -8,16 +8,19 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Button, ScrollHandle, InputState, Input } from "gpui-base";
 import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify } from "herdr";
-import { tilde, workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { spacesIcon, tilde, workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { overlaySize } from "../../shared/popup.js";
+import { TOOLS, accounts, resetText } from "../../shared/accounts.js";
 import {
-  TOOLS, ACTIONS, STATUS_TEXT, accounts, withStatus, installedTools, sections, cursorRows, firstCursor, nearLimit, percentText, resetText, ageText,
-  detailLine, shareNote, emptyNote, missingTip, rowLabel, historyLine, keyOf, removable, due, ageState, failTip, refreshTip, actionOf,
-  statusArgv, loginStatus, loginSpace, connecting, newAccount, nameError, listedRow, removalFacts, removalText, choices, waitArgv,
-} from "../../shared/accounts.js";
+  ACTIONS, STATUS_TEXT, withStatus, installedTools, sections, cursorRows, firstCursor, nearLimit, percentText,
+  ageText, detailLine, shareNote, emptyNote, missingTip, rowLabel, historyLine, keyOf, removable, due, ageState,
+  failTip, refreshTip, actionOf, statusArgv, loginStatus, loginSpace, connecting, newAccount, nameError, listedRow,
+  removalFacts, removalText, choices, waitArgv,
+} from "./model.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Account, Choice, CursorRow, KnownAgent, LoginStatus, LoginTarget, RemovalFacts, Section, ToolRow, Usage } from "../../shared/accounts.js" */
+/** @import { Account, Usage } from "../../shared/accounts.js" */
+/** @import { Choice, CursorRow, KnownAgent, LoginStatus, LoginTarget, RemovalFacts, Section, ToolRow } from "./model.js" */
 /** @typedef {Record<string, Color>} Theme */
 /** @typedef {{tried: number | null, status: LoginStatus}} LoginCheck */
 /** The Remove step of `a`: `facts` is null while Workbench reads them, and `at` is the chosen answer. @typedef {{a: Account, facts: RemovalFacts | null, error: string | null, at: number}} RemoveStep */
@@ -62,7 +65,7 @@ const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).flex_none();
 /** @param {string} text */
 const line2 = (text) => text || "\u00a0";
 
-// The tool's logo, as repo-start draws it: a one-color glyph or a picture.
+// The tool's logo, as the Start mod draws it: a one-color glyph or a picture.
 /** @param {KnownAgent | undefined} agent @param {Theme} t */
 function logo(agent, t) {
   if (!agent?.icon) return div().w(14).flex_none();
@@ -428,7 +431,7 @@ export default class Accounts extends View {
     closeOverlay(props().overlay);
   }
 
-  // The tool's entry among the agents the app knows, as in repo-start: claude
+  // The tool's entry among the agents the app knows, as in the Start mod: claude
   // and codex by key, agy by the command that starts it.
   /** @param {string} tool */
   agent(tool) {
@@ -779,7 +782,7 @@ export default class Accounts extends View {
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(step, act, cx))
       .child(h_flex().gap(6).items_center().text_size(13).font_medium().text_color(t.foreground)
-        .when(act === "delete", (el) => el.child(svg("mods/workbench-spaces/icons/trash-2.svg").size(13).flex_none().text_color(t.blocked)))
+        .when(act === "delete", (el) => el.child(svg(spacesIcon("trash-2")).size(13).flex_none().text_color(t.blocked)))
         .child(label))
       .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(chosen ? t.foreground : t.muted).child(hint)));
   }

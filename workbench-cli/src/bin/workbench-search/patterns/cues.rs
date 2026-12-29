@@ -1,3 +1,5 @@
+//! Finds the instructions in one prompt, and the prompts that withdraw or oppose one.
+
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug)]
@@ -351,6 +353,7 @@ mod tests {
             "No longer needed.",
             "No bold text is needed.",
             "Never avoid bold.",
+            "Use bold and italics.",
             "Keep going.",
             "Please keep   GOING!",
         ] {

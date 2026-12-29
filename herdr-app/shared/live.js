@@ -1,3 +1,5 @@
+// The live agents and terminals: their states in words, their order, and which rows they become.
+
 /** @import { AgentInfo, PaneInfo, Program, SpaceInfo, Status, TerminalSelectionState } from "herdr" */
 /** @typedef {TerminalSelectionState & {address: string, parent?: string, keep?: boolean, state: string, status?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, cwd?: string, machine?: string, program?: Program, foreground?: {pid?: number, argv?: string[], name?: string}, report?: {state?: string, app?: string, kind?: string}}} Terminal */
 /** @typedef {{terminal: Terminal, pane: PaneInfo | null, title: string, workbench: string | null, status: Status | null, lines: string[]}} Helper */

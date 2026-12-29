@@ -134,7 +134,7 @@ def read_agy(account, key):
 
 
 def read_grok(account, key):
-    """The export is Markdown with a heading for each turn, as in other.rs of workbench-search.
+    """The export is Markdown with a heading for each turn, as in adapters/grok.rs of workbench-search.
     The output of a tool can have such a heading too, so no label proves who wrote the text."""
     lines = run(WORKBENCH, "--account-helper", account, "export", key).split("\n")
     marks = [re.match(r"\s*(`{3,}|~{3,})(.*)", line) for line in lines]

@@ -1,3 +1,5 @@
+// Row heights and widths of the sidebar, and lookups in the tree of the window layout.
+
 // Spaces and the rail use single lines. Search adds an excerpt to a session.
 export const ROW_HEIGHT = 26;
 export const SESSION_HEIGHT = 48;

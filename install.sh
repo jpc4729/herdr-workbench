@@ -71,32 +71,29 @@ check_path() {
   [[ ! -L "$1" && (! -e "$1" || -f "$1") ]] || fail "expected a regular file at $1"
 }
 
-record() {
-  local sum
-  sum=$(cksum < "$1") || return 1
-  printf '%s %s\n' "$sum" "${2#"$root"/}"
-}
-
 # Only update files whose contents still match the previous installation. So an update
 # replaces no edit of the user and keeps no copy.
 check_install() {
-  local file header entry conflict=false
+  local file header sums edited found=() known=/dev/null
   check_path "$receipt"
   if [[ -f "$receipt" ]]; then
     if ! IFS= read -r header < "$receipt" || [[ "$header" != "$receipt_header" ]]; then
       fail "unrecognized record at $receipt. Restore the original record or move this file aside."
     fi
+    known=$receipt
   fi
   for file in "${targets[@]}"; do
     check_path "$file"
-    [[ -f "$file" ]] || continue
-    entry=$(record "$file" "$file")
-    if [[ ! -f "$receipt" ]] || ! grep -Fxq "$entry" "$receipt"; then
-      echo "refusing to replace $file" >&2
-      conflict=true
-    fi
+    if [[ -f "$file" ]]; then found+=("${file#"$root"/}"); fi
   done
-  if "$conflict"; then fail 'Move the listed files to a safe location before rerunning install.sh.'; fi
+  ((${#found[@]})) || return 0
+  sums=$(cd "$root" && cksum "${found[@]}") || fail 'cannot read the installed files'
+  # Status 1 means that each installed file is in the record.
+  edited=$(grep -Fxv -f "$known" <<< "$sums") || (($? == 1)) || fail "cannot read $receipt"
+  if [[ -n "$edited" ]]; then
+    while read -r _ _ file; do echo "refusing to replace $root/$file" >&2; done <<< "$edited"
+    fail 'Move the listed files to a safe location before rerunning install.sh.'
+  fi
 }
 
 plan_file() {
@@ -109,13 +106,9 @@ release="$repo/workbench-cli/target/$host/release"
 plan_file "$release/workbench" "$bin/workbench-core"
 plan_file "$release/workbench-search" "$bin/workbench-search"
 plan_file "$release/workbench-render" "$bin/workbench-render"
-plan_file "$repo/bin/workbench" "$bin/workbench"
-plan_file "$repo/bin/scratch" "$bin/scratch"
-source "$repo/herdr-app/package.sh"
+source "$repo/package.sh"
 plan_package_file() { plan_file "$repo/$1" "$root/$2"; }
 package_files plan_package_file
-plan_file "$repo/LICENSE" "$root/LICENSE"
-plan_file "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$root/LICENSE-LobeHub.txt"
 echo "install $receipt"
 for folder in "$projects" "$profile"; do
   if [[ -n "$folder" ]]; then echo "save $folder in $setup"; fi
@@ -158,32 +151,33 @@ if "$restore"; then
     { echo 'restore_screen = true' && cat "$tmp/core.old"; } > "$tmp/core.toml"
   fi
 fi
+# Record the same bytes that will be installed, including local imports. Each line has the
+# checksum, the size and the path below the root, as cksum prints them.
+for i in "${!sources[@]}"; do
+  if [[ ${sources[i]} == *.js ]]; then
+    package_js "${sources[i]}" > "$tmp/$i.js"
+    sources[i]="$tmp/$i.js"
+  fi
+done
+cksum "${sources[@]}" > "$tmp/sums"
 {
   echo "$receipt_header"
-  for i in "${!sources[@]}"; do
-    # Record the same bytes that will be installed, including local imports.
-    if [[ ${sources[i]} == *.js ]]; then
-      package_js "${sources[i]}" > "$tmp/$i.js"
-      sources[i]="$tmp/$i.js"
-    fi
-    record "${sources[i]}" "${targets[i]}"
-  done
+  for target in "${targets[@]}"; do
+    read -r sum size _
+    echo "$sum $size ${target#"$root"/}"
+  done < "$tmp/sums"
 } > "$tmp/receipt"
 
-install_file() (
-  local source=$1 dest=$2 staged backup n=0
-  mkdir -p "${dest%/*}"
-  if [[ -f "$dest" && (! -x "$source" || -x "$dest") ]] && cmp -s "$source" "$dest"; then return; fi
-  staged=$(mktemp "$dest.XXXXXX")
-  trap 'rm -f "$staged"' EXIT
-  cat "$source" > "$staged"
-  if [[ -x "$source" ]]; then chmod u+x "$staged"; fi
-  if [[ -e "$dest" ]]; then
-    backup=${3-}
-    [[ -n "$backup" ]] || {
-      mv -f "$staged" "$dest"
-      return
-    }
+same_file() {
+  [[ -f "$2" && (! -x "$1" || -x "$2") ]] && cmp -s "$1" "$2"
+}
+install_file() {
+  local source=$1 dest=$2 backup=${3-} n=0
+  [[ -d "${dest%/*}" ]] || mkdir -p "${dest%/*}"
+  # The temporary folder is in the root, so that the move replaces the file in one step.
+  cat "$source" > "$tmp/staged"
+  if [[ -x "$source" ]]; then chmod u+x "$tmp/staged"; fi
+  if [[ -n "$backup" && -e "$dest" ]]; then
     while [[ -e "$backup" || -L "$backup" ]]; do
       n=$((n + 1))
       backup=$3.$n
@@ -192,8 +186,8 @@ install_file() (
     link "$dest" "$backup"
     echo "backup $backup"
   fi
-  mv -f "$staged" "$dest"
-)
+  mv -f "$tmp/staged" "$dest"
+}
 
 # Recheck after preparing the receipt.
 check_install
@@ -205,7 +199,7 @@ if ! cmp -s "$tmp/receipt" "$receipt"; then
   install_file "$tmp/both" "$receipt"
 fi
 for i in "${!sources[@]}"; do
-  install_file "${sources[i]}" "${targets[i]}"
+  same_file "${sources[i]}" "${targets[i]}" || install_file "${sources[i]}" "${targets[i]}"
 done
 mkdir -p "$root/run"
 if [[ -f "$tmp/core.toml" ]]; then install_file "$tmp/core.toml" "$core" "$core.bak"; fi

@@ -1,5 +1,10 @@
+//! The search index: reads what changed in the logs, and stores the messages of each session.
+
+use crate::adapters::{self, grok};
 use crate::history::{Lineage, Part, Turn};
-use crate::{Source, Workbench, field, other, private_file, profile_tool, provenance, uuid};
+use crate::{
+    Install, SavedSession, field, json_lines, private_file, profile_tool, provenance, uuid,
+};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -76,7 +81,7 @@ struct Previous {
 }
 
 impl Previous {
-    fn unchanged(&self, source: &Source, mark: &str) -> bool {
+    fn unchanged(&self, source: &SavedSession, mark: &str) -> bool {
         if self.mark == mark {
             return true;
         }
@@ -289,7 +294,7 @@ fn matches_index(
 
 // A split can change sessions without changing its filename, size or mtime.
 fn codex_id(path: &Path) -> Result<String> {
-    for record in other::records(private_file(path)?) {
+    for record in json_lines(private_file(path)?) {
         let row = record?;
         if row["type"] == "session_meta" {
             let id = field(&row["payload"], "id");
@@ -302,9 +307,9 @@ fn codex_id(path: &Path) -> Result<String> {
 }
 
 // Read every contributor and check the headers of other possible splits.
-pub(super) fn verify_logs(workbench: &Workbench, db: &Connection, key: &str) -> Result<()> {
+pub(super) fn verify_logs(install: &Install, db: &Connection, key: &str) -> Result<()> {
     let (profile, id) = key.split_once(':').context("session")?;
-    let account = workbench.account(profile)?;
+    let account = install.account(profile)?;
     let tool = account.tool;
     ensure!(uuid(id) && matches!(tool, "claude" | "codex"));
     let root = &account.config;
@@ -345,7 +350,7 @@ pub(super) fn verify_logs(workbench: &Workbench, db: &Connection, key: &str) -> 
     Ok(())
 }
 
-fn adapter_mark(s: &Source, meta: &Metadata, report: &Report) -> Result<String> {
+fn adapter_mark(s: &SavedSession, meta: &Metadata, report: &Report) -> Result<String> {
     // Grok can write prompts or replies without touching meta.json.
     let mut revision = DefaultHasher::new();
     s.prompts.hash(&mut revision);
@@ -370,7 +375,7 @@ fn adapter_mark(s: &Source, meta: &Metadata, report: &Report) -> Result<String> 
     ))
 }
 
-fn adapter_data(s: &Source, messages: Option<other::Messages>) -> Result<Vec<u8>> {
+fn adapter_data(s: &SavedSession, messages: Option<adapters::Messages>) -> Result<Vec<u8>> {
     let mut part = source_part(s);
     if let Some(messages) = messages {
         for (role, text) in messages {
@@ -380,7 +385,7 @@ fn adapter_data(s: &Source, messages: Option<other::Messages>) -> Result<Vec<u8>
             }
         }
         if s.needs_export() && !part.skip {
-            other::merge_prompts(&mut part, &s.prompts);
+            grok::merge_prompts(&mut part, &s.prompts);
         } else if s.tool == "grok" {
             part.exported_turns = Some(0);
         }
@@ -413,14 +418,14 @@ struct Exports {
 }
 
 impl Exports {
-    fn plan(&mut self, workbench: &Workbench, db: &mut Connection) -> Result<Vec<Source>> {
+    fn plan(&mut self, install: &Install, db: &mut Connection) -> Result<Vec<SavedSession>> {
         let mut pending = Vec::new();
         let tx = db.transaction()?;
         let indexed = current(&tx)?;
         let inputs = (indexed && tx.table_exists(None, "grok_inputs")?).then_some(&*tx);
         let revisions = indexed && tx.table_exists(None, "insight_sessions")?;
         let mut report = Report::default();
-        for s in other::export_candidates(workbench, inputs, &mut report)? {
+        for s in grok::export_candidates(install, inputs, &mut report)? {
             if !s.needs_export() || report.grok_offline {
                 continue;
             }
@@ -465,19 +470,19 @@ impl Exports {
         Ok(pending)
     }
 
-    fn prepare(workbench: &Workbench, db: &mut Connection) -> Result<Self> {
+    fn prepare(install: &Install, db: &mut Connection) -> Result<Self> {
         let mut exports = Self::default();
-        let pending = exports.plan(workbench, db)?;
+        let pending = exports.plan(install, db)?;
         if pending.is_empty() {
             return Ok(exports);
         }
-        let mut file = workbench.temporary_file()?;
+        let mut file = install.temporary_file()?;
         let deadline = Instant::now() + Duration::from_secs(90);
         for batch in pending.chunks(4) {
             if Instant::now() >= deadline {
                 break;
             }
-            let results = other::export_batch(workbench, batch, deadline);
+            let results = grok::export_batch(install, batch, deadline);
             for (s, result) in batch.iter().zip(results) {
                 let Ok(messages) = result else { continue };
                 let bytes = adapter_data(s, messages)?;
@@ -527,7 +532,7 @@ impl Update<'_> {
         Ok(())
     }
 
-    fn logs(&mut self, workbench: &Workbench) -> Result<()> {
+    fn logs(&mut self, install: &Install) -> Result<()> {
         // Review can detect edits with the same size and modification time.
         // Recheck stale sessions and their shared title file before recovery.
         let recheck = self
@@ -538,7 +543,7 @@ impl Update<'_> {
             )?
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<HashSet<_>>>()?;
-        for account in &workbench.accounts {
+        for account in &install.accounts {
             let tool = account.tool;
             if !matches!(tool, "claude" | "codex") {
                 continue;
@@ -622,9 +627,9 @@ impl Update<'_> {
 
     // Search hides the sessions of a removed account. Their parts and turns stay
     // while the files do, so that a reconnect brings back their feedback too.
-    fn removed_accounts(&mut self, workbench: &Workbench) -> Result<()> {
+    fn removed_accounts(&mut self, install: &Install) -> Result<()> {
         let removed = |key: &str| {
-            workbench
+            install
                 .removed
                 .contains(key.split(':').next().unwrap_or_default())
         };
@@ -665,9 +670,9 @@ impl Update<'_> {
         Ok(())
     }
 
-    fn adapters(&mut self, workbench: &Workbench, stage: &str, mut exports: Exports) -> Result<()> {
+    fn adapters(&mut self, install: &Install, stage: &str, mut exports: Exports) -> Result<()> {
         let tool = (stage == "exports").then_some("grok");
-        let sources = other::sources(workbench, tool, Some(self.db), &mut self.report)?;
+        let sources = adapters::sources(install, tool, Some(self.db), &mut self.report)?;
         for s in &sources {
             let key = s.key();
             if self.report.replaced.contains(&key) {
@@ -726,7 +731,7 @@ impl Update<'_> {
                 }
                 exports.data(&key, &mark)?
             } else {
-                other::local_messages(s)
+                adapters::local_messages(s)
                     .ok()
                     .map(|m| adapter_data(s, m))
                     .transpose()?
@@ -756,7 +761,7 @@ impl Update<'_> {
     }
 
     // The messages of the last good export, with the current name and folder.
-    fn earlier(&self, key: &str, source: &Source) -> Result<Option<Part>> {
+    fn earlier(&self, key: &str, source: &SavedSession) -> Result<Option<Part>> {
         let data: Option<Vec<u8>> = self
             .db
             .query_row("SELECT data FROM parts WHERE source=?", [key], |r| r.get(0))
@@ -783,7 +788,7 @@ impl Update<'_> {
             ..source_part(source)
         };
         if source.needs_export() {
-            other::merge_prompts(&mut part, &source.prompts);
+            grok::merge_prompts(&mut part, &source.prompts);
         }
         Ok(Some(part))
     }
@@ -835,7 +840,7 @@ impl Update<'_> {
     }
 }
 
-fn source_part(source: &Source) -> Part {
+fn source_part(source: &SavedSession) -> Part {
     Part {
         id: source.id.clone(),
         cwd: source.cwd.clone(),
@@ -844,7 +849,7 @@ fn source_part(source: &Source) -> Part {
     }
 }
 
-fn with_prompts(source: &Source) -> Part {
+fn with_prompts(source: &SavedSession) -> Part {
     let mut part = source_part(source);
     part.exported_turns = Some(0);
     for text in &source.prompts {
@@ -979,14 +984,14 @@ fn rebuild(
     Ok(())
 }
 
-pub fn refresh(workbench: &Workbench, db: &mut Connection, stage: &str) -> Result<Value> {
+pub fn refresh(install: &Install, db: &mut Connection, stage: &str) -> Result<Value> {
     db.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;",
     )?;
     let exports = if stage == "main" {
         Exports::default()
     } else {
-        Exports::prepare(workbench, db)?
+        Exports::prepare(install, db)?
     };
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if !current(&tx)? {
@@ -1033,10 +1038,10 @@ pub fn refresh(workbench: &Workbench, db: &mut Connection, stage: &str) -> Resul
         more: false,
     };
     if stage != "exports" {
-        update.logs(workbench)?;
-        update.removed_accounts(workbench)?;
+        update.logs(install)?;
+        update.removed_accounts(install)?;
     }
-    update.adapters(workbench, stage, exports)?;
+    update.adapters(install, stage, exports)?;
     let result = update.finish(stage)?;
     tx.commit()?;
     Ok(result)

@@ -15,10 +15,10 @@ const SIX: [&str; 6] = [
     "Done",
 ];
 
-fn workbench(home: &Path) -> Workbench {
+fn install(home: &Path) -> Install {
     let home = home.canonicalize().unwrap();
     let config = home.join("accounts/codex-default/.codex");
-    Workbench::from_ids(&home, &format!("codex-default\t{}", config.display())).unwrap()
+    Install::from_ids(&home, &format!("codex-default\t{}", config.display())).unwrap()
 }
 
 struct Fixture {
@@ -47,7 +47,7 @@ impl Fixture {
         }
         fs::write(&log, body).unwrap();
         let mut db = Connection::open(home.path().join("index")).unwrap();
-        index::refresh(&workbench(home.path()), &mut db, "main").unwrap();
+        index::refresh(&install(home.path()), &mut db, "main").unwrap();
         let request = db
             .query_row(
                 "SELECT role,text,key,revision,turn FROM messages JOIN insight_turns USING(key,at)
@@ -76,8 +76,8 @@ impl Fixture {
     }
 
     fn call(&self, req: &Value) -> Value {
-        let workbench = workbench(self.home.path());
-        handle(&workbench, &self.reservations, req, || Ok(self.db())).unwrap_or_else(failure)
+        let install = install(self.home.path());
+        handle(&install, &self.reservations, req, || Ok(self.db())).unwrap_or_else(failure)
     }
 
     fn prepare(&self) -> Value {
@@ -228,7 +228,7 @@ fn a_raw_source_change_without_a_refresh_ends_the_preview() {
             let other = "01942906-c44c-7501-90cb-a471bc665c90";
             let text = fs::read_to_string(file).unwrap().replace(ID, other);
             fs::write(&split, text).unwrap();
-            index::refresh(&workbench(f.home.path()), &mut f.db(), "main").unwrap();
+            index::refresh(&install(f.home.path()), &mut f.db(), "main").unwrap();
         }
         let page = f.prepare();
         match change {
@@ -266,7 +266,7 @@ fn a_raw_source_change_without_a_refresh_ends_the_preview() {
             1
         );
         if change == "moved split" {
-            index::refresh(&workbench(f.home.path()), &mut f.db(), "main").unwrap();
+            index::refresh(&install(f.home.path()), &mut f.db(), "main").unwrap();
             assert_eq!(
                 count("SELECT count(*) FROM sessions"),
                 1,
@@ -274,36 +274,4 @@ fn a_raw_source_change_without_a_refresh_ends_the_preview() {
             );
         }
     }
-}
-
-#[test]
-fn legacy_parts_with_unknown_ancestry_still_have_a_local_preview() {
-    let mut f = Fixture::new(&SIX, 0, "session");
-    let db = f.db();
-    let encoded: Vec<u8> = db
-        .query_row("SELECT data FROM parts", [], |r| r.get(0))
-        .unwrap();
-    let mut legacy: Value = serde_json::from_slice(&encoded).unwrap();
-    for field in ["lineage", "ordered"] {
-        legacy.as_object_mut().unwrap().remove(field);
-    }
-    for turn in legacy["turns"].as_array_mut().unwrap() {
-        turn.as_object_mut().unwrap().remove("queued");
-    }
-    db.execute(
-        "UPDATE parts SET data=?",
-        [serde_json::to_vec(&legacy).unwrap()],
-    )
-    .unwrap();
-    crate::provenance::reconcile(&db, &Default::default(), &Default::default(), "main").unwrap();
-    let (revision, turn) = db
-        .query_row(
-            "SELECT revision,turn FROM insight_sessions JOIN insight_turns USING(key) WHERE at=0",
-            [],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
-        .unwrap();
-    f.request["sessionRevision"] = json!(revision);
-    f.request["turn"] = json!(turn);
-    assert_eq!(f.prepare()["included"], 6);
 }

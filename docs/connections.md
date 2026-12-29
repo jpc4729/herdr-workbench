@@ -36,7 +36,7 @@ Each server, service and account shows the logo of its brand. For a server on th
 
 A [check](#checks) also looks for the icon of an unknown service on its website, such as `acme.com` for `mcp.acme.com`, if the server is on. A connector of claude.ai has no address here, so for some of them, such as Typeform, the name gives the website. Workbench sends no sign-in and no other part of the address. It takes only a PNG or ICO picture (on Linux, only PNG) and keeps it in `herdr-app/data/workbench-connections/` of its folder. To get an icon again, delete its file there, open the panel again and run a check.
 
-To add a logo, put a square SVG with `width="16"` and `height="16"` in `herdr-app/mods/repo-connections/logos/`, name it in `brands.js` and `herdr-app/package.sh`, and add it to its source in `LICENSES.md`.
+To add a logo, put a square SVG with `width="16"` and `height="16"` in `herdr-app/mods/connections/logos/`, name it in `brands.js` and `herdr-app/package.sh`, and add it to its source in `LICENSES.md`.
 
 ## Checks
 

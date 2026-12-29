@@ -15,7 +15,7 @@ The panel follows the session in the focused terminal. If the terminal has no ag
 
 Choose the search button, or start to type, to filter the list. Click a row to open its file. A note says if a name is in two places, if a profile skill replaces one of Workbench, or if a file or link is broken.
 
-The panel does not list the [settings for new accounts](../README.md#start-with-your-own-settings) of your profile, because a session loads only the copy in its account.
+The panel does not list the [settings for new accounts](accounts.md#start-with-your-own-settings) of your profile, because a session loads only the copy in its account.
 
 ## Switches
 

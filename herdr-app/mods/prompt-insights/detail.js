@@ -1,3 +1,4 @@
+// One session in Insights: loads the pages of its messages and copies text.
 import { div } from "gpui-kit";
 import { Editor, EditorState, h_flex, Input, InputState, v_flex } from "gpui-base";
 import { machines } from "herdr";

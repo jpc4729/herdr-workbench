@@ -1,4 +1,4 @@
-"""Generate the file icons of the repo-files mod from VS Code's default icon theme, Seti.
+"""Generate the file icons of the Files mod from VS Code's default icon theme, Seti.
 
 Run it again after a VS Code update that changes the theme. It needs fontTools:
     uv run --no-project --with fonttools python -I herdr-app/generate-file-icons.py ["/path/to/Visual Studio Code.app"]
@@ -71,7 +71,7 @@ def main():
         colors = [dark.get("fontColor", LABEL_DARK), light.get("fontColor", LABEL_LIGHT)]
         icons.append(json.dumps([icon.removeprefix("_"), [file, *colors]]))
 
-    folder = APP_DIR / "mods/repo-files/icons"
+    folder = APP_DIR / "mods/files/icons"
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.svg"):
         old.unlink()

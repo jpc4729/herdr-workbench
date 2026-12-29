@@ -1,0 +1,51 @@
+// The choices of the Finish dialog, and the exact request that its button sends.
+import { finishBranchError } from "../../shared/branch-name.js";
+
+/**
+ * @typedef {{
+ *   command: { name: string }, overlay: string, expires: number, path: string, branch: string,
+ *   entries: { path: string, staged: boolean, untracked: boolean }[],
+ *   files: number, staged: number, untracked: number, partial: boolean, all: boolean, ahead: number,
+ *   upstream: string | null, remote: string | null, target: string | null, pushBlock: string | null, prBlock: string | null
+ * }} ReviewProps
+ */
+
+/** @param {number} n */
+export const files = (n) => `${n} ${n === 1 ? "file" : "files"}`;
+
+/** @param {ReviewProps} p */
+export function choices(p) {
+  const none = !p.all ? "No changes after staging all files." : null;
+  return [
+    { id: "staged", label: "Commit staged", hint: files(p.staged), reason: p.staged ? null : "No staged changes." },
+    { id: "push", label: "Commit all and push", hint: `${files(p.files)} → ${p.target}`, reason: none ?? p.pushBlock },
+    { id: "pr", label: "Move to a new worktree and open a PR", hint: files(p.files), reason: none ?? p.prBlock },
+  ];
+}
+
+// The button describes exactly the request it sends. A missing choice
+// never selects another action, even if only one is available.
+/** @param {ReviewProps} p @param {string} action @param {string} message @param {string} branch */
+export function review(p, action, message, branch) {
+  if (Date.now() >= p.expires) return { label: "Commit changes", error: "Review expired. Close this dialog and review the branch again." };
+  const selected = choices(p).find((item) => item.id === action);
+  if (!selected || selected.reason) {
+    return { label: "Commit changes", detail: p.files ? "Choose what to commit." : "No changes to commit." };
+  }
+  const pr = action === "pr";
+  const range = p.ahead ? ` and ${p.ahead} unpushed ${p.ahead === 1 ? "commit" : "commits"}` : "";
+  const label = pr ? `Move, push and open PR into ${p.branch}` : `${selected.label} to ${p.branch}`;
+  let detail = "Local only. Unstaged changes stay in this checkout.";
+  if (pr) {
+    detail = `Push to ${p.remote}/${branch || "…"} and open a PR into ${p.branch}.`
+      + `\nIncludes untracked files${range}. This checkout stays on ${p.branch} with a stash backup.`;
+  } else if (action === "push") {
+    detail = `Push this commit${p.upstream ? range : " and any earlier local commits"} to ${p.target}. Includes untracked files.`;
+    if (p.partial) detail += "\nGit saves the previous staged versions in a stash backup.";
+  }
+  const error = pr && branch && finishBranchError(branch) || (pr && branch === p.branch ? "Choose a different branch name." : null)
+    || (message.includes("\0") ? "The commit message has a character that Git does not take." : null);
+  const ready = message.trim() && !error && (!pr || branch);
+  const request = ready ? { action, message: message.trim(), ...(pr ? { branch } : {}) } : null;
+  return { label, detail, error, request };
+}

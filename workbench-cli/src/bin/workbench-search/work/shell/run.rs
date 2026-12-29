@@ -1,3 +1,5 @@
+//! Follows a script to tell if its exit code proves the result, and where its commands ran.
+
 use super::has_test;
 use super::lex::{Part, Token, Word, assignment, lex};
 use super::parse::{Mode, Node, Simple, Until, parse};

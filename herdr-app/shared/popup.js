@@ -1,7 +1,8 @@
+// The sizes and frames of popups and overlays.
 import { checking, settings } from "herdr";
 
 export const START_SIZE = { width: 420, height: 440 };
-// Also in the mod.json of repo-find.
+// Also in the mod.json of the Find mod.
 export const FIND_SIZE = { width: 640, height: 460 };
 
 // Overlay dimensions are in logical px. Leave 8 px at each window edge.

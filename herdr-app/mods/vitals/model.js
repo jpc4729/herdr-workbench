@@ -91,6 +91,6 @@ export const tip = (v) => [
 
 // The line's form for the sidebar's width in px: the long one in the default
 // 268 px sidebar, the short one below 260 px, and in the rail, which the
-// sidebar becomes below 200 px as repo-spaces' does, three bars.
+// sidebar becomes below 200 px as that of the Spaces mod does, three bars.
 /** @param {number} width */
 export const form = (width) => (railed(width) ? "bars" : width < 260 ? "short" : "long");

@@ -1,4 +1,7 @@
-use super::{Account, Accounts, LINKED, TOOLS, Template, parse, private_file};
+//! Use the tool folders that the user already has: copy their history with `--import`, or
+//! use one in place with `--use`.
+
+use super::{Account, Accounts, LINKED, PENDING, READY, TOOLS, Template, parse, private_file};
 use crate::{cli, paths};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{CWD, Mode, OFlags, RenameFlags, open, renameat_with};
@@ -67,6 +70,7 @@ fn candidates(home: &Path, root: &Path) -> Result<BTreeMap<String, PathBuf>> {
             }
         }
     }
+    // Sideflow is an earlier name of Workbench, from before its first public version.
     for label in ["workbench", "sideflow"] {
         let folder = home.join(format!(".local/share/herdr-{label}/accounts"));
         if folder == accounts || !matches!(paths::directory_exists(&folder), Ok(true)) {
@@ -138,7 +142,7 @@ pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
     paths::create(&folder)?;
     let staging = staging(&folder)?;
     let account = Account::at(tool, staging.path().to_owned())?;
-    account.setup(template.as_ref())?;
+    account.create_home(template.as_ref())?;
     let history = match account.tool {
         "claude" => Some(("projects", 1, "")),
         "codex" => Some(("sessions", 3, "rollout-")),
@@ -150,7 +154,7 @@ pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
             copy_history(&src, &account.config.join(name), depth, prefix)?;
         }
     }
-    private_file(&account.home.join(".pending"))?;
+    private_file(&account.home.join(PENDING))?;
     publish(&staging, &folder.join(id))?;
     println!("Imported {id}. Sign in with workbench --relogin {id}.");
     Ok(ExitCode::SUCCESS)
@@ -194,7 +198,7 @@ impl Account {
         self.validate()?;
         let shown = self.config.display();
         ensure!(
-            cli::installed(self.tool),
+            cli::on_path(self.tool),
             "install {} and put it on PATH before you use its account",
             self.tool
         );
@@ -206,7 +210,7 @@ impl Account {
         };
         let identity = identity
             .with_context(|| format!("{shown} has no login. Sign in with {} first", self.tool))?;
-        private_file(&self.home.join(".ready"))?.write_all(identity.as_bytes())?;
+        private_file(&self.home.join(READY))?.write_all(identity.as_bytes())?;
         Ok(())
     }
 }

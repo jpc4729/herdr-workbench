@@ -1,3 +1,5 @@
+//! Prompt Insights: totals, prompts and repeated patterns of the user, with filters.
+
 use crate::{patterns, provenance, query};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Row, Rows, Statement, params};

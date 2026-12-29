@@ -1,3 +1,6 @@
+# The sessions: live and saved ones, their rows in the picker and --list, and the
+# copy of a Claude session to another account.
+
 # Parse each sessions/<pid>.json independently. A half-written record must not
 # hide other running sessions. Managed session IDs are local to their owner.
 _workbench_running() {
@@ -65,6 +68,8 @@ _workbench_rows() {
 
 # The desktop window owns the tabs. Only hc knows each terminal's current
 # folder. Join by terminal address to exclude remote and detached sessions.
+# Herdr Core (hc, the desktop window) sets HC_TERMINAL_ID. The herdr terminal
+# program sets HERDR_ENV. With both, herdr runs inside the window and wins.
 _workbench_live() {
   local desktop
   if [[ -n ${HC_TERMINAL_ID-} && -z ${HERDR_ENV-} ]]; then
@@ -337,6 +342,83 @@ _workbench_snapshot() {
       "${d:h:t}" "${heads[$d]:-${d:t}}" "$notes[$d]" "${d#$src/}"
   fi
   for r in $kids; _workbench_srow "" 0 "${(@ps:\t:)r}"
+}
+
+# The tree layout of the snapshot, after its checkouts. It reads src, kids,
+# heads and notes and updates used in its caller. It writes records, and
+# _workbench_view makes the table from them. Each repo comes in order: first the repos
+# with a session that waits for you (blocked or done), then the one with the
+# latest session, then by name; _workbench_view puts the pinned repos above them all.
+# Under it, the sessions in its folder, then each checkout, the primary clone
+# first, with the sessions in it. A repo with one
+# checkout and no session of its own is one row. A checkout shows its branch,
+# and ⚠ with the folder when the branch does not match the folder name. A repo
+# opens to its checkouts and its own sessions, and a checkout to its sessions.
+_workbench_tree() {
+  emulate -L zsh
+  local d k c r repo
+  local -A names branches groups waits
+  local -a repos order ds f parts
+  # Group checkouts and sessions once, using the same NUL separator as the snapshot.
+  for d; do
+    k=${${d:h}#$src/}
+    names[$d]=${heads[$d]:-${d:t}}
+    [[ ${names[$d]//\//-} == ${d:t} ]] || names[$d]+=" ⚠ ${d:t}"
+    if [[ -d $d/.git ]]; then branches[$k]=$d$'\0'$branches[$k]
+    else branches[$k]+=$d$'\0'; fi
+    repos+=($k)
+  done
+  for r in $kids; do
+    f=("${(@ps:\t:)r}")
+    parts=(${(s:/:)f[4]})
+    repo=${(j:/:)parts[1,2]}
+    k=${(j:/:)parts[1,3]}
+    [[ -n $names[$src/$k] ]] || k=$repo
+    groups[$k]+=$r$'\0'
+    repos+=($repo)
+    [[ $f[1] == s && $f[3] == (blocked|done) ]] || continue
+    used[$src/$repo]=0
+    for c in $k $repo; do
+      [[ $waits[$c] == blocked ]] || waits[$c]=$f[3]
+    done
+  done
+  for k in ${(u)repos}; order+=("${used[$src/$k]:-999999} $k")
+  for k in ${${(on)order}#* }; do
+    ds=(${(0)branches[$k]})
+    if (( $#ds == 1 )) && [[ -z $groups[$k] ]]; then
+      d=$ds[1]
+      _workbench_trow c "$d" r "${k:t}" "$names[$d]" "$notes[$d]" "${d#$src/}" "${d#$src/}" 0 ""
+      continue
+    fi
+    _workbench_trow p "$src/$k" r "${k:t}" "" "" "$k" "$k" 0 ""
+    for d in $ds; _workbench_trow c "$d" b "$names[$d]" "" "$notes[$d]" "${d#$src/}" "${d#$src/}" 1 "$k"
+  done
+}
+
+# The record of a repo or checkout row, then of the session rows of its group:
+# $1 kind, $2 folder, $3 style (r repo, b branch), $4 name, $5 branch after a
+# repo name, $6 note, $7 path, $8 id, which is also the group, $9 depth, $10 the
+# ids of its parents, joined by |. It reads groups and waits from
+# its callers. After the fields of _workbench_rows, with an empty display field, come
+# the id, parents, 1 for a row with rows under it, depth, style, name, branch,
+# status, a reserved field, note, age, account and path. The status of a repo or
+# checkout is the most urgent session under it, which shows while it is closed.
+_workbench_trow() {
+  emulate -L zsh
+  local r has w=$waits[$8]
+  local -a rows=(${(0)groups[$8]})
+  [[ $1 == p || $#rows -gt 0 ]] && has=1
+  printf '%s\t%s\t\t%s\t\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\t%s\t\t\t%s\0' "$1" "$2" "$2" \
+    "$8" "${10}" "$has" "$9" "$3" "$4" "$5" "$w" "$6" "$7"
+  for r in $rows; _workbench_srow "${10:+${10}|}$8" $(( $9 + 1 )) "${(@ps:\t:)r}"
+}
+
+# The record of a session row: $1 the ids of its parents, $2 its depth, then the
+# fields of a session row of _workbench_rows.
+_workbench_srow() {
+  emulate -L zsh
+  printf '%s\t%s\t\t%s\t%s\t\t%s\t\t%s\ts\t%s\t\t%s\t\t\t%s\t%s\t%s\0' "$3" "$4" "$8" "$9" \
+    "$1" "$2" "$7" "$5" "${10}" "$9" "$6"
 }
 
 # Copies the session of the transcript $1 into the config home of the profile

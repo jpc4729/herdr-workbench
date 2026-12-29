@@ -35,7 +35,7 @@ In a small window, scroll the file list and the form separately. A commit review
 
 ## Manage worktrees
 
-Open `…` on a repository in Spaces. See [Project folders](local-src.md) for the optional repository tree and Worktrunk setup.
+Open `…` on a repository in Spaces. See [Project folders](projects.md) for the optional repository tree and Worktrunk setup.
 
 - Choose “New session in a checkout…” to search local and remote branches. Fetch first to refresh the list. A dot marks an open checkout. Press `Cmd K` or right-click a branch for actions. In a short window, scroll to the end of the list or press Up on the first row to reach the last action.
 - Choose “New worktree…”, enter a branch name such as `fix/login-timeout` and select a profile. Use one slash and two to five lowercase words separated by hyphens after it, up to 40 characters. Review any Worktrunk hook prompts in the terminal.

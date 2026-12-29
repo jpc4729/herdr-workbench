@@ -1,0 +1,658 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { server, sid, small } from "../../support/connections.mjs";
+import { all, fakeHerdr, find as within, picture, text } from "../../support/herdr.mjs";
+
+// The panel, with a fake helper.
+const app = {};
+fakeHerdr(app, {
+  layout: () => ({ id: "root", children: [{ id: "panel", hidden: !app.panel, children: [{ id: "panel-body", active: "connections", children: [{ id: "connections" }] }] }] }),
+  spaces: () => [{ id: "s", active: true, machine: app.machine, tabs: [{ id: "t", active: true }] }], focused: () => ({ pane: "p" }),
+});
+const { default: ConnectionsPanel } = await import("../../../../herdr-app/mods/connections/main.js");
+
+// Each wait takes some time, because the panel compares when a read began and a check ended.
+let now = Date.now();
+Date.now = () => now;
+const settle = async () => { now += 5; for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve)); };
+let panel, reply, focused;
+const cx = { notify() {}, focus_handle: () => ({ focus() { focused = true; }, release() {}, is_focused: () => focused }), spawn: (fn) => { void fn({ ...cx, sleep: settle }); }, timer: { every: (_ms, fn) => { app.tick = fn; }, after: (_ms, fn) => fn(cx) }, stop_propagation() {} };
+const at = (cwd, machine = "") => { app.panes = [{ pane: "p", tab: "t", focused: true, terminal: `${machine}t1`, cwd, title: "Fix" }]; };
+/** The server of Codex in the list. */
+const tv = () => reply.accounts[2].servers[0];
+const use = (account, more = {}) => ({ account, on: true, note: "", auth: "unknown", why: {}, ...more });
+const listed = () => ({
+  repo: { root: "/home/me/repo",
+    files: [{ file: ".mcp.json", path: "/home/me/repo/.mcp.json", tool: "Claude Code", error: "", servers: [server("shared", { scope: "project", source: "/home/me/repo/.mcp.json", shown: "~/repo/.mcp.json", uses: [use("claude-default", { why: { switch: "Only in /mcp." } }), use("claude-work", { on: false, note: "Waits for your approval in a session", why: { switch: "Only in /mcp.", login: "Approve first." } })] })] },
+      { file: ".agents/mcp_config.json", path: "/x", tool: "Antigravity", error: "Workbench cannot read this file.", servers: [] }],
+    services: [{ id: "vercel", name: "Vercel", project: "web", source: "/home/me/repo/.vercel/project.json", shown: ".vercel/project.json", note: "" }, { id: "sentry", name: "Sentry", project: "acme/api", source: "/home/me/repo/.sentryclirc", shown: ".sentryclirc", note: "" }] },
+  accounts: [
+    small("claude-default", [server("sentry", { target: "mcp.sentry.dev/mcp", why: { switch: "Only in /mcp." } })]),
+    small("claude-work", [server("sentry", { target: "mcp.sentry.dev/mcp", why: { switch: "Only in /mcp." } }), server("one"), server("two"), server("three", { on: false })]),
+    small("codex-default", [server("tv", { managed: "/home/me/dot/codex.toml", auth: "saved", shared: true, why: { remove: "chezmoi manages this server.", switch: "chezmoi manages this server." } }), server("cx", { remote: false, auth: "none", target: "npx pkg" })]),
+    small("agy-default", [], { add: "chezmoi manages this file. Add the server in ~/dot/agy.json." }),
+    small("grok-default", [], { error: "Workbench cannot read ~/.grok/config.toml." }),
+  ],
+});
+const ok = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
+const exec = async (command, args) => {
+  assert.deepEqual([command, ...args.slice(0, 2)], ["python3", "-I", "/root dir/bin/workbench-mcp.py"]);
+  app.calls.push(args.slice(2));
+  return app.reply?.(args.slice(2)) ?? ok({ list: reply, services: { vercel: { account: "me@example.com", note: "" }, sentry: { account: "", note: "Not signed in" } }, check: args[3] === "claude-default" ? { sentry: "needed", shared: "connected" } : args[3] === "claude-work" ? { sentry: "connected" } : {}, change: {}, icons: {} }[args[2]]);
+};
+
+const tick = async () => { app.tick(cx); await settle(); }, draw = () => panel.render(cx), find = (id) => within(draw(), id);
+const press = async (id) => { assert.ok(find(id)?.$on_click, id); find(id).$on_click({}, cx); await settle(); };
+const shows = (words) => text(draw()).includes(words), said = (id) => find(id)?.$accessibility_label ?? "";
+const key = (name) => { draw(); panel.keyPressed({ key: name }, cx); };
+const signs = (id) => all(find(id)).filter((node) => node.$w === 24).map((node) => text(node) || (all(node).some((kid) => kid.$bg && kid.$size === 8) ? "on" : all(node).some((kid) => kid.$size === 8) ? "off" : all(node).some(picture) ? "ok" : "-")).join(" ");
+const pictures = (id) => all(find(id)).map(picture).filter(Boolean);
+const shared = "repo-/home/me/repo/.mcp.json-shared";
+const sentry = sid("claude-default", "sentry");
+const cxRow = sid("codex-default", "cx");
+const look = (page, open) => Object.assign(panel, { page, open });
+const reread = async () => { panel.result.at = 0; await tick(); }, checkedNow = () => panel.checked("claude-default", "sentry");
+const broken = (...ids) => { for (const [id, state] of ids) panel.checks.set(panel.checkKey(id), { busy: false, states: { sentry: state, tv: state, one: state, two: state, cx: state }, error: "", at: Date.now(), seen: "" }); };
+const asked = (kind) => app.calls.filter((call) => call[0] === kind);
+/** Lets the next answer of one kind wait, and gives what ends the wait. */
+const hold = (value, ...args) => {
+  const gate = Promise.withResolvers();
+  app.reply = (asked) => args.every((arg, i) => arg === asked[i]) ? gate.promise : undefined;
+  return async () => { gate.resolve(value); await settle(); };
+};
+const failed = { code: 1, stdout: "", stderr: "It did not change.\n" };
+
+beforeEach(async () => {
+  Object.assign(app, { shared: {}, calls: [], runs: [], notices: [], visible: true, panel: true, checking: false, machine: null, reply: null, exec });
+  [reply, focused] = [listed(), true];
+  at("/home/me/repo/deep");
+  panel = new ConnectionsPanel();
+  panel.init(undefined, cx);
+  assert.ok(shows("Reading…"));
+  await tick();
+});
+
+test("an open panel lists the servers and services, and asks for no check", async () => {
+  assert.deepEqual(app.calls, [["list", "/home/me/repo/deep"], ["services", "/home/me/repo"]]);
+  for (const words of ["~/repo/deep", "Only in Claude Code · work", "me@example.com", "Not signed in", "acme/api", ".agents/mcp_config.json: Workbench cannot read", "Grok · default: Workbench cannot read ~/.grok"]) assert.ok(shows(words), words);
+});
+
+test("each service has one line, with a mark for each account in its column", async () => {
+  draw();
+  assert.deepEqual(panel.lines.stops.map(({ id }) => id).filter((id) => id.startsWith("row-")), [`row-${shared}`, "row-cx@pkg", "row-sentry", "row-tv@tv.test", "row-one@one.test", "row-three@three.test", "row-two@two.test"]);
+  assert.deepEqual([`row-${shared}`, "row-sentry", "row-tv@tv.test"].map(signs), ["on off - - ?", "on on - - ?", "- - on - ?"]);
+  assert.equal(said("row-sentry"), "Sentry. Claude Code · default: On, sign-in not checked. Claude Code · work: On, sign-in not checked.");
+  assert.match(said(`row-${shared}`), /^shared, in \.mcp\.json\. .*work: Waits for your approval/);
+  assert.ok(text(find(`row-${shared}`)).includes(".mcp.json") && !find("needs"));
+  // A narrow panel has only the total.
+  find("connections").$on_size_change({ width: 200 }, cx);
+  assert.ok(text(find("row-sentry")).includes("On in 2 of 5") && !find("head-codex-default") && !find("legend"));
+  find("connections").$on_size_change({ width: 368 }, cx);
+  assert.ok(find("head-codex-default") && find("legend"));
+});
+
+test("the same answer is good for some seconds, and nothing of another folder shows or acts", async () => {
+  await tick();
+  at("/home/me/other");
+  app.panel = false;
+  await tick();
+  Object.assign(app, { panel: true, visible: false });
+  await tick();
+  assert.equal(app.calls.length, 2);
+  app.visible = true;
+  assert.ok(shows("Reading…") && !shows("Sentry") && !find("add").$on_click && !find("check").$on_click && !find("filter-open"));
+});
+
+test("a check runs only on a press, for the accounts of one tool one by one", async () => {
+  const end = hold(ok({ sentry: "needed", shared: "connected" }), "check", "claude-default");
+  await press("check");
+  assert.deepEqual(asked("check").map(([, id]) => id), ["claude-default", "codex-default"]);
+  assert.ok(shows("Checking…") && !find("check").$on_click && said("head-claude-work").includes("Checking…"));
+  assert.match(said("check"), /^Checking…\. Runs the check of each tool/, "a screen reader says the text of a button too");
+  await end();
+  assert.deepEqual(asked("check").at(-1), ["check", "claude-work", "/home/me/repo/deep"]);
+  assert.ok(shows("Check all") && shows("Connects"));
+  assert.deepEqual([`row-${shared}`, "row-sentry"].map(signs), ["ok off - - ?", "! ok - - ?"]);
+});
+
+test("what needs the user comes first, with its next step", async () => {
+  await press("check");
+  assert.ok(text(find("needs")).includes("Sentry") && text(find("need-sentry")).includes("Needs sign-in") && panel.lines.stops[0].id === "need-sentry");
+  await press(`login-${sentry}`);
+  assert.deepEqual(app.runs.pop(), ["tab.new", { name: "Sign in · sentry", folder: "/home/me/repo/deep", argv: ["python3", "-I", "/root dir/bin/workbench-mcp.py", "terminal", "claude-default", "/home/me/repo/deep", "login", "sentry", "user", "/home/me/.x/sentry"] }]);
+  assert.ok(!find("needs"), "a sign-in clears the old check");
+  broken(["claude-default", "failed"], ["claude-work", "needed"], ["codex-default", "needed"]);
+  draw();
+  assert.deepEqual(panel.lines.stops.slice(0, 3).map(({ id }) => id), ["need-one@one.test", `login-${sid("claude-work", "one")}`, "need-tv@tv.test"], "a sign-in comes before the rest");
+  const needing = () => all(find("needs")).filter((node) => /^need-/.test(node.$id)).length;
+  assert.deepEqual([needing(), text(find("more-needs"))], [3, "2 more"]);
+  await press("more-needs");
+  assert.deepEqual([needing(), text(find("more-needs"))], [5, "Show fewer"]);
+  assert.ok(text(find("need-sentry")).includes("2 accounts") && text(find("need-sentry")).includes("Needs you") && text(find("need-tv@tv.test")).includes("all Codex accounts"));
+  await press(`details-${sentry}`);
+  assert.ok(find("back") && find(`last-${sentry}`) && panel.open === sentry, "the page shows the details of the first one");
+  panel.checks.clear();
+  key("escape");
+  assert.ok(!find("back") && panel.lines.chosen === "row-sentry", "back to the line of the service");
+});
+
+test("the page of a service has a line for each account, and a removal asks first", async () => {
+  await press("row-sentry");
+  assert.ok(find(sentry) && find(sid("claude-work", "sentry")) && !shows("mcp.sentry.dev/mcp") && shows("Not added") && !find("add-grok-default"));
+  assert.ok(!find(`login-${sentry}`) && !find(`login-${sid("claude-work", "sentry")}`), "a sign-in is the next step only for a server that needs it");
+  await press(sentry);
+  assert.ok(shows("mcp.sentry.dev/mcp") && shows("Defined in ~/.x/config") && !find(`open-${sentry}`).$on_click && !find(`switch-${sentry}`));
+  assert.equal(all(draw()).filter((node) => node.$id?.startsWith("why-") && text(node) === "Only in /mcp.").length, 1, "a reason shows once");
+  let calls = app.calls.length;
+  await press(`remove-${sentry}`);
+  assert.ok(shows("Remove sentry from Claude Code · default, for all repositories?") && app.calls.length === calls, "a removal asks first");
+  assert.equal(said(`no-${sentry}`), "Cancel. Change nothing");
+  await press(`no-${sentry}`);
+  assert.ok(!shows("Remove sentry from") && app.calls.length === calls);
+  await press(`remove-${sentry}`);
+  key("escape");
+  assert.ok(!shows("Remove sentry from") && find("back"), "escape answers the question first");
+  await press(`remove-${sentry}`);
+  app.reply = (args) => args[0] === "change" ? { code: 1, stdout: "", stderr: "Traceback\nIt did not change.\n" } : undefined;
+  await press(`yes-${sentry}`);
+  assert.deepEqual(asked("change").at(-1), ["change", "claude-default", "/home/me/repo/deep", "remove", "sentry", "user", "/home/me/.x/sentry"]);
+  assert.ok(shows("It did not change.") && find(sentry), "an error leaves the page");
+  // Check on a page is only for its accounts.
+  calls = app.calls.length;
+  await press("check");
+  assert.deepEqual(app.calls.slice(calls).filter(([mode]) => mode === "check").map(([, id]) => id), ["claude-default", "claude-work"]);
+  calls = app.calls.length;
+  await tick();
+  assert.deepEqual(app.calls.slice(calls), [["list", "/home/me/repo/deep"]], "a check can change the saved sign-ins, so the next tick reads them");
+});
+
+test("a server that chezmoi owns only opens its source, and a switch runs once", async () => {
+  await press("row-tv@tv.test");
+  assert.ok(shows("from ~/dot/codex.toml") && shows("chezmoi manages this server") && find(`open-${sid("codex-default", "tv")}`).$on_click && !find(`switch-${sid("codex-default", "tv")}`) && find(`logout-${sid("codex-default", "tv")}`));
+  await press("back");
+  await press("row-cx@pkg");
+  const calls = app.calls.length;
+  const off = find(`switch-${cxRow}`);
+  assert.equal(off.$accessibility_label, "cx in Codex · default");
+  assert.match(find(`about-switch-${cxRow}`).$tooltip, /^Turns cx off /, "a switch shows no tooltip, so what is around it does");
+  off.$on_change(false, cx);
+  off.$on_change(false, cx);
+  assert.ok(shows("Changing…"));
+  await settle();
+  assert.deepEqual(app.calls.slice(calls).filter(([mode]) => mode === "change"), [["change", "codex-default", "/home/me/repo/deep", "off", "cx", "user", "/home/me/.x/cx"]]);
+  assert.deepEqual(app.calls.at(-1), ["list", "/home/me/repo/deep"], "a change reads the files again at once");
+});
+
+test("a server of the repository has one removal, by the tool of the file", async () => {
+  await press(`row-${shared}`);
+  await press(`${shared}-claude-default`);
+  assert.ok(shows("Waits for your approval") && shows("Not loaded by Codex · default; Antigravity · default.") && find(`login-${shared}-claude-default`) && !find(`remove-${shared}-claude-default`) && find(`open-${shared}`).$on_click);
+  await press(`${shared}-claude-work`);
+  assert.ok(!find(`login-${shared}-claude-work`) && shows("Claude Code · work: Approve first."));
+  await press(`remove-${shared}`);
+  assert.ok(shows("This changes it for each account and person"));
+  await press(`yes-${shared}`);
+  assert.deepEqual(asked("change").at(-1), ["change", "claude-default", "/home/me/repo/deep", "remove", "shared", "project", "/home/me/repo/.mcp.json"]);
+});
+
+test("a wrong value in the form runs nothing, and Codex adds an address in a terminal", async () => {
+  await press("add");
+  assert.ok(find("to-claude-default").$selected && !find("filter-open"));
+  let calls = app.calls.length;
+  panel.fields.name.set_value("web");
+  panel.fields.address.set_value("https://web.test/?token=1");
+  await press("form-add");
+  assert.ok(shows("This seems to have a key in it.") && app.calls.length === calls);
+  panel.typing = "name";
+  key("home");
+  key("space");
+  panel.fields.address.set_value("https://web.test/mcp");
+  await press("scope-project");
+  focused = false;
+  panel.fields.name.emit("submit", cx);
+  await settle();
+  assert.ok(focused && !panel.typing, "the keys come back to the panel");
+  assert.deepEqual(asked("change").at(-1), ["change", "claude-default", "/home/me/repo/deep", "add", "web", "project", "https://web.test/mcp"]);
+  assert.ok(!find("form-add") && find("row-sentry"));
+  await press("add");
+  await press("to-codex-default");
+  panel.fields.name.set_value("web");
+  panel.fields.address.set_value("https://web.test/mcp");
+  assert.ok(shows("Codex adds it in a terminal") && !find("scope-project"));
+  await press("form-add");
+  assert.deepEqual(app.runs.pop()[1].argv.slice(3), ["terminal", "codex-default", "/home/me/repo/deep", "add", "web", "user", "https://web.test/mcp"]);
+  await press("add");
+  await press("to-agy-default");
+  assert.ok(shows("Add the server in ~/dot/agy.json") && !find("form-add").$on_click);
+  for (const blocked of ["agy-default", "grok-default"]) {
+    await press(`to-${blocked}`);
+    panel.fields.name.set_value("web");
+    panel.fields.address.set_value("npx pkg");
+    calls = app.calls.length;
+    panel.fields.name.emit("submit", cx);
+    await settle();
+    assert.ok(app.calls.length === calls && find("form-add"), "Enter adds nothing where the button cannot");
+  }
+  key("escape");
+  assert.ok(!find("form-add"));
+});
+
+test("the form of a page has the same service for the other account", async () => {
+  await press("row-sentry");
+  assert.ok(shows("Add the server in ~/dot/agy.json") && !find("add-agy-default"));
+  await press("add-codex-default");
+  assert.deepEqual([panel.fields.name.value(), panel.fields.address.value(), panel.form.account], ["sentry", "https://mcp.sentry.dev/mcp", "codex-default"]);
+  assert.ok(shows("this can be incomplete"));
+  key("escape");
+  assert.ok(!find("form-add") && find(sentry));
+});
+
+test("the keys reach each line and tile, and a letter on a page does not open the filter", async () => {
+  panel.lines.choose("row-one@one.test");
+  key("right");
+  assert.equal(panel.lines.chosen, "row-three@three.test");
+  key("left");
+  key("enter");
+  assert.equal(panel.page, "one@one.test");
+  panel.keyPressed({ key: "n", key_char: "n" }, cx);
+  assert.ok(!panel.filter.open);
+});
+
+test("a check counts until the files change or for ten minutes", async () => {
+  await press("check");
+  await reread();
+  await reread();
+  assert.equal(checkedNow(), "needed");
+  reply.accounts[0].servers[0].auth = "saved";
+  await reread();
+  assert.equal(checkedNow(), undefined, "a sign-in elsewhere makes the check old");
+  await press("check");
+  await reread();
+  panel.checks.get(panel.checkKey("claude-default")).at -= 600_001;
+  await reread();
+  assert.equal(checkedNow(), undefined);
+});
+
+test("a read from before the end of a check does not end it", async () => {
+  // It does not know what the check changed.
+  const give = hold(ok(structuredClone(reply)), "list");
+  panel.result.at = 0;
+  await tick();
+  app.reply = null;
+  await press("check");
+  reply.accounts[0].servers[0].auth = "needed";
+  await give();
+  await reread();
+  assert.equal(checkedNow(), "needed");
+});
+
+test("only a check asks a website for an icon, and the new icon does not end the check", async () => {
+  assert.ok(!app.calls.some(([mode]) => mode === "icons"), "each server that a check saw has a logo, or no public address");
+  assert.deepEqual(["head-claude-default", "head-agy-default", "head-grok-default", "head-codex-default"].flatMap(pictures), ["claude-code", "antigravity", "grok", "codex"].map((name) => `mods/workbench-connections/logos/${name}.svg`));
+  assert.deepEqual([pictures("row-sentry")[0], pictures("cli-0"), pictures("row-cx@pkg")].flat(), ["logos/sentry", "logos/vercel", "plug"].map((name) => `mods/workbench-connections/${name}.svg`));
+  const mine = reply.accounts[0].servers;
+  await press("check");
+  mine.push(server("acme", { target: "mcp.acme.com/mcp" }));
+  await reread();
+  assert.ok(!app.calls.some(([mode]) => mode === "icons"), "the list contacts nobody");
+  await press("check");
+  assert.deepEqual(asked("icons"), [["icons", "mcp.acme.com"]]);
+  mine.at(-1).icon = "data/workbench-connections/mcp.acme.com.png";
+  await reread();
+  assert.deepEqual(pictures("row-acme@mcp.acme.com"), ["data/workbench-connections/mcp.acme.com.png"]);
+  assert.equal(checkedNow(), "needed");
+  delete mine.at(-1).icon;
+  await reread();
+  await press("check");
+  assert.equal(asked("icons").length, 1, "a website is not asked again so soon");
+});
+
+test("the last check of each server stays with its time, without a key in it", async () => {
+  look("sentry", sentry);
+  await press("check");
+  assert.match(text(find(`last-${sentry}`)), /^Last check, \d{1,2}:\d{2}: Needs sign-in$/);
+  app.reply = (args) => args[0] === "check" && args[1] === "claude-default" ? { code: 1, stdout: "", stderr: "Bad header token=sk-abc123\n" } : undefined;
+  await press("check");
+  assert.ok(/: Bad header \[removed\]$/.test(text(find(`last-${sentry}`))) && !shows("sk-abc123"));
+  look("", "");
+  assert.ok(shows("The check of Claude Code · default failed: Bad header [removed]"));
+  look(shared, `${shared}-claude-default`);
+  assert.match(text(find(`last-${shared}-claude-default`)), /^Last check, .*Bad header/);
+});
+
+test("the filter looks in each part, and the name of a column filters by its account", async () => {
+  panel.keyPressed({ key: "n", key_char: "n" }, cx);
+  assert.equal(panel.filter.query(), "n");
+  panel.filter.input.type("codex NPX", cx);
+  assert.ok(find("row-cx@pkg") && !find("row-tv@tv.test") && !find("row-sentry") && !find(`row-${shared}`) && !find("cli-0") && !shows("Only in"));
+  panel.filter.input.type("vercel web", cx);
+  assert.ok(find("cli-0") && !find("cli-1") && find("head-codex-default"));
+  panel.filter.input.type("claude-work approval", cx);
+  assert.ok(find(`row-${shared}`) && !find("row-sentry"));
+  panel.filter.input.type("nowhere", cx);
+  assert.ok(shows("Nothing here has “nowhere”."));
+  key("escape");
+  assert.ok(!find("filter") && find("cli-0") && shows("Only in"));
+  await press("head-codex-default");
+  assert.ok(find("row-tv@tv.test") && find("row-cx@pkg") && !find("row-sentry") && find("head-codex-default").$selected);
+  await press("head-codex-default");
+  assert.ok(find("row-sentry") && !panel.filter.open);
+});
+
+test("the name of an account finds only this account, and says why it shows nothing", async () => {
+  reply.accounts.push(small("claude-work-us", [server("far")]));
+  await reread();
+  await press("head-claude-work");
+  assert.ok(find("row-sentry") && !find("row-far@far.test"));
+  await press("head-grok-default");
+  assert.ok(shows("Workbench cannot read ~/.grok") && !shows("Nothing here has"));
+  await press("head-grok-default");
+});
+
+test("with two servers of one name, an open question stays with its server and goes away with it", async () => {
+  const mine = reply.accounts[0].servers, localOne = server("sentry", { target: "mcp.sentry.dev/mcp", scope: "local", where: "Only this repository" }), localId = sid("claude-default", "sentry", "local");
+  mine.unshift(localOne);
+  await reread();
+  look("sentry", localId);
+  assert.ok(shows("Only this repository") && shows("All repositories"));
+  for (const one of mine.slice(0, 2)) one.auth = "needed";
+  await reread();
+  look("", "");
+  assert.ok(/^Sentry ! Needs sign-in default$/.test(text(find("need-sentry"))) && !text(find("need-sentry")).includes("accounts"), "one account with two servers is one account");
+  for (const one of mine.slice(0, 2)) one.auth = "saved";
+  await reread();
+  look("sentry", localId);
+  await press(`remove-${localId}`);
+  assert.ok(shows("Remove sentry from Claude Code · default, only for this repository?"));
+  mine.shift();
+  await reread();
+  assert.ok(!find(`yes-${localId}`) && !find(`yes-${sentry}`) && !shows("Remove sentry from"));
+});
+
+test("a failed check shows on the page of a service, and a sign-out ends the checks of other repositories", async () => {
+  panel.checks.set(panel.checkKey("claude-work"), { busy: false, states: {}, error: "", at: Date.now(), seen: "" });
+  panel.checks.get(panel.checkKey("claude-work")).error = "Claude Code stopped with an error. To read it, go to ~/repo in a terminal and run: ~/wb --account-helper claude-work mcp list";
+  let copied = "";
+  find("copy-check-claude-work").$on_click({}, { ...cx, write_to_clipboard: (text) => { copied = text; } });
+  assert.ok(copied === "cd ~/repo && ~/wb --account-helper claude-work mcp list" && app.notices.pop().title === "Copied command");
+  panel.checks.get(panel.checkKey("claude-work")).error = "It stopped.";
+  const far = JSON.stringify(["claude-work", "/home/me/far"]), other = JSON.stringify(["claude-default", "/home/me/far"]);
+  for (const key of [far, other]) panel.checks.set(key, { busy: false, states: { sentry: "connected" }, error: "", at: Date.now(), seen: "" });
+  look("sentry", sid("claude-work", "sentry"));
+  assert.ok(shows("The check of Claude Code · work failed: It stopped."));
+  await press(`logout-${sid("claude-work", "sentry")}`);
+  await press(`yes-${sid("claude-work", "sentry")}`);
+  assert.ok(!panel.checks.has(far) && panel.checks.has(other));
+  look("tv@tv.test", "");
+  assert.ok(!find("check").$tooltip.includes("can start them") && find("check").$tooltip.includes("It starts no server"));
+});
+
+test("Codex shares a sign-in only for the same whole address", async () => {
+  const twin = server("tv", { auth: "needed", shared: true });
+  tv().auth = "needed";
+  reply.accounts.push(small("codex-work", [twin]));
+  await reread();
+  assert.ok(text(find("need-tv@tv.test")).includes("all Codex accounts") && find(`login-${sid("codex-default", "tv")}`));
+  const codexCheck = () => ({ busy: false, states: { tv: "needed", cx: "needed" }, error: "", at: Date.now(), seen: "" }), workKey = panel.checkKey("codex-work");
+  panel.checks.set(workKey, codexCheck());
+  panel.forget("codex-default", "tv");
+  assert.deepEqual(panel.checks.get(workKey).states, { cx: "needed" });
+  twin.name = "other";
+  await reread();
+  assert.ok(!text(find("need-tv@tv.test")).includes("all Codex accounts"), "only one account has it");
+  twin.name = "tv";
+  twin.link = 2;
+  await reread();
+  assert.ok(text(find("need-tv@tv.test")).includes("2 accounts") && !find(`login-${sid("codex-default", "tv")}`));
+  panel.checks.set(workKey, codexCheck());
+  panel.forget("codex-default", "tv");
+  assert.equal(panel.checks.get(workKey).states.tv, "needed", "another project has its own sign-in");
+});
+
+test("Grok turns a name on or off for all its servers", async () => {
+  reply.accounts.push(small("grok-work", [server("db"), server("db", { scope: "project", source: "/else" })]));
+  await reread();
+  look("db@db.test", "");
+  assert.ok(shows("Grok turns all servers with the name db on or off together."));
+});
+
+test("a sign-in that only some accounts share has no single button", async () => {
+  const [claudeOne] = reply.accounts;
+  claudeOne.servers.push(server("tv", { auth: "needed" }));
+  tv().auth = "needed";
+  reply.accounts.push(small("codex-work", [server("tv", { auth: "needed", shared: true })]));
+  await reread();
+  assert.ok(text(find("need-tv@tv.test")).includes("3 accounts") && !find(`login-${sid("claude-default", "tv")}`));
+  claudeOne.servers.pop();
+  // An account of Codex with the same name for another address does not share it.
+  reply.accounts.at(-1).servers[0].link = 2;
+  reply.accounts.at(-1).servers[0].auth = "saved";
+  await reread();
+  assert.match(text(find("need-tv@tv.test")), / default$/);
+});
+
+test("after a question the keys are on Cancel, and then on the button that asked", async () => {
+  look("sentry", sentry);
+  draw();
+  panel.lines.choose(`remove-${sentry}`);
+  key("enter");
+  draw();
+  assert.equal(panel.lines.chosen, `no-${sentry}`);
+  key("enter");
+  draw();
+  assert.ok(panel.lines.chosen === `remove-${sentry}` && !panel.asking);
+  key("enter");
+  draw();
+  panel.lines.choose(`yes-${sentry}`);
+  key("enter");
+  await settle();
+  draw();
+  assert.equal(panel.lines.chosen, sentry);
+  look("cx@pkg", "");
+  draw();
+  panel.lines.choose(`switch-${cxRow}`);
+  reply.accounts[2].servers.at(-1).on = false;
+  await reread();
+  assert.ok(draw() && panel.lines.chosen === `switch-${cxRow}` && find(`switch-${cxRow}`).$checked === false, "a switch keeps the keys after it turned");
+});
+
+test("a server that does not connect says what to try, and keeps its state while a check runs", async () => {
+  broken(["claude-default", "failed"]);
+  look("sentry", sentry);
+  assert.ok(shows("The address did not answer") && shows("The /mcp screen in a session") && shows("Grok · default: Workbench cannot read ~/.grok"));
+  // What is known stays while a new check runs, and an address without a sign-in offers none.
+  const end = hold(ok({ sentry: "none" }), "check", "claude-default");
+  await press("check");
+  assert.ok(shows("Checking…") && shows("Does not connect"));
+  await end();
+  assert.ok(!find(`login-${sentry}`) && !find(`logout-${sentry}`));
+});
+
+test("an option that the panel does not show also ends a check", async () => {
+  const [own] = reply.accounts[0].servers, [ofRepo] = reply.repo.files[0].servers;
+  for (const one of [own, ofRepo]) {
+    await press("check");
+    await reread();
+    await reread();
+    look("sentry", sentry);
+    assert.ok(checkedNow() && find(`last-${sentry}`));
+    one.version = "other";
+    await reread();
+    assert.ok(!checkedNow());
+    if (one === own) assert.ok(!find(`last-${sentry}`), "its result is not for another server with this name");
+    look("", "");
+  }
+});
+
+test("a failed change that the user no longer sees comes as a notice", async () => {
+  for (const away of [() => panel.back(cx), () => at("/home/me/other")]) {
+    const end = hold(failed, "change");
+    look("sentry", sentry);
+    panel.change(sentry, ["claude-default", "", "off", "sentry"], cx);
+    away();
+    await end();
+    assert.equal(app.notices.pop()?.body, "It did not change.");
+    assert.ok(!panel.failed.text);
+  }
+});
+
+test("one failed read keeps the list, and a read from before a change does not count", async () => {
+  app.reply = ([mode]) => mode === "list" ? { code: 1, stdout: "", stderr: "Workbench could not list the accounts.\n" } : undefined;
+  await reread();
+  assert.ok(shows("could not list the accounts") && find("row-sentry"));
+  const give = hold(ok(structuredClone(reply)), "list");
+  panel.result.at = 0;
+  await tick();
+  panel.expire();
+  panel.expired += 1;
+  await give();
+  assert.equal(panel.result.at, 0);
+});
+
+test("while a change runs, no key opens the form, and the form waits for an account that is away", async () => {
+  look("sentry", "");
+  draw();
+  panel.busy = "x";
+  panel.lines.choose("add-codex-default");
+  key("enter");
+  assert.ok(!panel.form && !panel.lines.stops.some(({ id }) => id === "add-agy-default"), "an account that cannot take the server has no stop");
+  panel.busy = "";
+  look("", "");
+  await press("add");
+  await press("to-codex-default");
+  const [away] = reply.accounts.splice(2, 1);
+  await reread();
+  panel.fields.name.set_value("good");
+  panel.fields.address.set_value("npx pkg");
+  const called = app.calls.length;
+  panel.submit(cx);
+  assert.ok(shows("Choose an account.") && find("form-add").$disabled && app.calls.length === called);
+  reply.accounts.splice(2, 0, away);
+  await reread();
+  assert.ok(panel.form.account === "codex-default" && !find("form-add").$disabled);
+});
+
+test("only the wrong field of the form is marked, and it gets the keys", async () => {
+  await press("add");
+  panel.fields.name.set_value("good");
+  panel.fields.address.set_value("http://a.test");
+  await press("form-add");
+  assert.ok(find("wrong-address") && !find("wrong-name") && panel.typing === "address");
+  const elsewhere = app.calls.length;
+  panel.fields.address.set_value("npx pkg");
+  at("/home/me/other");
+  panel.submit(cx);
+  assert.ok(app.calls.length === elsewhere && panel.form, "a form that is not on screen adds nothing");
+});
+
+test("an add closes the form also if the panel is hidden", async () => {
+  const end = hold(ok({}), "change");
+  await press("add");
+  panel.fields.name.set_value("good");
+  panel.fields.address.set_value("npx pkg");
+  await press("form-add");
+  app.visible = false;
+  await end();
+  assert.ok(!panel.form);
+});
+
+test("a server that the user edits while its check runs has no state after it", async () => {
+  const end = hold(ok({ sentry: "failed", shared: "connected" }), "check", "claude-default");
+  await press("check");
+  reply.accounts[0].servers.find(({ name }) => name === "sentry").version = "edited";
+  await end();
+  await reread();
+  await reread();
+  assert.ok(!checkedNow() && panel.checked("claude-default", "shared") === "connected");
+});
+
+test("a long list shows a part", async () => {
+  for (let i = 0; i < 130; i += 1) reply.accounts[0].servers.push(server(`many-${i}`));
+  await reread();
+  const count = (prefix) => panel.lines.stops.filter(({ id }) => id.startsWith(prefix)).length;
+  draw();
+  assert.equal(count("row-many-"), 36);
+  await press("more-tiles-claude-default");
+  draw();
+  assert.ok(count("row-many-") === 60 && shows("Show fewer") && shows("70 do not show."));
+  await press("more-tiles-claude-default");
+  panel.filter.show(cx, "many");
+  draw();
+  assert.ok(count("row-many-") === 40 && shows("90 more"));
+  await press("more-rows");
+  draw();
+  assert.ok(count("row-many-") === 77 && shows("53 do not show."));
+});
+
+test("the page closes with the last server of its service", async () => {
+  look("cx@pkg", "");
+  reply.accounts[2].servers.pop();
+  await reread();
+  assert.ok(!panel.page && find("row-sentry"));
+});
+
+test("another repository shows no error or page of this one, and each keeps its answer about the services", async () => {
+  panel.failed = { id: sentry, text: "It did not change." };
+  look("sentry", sentry);
+  const before = asked("services").length;
+  for (const [folder, root] of [["/home/me/two", "/home/me/two"], ["/home/me/repo/deep", "/home/me/repo"], ["/home/me/two", "/home/me/two"]]) {
+    reply.repo.root = root;
+    at(folder);
+    await tick();
+  }
+  assert.ok(!panel.failed.text && !panel.page && asked("services").length === before + 1);
+  reply.repo.services.push({ ...reply.repo.services[0], id: "supabase", name: "Supabase" });
+  await reread();
+  assert.equal(asked("services").length, before + 2, "a new service is asked at once");
+});
+
+test("only Check all asks the services again", async () => {
+  look("sentry", "");
+  const services = asked("services").length;
+  await press("check");
+  assert.equal(asked("services").length, services);
+  look("", "");
+  app.reply = (args) => args[0] === "services" ? ok({ vercel: { account: "other@example.com", note: "" } }) : undefined;
+  await press("check");
+  assert.ok(asked("services").length === services + 1 && shows("other@example.com") && !shows("me@example.com"));
+});
+
+test("another folder closes the question and the form, and stops the checks that wait", async () => {
+  look("sentry", sentry);
+  await press(`remove-${sentry}`);
+  at("/home/me/two");
+  await tick();
+  look("sentry", sentry);
+  assert.ok(find(`remove-${sentry}`) && !find(`yes-${sentry}`));
+  look("", "");
+  await press("add");
+  at("/home/me/repo/deep");
+  await tick();
+  assert.ok(find("row-sentry") && !find("form-add"));
+  const end = hold(ok({}), "check", "claude-default");
+  await press("check");
+  at("/home/me/two");
+  await tick();
+  await end();
+  assert.deepEqual([asked("check").map(([, id]) => id), panel.queue.size], [["claude-default", "codex-default"], 0]);
+});
+
+test("a helper that fails, another computer, and a panel that closes during a change", async () => {
+  at("/home/me/third");
+  app.reply = () => ({ code: 1, stdout: "", stderr: "Workbench could not list the accounts.\n" });
+  await tick();
+  assert.ok(shows("could not list the accounts"));
+  at("/home/me/repo", "box/");
+  const calls = app.calls.length;
+  await tick();
+  assert.ok(app.calls.length === calls && shows("only this computer"));
+  app.panes = [];
+  app.machine = "box";
+  assert.ok(shows("only this computer"), "a space on another machine whose tab is no terminal");
+  app.machine = null;
+  panel.change("x", ["codex-default"], cx);
+  panel.close();
+  await settle();
+  assert.equal(app.notices.length, 1);
+});

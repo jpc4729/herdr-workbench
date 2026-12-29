@@ -1,3 +1,5 @@
+//! The command line: each option of `workbench` as a `Mode`.
+
 use crate::accounts::remove::History;
 use anyhow::{Context, Result, bail, ensure};
 use std::env;
@@ -15,6 +17,11 @@ pub struct Fork {
 
 #[derive(Debug)]
 pub enum Mode {
+    // These need no account, so they run before the accounts load.
+    Root,
+    InitRoot,
+    Imports,
+    Import(String),
     Connect(String, Option<String>),
     Relogin(String),
     Link(String),
@@ -42,6 +49,10 @@ impl Mode {
     pub fn parse(args: &[String]) -> Result<Self> {
         let fields: Vec<_> = args.iter().map(String::as_str).collect();
         Ok(match fields.as_slice() {
+            ["--root"] => Mode::Root,
+            ["--init-root"] => Mode::InitRoot,
+            ["--list", "imports"] => Mode::Imports,
+            ["--import", source] => Mode::Import((*source).to_owned()),
             ["--connect", tool] => Mode::Connect((*tool).to_owned(), None),
             ["--connect", tool, name] => {
                 Mode::Connect((*tool).to_owned(), Some((*name).to_owned()))
@@ -115,36 +126,12 @@ impl Mode {
     }
 }
 
-pub fn layout() -> Result<(String, String)> {
-    let layout = env::var("WORKBENCH_LAYOUT")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "tree".to_owned());
-    ensure!(
-        matches!(layout.as_str(), "tree" | "flat"),
-        "WORKBENCH_LAYOUT is tree or flat, not {layout}"
-    );
-    let info = env::var("WORKBENCH_BRANCH_INFO").unwrap_or_default();
-    let fields: Vec<_> = info.split_ascii_whitespace().collect();
-    let bad: Vec<_> = fields
-        .iter()
-        .copied()
-        .filter(|v| !matches!(*v, "base" | "merged" | "pr"))
-        .collect();
-    ensure!(
-        bad.is_empty(),
-        "WORKBENCH_BRANCH_INFO takes base, merged and pr, not {}",
-        bad.join(" ")
-    );
-    Ok((layout, fields.join(" ")))
-}
-
 fn executable(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
 }
 
-pub fn installed(program: &str) -> bool {
+pub fn on_path(program: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|dir| executable(&dir.join(program))))
 }

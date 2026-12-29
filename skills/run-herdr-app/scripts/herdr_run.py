@@ -24,6 +24,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCE = REPO / "herdr-app"
+# The settings and the theme of the preview only. The installer leaves those of the user alone.
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
 APP = "/Applications/Herdr.app"
 # In the user's home, because `fs/promises` of a mod reads nothing outside it.
 RUNS = Path.home() / ".cache/herdr-workbench"
@@ -141,10 +143,11 @@ def remaining(processes):
 # This stages no existing settings, credentials, history or provider homes.
 STAGE = r"""
 set -euo pipefail
-source herdr-app/package.sh
+source ./package.sh
 stage_file() {
     local src=$1 dest="$WORKBENCH_ROOT/$2"
-    [[ -f "$src" && ! -L "$src" ]]
+    # Bash 3.2 does not stop at a test that fails.
+    [[ -f "$src" && ! -L "$src" ]] || { echo "not a regular file: $src" >&2; exit 1; }
     mkdir -p "${dest%/*}"
     if [[ $src == *.js ]]; then package_js "$src" > "$dest"; else cp "$src" "$dest"; fi
 }
@@ -162,7 +165,6 @@ def prepare(run, mods, light, size):
     (root / "bin").mkdir(mode=0o700)
     for name, binary in (("workbench-core", "workbench"), ("workbench-search", "workbench-search"), ("workbench-render", "workbench-render")):
         shutil.copy(REPO / "workbench-cli/target/release" / binary, root / "bin" / name)
-    shutil.copy(REPO / "bin/workbench", root / "bin/workbench")
     # Resolve overrides before packaging. One changed module can have many consumers.
     with tempfile.TemporaryDirectory(dir=run) as temp:
         source = Path(temp)
@@ -171,12 +173,12 @@ def prepare(run, mods, light, size):
             target = source / "herdr-app/mods" / mod.name
             shutil.rmtree(target)
             shutil.copytree(mod, target, symlinks=True)
-        for folder in ("workbench-cli/helpers", "skills", "roles", "herdr-core"):
-            (source / folder).parent.mkdir(exist_ok=True)
-            (source / folder).symlink_to(REPO / folder, target_is_directory=True)
+        shutil.copy(REPO / "LICENSE", source)
+        for name in ("package.sh", "bin", "workbench-cli", "skills", "roles", "herdr-core"):
+            (source / name).symlink_to(REPO / name)
         subprocess.run(["bash", "-c", STAGE], cwd=source, env=environment(run), check=True, timeout=CALL_SECONDS)
-    shutil.copytree(SOURCE / "themes", home / "themes")
-    settings = json.loads((SOURCE / "settings.example.json").read_text(encoding="utf-8"))
+    shutil.copytree(ASSETS / "themes", home / "themes")
+    settings = json.loads((ASSETS / "settings.json").read_text(encoding="utf-8"))
     settings["updates"] = "off"
     settings["appearance"] = "light" if light else "dark"
     if light:

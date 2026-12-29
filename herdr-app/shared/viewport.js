@@ -1,3 +1,4 @@
+// Which rows of a long list are on the screen, so that only those are drawn.
 import { checking, settings, window as appWindow } from "herdr";
 import { ROW_HEIGHT } from "./layout.js";
 

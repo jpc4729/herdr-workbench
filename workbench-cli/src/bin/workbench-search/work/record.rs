@@ -1,3 +1,5 @@
+//! Parses one line of a transcript, without the large fields that no step uses.
+
 use crate::field;
 use serde::de::{Deserialize, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};

@@ -1,3 +1,5 @@
+//! Where Workbench keeps its files, and the checks that a folder is private and safe to use.
+
 use anyhow::{Context, Result, ensure};
 use rustix::process::geteuid;
 use std::io::ErrorKind;
@@ -56,7 +58,7 @@ fn root_marker(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn installed(path: &Path) -> Result<bool> {
+fn has_receipt(path: &Path) -> Result<bool> {
     let bin = path.join("bin");
     if !directory_exists(&bin)? {
         return Ok(false);
@@ -108,7 +110,7 @@ pub fn root(home: &Path) -> Result<PathBuf> {
             "the Workbench root cannot be HOME"
         );
         ensure!(
-            fs::read_dir(&path)?.next().is_none() || root_marker(&path)? || installed(&path)?,
+            fs::read_dir(&path)?.next().is_none() || root_marker(&path)? || has_receipt(&path)?,
             "choose an empty directory or an existing Workbench root"
         );
     }

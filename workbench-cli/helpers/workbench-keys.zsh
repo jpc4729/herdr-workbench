@@ -1,3 +1,5 @@
+# What each key and event of fzf does. These run in a new process for each key.
+
 # Tab: moves the selection of the folder $1 by $2 steps through its limits
 # file in the launcher's order, and wraps.
 # The file fixed holds its ID and REPLY returns its position.
@@ -54,9 +56,9 @@ _workbench_focus_actions() {
 # it is not empty. Closing removes only rows below the row that stays, so its
 # position holds. The preview keeps its size while you type. The titles change
 # after the rows load or a flat search finishes. ctrl-/ hides or shows the preview, and
-# the list then refits as it does when the window changes size. read-limits
-# saves the limits. Details prints the preview for the row kind $3. Focus
-# updates the prompt after a reset and fits the header to the session. Refreshed, which the limits
+# the list then refits as it does when the window changes size. Details prints the
+# preview for the row kind $3. Focus updates the prompt after a reset and fits the
+# header to the session. Refreshed, which the limits
 # refresh sends, moves the preselection to the saved limits and shows it in the
 # preview and the prompt. profile moves the selection
 # $3 steps through the limits file, which has the profiles in name order and then
@@ -114,7 +116,7 @@ _workbench_key() {
         return 0 ;;
       resize) : > $dir/redraw; return ;;
       left|right) [[ -n $FZF_QUERY ]] || return 0 ;;
-      profile|refreshed|read-limits|preview) ;;
+      profile|refreshed|preview) ;;
       *) return 0 ;;
     esac
   fi
@@ -132,7 +134,6 @@ _workbench_key() {
         print -r -- "untrack-current+reload-sync(cat ${(q)dir}/jump)"
       fi ;;
     codex) [[ $3 == [cp] ]] || return 0; print -r -- 'print(ctrl-g)+accept' ;;
-    read-limits) _workbench_limits $dir ;;
     refreshed) _workbench_pick $dir; _workbench_prompt "$dir" "$3" "$4"; print -r -- "refresh-preview+change-prompt:$REPLY" ;;
     details)
       local -a limits

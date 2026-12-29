@@ -1,3 +1,5 @@
+//! Which program a command runs, such as a test runner, and on which folders.
+
 use super::lex::assignment;
 
 // One word of a call after its expansions.

@@ -1,54 +1,42 @@
 #!/usr/bin/env bash
-# Keep previews, installation and mod checks on the same explicit file list.
-package_files() {
+# The part of ../package.sh for the Herdr window: the layout and each file of each mod.
+# Herdr loads a mod only from its own folder, so each mod gets a copy of the shared files that it needs.
+package_app() {
   # Bash 3.2 of macOS does not expand braces in a list after `local`.
-  local emit=$1 file tab_files checks
-  for file in workbench-{accounts,data,discovery,keys,render,sessions,shell,usage}.zsh \
-    workbench-{agy,codex,handoff,insights,limits,mcp,recovery,setup,sharpen,sources}.py agent-stats.py; do
-    "$emit" "workbench-cli/helpers/$file" "bin/$file"
-  done
-  "$emit" workbench-cli/helpers/workbench-editor bin/workbench-editor
-  for file in {demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
-    sharpen-prompt/{references/session.md,scripts/session.py} demo/scripts/visuals.py verify-recipe/scripts/recipe.py \
-    plan-work/{references/epic.md,scripts/plan.py} workbench/{references/recovery.md,scripts/herd.py}; do
-    "$emit" "skills/$file" "skills/$file"
-  done
-  for file in worker reviewer limits; do "$emit" "roles/$file.md" "roles/$file.md"; done
-  for file in {claude,codex,agy,grok}-{worker,reviewer}.md; do
-    "$emit" "herdr-core/templates/$file" "config/herdr-core/templates/$file"
-  done
+  local emit=$1 tab_files checks
   "$emit" herdr-app/layouts/workbench.jq bin/workbench.jq
-  package_mod "$emit" repo-spaces model.js \
-    {closed,finish,git,git-io,git-reads,idle,menus,outline,rows,sessions,start-data,worktree,worktree-run}.js \
+  package_mod "$emit" spaces model.js \
+    {closed,drag,finish,finish-run,git,git-actions,git-commands,git-io,git-reads,idle,menus,outline,rows}.js \
+    {session-search,sessions,start-data,toasts,worktree,worktree-run}.js \
     shared/{branch-name,close,focus,fork,git-state,github,last-terminal,layout,live,panels,paths}.js \
     shared/{place,popup,prs,removal,search,sidebar,status,viewport}.js \
     icons/LICENSE icons/{activity,archive-restore,arrow-down-up,arrow-right,circle-arrow-down,circle-arrow-up}.svg \
     icons/{circle-check,circle-help,cloud-off,copy,corner-down-right,dot-blocked,dot-done,dot-idle,dot-unreported,dot-working}.svg \
     icons/{ellipsis,eye,folder,git-branch-plus,git-branch,history,list,loader,message-square-warning,moon}.svg \
     icons/{panels-top-left,refresh-cw,server,square-pen,square-terminal,toast-warning,trash-2,triangle-alert,undo-2,users}.svg
-  package_mod "$emit" repo-start {actions,branches,finder,git,loading,model}.js \
+  package_mod "$emit" start {actions,branches,finder,git,loading,model,rows}.js \
     shared/{branch-name,github,insights,paths,place,popup,removal,search}.js
-  package_mod "$emit" repo-finish model.js shared/{branch-name,message,popup}.js
-  package_mod "$emit" repo-confirm model.js LICENSE shared/popup.js
-  package_mod "$emit" repo-git model.js shared/{paths,popup}.js
-  package_mod "$emit" repo-notes {discovery,quick,recent,stack,stickies}.js {sticky-note,wand-sparkles}.svg \
+  package_mod "$emit" finish model.js shared/{branch-name,message,popup}.js
+  package_mod "$emit" confirm model.js LICENSE shared/popup.js
+  package_mod "$emit" git model.js shared/{paths,popup}.js
+  package_mod "$emit" notes {quick,recent,stack,stickies}.js {sticky-note,wand-sparkles}.svg \
     shared/{fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
-  package_mod "$emit" repo-agents LICENSE {agents,menu,model}.js \
+  package_mod "$emit" agents LICENSE {agents,menu,model}.js \
     shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,search,shortcut,sidebar,status}.js
-  package_mod "$emit" accounts shared/{accounts,paths,popup}.js
+  package_mod "$emit" accounts model.js shared/{accounts,paths,popup}.js
   package_mod "$emit" vitals {dialog,model,processes}.js shared/{filter,layout,lines,popup,viewport}.js
   package_mod "$emit" prompt-insights {detail,metrics,patterns,reports,review-panel,review,ui,usage}.js chart.svg \
     shared/{accounts,insights,paths,place,popup,search}.js
-  package_mod "$emit" repo-menu LICENSE shared/{accounts,paths,shortcut}.js
-  package_mod "$emit" repo-editor LICENSE {draft,link,syntax}.js shared/{notes,open}.js
-  tab_files=(shared/{files,icons,icons-data,open}.js)
-  package_mod "$emit" repo-pane LICENSE "${tab_files[@]}" shared/close.js
-  package_mod "$emit" repo-tabs LICENSE changes.svg {actions,history,keys,menu}.js "${tab_files[@]}" \
+  package_mod "$emit" menu LICENSE shared/{accounts,paths,shortcut}.js
+  package_mod "$emit" editor LICENSE {draft,link,syntax}.js shared/{notes,open}.js
+  tab_files=(shared/{icons,icons-data,open}.js)
+  package_mod "$emit" pane LICENSE "${tab_files[@]}" shared/close.js
+  package_mod "$emit" tabs LICENSE changes.svg {actions,files,history,keys,menu}.js "${tab_files[@]}" \
     shared/{close,label,layout,panels,popup,popup-menu,reveal,shortcut,sidebar}.js
-  package_mod "$emit" repo-find {model,ripgrep}.js "${tab_files[@]}" shared/{label,last-terminal,popup}.js
-  package_mod "$emit" repo-files LICENSE {menu,name,work}.js \
-    shared/{close,filter,focus,icons,icons-data,last-terminal,layout,lines,open,panels,popup,popup-menu}.js \
-    shared/{refresh,reveal,shortcut,tree,viewport}.js \
+  package_mod "$emit" find {model,ripgrep}.js "${tab_files[@]}" shared/{label,last-terminal,popup}.js
+  package_mod "$emit" files LICENSE {menu,name,tree,work}.js \
+    shared/{close,filter,focus,git-letters,icons,icons-data,last-terminal,layout,lines,open,panels,popup,popup-menu}.js \
+    shared/{refresh,reveal,shortcut,viewport}.js \
     icons/LICENSE \
     icons/{argdown,asm,audio,babel,bazel,bicep,bower,bsl,c-sharp,c,cake,cake_php,clock,clojure,code-climate}.svg \
     icons/{code-search,coffee,coldfusion,config,cpp,crystal,crystal_embedded,css,csv,cu,d,dart,db,default}.svg \
@@ -61,12 +49,12 @@ package_files() {
     icons/{rescript,rollup,ruby,rust,salesforce,sass,sbt,scala,shell,slim,smarty,spring,stylelint,stylus}.svg \
     icons/{sublime,svelte,svg,swift,terraform,tex,todo,tsconfig,twig,typescript,vala,video,vite,vue,wasm}.svg \
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
-  package_mod "$emit" repo-changes LICENSE {ask,diff,diff-tab,git,history,patch}.js \
-    shared/{focus,git-state,github,last-terminal,layout,message,open,panels,prs,refresh,tree}.js
-  package_mod "$emit" repo-sharpen picker.js pencil.svg \
+  package_mod "$emit" changes LICENSE {ask,diff,diff-tab,git,history,patch}.js \
+    shared/{focus,git-letters,git-state,last-terminal,layout,message,open,panels,refresh}.js
+  package_mod "$emit" sharpen {model,picker}.js pencil.svg \
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js
-  package_mod "$emit" repo-sources model.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
-  package_mod "$emit" repo-connections {brands,form,model,page,parts,table}.js plug.svg \
+  package_mod "$emit" sources model.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
+  package_mod "$emit" connections {brands,form,model,page,parts,table}.js plug.svg \
     shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,viewport}.js \
     logos/LICENSES.md \
     logos/{airtable,antigravity,asana,atlassian,aws,azure,brave,canva,chrome,claude,claude-code,clerk,clickup}.svg \
@@ -80,8 +68,8 @@ package_files() {
     shared/{checkout-tree,checks,filter,git-state,github,last-terminal,layout,lines,open,panels,parts,paths}.js
     shared/{place,pr,prompts,prs,read-pr,refresh,search,send,session,target,viewport}.js shared/LICENSE
   )
-  package_mod "$emit" repo-checks checks.svg recipe.js "${checks[@]}"
-  package_mod "$emit" repo-visuals {claims,diagram,lanes,map,pictures,proof,record,sets,steps,store,ui}.js \
+  package_mod "$emit" checks checks.svg recipe.js "${checks[@]}"
+  package_mod "$emit" visuals {claims,diagram,lanes,map,pictures,proof,record,sets,steps,store,ui}.js \
     visuals.svg shared/popup.js "${checks[@]}"
 }
 
@@ -93,13 +81,15 @@ package_mod() {
       shared/*) src=herdr-app/$file ;;
       *) src=herdr-app/mods/$mod/$file ;;
     esac
-    "$emit" "$src" "herdr-app/mods/workbench-${mod#repo-}/${file#shared/}"
+    "$emit" "$src" "herdr-app/mods/workbench-$mod/${file#shared/}"
   done
 }
 
 # Herdr loads each mod in isolation. Keep imports and re-exports inside it.
 # With PROJECTS, a JSON string, the mods read the checkouts of that folder.
 package_js() {
-  sed -E 's@\.\./\.\./shared/@./@g' "$1" |
-    PROJECTS="${PROJECTS:-\"\"}" awk '/^const PROJECTS = "";$/ {print "const PROJECTS = " ENVIRON["PROJECTS"] ";"; next} {print}'
+  PROJECTS="${PROJECTS:-\"\"}" awk '
+    {gsub(/\.\.\/\.\.\/shared\//, "./")}
+    /^const PROJECTS = "";$/ {$0 = "const PROJECTS = " ENVIRON["PROJECTS"] ";"}
+    {print}' "$1"
 }

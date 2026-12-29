@@ -1,4 +1,4 @@
-// The tool logos of the picker, as images in the terminal of the Herdr window.
+//! The tool logos of the picker, as images in the terminal of the Herdr window.
 
 use crate::env_set;
 use anyhow::Result;

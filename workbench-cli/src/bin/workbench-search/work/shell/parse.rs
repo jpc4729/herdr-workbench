@@ -1,3 +1,5 @@
+//! Builds the tree of commands of a script from its words.
+
 use super::lex::{DEPTH, Op, Part, Token, Word, assignment};
 use std::iter::Peekable;
 use std::slice::Iter;

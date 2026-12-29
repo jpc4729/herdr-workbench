@@ -1,29 +1,26 @@
-// Remove an account: its login, and its session history on request.
-//
-// Two private files in the account folder keep the state of a removal. `.removing`
-// has the answer about the history on its first line and the email on its second.
-// `.removed` marks an account that is logged out and keeps its history, and has
-// the email. No session starts while either exists, and a removal that stopped
-// goes on with the answer it has.
+//! Remove an account: its login, and its session history on request.
+//!
+//! Two private files in the account folder keep the state of a removal. `.removing`
+//! has the answer about the history on its first line and the email on its second.
+//! `.removed` marks an account that is logged out and keeps its history, and has
+//! the email. No session starts while either exists, and a removal that stopped
+//! goes on with the answer it has.
 
-use super::{Account, Accounts, handoffs, parse, private_file, remove_marker};
+use super::{
+    Account, Accounts, PENDING, READY, REMOVED, REMOVING, handoffs, parse, private_file,
+    remove_marker,
+};
 use crate::{child, cli, paths};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
-use rustix::process::{Pid, Signal, geteuid, kill_process, test_kill_process};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::flag;
-use std::collections::{BTreeSet, HashMap};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-use std::{env, fs, thread};
-
-pub const REMOVING: &str = ".removing";
-pub const REMOVED: &str = ".removed";
+use std::{env, fs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum History {
@@ -67,16 +64,8 @@ impl State {
     }
 }
 
-// What has the account open: its own Codex background server, which a removal
-// stops, and the programs that the user must close.
-#[derive(Default)]
-struct Usage {
-    daemons: Vec<Pid>,
-    users: Vec<String>,
-}
-
 // The window that reads the output can close. The removal goes on without it.
-fn say(text: &str) {
+pub(super) fn say(text: &str) {
     let _ = writeln!(io::stdout(), "{text}");
 }
 
@@ -121,7 +110,7 @@ impl Accounts {
                 continue;
             };
             if state == State::Ready
-                || state == State::Pending && !account.home.join(".pending").try_exists()?
+                || state == State::Pending && !account.home.join(PENDING).try_exists()?
             {
                 continue;
             }
@@ -177,7 +166,7 @@ impl Accounts {
             ));
             return Ok(ExitCode::SUCCESS);
         }
-        let usage = account.usage()?;
+        let in_use = account.in_use()?;
         say(&format!(
             "{id}\t{}\t{}\t{}\t{}\t{}\t{}",
             state.name(),
@@ -189,7 +178,7 @@ impl Accounts {
                 .map(History::name)
                 .collect::<Vec<_>>()
                 .join(","),
-            usage.users.join(", "),
+            in_use.users.join(", "),
         ));
         Ok(ExitCode::SUCCESS)
     }
@@ -214,14 +203,14 @@ impl Accounts {
         say(&format!("{id} ({})", facts.join(", ")));
         // A reconnect that stopped at its very end can leave a login.
         if (state, history) == (State::Removed, Some(History::Keep))
-            && !account.home.join(".ready").try_exists()?
+            && !account.home.join(READY).try_exists()?
         {
             say(&format!(
                 "{id} is already removed, and its history is kept."
             ));
             return Ok(ExitCode::SUCCESS);
         }
-        account.usage()?.check(id)?;
+        account.in_use()?.check(id)?;
         let history = if let State::Removing(saved) = state {
             ensure!(
                 history.is_none_or(|answer| answer == saved),
@@ -243,7 +232,7 @@ impl Accounts {
             ask(id, state)?.context("canceled. Nothing was removed")?
         };
         ensure!(
-            history == History::Keep || cli::installed("trash"),
+            history == History::Keep || cli::on_path("trash"),
             "its history cannot be deleted here, because this system has no trash command"
         );
 
@@ -328,7 +317,7 @@ impl Accounts {
 }
 
 fn answers(state: State) -> Vec<History> {
-    let trash = cli::installed("trash").then_some(History::Delete);
+    let trash = cli::on_path("trash").then_some(History::Delete);
     match state {
         State::Removing(saved) => vec![saved],
         State::Removed => trash.into_iter().collect(),
@@ -374,17 +363,6 @@ fn ask(id: &str, state: State) -> Result<Option<History>> {
     }
 }
 
-impl Usage {
-    fn check(&self, id: &str) -> Result<()> {
-        ensure!(
-            self.users.is_empty(),
-            "{id} is open in {}. Close it, then try again",
-            self.users.join(", ")
-        );
-        Ok(())
-    }
-}
-
 impl Account {
     fn state(&self) -> Result<State> {
         let removing = self.home.join(REMOVING);
@@ -395,13 +373,13 @@ impl Account {
                 format!("invalid record {}", removing.display())
             })?));
         }
-        if self.home.join(".pending").try_exists()? && !self.home.join(".ready").try_exists()? {
+        if self.home.join(PENDING).try_exists()? && !self.home.join(READY).try_exists()? {
             return Ok(State::Pending);
         }
         if paths::private_record(&self.home.join(REMOVED))?.is_some() {
             return Ok(State::Removed);
         }
-        Ok(if self.home.join(".ready").try_exists()? {
+        Ok(if self.home.join(READY).try_exists()? {
             State::Ready
         } else {
             State::Pending
@@ -492,136 +470,9 @@ impl Account {
         }
     }
 
-    // One list of all open files takes a fraction of a second at any size of the
-    // account. Claude Code keeps no file open: it names its process in sessions/,
-    // but only after the questions of a first start, so its CLAUDE_CONFIG_DIR
-    // counts too.
-    fn usage(&self) -> Result<Usage> {
-        let own = std::process::id().to_string();
-        let homes = [self.home.clone(), self.home.canonicalize()?];
-        let (programs, open) = open_files(&homes)?;
-        let (mut claude, mut sessions) = (BTreeSet::new(), BTreeSet::new());
-        if self.tool == "claude" {
-            claude.extend(
-                programs
-                    .iter()
-                    .filter(|(_, program)| program.contains("claude"))
-                    .map(|(pid, _)| pid.clone()),
-            );
-            // A number that no process has makes ps show nothing at all.
-            sessions.extend(
-                fs::read_dir(self.config.join("sessions"))
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|entry| {
-                        let name = entry.ok()?.file_name().into_string().ok()?;
-                        let pid = name.strip_suffix(".json")?;
-                        programs.contains_key(pid).then(|| pid.to_owned())
-                    }),
-            );
-        }
-        let mut pids: BTreeSet<_> = &open | &claude;
-        pids.extend(sessions.iter().cloned());
-        pids.remove(&own);
-        let mut usage = Usage::default();
-        if pids.is_empty() {
-            return Ok(usage);
-        }
-        let list: Vec<_> = pids.into_iter().collect();
-        let processes = child("ps")
-            .args(["eww", "-o", "pid=,command=", "-p", &list.join(",")])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .context("cannot tell if the account is in use, because ps failed")?;
-        let user = env::var("HOME").unwrap_or_default();
-        let packages = self.config.join("packages");
-        for line in String::from_utf8_lossy(&processes.stdout).lines() {
-            let Some((pid, command)) = line.trim().split_once(' ') else {
-                continue;
-            };
-            // Only the start of a program's path, one of these folders, can have a space.
-            let mut command = command.trim();
-            for folder in homes
-                .iter()
-                .filter_map(|home| home.to_str())
-                .chain([&*user])
-            {
-                command = command.strip_prefix(folder).unwrap_or(command);
-            }
-            let (program, rest) = command.split_once(' ').unwrap_or((command, ""));
-            let path = programs.get(pid).map_or("", String::as_str);
-            let own_package = [&packages, &homes[1].join(".codex/packages")]
-                .iter()
-                .any(|folder| Path::new(path).starts_with(folder));
-            if self.tool == "codex" && own_package && rest.starts_with("app-server ") {
-                usage
-                    .daemons
-                    .extend(pid.parse().ok().and_then(Pid::from_raw));
-                continue;
-            }
-            let configured = homes.iter().any(|home| {
-                format!("{command} ")
-                    .contains(&format!(" CLAUDE_CONFIG_DIR={}/.claude ", home.display()))
-            });
-            if open.contains(pid)
-                || sessions.contains(pid) && (claude.contains(pid) || program.contains("claude"))
-                || claude.contains(pid) && configured
-            {
-                let name = program.rsplit('/').next().unwrap_or(program);
-                usage.users.push(format!("{name} (pid {pid})"));
-            }
-        }
-        Ok(usage)
-    }
-
-    // Leaves no program in the account, or says which one is there.
-    fn release(&self, id: &str) -> Result<()> {
-        let usage = self.usage()?;
-        usage.check(id)?;
-        if !usage.daemons.is_empty() {
-            self.stop_daemon(id, &usage.daemons)?;
-        }
-        // A session that started just before the marker needs a moment to show.
-        thread::sleep(Duration::from_secs(1));
-        let usage = self.usage()?;
-        usage.check(id)?;
-        ensure!(
-            usage.daemons.is_empty(),
-            "{id} is open in its background server. Close it, then try again"
-        );
-        Ok(())
-    }
-
-    // `daemon stop` ends the server and leaves its updater, which ends on a plain
-    // kill. The updater can take a few seconds to cancel an update.
-    fn stop_daemon(&self, id: &str, pids: &[Pid]) -> Result<()> {
-        say(&format!("Stopping the background server of {id}…"));
-        let out = self
-            .command("codex")
-            .args(["app-server", "daemon", "stop"])
-            .stdin(Stdio::null())
-            .output()?;
-        ensure!(
-            out.status.success(),
-            "could not stop the background server of {id}: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-        for pid in pids {
-            let _ = kill_process(*pid, Signal::TERM);
-        }
-        for _ in 0..50 {
-            if pids.iter().all(|pid| test_kill_process(*pid).is_err()) {
-                break;
-            }
-            thread::sleep(Duration::from_millis(200));
-        }
-        Ok(())
-    }
-
     // The names of the Keychain items that Claude Code has for its config folder.
     fn keychain_items(&self) -> Result<Vec<String>> {
-        if self.tool != "claude" || !cli::installed("security") {
+        if self.tool != "claude" || !cli::on_path("security") {
             return Ok(Vec::new());
         }
         let out = self
@@ -673,7 +524,7 @@ impl Account {
                 return Ok(false);
             }
         }
-        Ok(!cli::installed(self.tool) || self.login_status(dir)? == ExitCode::from(3))
+        Ok(!cli::on_path(self.tool) || self.login_status(dir)? == ExitCode::from(3))
     }
 
     fn log_out(&self, dir: &Path, id: &str) -> Result<()> {
@@ -681,7 +532,7 @@ impl Account {
             return Ok(());
         }
         say(&format!("Logging {id} out…"));
-        if cli::installed(self.tool) {
+        if cli::on_path(self.tool) {
             let mut cmd = self.command(self.tool);
             if self.tool == "claude" {
                 cmd.arg("auth");
@@ -731,7 +582,7 @@ impl Account {
 
         let removing = self.home.join(REMOVING);
         if history == History::Keep {
-            for name in [".ready", ".pending"] {
+            for name in [READY, PENDING] {
                 remove_marker(&self.home.join(name))?;
             }
             // The answer goes last, so a removal that stops here can go on.
@@ -743,10 +594,10 @@ impl Account {
             return Ok(());
         }
         // A program that still runs there could make the folder again.
-        let usage = self.usage()?;
-        usage.check(id)?;
+        let in_use = self.in_use()?;
+        in_use.check(id)?;
         ensure!(
-            usage.daemons.is_empty(),
+            in_use.daemons.is_empty(),
             "{id} is open in its background server"
         );
         self.validate()?;
@@ -764,73 +615,4 @@ impl Account {
         say(&format!("{id} is removed."));
         Ok(())
     }
-}
-
-// The program of each process of the user, and the processes with an open file
-// in one of the folders.
-fn open_files(homes: &[PathBuf]) -> Result<(HashMap<String, String>, BTreeSet<String>)> {
-    let uid = geteuid().as_raw().to_string();
-    let unknown = "cannot tell if the account is in use, because lsof is missing or failed";
-    let listing = child("lsof")
-        .args(["-nPw", "-u", &uid, "-Ffn"])
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .context(unknown)?;
-    // lsof can escape a letter outside ASCII, depending on the locale.
-    let folders: Vec<_> = homes
-        .iter()
-        .filter_map(|home| home.to_str())
-        .flat_map(|home| [format!("{home}/"), escaped(home) + "/"])
-        .collect();
-    let inside = |path: &str| {
-        let path = format!("{path}/");
-        folders.iter().any(|folder| path.starts_with(folder))
-    };
-    let (mut pid, mut descriptor) = (String::new(), String::new());
-    let mut programs = HashMap::new();
-    let mut open = BTreeSet::new();
-    for line in String::from_utf8_lossy(&listing.stdout).lines() {
-        let Some((kind, value)) = line.split_at_checked(1) else {
-            continue;
-        };
-        match kind {
-            "p" => value.clone_into(&mut pid),
-            "f" => value.clone_into(&mut descriptor),
-            "n" => {
-                if descriptor == "txt" {
-                    programs
-                        .entry(pid.clone())
-                        .or_insert_with(|| value.to_owned());
-                }
-                if inside(value) {
-                    open.insert(pid.clone());
-                }
-            }
-            _ => {}
-        }
-    }
-    ensure!(
-        programs.contains_key(&std::process::id().to_string()),
-        "{unknown}"
-    );
-    Ok((programs, open))
-}
-
-fn escaped(path: &str) -> String {
-    path.bytes()
-        .map(|byte| {
-            if byte.is_ascii() {
-                char::from(byte).to_string()
-            } else {
-                format!("\\x{byte:02x}")
-            }
-        })
-        .collect()
-}
-
-#[test]
-fn lsof_can_escape_letters_outside_ascii() {
-    assert_eq!(escaped("/h/Søren b"), "/h/S\\xc3\\xb8ren b");
 }

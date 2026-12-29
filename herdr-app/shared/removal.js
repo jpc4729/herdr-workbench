@@ -1,3 +1,4 @@
+// The Git checks before a worktree is removed: files, submodules and a stale record.
 import { exec } from "herdr";
 
 /** @import { ExecResult } from "herdr" */

@@ -1,6 +1,9 @@
-// Sign in to an account, and check who is signed in.
+//! Sign in to an account, and check who is signed in.
 
-use super::{Account, Accounts, TOOLS, Template, private_file, remove, remove_marker, valid_name};
+use super::{
+    Account, Accounts, PENDING, READY, REMOVED, REMOVING, TOOLS, Template, private_file,
+    remove_marker, valid_name,
+};
 use crate::{cli, paths, wait_for_enter};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
@@ -23,14 +26,9 @@ impl Accounts {
     pub fn relogin(&self, dir: &Path, id: &str) -> Result<ExitCode> {
         let account = self.validated(id)?;
         let _login = account.lock_login()?;
-        let pending = account.home.join(".pending");
-        let removed = account.home.join(remove::REMOVED);
-        if account
-            .home
-            .join(remove::REMOVING)
-            .symlink_metadata()
-            .is_ok()
-        {
+        let pending = account.home.join(PENDING);
+        let removed = account.home.join(REMOVED);
+        if account.home.join(REMOVING).symlink_metadata().is_ok() {
             account.check_not_removed(id)?;
         }
         // The account stays removed until its tool is logged in again.
@@ -38,13 +36,13 @@ impl Accounts {
             if !pending.try_exists()? {
                 private_file(&pending)?;
             }
-            remove_marker(&account.home.join(".ready"))?;
+            remove_marker(&account.home.join(READY))?;
         }
         let retry = paths::private_record(&pending)?;
         if let Some(info) = &retry {
             ensure!(info.len() == 0, "invalid pending login marker for {id}");
         }
-        let first = !account.home.join(".ready").try_exists()?;
+        let first = !account.home.join(READY).try_exists()?;
         if !first {
             self.registered(id)?.relogin(dir, id)?;
         } else {
@@ -80,11 +78,11 @@ impl Accounts {
                 let entry = entry?;
                 let used = entry.file_name().eq_ignore_ascii_case(&id);
                 ensure!(
-                    !used || !entry.path().join(remove::REMOVED).try_exists()?,
+                    !used || !entry.path().join(REMOVED).try_exists()?,
                     "{id} was removed. Connect it again with workbench --relogin {id}"
                 );
                 ensure!(
-                    !used || !entry.path().join(remove::REMOVING).try_exists()?,
+                    !used || !entry.path().join(REMOVING).try_exists()?,
                     "the removal of {id} is not finished. Finish it with workbench --remove-account {id}"
                 );
                 ensure!(!used, "{id} already exists");
@@ -112,13 +110,13 @@ impl Accounts {
             }
             let account = Account::at(tool, home)?;
             let _login = account.lock_login()?;
-            if let Err(err) = account.setup(template.as_ref()) {
+            if let Err(err) = account.create_home(template.as_ref()) {
                 // No login ran, so the folder has only what this command put in it.
                 let _ = fs::remove_dir_all(&account.home);
                 return Err(err);
             }
             if name.is_some() {
-                let pending = account.home.join(".pending");
+                let pending = account.home.join(PENDING);
                 private_file(&pending)?;
                 account
                     .first_login(dir)
@@ -140,7 +138,7 @@ impl Accounts {
 
 fn confirm_login(tool: &str) -> Result<()> {
     ensure!(
-        cli::installed(tool),
+        cli::on_path(tool),
         "install {tool} and put it on PATH before connecting"
     );
     if tool == "agy" {
@@ -176,7 +174,7 @@ impl Account {
             );
         }
         let identity = self.login(dir)?;
-        let mut ready = private_file(&self.home.join(".ready"))?;
+        let mut ready = private_file(&self.home.join(READY))?;
         if let Some(identity) = identity {
             ready.write_all(identity.as_bytes())?;
         }
@@ -219,7 +217,7 @@ impl Account {
             self.check_identity(&identity)?;
         }
         // A provider may replace credentials before its status check fails.
-        let pending = self.home.join(".pending");
+        let pending = self.home.join(PENDING);
         if !pending.try_exists()? {
             private_file(&pending)?;
         }
@@ -305,7 +303,7 @@ impl Account {
 
     pub(super) fn check_identity(&self, identity: &str) -> Result<()> {
         ensure!(
-            identity == fs::read_to_string(self.home.join(".ready"))?,
+            identity == fs::read_to_string(self.home.join(READY))?,
             "agy is signed in to a different account. Check the login before continuing."
         );
         Ok(())

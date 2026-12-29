@@ -1,3 +1,6 @@
+# For ~/.zshrc: the workbench function, which can change the folder of the shell,
+# the picker in a new herdr pane, and the recovery of a lost session.
+
 typeset -g _workbench_dir="${${(%):-%N}:a:h}"
 
 # Only the parent shell can change its folder. Keep the selected path
@@ -76,6 +79,7 @@ _workbench_register_first_prompt() {
       herdr pane get "$HERDR_PANE_ID" 2> /dev/null | jq -e .result.pane.focused > /dev/null && workbench
     }
     precmd_functions=(_workbench_first_prompt $precmd_functions)
+  # herdr sets HERDR_ENV and HERDR_PANE_ID. Herdr Core sets HC_SCOPE and HC_TERMINAL_ID.
   elif [[ -n ${HC_SCOPE-} && ${HC_TERMINAL_ID-} =~ '^t[a-z0-9]+$' &&
           -z ${HERDR_ENV-}${HERDR_PANE_ID-} ]]; then
     local terminal="$HC_SCOPE:$HC_TERMINAL_ID"

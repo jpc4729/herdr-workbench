@@ -1,3 +1,5 @@
+//! Repeated instructions in the prompts of several sessions, and the rules that they suggest.
+
 mod cues;
 
 use crate::{provenance, query};
@@ -133,8 +135,9 @@ pub(super) struct Analysis {
     pub examples: Examples,
 }
 
+// What one session adds to a pattern.
 #[derive(Hash)]
-struct Source {
+struct Evidence {
     revision: String,
     authored: bool,
 }
@@ -145,7 +148,7 @@ pub(super) struct Group {
     version: String,
     name: String,
     occurrences: usize,
-    sources: BTreeMap<String, Source>,
+    evidence: BTreeMap<String, Evidence>,
     independent: usize,
     conflict: bool,
     reason: &'static str,
@@ -162,17 +165,17 @@ impl Group {
         self.occurrences += 1;
         let origin = row.get_ref("origin")?.as_str_or_null()?;
         let ambiguous = row.get::<_, bool>("ambiguous")?;
-        let source = self
-            .sources
+        let evidence = self
+            .evidence
             .entry(session.to_owned())
-            .or_insert_with(|| Source {
+            .or_insert_with(|| Evidence {
                 revision: revision.to_owned(),
                 authored: false,
             });
-        source.authored |= origin == Some(session) && !ambiguous;
+        evidence.authored |= origin == Some(session) && !ambiguous;
         // Only visible patterns need a display name.
         let mut instruction = cue.instruction;
-        if self.name.is_empty() && self.sources.len() == MIN_SESSIONS {
+        if self.name.is_empty() && self.evidence.len() == MIN_SESSIONS {
             let name = cues::normalize(cue.quote(row)?);
             self.name = query::excerpt(&name, 0, 0, 0).0;
             instruction &= self.name == name;
@@ -188,8 +191,8 @@ impl Group {
     }
 
     fn check(&mut self) {
-        self.version = identifier((RULE_VERSION, &self.key, &self.sources));
-        self.independent = self.sources.values().filter(|s| s.authored).count();
+        self.version = identifier((RULE_VERSION, &self.key, &self.evidence));
+        self.independent = self.evidence.values().filter(|s| s.authored).count();
         if !self.reason.is_empty() {
             return;
         }
@@ -220,7 +223,7 @@ impl Group {
         }
         Ok(json!({
             "key":self.key, "name":self.name, "version":self.version,
-            "occurrences":self.occurrences, "sessions":self.sources.len(),
+            "occurrences":self.occurrences, "sessions":self.evidence.len(),
             "independent":self.independent, "rule":rule, "reason":self.reason,
             "feedback":feedback
         }))
@@ -238,8 +241,8 @@ impl Group {
             )?;
             if !feedback.is_empty() {
                 let mut insert = db.prepare("INSERT INTO insight_feedback VALUES(?,?,?,?)")?;
-                for (key, source) in &self.sources {
-                    insert.execute(params![self.version, key, source.revision, feedback])?;
+                for (key, evidence) in &self.evidence {
+                    insert.execute(params![self.version, key, evidence.revision, feedback])?;
                 }
             }
             provenance::advance_generation(db)?;
@@ -329,7 +332,7 @@ pub(super) fn scan(
     }
     for mut group in groups
         .into_values()
-        .filter(|g| g.sources.len() >= MIN_SESSIONS)
+        .filter(|g| g.evidence.len() >= MIN_SESSIONS)
     {
         group.check();
         if view == "patterns" || group.reason.is_empty() {

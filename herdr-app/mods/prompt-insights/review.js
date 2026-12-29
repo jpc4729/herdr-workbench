@@ -1,3 +1,4 @@
+// The state of a prompt review: prepares the request and cancels it when the view changes.
 import { machines } from "herdr";
 import { request } from "../../shared/search.js";
 import { readerState } from "./ui.js";

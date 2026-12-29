@@ -1,3 +1,4 @@
+// The buttons, rows and keyboard focus that the Insights pages share.
 import { div, svg } from "gpui-kit";
 import { EditorState, h_flex } from "gpui-base";
 import { theme } from "herdr";

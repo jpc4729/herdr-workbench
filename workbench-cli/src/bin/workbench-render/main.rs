@@ -1,3 +1,5 @@
+//! `workbench-render`: turns the repositories and sessions on stdin into the rows of the picker.
+
 mod render;
 
 use anyhow::{Context, Result, ensure};

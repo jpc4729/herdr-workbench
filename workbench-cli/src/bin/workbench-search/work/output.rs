@@ -1,3 +1,5 @@
+//! The output of one step, read again from its transcript.
+
 use super::log::list;
 use crate::{field, private_file};
 use anyhow::Result;

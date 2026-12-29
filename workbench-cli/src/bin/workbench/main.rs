@@ -1,3 +1,5 @@
+//! `workbench`: pick a repository or a session, and start its tool with one of the accounts.
+
 mod accounts;
 mod cli;
 mod launch;
@@ -54,6 +56,7 @@ impl Workbench {
                 .join("Library/Fonts/HerdrTools.ttf")
                 .is_file()
         {
+            // The user can install this font from assets/, for logos in a terminal with no images.
             cmd.env("WORKBENCH_LOGOS", "font");
         }
         if env_set("WORKBENCH_CD_FILE") {
@@ -111,6 +114,9 @@ impl Workbench {
 
     fn run(&self, mode: Mode) -> Result<ExitCode> {
         let (layout, info, query, chosen) = match mode {
+            Mode::Root | Mode::InitRoot | Mode::Imports | Mode::Import(_) => {
+                unreachable!("run() answers these before the accounts load")
+            }
             Mode::Connect(tool, name) => {
                 return self.accounts.connect(&self.dir, &tool, name.as_deref());
             }
@@ -176,7 +182,7 @@ impl Workbench {
                 ("here".to_owned(), String::new(), query, chosen)
             }
             Mode::Browse(query, chosen) => {
-                let (layout, info) = cli::layout()?;
+                let (layout, info) = picker::layout()?;
                 (layout, info, query, chosen)
             }
         };
@@ -209,22 +215,19 @@ fn run() -> Result<ExitCode> {
         .skip(1)
         .map(|arg| arg.into_string().ok().context("arguments must be UTF-8"))
         .collect::<Result<Vec<_>>>()?;
-    if args == ["--root"] || args == ["--init-root"] {
-        if args == ["--init-root"] {
-            paths::initialize(&root)?;
-        }
-        println!("{}", root.display());
-        return Ok(ExitCode::SUCCESS);
-    }
-    if args == ["--list", "imports"] {
-        return accounts::imports::list(&home, &root);
-    }
-    if let [flag, source] = args.as_slice()
-        && flag == "--import"
-    {
-        return accounts::imports::import(&home, &root, source);
-    }
     let mode = Mode::parse(&args)?;
+    match &mode {
+        Mode::Root | Mode::InitRoot => {
+            if matches!(mode, Mode::InitRoot) {
+                paths::initialize(&root)?;
+            }
+            println!("{}", root.display());
+            return Ok(ExitCode::SUCCESS);
+        }
+        Mode::Imports => return accounts::imports::list(&home, &root),
+        Mode::Import(source) => return accounts::imports::import(&home, &root, source),
+        _ => {}
+    }
     // The mods run these as the program of a terminal, which closes with it.
     let closes = matches!(
         mode,

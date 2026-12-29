@@ -1,4 +1,7 @@
+// The icon of a file by its name, as VS Code shows it.
 // SVG paths are relative to the Herdr home. Herdr tints each one with text_color().
+import { div, svg } from "gpui-kit";
+import { settings } from "herdr";
 import { EXTENSIONS, ICONS, LANGUAGE_EXTENSIONS, LANGUAGE_NAMES, LANGUAGE_PATTERNS, NAMES } from "./icons-data.js";
 
 /** @param {Map<string, string>} icons @param {string} name */
@@ -20,4 +23,11 @@ export function fileIcon(name, dark) {
     ?? LANGUAGE_NAMES.get(key) ?? byPattern(key) ?? byExtension(LANGUAGE_EXTENSIONS, key) ?? "default";
   const [file, darkColor, lightColor] = ICONS.get(icon);
   return { path: `mods/workbench-files/icons/${file}.svg`, color: /** @type {`#${string}`} */ (dark ? darkColor : lightColor) };
+}
+
+// Seti glyphs have wide margins: at 1.5 times the text they fill the place of a program's icon.
+/** @param {string} name */
+export function fileGlyph(name) {
+  const { path, color } = fileIcon(name, Boolean(settings().dark));
+  return div().size(14).flex_none().flex().items_center().justify_center().child(svg(path).size(19).flex_none().text_color(color));
 }

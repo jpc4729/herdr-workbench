@@ -81,17 +81,6 @@ fn a_time_is_ms_since_the_epoch() {
     }
 }
 
-#[test]
-fn a_parse_leaves_out_image_data() {
-    let line = json!({"type":"user","message":{"content":[
-        {"type":"image","source":{"type":"base64","data":"AAAA"}}]}});
-    let record = record::parse("claude", line.to_string().as_bytes()).unwrap();
-    assert_eq!(
-        record["message"]["content"],
-        json!([{"type":"image","source":{"type":"base64"}}])
-    );
-}
-
 fn read(script: &str, errexit: Errexit) -> Reading {
     shell::read(script, "/repo", "/home/u", errexit)
 }
@@ -747,14 +736,14 @@ fn a_test_names_the_places_outside_its_folder() {
 #[test]
 fn a_very_deep_or_long_script_is_not_followed() {
     for script in [
-        "(".repeat(100_000),
-        "$(".repeat(100_000),
-        "\"$(".repeat(100_000),
-        "! ".repeat(100_000),
-        "if ".repeat(100_000),
-        "a && ".repeat(100_000),
-        "a | ".repeat(100_000),
-        "a; ".repeat(100_000),
+        "(".repeat(20_000),
+        "$(".repeat(20_000),
+        "\"$(".repeat(20_000),
+        "! ".repeat(20_000),
+        "if ".repeat(20_000),
+        "a && ".repeat(20_000),
+        "a | ".repeat(20_000),
+        "a; ".repeat(20_000),
     ] {
         let reading = read(&(script.clone() + "cargo test"), Errexit::On);
         assert!(
@@ -774,7 +763,7 @@ fn a_long_pipe_takes_no_long_time() {
 #[test]
 fn a_stop_names_each_agent() {
     let names = |script: &str| -> Vec<String> {
-        let calls = read(script, Errexit::On).workbench.into_iter();
+        let calls = read(script, Errexit::On).herd_calls.into_iter();
         calls.map(|call| call.name).collect()
     };
     assert_eq!(

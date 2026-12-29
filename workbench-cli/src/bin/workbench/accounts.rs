@@ -1,42 +1,37 @@
+//! The accounts in <root>/accounts: which there are, their checks and their environment.
+
 pub mod handoffs;
+mod helper;
 pub mod imports;
+mod in_use;
+mod launch;
 mod login;
 pub mod remove;
-mod setup;
+mod session_setup;
 mod template;
 
-pub use setup::Session;
-
-use crate::{cli, exec, paths};
-use anyhow::{Context, Result, bail, ensure};
+use crate::{cli, paths};
+use anyhow::{Context, Result, ensure};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::Command;
 use std::{env, fs};
 use template::Template;
 
 const TOOLS: [&str; 4] = ["claude", "codex", "agy", "grok"];
 
-// Claude Code answers this itself and asks no model. The limits hold if that changes,
-// and no MCP server starts.
-const CLAUDE_USAGE: [&str; 12] = [
-    "-p",
-    "/usage",
-    "--output-format",
-    "json",
-    "--no-session-persistence",
-    "--model",
-    "haiku",
-    "--max-turns",
-    "1",
-    "--strict-mcp-config",
-    "--mcp-config",
-    r#"{"mcpServers":{}}"#,
-];
-
-// The record of a tool folder that Workbench uses in place, such as ~/.claude.
+// Private files in the folder of an account that tell its state:
+// A sign-in has started and is not finished. Empty.
+const PENDING: &str = ".pending";
+// The account is signed in. Empty, or the email of an Antigravity account.
+const READY: &str = ".ready";
+// Workbench uses a tool folder of the user in place, such as ~/.claude. Has its path.
 const LINKED: &str = ".linked";
+// A removal has started and is not finished. Has the answer about the history, then the email.
+const REMOVING: &str = ".removing";
+// The account is logged out and keeps its history. The email is on its second line.
+const REMOVED: &str = ".removed";
 
 pub struct Accounts {
     pub root: PathBuf,
@@ -205,7 +200,7 @@ impl Accounts {
     pub fn get(&self, id: &str) -> Result<Account> {
         let account = self.registered(id)?;
         ensure!(
-            !account.home.join(".pending").try_exists()? && account.has_credentials()?,
+            !account.home.join(PENDING).try_exists()? && account.has_credentials()?,
             "sign in with workbench --relogin {id}"
         );
         Ok(account)
@@ -215,7 +210,7 @@ impl Accounts {
     fn registered(&self, id: &str) -> Result<Account> {
         let account = self.validated(id)?;
         account.check_not_removed(id)?;
-        let marker = account.home.join(".ready");
+        let marker = account.home.join(READY);
         let ready =
             paths::private_record(&marker)?.with_context(|| format!("{id} is not connected"))?;
         ensure!(
@@ -337,7 +332,7 @@ impl Account {
             || copy.symlink_metadata().is_ok_and(|info| info.len() > size))
     }
 
-    fn setup(&self, template: Option<&Template>) -> Result<()> {
+    fn create_home(&self, template: Option<&Template>) -> Result<()> {
         paths::private_dir(&self.home)?;
         paths::create(&self.home.join("tmp"))?;
         paths::create(&self.config)?;
@@ -488,129 +483,5 @@ impl Account {
             _ => &mut cmd,
         };
         cmd
-    }
-
-    // A request to workbench-limits.py for this account.
-    fn limits(&self, dir: &Path, action: &str) -> Command {
-        let mut cmd = self.command("python3");
-        cmd.current_dir(&self.home)
-            .env("XDG_CACHE_HOME", self.home.join(".cache"))
-            .stdin(Stdio::null())
-            .arg("-IS")
-            .arg(dir.join("workbench-limits.py"))
-            .args([action, self.tool]);
-        cmd
-    }
-
-    fn refresh(&self, dir: &Path) -> Result<ExitCode> {
-        if self.tool == "claude" {
-            // Run outside any project, with no project hooks.
-            let cache = self.home.join(".cache/workbench");
-            fs::DirBuilder::new()
-                .mode(0o700)
-                .recursive(true)
-                .create(&cache)?;
-            return exec(
-                self.command("claude")
-                    .current_dir(cache)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .args(CLAUDE_USAGE)
-                    .args(["--setting-sources", "project"]),
-            );
-        }
-        let mut cmd = self.limits(dir, "refresh");
-        if self.tool == "agy" {
-            let identity = self.agy_identity()?;
-            self.check_identity(&identity)?;
-            cmd.env("WORKBENCH_AGY_ACCOUNT", identity);
-        }
-        exec(&mut cmd)
-    }
-
-    pub fn helper(&self, dir: &Path, root: &Path, args: &[String]) -> Result<ExitCode> {
-        match args.split_first() {
-            Some((action, [id]))
-                if action == "recover" || (action == "export" && self.tool == "grok") =>
-            {
-                // The saved session may have fallen off the picker's recent list.
-                // Accept only an exact UUID and use the normal launch policy.
-                ensure!(session_id(id), "invalid session ID");
-                if action == "export" {
-                    return exec(
-                        self.command("grok")
-                            .current_dir(&self.home)
-                            .args(["export", id]),
-                    );
-                }
-                exec(self.resume(id)?.env("PWD", env::current_dir()?))
-            }
-            Some((action, args)) if action == "sharpen" && !args.is_empty() => {
-                // The helper provides the empty working folder and streams the
-                // prompt on stdin. Keep the same account checks as a normal start.
-                self.verify_identity()?;
-                exec(
-                    self.command(self.tool)
-                        .env("PWD", env::current_dir()?)
-                        .args(args),
-                )
-            }
-            // For workbench-mcp.py: the MCP commands of the tool, in the folder of the caller.
-            Some((action, args)) if action == "mcp" && !args.is_empty() => exec(
-                self.command(self.tool)
-                    .env("PWD", env::current_dir()?)
-                    .arg("mcp")
-                    .args(args),
-            ),
-            // Codex has no MCP command that turns a server on or off, but its server has a method.
-            Some((action, [])) if action == "app-server" && self.tool == "codex" => exec(
-                self.command("codex")
-                    .env("PWD", env::current_dir()?)
-                    .arg("app-server"),
-            ),
-            Some((action, args)) if action == "herd" => {
-                self.verify_identity()?;
-                let mut cmd = self.command(self.tool);
-                // A worker can launch a child from the same templates.
-                let config = root.join("config");
-                paths::directory_exists(&config.join("herdr-core/templates"))?;
-                cmd.env("WORKBENCH_HERD_CONFIG", config);
-                if self.tool == "claude" {
-                    cmd.env("HERD_WORKER", "1");
-                }
-                // Codex takes these options before and after its resume command.
-                self.load_setup(&mut cmd, &Session::Worker)?;
-                exec(cmd.args(args))
-            }
-            Some((action, paths))
-                if action == "sessions" && matches!(self.tool, "codex" | "agy") =>
-            {
-                let folders = if paths.first().is_some_and(|p| p == "--exact") {
-                    &paths[1..]
-                } else {
-                    paths
-                };
-                ensure!(
-                    !folders.is_empty() && folders.iter().all(|p| Path::new(p).is_absolute()),
-                    "sessions needs absolute folder paths"
-                );
-                self.verify_identity()?;
-                exec(
-                    self.command("python3")
-                        .current_dir(&self.home)
-                        .arg("-IS")
-                        .arg(dir.join(format!("workbench-{}.py", self.tool)))
-                        .args(paths),
-                )
-            }
-            Some((action, [])) if action == "status" => self.login_status(dir),
-            Some((action, [])) if action == "refresh" => self.refresh(dir),
-            Some((action, []))
-                if matches!(action.as_str(), "read" | "accounts") && self.tool != "claude" =>
-            {
-                exec(&mut self.limits(dir, action))
-            }
-            _ => bail!("invalid account helper"),
-        }
     }
 }

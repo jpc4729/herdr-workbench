@@ -1,3 +1,5 @@
+//! The Workbench install that this program belongs to, and its accounts, as the launcher lists them.
+
 use anyhow::{Context, Result, ensure};
 use std::collections::HashSet;
 use std::env;
@@ -6,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub struct Workbench {
+pub struct Install {
     pub root: PathBuf,
     pub accounts: Vec<Account>,
     // The accounts that a removal has marked. Their history can still be there.
@@ -61,6 +63,7 @@ fn removed(root: &Path) -> HashSet<String> {
         .flatten()
         .flatten()
         .filter(|entry| {
+            // The names are from accounts.rs of the launcher.
             [".removing", ".removed"]
                 .iter()
                 .any(|name| entry.path().join(name).symlink_metadata().is_ok())
@@ -69,7 +72,7 @@ fn removed(root: &Path) -> HashSet<String> {
         .collect()
 }
 
-impl Workbench {
+impl Install {
     pub fn load() -> Result<Self> {
         let exe = env::current_exe()?;
         let bin = exe.parent().context("bin")?;
@@ -94,9 +97,9 @@ impl Workbench {
         let before = removed(&root);
         let output = launcher(&root).arg("--recovery-accounts").output()?;
         ensure!(output.status.success());
-        let mut workbench = Self::from_ids(&root, std::str::from_utf8(&output.stdout)?)?;
-        workbench.removed.extend(before);
-        Ok(workbench)
+        let mut install = Self::from_ids(&root, std::str::from_utf8(&output.stdout)?)?;
+        install.removed.extend(before);
+        Ok(install)
     }
 
     pub fn from_ids(root: &Path, ids: &str) -> Result<Self> {

@@ -3,7 +3,7 @@
 // never types into a session, resumes it or forks it.
 import { agents, appHome, checking, exec, panes } from "herdr";
 import { location, shownTerminal } from "./last-terminal.js";
-import { repoLabel, workbenchRoot } from "./paths.js";
+import { helperPath, repoLabel } from "./paths.js";
 import { request } from "./search.js";
 import { shownTarget, targetKey, targetOf } from "./target.js";
 
@@ -15,7 +15,7 @@ import { shownTarget, targetKey, targetOf } from "./target.js";
 
 /** @param {string[]} args */
 export async function helper(...args) {
-  const r = await exec("python3", ["-I", `${workbenchRoot(appHome())}/bin/workbench-sharpen.py`, ...args], { timeout: 60_000 });
+  const r = await exec("python3", ["-I", helperPath(appHome(), "sharpen"), ...args], { timeout: 60_000 });
   if (r.code !== 0) throw Error(r.stderr.trim().split("\n").at(-1) || "The Sharpen helper failed.");
   return r.stdout;
 }

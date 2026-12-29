@@ -1,3 +1,4 @@
+// The view of a prompt review: the exact request to check, before anything is sent.
 import { div } from "gpui-kit";
 import { Editor, h_flex, v_flex } from "gpui-base";
 

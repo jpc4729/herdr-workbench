@@ -1,6 +1,8 @@
+// The Insights tab: the overview, the lists of prompts, sessions and patterns, and the filters.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { checking, machines, nextCommand, setShared, settings, shared, spaces } from "herdr";
+import { spacesIcon } from "../../shared/paths.js";
 import { insightsOpened, returnToSearch } from "../../shared/insights.js";
 import { Insights, PAGE_SIZE, grouped } from "./metrics.js";
 import { Detail } from "./detail.js";
@@ -488,7 +490,7 @@ export default class PromptInsights extends View {
     }
     const busy = this.place === "prompts" ? m.loading || m.refreshing : this.usage.refreshing;
     if (this.place !== "prompts" || this.canBrowse) row.child(ui.button("refresh", "", (cx) => this.refresh(cx), {
-      tooltip: busy ? "Updating…" : "Refresh", disabled: busy, icon: "mods/workbench-spaces/icons/refresh-cw.svg",
+      tooltip: busy ? "Updating…" : "Refresh", disabled: busy, icon: spacesIcon("refresh-cw"),
     }).flex_none().w(29).px(0));
     return row;
   }

@@ -1,5 +1,6 @@
 // A new session from a live or saved one, which stays as it is, and the ID of a live one.
 import { notify, panes, terminals } from "herdr";
+import { spacesIcon } from "./paths.js";
 import { request } from "./search.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -12,7 +13,7 @@ export const TOOLS = { claude: "claude", codex: "codex", antigravity: "agy", agy
 const CHOICES = [
   { action: "fork", label: "Fork session…", icon: "mods/workspace-chrome/git-branch.svg" },
   { action: "summary", label: "New session from a summary…", icon: "mods/workspace-chrome/file-text.svg" },
-  { action: "copy-id", label: "Copy session ID", icon: "mods/workbench-spaces/icons/copy.svg" },
+  { action: "copy-id", label: "Copy session ID", icon: spacesIcon("copy") },
 ];
 
 /** What a menu offers for a session of this program, or only its ID: the popup and the accounts are only on this computer. @param {string | undefined} program @param {boolean} idOnly */

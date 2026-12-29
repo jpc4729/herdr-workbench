@@ -1,3 +1,5 @@
+//! What the text of a shell command says about the work it does: tests, folders and herd.py calls.
+
 mod lex;
 mod parse;
 mod printed;
@@ -21,12 +23,12 @@ pub struct Reading {
     pub proof: Option<Proof>,
     // None if the text does not tell where they ran.
     pub place: Option<Place>,
-    pub workbench: Vec<Workbench>,
+    pub herd_calls: Vec<HerdCall>,
 }
 
 // One call of the Workbench skill's herd.py.
 #[derive(Clone, Deserialize, Serialize)]
-pub struct Workbench {
+pub struct HerdCall {
     pub action: String,
     pub run: String,
     pub name: String,
@@ -47,7 +49,7 @@ pub fn read(script: &str, cwd: &str, home: &str, errexit: Errexit) -> Reading {
         masked: outcome.as_ref().is_none_or(|outcome| outcome.masked),
         proof: outcome.as_mut().and_then(|outcome| outcome.proof.take()),
         place: outcome.and_then(|outcome| outcome.place),
-        workbench: workbench(&calls),
+        herd_calls: herd_calls(&calls),
     }
 }
 
@@ -90,7 +92,7 @@ fn has_test(tokens: &[Token]) -> bool {
     })
 }
 
-fn workbench(calls: &[Vec<Arg>]) -> Vec<Workbench> {
+fn herd_calls(calls: &[Vec<Arg>]) -> Vec<HerdCall> {
     let mut found = Vec::new();
     let mut each: (&str, &[Arg]) = ("", &[]);
     for words in calls {
@@ -104,7 +106,7 @@ fn workbench(calls: &[Vec<Arg>]) -> Vec<Workbench> {
             let name = call.name.trim_matches(['$', '{', '}']);
             // A loop gives one call for each value.
             if name != call.name && name == each.0 {
-                found.extend(each.1.iter().map(|value| Workbench {
+                found.extend(each.1.iter().map(|value| HerdCall {
                     name: value.text.clone(),
                     ..call.clone()
                 }));
@@ -116,7 +118,7 @@ fn workbench(calls: &[Vec<Arg>]) -> Vec<Workbench> {
     found
 }
 
-fn helper(words: &[Arg]) -> Option<Vec<Workbench>> {
+fn helper(words: &[Arg]) -> Option<Vec<HerdCall>> {
     let words: Vec<_> = call(words).words.iter().map(|w| w.text.as_str()).collect();
     // The path can be in a variable, so the run folder identifies the helper.
     let at = words
@@ -154,7 +156,7 @@ fn helper(words: &[Arg]) -> Option<Vec<Workbench>> {
         names.push("");
     }
     let run = run?;
-    let calls = names.into_iter().map(|name| Workbench {
+    let calls = names.into_iter().map(|name| HerdCall {
         action: action.to_owned(),
         run: run.to_owned(),
         name: name.to_owned(),

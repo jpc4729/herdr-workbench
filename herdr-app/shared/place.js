@@ -1,3 +1,5 @@
+// Which folder a session belongs to, and what a row shows as its title and folder.
+
 /** @import { PaneInfo, SpaceInfo } from "herdr" */
 /** @typedef {Pick<SpaceInfo, "id" | "name"> & Partial<SpaceInfo>} Space */
 

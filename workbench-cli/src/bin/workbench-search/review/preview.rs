@@ -1,5 +1,7 @@
+//! Builds the exact text of a preview, and notices when the session behind it changed.
+
 use super::changed;
-use crate::Workbench;
+use crate::Install;
 use crate::{index, profile_tool, provenance, query};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, params};
@@ -93,7 +95,7 @@ impl Selection {
         )?)
     }
 
-    pub fn preview(&self, workbench: &Workbench, db: &Connection) -> Result<Preview> {
+    pub fn preview(&self, install: &Install, db: &Connection) -> Result<Preview> {
         let tx = db.unchecked_transaction()?;
         let session = self.session(&tx)?;
         let logs = self
@@ -101,7 +103,7 @@ impl Selection {
             .split_once(':')
             .and_then(|(profile, _)| profile_tool(profile))
             .is_some_and(|tool| matches!(tool, "claude" | "codex"));
-        if logs && !session.stale && index::verify_logs(workbench, &tx, &self.key).is_err() {
+        if logs && !session.stale && index::verify_logs(install, &tx, &self.key).is_err() {
             // Keep the cached reader available, but hide any recommendations
             // immediately, even before the next refresh.
             tx.execute(

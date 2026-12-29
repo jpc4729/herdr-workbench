@@ -7,7 +7,7 @@ python3 -I recipe.py save --replace VERSION < recipe.md change the recipe that `
 Run it in a checkout of the repo. The file is outside the repo, in
 <app home>/data/verify-recipes/<repo>.md. The app home is the herdr-app folder of this Workbench
 installation. <repo> is the common Git folder, the same in each worktree, encoded as
-encodeURIComponent does. repo-checks/recipe.js finds the file in the same way.
+encodeURIComponent does. The Checks mod finds the file in the same way.
 """
 
 import hashlib

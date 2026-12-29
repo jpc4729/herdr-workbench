@@ -172,7 +172,7 @@ TURN_END_POLL = 0.5
 SNAPSHOT_SECONDS = 15
 # The time that each hc call can take, beyond its own wait. Tests set HERD_HC_SECONDS.
 HC_SECONDS = 30
-# The hc version covered by tests/skills/workbench-hc.py.
+# The hc version covered by tests/skills/workbench/hc.py.
 HC_TESTED = "0.1.23"
 # hc interrupt watches this long for an effect: its default.
 INTERRUPT_SECONDS = 10
@@ -374,6 +374,9 @@ HOLDS = {
 }
 
 
+# ---- Errors and calls to hc --------------------------------------------------
+
+
 def fail(message, next_step=FIX_AND_RETRY, effects="none", **details):
     error = {"error": message, **details, "next": next_step, "effects": effects}
     print(json.dumps(error), file=sys.stderr)
@@ -460,6 +463,9 @@ def hc_json(*args, check=True, extra_seconds=0):
     if isinstance(result, dict):
         return result
     raise ValueError(f"hc {args[0]} gave no JSON object: {said(done)}")
+
+
+# ---- The caller, the run folder and the main session check -------------------
 
 
 def run_folder(text, *, cleaning=False):
@@ -565,6 +571,9 @@ def check_main(info):
         )
 
 
+# ---- Slots: how many workers can be open -------------------------------------
+
+
 def workbench_children(address):
     """Direct Workbench children across runs, live and finished."""
     return [
@@ -660,6 +669,9 @@ def check_limit(info, children):
             code="workbench_limit",
             holders=holders,
         )
+
+
+# ---- The files that each worker owns -----------------------------------------
 
 
 def owns_file(logs, name, attempt):
@@ -797,6 +809,9 @@ def work_hash(paths):
     return state.hexdigest()
 
 
+# ---- Failed starts -----------------------------------------------------------
+
+
 def wrote_report(logs, terminal):
     """Whether the worker wrote a report in any round of its attempt."""
     name = task_name(terminal)
@@ -885,6 +900,9 @@ def check_failed_starts(logs, name, terminals, record):
     )
 
 
+# ---- How the coordinator learns of news --------------------------------------
+
+
 def quiet_tool(info):
     """The tool in the coordinator's terminal if hc types nothing into it, else None."""
     status = info.get("status")
@@ -914,6 +932,9 @@ def wait_step(info, run):
 
 def caller_wait_step(folder):
     return wait_step(terminal_info(coordinator()), shlex.quote(str(folder)))
+
+
+# ---- The launch command and the first message of a worker --------------------
 
 
 def linked_folder(home):
@@ -1160,6 +1181,9 @@ def hc_name(folder, name):
     return f"{name}-{run_hash}"
 
 
+# ---- The records of a run: rounds, turns and messages ------------------------
+
+
 def read_json(path):
     """A JSON object from a file that herd.py writes, or {} if there is no file."""
     try:
@@ -1326,6 +1350,9 @@ def resume_message(tool, notice, mode):
     return f"{DELIVERY[mode]}\n\n{line}" if tool in KEEPS_START_RULES else line
 
 
+# ---- clean-history: the prompt histories of Claude Code and Codex ------------
+
+
 def prompt_text(entry, folder):
     """The full text of one entry of a prompt history in an account's folder."""
     if "text" in entry and "display" in entry:
@@ -1477,6 +1504,9 @@ def clean_histories(args):
                     for name in sorted(os.listdir(accounts)):
                         removed += clean_account(accounts, root / "accounts" / name)
     return outcome("No further action.", "applied" if removed else "none", removed=removed), 0
+
+
+# ---- start -------------------------------------------------------------------
 
 
 def record_after_hc(record):
@@ -1654,6 +1684,9 @@ def start(args):
     if untested:
         result["hc_untested"] = untested
     return result, 0
+
+
+# ---- status: from hc records and report files to rows with a next step -------
 
 
 def events_snapshot(*filters):
@@ -2175,6 +2208,9 @@ def run_step(rows, keep_waiting):
     return step
 
 
+# ---- The commands slots and status -------------------------------------------
+
+
 def slots(args):
     """Used and free slots of the caller across all runs. Takes no lock."""
     address = coordinator()
@@ -2205,6 +2241,9 @@ def status(args):
     result = outcome(next_step, "none", **(current if args.full else printed(current)))
     record_notices(folder, current)
     return result, 0
+
+
+# ---- send and ack ------------------------------------------------------------
 
 
 def message_text(args):
@@ -2411,6 +2450,9 @@ def ack(args):
     return result, 0
 
 
+# ---- wait --------------------------------------------------------------------
+
+
 def no_news(child):
     """Whether a child in an hc wait result carries no news.
 
@@ -2575,6 +2617,9 @@ def wait_once(folder, wait_seconds):
     return result, 0
 
 
+# ---- stop --------------------------------------------------------------------
+
+
 def stop_one(terminal):
     address = terminal["address"]
     result = {"name": task_name(terminal), "terminal": address, "removed": True}
@@ -2692,6 +2737,9 @@ def stop(args):
     return outcome(next_step, "applied" if stopped else "none", **result), 0
 
 
+# ---- runs --------------------------------------------------------------------
+
+
 def run_row(run, children):
     logs = Path(run) / "logs"
     workers = [
@@ -2772,6 +2820,9 @@ def runs(args):
     return outcome(next_step, "none", runs=rows, idle_folders=idle_folders(terminals, now_ms())), 0
 
 
+# ---- keep --------------------------------------------------------------------
+
+
 @terminal_lock()
 def keep_worker(args):
     """Give a live worker to the user: stop refuses it, and it frees its slot."""
@@ -2793,6 +2844,9 @@ def keep_worker(args):
         deliver("label", ["--json", address, "keep=1"], lambda: None)
         effects = "applied"
     return outcome(next_step, effects, name=args.name, terminal=address), 0
+
+
+# ---- resume ------------------------------------------------------------------
 
 
 def new_attempt_step():
@@ -3064,6 +3118,9 @@ def resume(args):
     return result, 0
 
 
+# ---- clean -------------------------------------------------------------------
+
+
 def holds(folder, run):
     """Whether a run is the folder, lies in it or shares its logs."""
     if not run or not os.path.isabs(run):
@@ -3162,6 +3219,9 @@ def clean(args):
             " finished, and hc removes it itself in 24 hours: do not run clean again."
         )
     return outcome(next_step, "applied", **result, terminals=terminals), 0
+
+
+# ---- The command line --------------------------------------------------------
 
 
 def main():

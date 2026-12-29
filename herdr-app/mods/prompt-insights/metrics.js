@@ -1,3 +1,4 @@
+// The data of Insights: loads and pages the prompts, sessions and patterns of each machine.
 import { checking, machines } from "herdr";
 import { canAnalyze, request } from "../../shared/search.js";
 

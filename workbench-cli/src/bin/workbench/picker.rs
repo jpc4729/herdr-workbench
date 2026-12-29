@@ -1,3 +1,5 @@
+//! The picker: the list of repositories and sessions in fzf, and the row that the user selects.
+
 use crate::{Workbench, logos};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
@@ -70,6 +72,31 @@ pub fn pick(
         return Ok(None);
     }
     result
+}
+
+// The view of the list and the facts of each branch, from the environment.
+pub fn layout() -> Result<(String, String)> {
+    let layout = env::var("WORKBENCH_LAYOUT")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "tree".to_owned());
+    ensure!(
+        matches!(layout.as_str(), "tree" | "flat"),
+        "WORKBENCH_LAYOUT is tree or flat, not {layout}"
+    );
+    let info = env::var("WORKBENCH_BRANCH_INFO").unwrap_or_default();
+    let fields: Vec<_> = info.split_ascii_whitespace().collect();
+    let bad: Vec<_> = fields
+        .iter()
+        .copied()
+        .filter(|v| !matches!(*v, "base" | "merged" | "pr"))
+        .collect();
+    ensure!(
+        bad.is_empty(),
+        "WORKBENCH_BRANCH_INFO takes base, merged and pr, not {}",
+        bad.join(" ")
+    );
+    Ok((layout, fields.join(" ")))
 }
 
 enum Stage {

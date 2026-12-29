@@ -1,3 +1,6 @@
+//! The messages in a session log of Claude Code or Codex, and what they show about the session.
+//! The adapters turn the sessions of Antigravity and Grok into the same `Part`.
+
 use crate::{field, uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

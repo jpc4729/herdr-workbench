@@ -11,7 +11,7 @@ Spaces groups paths under `<root>/projects/<owner>/<repo>/<folder>` by repositor
 - “Recently closed” shows up to five sessions from the last seven days. If a session’s folder was removed, the menu disables its entry. To reopen the last session, choose “Agents: Reopen last closed session” in the command palette.
 - To end many sessions at once, choose “Close … idle sessions…” in the menu of a checkout or folder on this Mac. A question lists them first. Sessions that work, wait for you or are pinned, also by their tab, stay open. So does one with a sub-agent or a program that still runs.
 - Right-click a row in Agents to show, rename, pin, split or end the agent. For a sub-agent without a tab, the menu has “Peek” and “Open in a tab”.
-- On a remote folder, “New or saved session…” runs `workbench --here` on that machine. Build the [release](../README.md#checks) there. Put all three release binaries and the [helpers](../workbench-cli/helpers) in the remote Workbench root’s `bin/` directory and add it to PATH. Connect accounts there separately.
+- On a remote folder, “New or saved session…” runs `workbench --here` on that machine. [Set up that machine](#set-up-another-machine) first.
 
 Spaces checks several folders in one request. Each folder keeps its own results and limit. “Recently closed” keeps separate entries when accounts share a session ID. Spaces checks Claude Code again after `/clear` and skips a process ID that appears in more than one account. For Codex and Antigravity, Spaces checks the running terminal. If it cannot confirm the account and session before you close the terminal, use “Saved sessions” and select the correct account. Closing a folder clears its cached list. The conversations stay on disk.
 
@@ -66,7 +66,7 @@ To filter the sidebar in place, choose Sessions and type in “Search sessions�
 - Try `you: bold` to find your prompts about bold text. An unquoted word matches the start of a word. Use `"bold fonts"` for adjacent whole words or `ai: "bold fonts"` for replies only.
 - Combine filters with words, as in `tool:codex repo:aspen after:7d bold`. The tools are `claude`, `codex`, `agy` and `grok`. The repository filter matches part of the folder path. The time filter uses the last seven days in this example. Use `is:running` for working agents or `is:saved` for history without a matched live terminal.
 - Best match puts names first, then your messages, then replies. Newer sessions come first within each group. If both a name and a message match, the session keeps its name ranking and opens at the message. Click the sort control to cycle through Most recent, Oldest, Name and Best match. A session appears once per machine and profile, with a count and an excerpt for message matches.
-- Click a result or use Up, Down and Enter to read it. Choose You for prompts or Full for the conversation. Scroll or use Up and Down within a page. Use Earlier and Later or Left and Right to change pages. Escape returns to the list. Only Focus or Resume (`Cmd Enter`) switches to a live terminal or starts the saved session in its original folder and account. Resume uses the Workbench launcher with its normal approval settings and the [start options](../README.md#set-start-options) of the account. If the session changed, search again.
+- Click a result or use Up, Down and Enter to read it. Choose You for prompts or Full for the conversation. Scroll or use Up and Down within a page. Use Earlier and Later or Left and Right to change pages. Escape returns to the list. Only Focus or Resume (`Cmd Enter`) switches to a live terminal or starts the saved session in its original folder and account. Resume uses the Workbench launcher with its normal approval settings and the [start options](accounts.md#set-start-options) of the account. If the session changed, search again.
 
 In the search window, `Ctrl P` switches between prompts and full history, `Ctrl S` changes the sort order and `Ctrl R` retries a failed request. Commands remain available while history loads.
 
@@ -155,6 +155,23 @@ source "$HOME/Library/Application Support/herdr-workbench/bin/workbench-shell.zs
 ```
 
 In a new Zsh session, run `workbench` by name to use the shell function. Press `Ctrl-T` to change the current shell’s folder. When you launch an agent in a selected folder, the shell also changes to that folder when the agent exits. Calling the launcher by absolute path bypasses the function.
+
+## Set up another machine
+
+The installer is for a computer with Herdr Desktop. On a machine that you only reach from Spaces, install Git, zsh, jq, ripgrep, fzf and Python as in the [quick start](../README.md#quick-start-on-macos). Then clone this repo, build the [release](../README.md#checks) and run this in Bash from the checkout:
+
+```sh
+umask 077
+root=$(workbench-cli/target/release/workbench --init-root)
+mkdir -p "$root/bin"
+cp bin/* workbench-cli/helpers/* "$root/bin"
+cp workbench-cli/target/release/workbench "$root/bin/workbench-core"
+cp workbench-cli/target/release/workbench-{search,render} "$root/bin"
+cp -R roles skills "$root" && rm -r "$root/skills/run-herdr-app"
+"$root/bin/workbench" --setup
+```
+
+Add `$root/bin` to the PATH of that machine, and connect its accounts there with `workbench --connect`.
 
 ## Recover after a restart
 

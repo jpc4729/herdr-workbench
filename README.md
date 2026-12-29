@@ -18,7 +18,7 @@ Spaces   Sessions                   +
 
 Install [Herdr Desktop and its core](https://herdr.dev/) first. The installer looks for `herdr-app`, `hc`, Git, zsh, jq, ripgrep (`rg`), [fzf 0.71 or later](https://github.com/junegunn/fzf), Python 3.9 or later, Rust 1.88 or later and Cargo. Run it with Bash. Only install the provider CLIs you plan to use.
 
-For worktree actions, install [Worktrunk](docs/local-src.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Visuals uses macOS `sips` to prepare pictures.
+For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Visuals uses macOS `sips` to prepare pictures.
 
 Clone this repository anywhere. The preview lists the files relative to the future root. It skips builds, dependency checks and installation.
 
@@ -47,7 +47,7 @@ You can [reopen Workbench at macOS login](docs/sessions.md#reopen-at-macos-login
 ## Connect an account
 
 1. Click `+` in the sidebar header. Choose “Connect account” and select a provider.
-2. If your profile has [settings for this tool](#start-with-your-own-settings), type `1` in the terminal to start with them, or `2` for the defaults of the tool.
+2. If your profile has [settings for this tool](docs/accounts.md#start-with-your-own-settings), type `1` in the terminal to start with them, or `2` for the defaults of the tool.
 3. Complete the provider's sign-in in the terminal or browser it opens. Enter credentials only with the provider.
 4. Open `+` again. Enter an existing folder such as `~/code/my-app` or an absolute path. Press Enter and choose the new account.
 
@@ -60,91 +60,11 @@ If you already use a tool, Workbench can use its folder where it is, with the lo
 
 The first command lists the folders that it finds, such as `~/.claude` as `claude-default` and `~/.codex-work` as `codex-work`. The second one adds a small record under `<root>/accounts/`, and changes nothing in the folder. The tool still writes there, as when you start it yourself. Codex and Grok must keep their login in `auth.json`. To stop, use `--remove-account claude-default`, which logs nothing out and leaves the folder as it is.
 
-Repeat the same steps for another account. The first Claude account is `claude-default`, followed by `claude-1`, `claude-2` and so on. Codex, Antigravity (`agy`) and Grok each have their own sequence. Failed sign-ins stay out of the list. A retry can skip a number.
-
-For a named Claude or Codex account, click the people button in the sidebar header or choose “Accounts: Show usage…” in the command palette. Select the provider's connect row and enter a name such as `team`. Start with a lowercase letter or digit. Use up to 32 lowercase letters, digits, hyphens or underscores. Workbench reserves `default` for the first automatic login. The resulting account is `claude-team` or `codex-team`. If the first sign-in failed, choose “Retry” on the account in Accounts or use the `--relogin` command shown in the terminal.
-
-Accounts shows the plan, usage, reset times and age of the data when the provider reports them. In a narrow dialog, usage appears below each account or pool. Opening the dialog or pressing Ctrl-R requests updates for accounts that are due. Workbench waits at least five minutes between usage checks for an account.
-
-Workbench keeps the settings, login and history of each account that you connect in a private folder under `<root>/accounts/`. The tool runs with your own `HOME`, so Git, SSH and your other programs work as in your terminal. Only Antigravity gets a private `HOME`, because it has no other way to separate two logins. If a repeat sign-in fails or stops partway through, Workbench hides that account from the session picker. Open Accounts and choose “Log in” or use `--relogin` with the same ID. Workbench checks the new login before it allows another session.
-
-- [Claude Code](https://code.claude.com/docs/en/authentication) uses a separate configuration directory and a directory-specific Keychain entry on macOS.
-- [Codex](https://learn.chatgpt.com/docs/auth) must use `cli_auth_credentials_store = "file"`. Workbench creates this setting for each new Codex home.
-- [Grok Build](https://docs.grok.com/build/settings/reference) needs a CLI that reports the session with `grok whoami --format json`. Both Grok and Codex must write a private `auth.json` file on login.
-- [Antigravity](https://antigravity.google/docs/cli/troubleshooting/) can use the shared Keychain. Workbench asks before login, requests file storage and checks the identity before use. If you need guaranteed file-only storage, skip Antigravity.
-
-### Start with your own settings
-
-A new account starts with the defaults of its tool. To offer your own settings too, put them in `accounts/<tool>/` of your [profile](#rules-skills-and-roles), with the names that they have in the folder of the tool:
-
-```text
-~/my-workbench/accounts/
-  claude/    settings.json, CLAUDE.md
-  codex/     config.toml, AGENTS.md
-  agy/       antigravity-cli/settings.json, config/mcp_config.json, AGENTS.md
-  grok/      config.toml, AGENTS.md
-```
-
-Workbench then asks at each `--connect` and `--import` which of the two the account gets. Your settings are copied before the sign-in. A later edit of the profile does not change an account that exists. To change one, edit the files in its tool folder, `<root>/accounts/<id>/.claude` for Claude Code. Put no links there, because Workbench refuses them.
-
-- A file can be a link, for example to your dotfiles. The account gets a copy of what it points at. A link to a folder is refused.
-- `@HOME@` in a file becomes the path of your home folder.
-- A login, such as `auth.json` or `.credentials.json`, is refused, because each account needs its own. So is a `.claude.json` with an `oauthAccount` or a `primaryApiKey`, and a Claude Code `settings.json` that sets `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` in `env`.
-- For Claude Code, Workbench installs the plugins that `enabledPlugins` turns on after the sign-in. If one fails, the account still works. The terminal names the plugin and waits for Enter.
-- For Codex, Workbench adds `cli_auth_credentials_store = "file"`. It refuses a file with another value.
-
-An account that you add with `--use` keeps the settings of its folder, so Workbench does not ask.
-
-### Remove an account
-
-Workbench can remove Claude Code and Codex accounts, including the `default` ones. Close the sessions of the account first. In Accounts, select the account and choose “Remove” or press Delete. You can also use its ID in this command.
-
-```sh
-"$workbench" --remove-account claude-team
-```
-
-Workbench shows the email, the number of sessions and the size of the folder, then asks about the session history. Both answers log the account out on this computer and clear its saved usage, its recovery records and, in an open Workbench window, its recently closed sessions.
-
-An account that you added with `--use` is different. Workbench only removes its own record and its link in the Codex folder. It logs nothing out, and your folder and its history stay.
-
-- “Keep history” leaves the account folder in place. Accounts lists it under “Kept history” with “Reconnect” and “Delete history”. `--relogin` with the same ID also connects it again.
-- “Delete history” moves the account folder to the Trash and deletes the handoffs that new sessions got from that account. A transcript that a fork copied to another Claude account stays there. This needs a `trash` command on your PATH, such as `/usr/bin/trash` on macOS. Without it, only “Keep history” is available.
-
-The removal stops an idle Codex background server of the account. It refuses an account that a program has open and then changes nothing. If it stops after the logout starts, no session can start in the account. Choose “Finish” in Accounts or run the same command to finish it with your first answer. If you close Accounts, the removal goes on.
-
-Scripts can add `--history keep` or `--history delete`. `--show` changes nothing. It prints the ID, status, email, number of sessions, size, possible answers and the programs that have the account open, separated by tabs. `"$workbench" --list not-ready` prints the first four fields for each account with an unfinished setup, an unfinished removal or kept history.
-
-For Antigravity and Grok, sign out in the provider's CLI. The logout of Antigravity can also affect a personal login in the shared Keychain. The logout of Grok is not verified.
-
-### Set start options
-
-An account can have options that Workbench passes to the tool before its own each time it starts or resumes a session. Put them in `<root>/accounts/<id>/options.json` as a list of strings. Only your user can have access to the file, so set its mode to `0600`.
-
-```json
-["--permission-mode", "auto"]
-```
-
-To give each account of a tool the same options, put them in the `options.json` of your [profile](#rules-skills-and-roles). An account with its own file uses only that one, so `[]` gives it none.
-
-For Codex, your options replace `--ask-for-approval=on-request`. If the file of an account is invalid or other users can access it, no session starts in the account and the error names the file. Workbench workers do not use these options.
-
-### Bring in an existing profile
-
-The desktop command prints optional imports in the terminal. Discovery checks directory names. It does not move or sign in to anything. To import, use the launcher path printed at installation as `workbench`. Replace the sample source with one from the list and use the account ID that the import prints.
-
-```sh
-"$workbench" --list imports
-"$workbench" --import claude-team
-"$workbench" --relogin claude-team
-```
-
-When two folders map to the same account, the list includes the source folder in each choice. Use the full value shown, such as `.claude-default/claude-default`. Importing one reserves that account ID.
-
-Import creates a new profile. It copies Claude conversation files or Codex rollout files when present. For Antigravity and Grok it preserves only the profile ID. Settings, credentials and links stay behind, but the new profile can [start with your own settings](#start-with-your-own-settings). The source remains unchanged. An imported account stays out of the picker until you sign in.
+[Accounts](docs/accounts.md) explains how to name and import accounts, give them your own [settings](docs/accounts.md#start-with-your-own-settings) and [start options](docs/accounts.md#set-start-options), and [remove](docs/accounts.md#remove-an-account) them.
 
 ## Use the sidebar
 
-Click `+` in the sidebar header to start in any accessible folder, including one without Git. Use the [optional repository tree](docs/local-src.md) to discover projects and branches automatically. In Spaces, open `…` on a row for its actions.
+Click `+` in the sidebar header to start in any accessible folder, including one without Git. Use the [optional repository tree](docs/projects.md) to discover projects and branches automatically. In Spaces, open `…` on a row for its actions.
 
 - [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see blocked, running and completed agents across projects, including sub-agents in folded groups.
@@ -187,7 +107,7 @@ With the optional repository tree, run `"$workbench"` to search by repository, b
 "$workbench" --here --account codex-team
 ```
 
-The picker shows tool logos in Herdr Desktop on macOS. Use `WORKBENCH_LOGOS=text` for text symbols. Set `WORKBENCH_LAYOUT` to `tree` (default) or `flat` and `WORKBENCH_BRANCH_INFO` to a space-separated selection of `base`, `merged` and `pr`.
+The picker shows tool logos in Herdr Desktop on macOS. In another terminal it shows symbols, or the logos of the font [HerdrTools](workbench-cli/assets/HerdrTools.ttf) if you install it. Use `WORKBENCH_LOGOS=text` for text symbols. Set `WORKBENCH_LAYOUT` to `tree` (default) or `flat` and `WORKBENCH_BRANCH_INFO` to a space-separated selection of `base`, `merged` and `pr`.
 
 - Right expands a row. Left closes it. Ctrl-S changes its pin. Ctrl-/ toggles the preview. Clear the search and press Ctrl-O to select the next waiting agent.
 - On a repository or checkout, press Enter to start the selected account or Ctrl-G for `codex-default`. In `--here`, select an account and press Enter.
@@ -202,7 +122,7 @@ To resume a session, use its folder and copy the target from column 2 and the ac
 "$workbench" --here --session '<target>' --account '<account-id>'
 ```
 
-Codex starts and resumes with `--ask-for-approval=on-request`, unless you set [start options](#set-start-options), and adds `--no-daemon` inside Herdr. Focusing a live pane keeps its current settings.
+Codex starts and resumes with `--ask-for-approval=on-request`, unless you set [start options](docs/accounts.md#set-start-options), and adds `--no-daemon` inside Herdr. Focusing a live pane keeps its current settings.
 
 ## Use the Herdr phone app
 
@@ -211,7 +131,7 @@ Workbench has its own Herdr Core. The phone app connects over SSH and reaches th
 ```sh
 if [[ -n "${SSH_CONNECTION:-}" && -z "${HC_SOCKET:-}" ]]; then
   () {
-    local REPLY sock="$HOME/.local/share/herdr-workbench/run/hc.sock"
+    local REPLY sock="$HOME/Library/Application Support/herdr-workbench/run/hc.sock"
     [[ -S "$sock" ]] && zmodload zsh/net/socket 2> /dev/null &&
       zsocket "$sock" 2> /dev/null || return 0
     exec {REPLY}>&-
@@ -258,7 +178,7 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
 ### Uninstall
 
 1. Copy what you want to keep out of the folder that `"$workbench" --root` prints, such as notes, plans, projects and the history of accounts that you connected.
-2. Run `"$workbench" --list accounts` to see the account IDs, then `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](#remove-an-account). For an account that you added with `--use`, this only removes the record and the link `plugins/cache/workbench` in a Codex folder.
+2. Run `"$workbench" --list accounts` to see the account IDs, then `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](docs/accounts.md#remove-an-account). For an account that you added with `--use`, this only removes the record and the link `plugins/cache/workbench` in a Codex folder.
 3. If you added them, remove the [login agent](docs/sessions.md#reopen-at-macos-login), the Zsh startup line and the [rule for the phone app](#use-the-herdr-phone-app) in `~/.zshenv`.
 4. Close the Workbench window. Stop its core, which ends the sessions in it:
 
@@ -283,9 +203,9 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 | `rules.<tool>.md`  | More rules for `claude`, `codex`, `agy` or `grok`                                              |
 | `roles.md`         | More limits for the worker and the reviewer                                                    |
 | `roles.json`       | `{"claude": {"worker": {"model": "opus", "effort": "medium"}}}`, for each tool                 |
-| `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](#set-start-options) for each tool |
+| `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](docs/accounts.md#set-start-options) for each tool |
 | `skills/<name>/`   | More skills. One with the name of a Workbench skill replaces it.                               |
-| `accounts/<tool>/` | [Settings that a new account can start with](#start-with-your-own-settings)                    |
+| `accounts/<tool>/` | [Settings that a new account can start with](docs/accounts.md#start-with-your-own-settings)                    |
 
 Claude Code and Codex show these skills as `workbench:<name>`. An edit of a skill counts at once, except the `SKILL.md` for Antigravity, which needs a copy. After such an edit or any other one, run `"$workbench" --setup`. It builds `<root>/setup`, and a mistake in a file leaves the last good one. If a file is missing later, Workbench does not start the session and says which one.
 
@@ -320,10 +240,10 @@ cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- 
 tests/run
 ```
 
-`tests/run` runs all test files, or only those whose path contains one of the words that you give it, such as `tests/run mods/repo-git accounts`. On macOS it tests the helpers with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/herdr-app.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/local-src.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them. See [Contributing](CONTRIBUTING.md).
+`tests/run` runs all test files, or only those whose path contains one of the words that you give it, such as `tests/run tests/herdr-app/mods/git`. [Contributing](CONTRIBUTING.md#tests) lists the groups. On macOS it tests the helpers with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/install/package.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/projects.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them.
 
-`python3 -I tests/skills/workbench-hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
+`python3 -I tests/skills/workbench/hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
 
 ## License
 
-[MIT](LICENSE). The tool logos and font use [LobeHub assets](workbench-cli/assets/LICENSE-LobeHub.txt). The Lucide icons use the [ISC license](herdr-app/mods/repo-spaces/icons/LICENSE). The [file icons](herdr-app/mods/repo-files/icons/LICENSE) and the [logos of services](herdr-app/mods/repo-connections/logos/LICENSES.md) have separate licenses. The mods that adapt Herdr code include their own Apache License 2.0 files.
+[MIT](LICENSE). The tool logos and font use [LobeHub assets](workbench-cli/assets/LICENSE-LobeHub.txt). The Lucide icons use the [ISC license](herdr-app/mods/spaces/icons/LICENSE). The [file icons](herdr-app/mods/files/icons/LICENSE) and the [logos of services](herdr-app/mods/connections/logos/LICENSES.md) have separate licenses. The mods that adapt Herdr code include their own Apache License 2.0 files.

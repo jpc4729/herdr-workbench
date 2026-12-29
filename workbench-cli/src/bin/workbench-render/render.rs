@@ -1,3 +1,5 @@
+//! The text, colors and columns of each row.
+
 use super::{Groups, Row};
 use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;

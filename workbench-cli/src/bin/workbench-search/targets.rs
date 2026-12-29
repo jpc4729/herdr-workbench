@@ -1,4 +1,6 @@
-use crate::{Workbench, field, index, other, private_file, query, uuid};
+//! Which saved session a terminal shows now, and whether a saved session is safe to resume.
+
+use crate::{Install, adapters, field, index, private_file, query, uuid};
 use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -16,10 +18,10 @@ pub fn small(path: &Path) -> Option<Value> {
     serde_json::from_reader(file).ok()
 }
 
-fn claude_pid(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
+fn claude_pid(install: &Install, live: &Value) -> Option<(String, String)> {
     let pid = live["pid"].as_u64().filter(|n| *n > 0)?;
     let mut matches = Vec::new();
-    for account in workbench.accounts.iter().filter(|a| a.tool == "claude") {
+    for account in install.accounts.iter().filter(|a| a.tool == "claude") {
         let dir = account.config.join("sessions");
         if dir.is_symlink() {
             continue;
@@ -40,7 +42,7 @@ fn claude_pid(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
     (matches.len() == 1).then(|| matches.remove(0))
 }
 
-fn snapshot(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
+fn snapshot(install: &Install, live: &Value) -> Option<(String, String)> {
     let terminal = field(live, "terminal").rsplit('/').next()?;
     if !terminal.starts_with('t')
         || !terminal.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -49,9 +51,9 @@ fn snapshot(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
     {
         return None;
     }
-    let state = workbench.root.join("state");
+    let state = install.root.join("state");
     // install.sh puts this path in the config of the core.
-    let own = workbench.root.join("run/hc.sock");
+    let own = install.root.join("run/hc.sock");
     let socket = env::var_os("HC_SOCKET").map_or_else(|| own.clone(), PathBuf::from);
     if (socket != own && !socket.starts_with(state.join("herdr-core")))
         || socket.components().any(|p| p == Component::ParentDir)
@@ -81,17 +83,17 @@ fn snapshot(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
     {
         return None;
     }
-    let (profile, current) = open_session(workbench, file, live)?;
+    let (profile, current) = open_session(install, file, live)?;
     if current != id || (tool == "agy" && file.extension()? != "db") {
         return None;
     }
     Some((profile, current))
 }
 
-pub fn identify(workbench: &Workbench, live: &mut Value) {
+pub fn identify(install: &Install, live: &mut Value) {
     let result = match field(live, "tool") {
-        "claude" => claude_pid(workbench, live),
-        "codex" | "agy" => snapshot(workbench, live),
+        "claude" => claude_pid(install, live),
+        "codex" | "agy" => snapshot(install, live),
         _ => None,
     };
     if let Some((profile, id)) = result {
@@ -103,9 +105,9 @@ pub fn identify(workbench: &Workbench, live: &mut Value) {
     }
 }
 
-fn open_session(workbench: &Workbench, path: &Path, live: &Value) -> Option<(String, String)> {
+fn open_session(install: &Install, path: &Path, live: &Value) -> Option<(String, String)> {
     let tool = field(live, "tool");
-    let account = workbench
+    let account = install
         .accounts
         .iter()
         .find(|a| a.tool == tool && path.starts_with(&a.config))?;
@@ -152,7 +154,7 @@ fn open_session(workbench: &Workbench, path: &Path, live: &Value) -> Option<(Str
     uuid(&id).then(|| (account.profile.clone(), id))
 }
 
-fn foreground(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
+fn foreground(install: &Install, live: &Value) -> Option<(String, String)> {
     let pid = live["pid"]
         .as_u64()
         .filter(|pid| (1..=2_147_483_647).contains(pid))?;
@@ -166,20 +168,20 @@ fn foreground(workbench: &Workbench, live: &Value) -> Option<(String, String)> {
     let mut sessions = std::str::from_utf8(&files.stdout)
         .ok()?
         .lines()
-        .filter_map(|line| open_session(workbench, Path::new(line.strip_prefix('n')?), live));
+        .filter_map(|line| open_session(install, Path::new(line.strip_prefix('n')?), live));
     let first = sessions.next()?;
     sessions.all(|id| id == first).then_some(first)
 }
 
 // A process can switch conversations without changing PID or launch arguments.
 // Recheck its open files on an explicit action, never on each search keystroke.
-pub fn verify_active(workbench: &Workbench, live: &mut Value) {
+pub fn verify_active(install: &Install, live: &mut Value) {
     if !live.is_object() {
         return;
     }
     let current = match field(live, "tool") {
-        "claude" => claude_pid(workbench, live),
-        "codex" | "agy" | "grok" => foreground(workbench, live),
+        "claude" => claude_pid(install, live),
+        "codex" | "agy" | "grok" => foreground(install, live),
         _ => None,
     };
     let (profile, id) = current.unwrap_or_default();
@@ -260,13 +262,13 @@ fn owner(root: &Path, row: &query::Session, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn validate(workbench: &Workbench, db: &Connection, key: &str) -> Result<Value> {
+pub fn validate(install: &Install, db: &Connection, key: &str) -> Result<Value> {
     let sql = format!("{} WHERE key=?", query::SELECT_SESSIONS);
     let (row, path) = db.query_row(&sql, [key], |r| {
         Ok((query::session(r)?, r.get::<_, String>("path")?))
     })?;
     // The index can be older than a removal. This error says what to do.
-    if workbench.removed.contains(&row.profile) {
+    if install.removed.contains(&row.profile) {
         return Ok(json!({"error":format!(
             "{} was removed, or its removal is not finished. Open Accounts to connect it again.",
             row.profile
@@ -280,7 +282,7 @@ pub fn validate(workbench: &Workbench, db: &Connection, key: &str) -> Result<Val
             && !row.cwd.chars().any(char::is_control)
     );
     ensure!(cwd.canonicalize()? == cwd);
-    let account = workbench.account(&row.profile)?;
+    let account = install.account(&row.profile)?;
     let tool = account.tool;
     ensure!(row.tool == tool && key == format!("{}:{}", row.profile, row.id));
     let root = &account.config;
@@ -296,7 +298,7 @@ pub fn validate(workbench: &Workbench, db: &Connection, key: &str) -> Result<Val
             }
         }
     } else {
-        let source = other::sources(workbench, Some(tool), None, &mut index::Report::default())?
+        let source = adapters::sources(install, Some(tool), None, &mut index::Report::default())?
             .into_iter()
             .find(|s| s.profile == row.profile && s.id == row.id && s.cwd == row.cwd && s.resumable)
             .context("source")?;
@@ -326,7 +328,7 @@ pub fn validate(workbench: &Workbench, db: &Connection, key: &str) -> Result<Val
         status.status.code() == Some(1) && status.stdout.is_empty() && status.stderr.is_empty()
     );
     let argv = json!([
-        workbench.root.join("bin/workbench"),
+        install.root.join("bin/workbench"),
         "--account-helper",
         row.profile,
         "recover",

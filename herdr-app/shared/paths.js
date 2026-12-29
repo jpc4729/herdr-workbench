@@ -8,6 +8,13 @@ export const projects = (appDir) => `${PROJECTS || `${workbenchRoot(appDir)}/pro
 /** @param {string} appDir */
 export const workbenchPath = (appDir) => `${workbenchRoot(appDir)}/bin/workbench`;
 
+// A Python helper of Workbench, such as helperPath(appDir, "mcp").
+/** @param {string} appDir @param {string} name */
+export const helperPath = (appDir, name) => `${workbenchRoot(appDir)}/bin/workbench-${name}.py`;
+// The icons of the Spaces mod, which other mods show too. The path is relative to the Herdr home.
+/** @param {string} name */
+export const spacesIcon = (name) => `mods/workbench-spaces/icons/${name}.svg`;
+
 /** @param {string} path @param {string} homeDir */
 export const tilde = (path, homeDir) => (path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path);
 

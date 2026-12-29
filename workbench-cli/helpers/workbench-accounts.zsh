@@ -1,3 +1,6 @@
+# The accounts: their login state, the --list profiles and --list accounts output,
+# and the account that the picker selects.
+
 # Non-Claude profiles use a separate usage reader.
 _workbench_agent() {
   [[ $1 == (codex|agy|grok)-* ]]
@@ -105,6 +108,61 @@ _workbench_accounts() {
       accounts+=("$tool"$'\t'"$id"$'\t'"$f[2]"$'\t'"$h"$'\t'"${(pj:\t:)${(@)f[3,11]}}"$'\t')
     done
   done
+}
+
+# Read all Claude homes in one jq. Keep the UUID for matching shared limits.
+_workbench_claude_accounts() {
+  emulate -L zsh
+  local h j name r prog
+  local -a names bodies f
+  (( ${+commands[jq]} )) || return 0
+  for h; do
+    name=$_workbench_owner[$h]
+    j=$h/.claude.json
+    # Claude Code keeps the state of its default folder beside it.
+    [[ $h == */.claude && $h != $WORKBENCH_ROOT/* ]] && j=${h:h}/.claude.json
+    if [[ -L $h ]] || ! _workbench_private_file "$j"; then
+      claude[$name]=unreadable
+      continue
+    fi
+    [[ -e $j ]] || continue
+    if [[ -f $j && -r $j ]] && r=$(<$j) 2>/dev/null && [[ -n $r && $r != *$'\0'* ]]; then
+      names+=("$name") bodies+=("$r")
+    else claude[$name]=unreadable; fi
+  done
+  (( $#bodies )) || return 0
+  # usage($id) gives the percent and reset of the session, then of the week, then
+  # the time the value was saved, in seconds. What is missing or has another shape
+  # is empty, and so is a value saved for an account other than $id: the key is
+  # internal to Claude Code, so no shape of it may stop workbench.
+  prog='
+    def win: if type == "object" and (.utilization | type) == "number"
+      then [(.utilization | [., 0] | max | [., 100] | min | floor),
+        (try (.resets_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch "")]
+      else ["", ""] end;
+    def usage($id): (.cachedUsageUtilization | try .accountUuid catch null) as $saved
+      | (if $saved == null or $saved == $id then .cachedUsageUtilization else null end) as $c
+      | [($c | try .utilization.five_hour catch null | win),
+         ($c | try .utilization.seven_day catch null | win),
+         ($c | try (.fetchedAtMs | if type == "number" and . >= 0 and . <= now * 1000 then . / 1000 | floor else "" end) catch "")];
+    def str: if type == "string" then gsub("[[:cntrl:]]"; " ") else "" end;
+    split("\u0000") | to_entries[] | (.key + 1) as $n | .value | (fromjson? // null)
+    | if type != "object" then [$n, "unreadable"]
+      else (.oauthAccount | if type == "object" then . else {} end) as $a
+      | ($a.accountUuid | str) as $id
+      | if $id == "" then [$n, "out"]
+        else [$n, "ok", $id,
+          ([$a.emailAddress, $a.displayName, $a.organizationName] | map(str | select(. != "")) | first // ""),
+          ($a.planDisplayName | str), usage($id)]
+        end
+      end | flatten | join("\t")'
+  for r in ${(f)"$(builtin print -rN -- "$bodies[@]" | jq -Rrs $prog 2>/dev/null)"}; do
+    f=("${(@ps:\t:)r}")
+    name=$names[f[1]]
+    [[ -n $name && $claude[$name] != ok$'\t'* ]] || continue
+    [[ $f[2] != out ]] && claude[$name]=${r#*$'\t'}
+  done
+  return 0
 }
 
 # Preselect the lowest usage. Break ties in the launcher's order and prefer

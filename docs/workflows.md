@@ -1,6 +1,6 @@
 # Workflows
 
-Workbench installs four skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Make them available to your agent, as for [Checks and Visuals](../README.md#use-the-tabs-and-right-panel).
+Workbench installs four skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them.
 
 - **`triage`** rates how big and how risky a task is, and chooses the lightest process that still gives a correct result. It edits nothing and answers in one line.
 - **`plan-work`** keeps the plan of large work in a file, so that a new session or another account can go on from it. Its `plan.py` checks the plan, says which parts are ready and prints the brief of one part for a worker.

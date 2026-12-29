@@ -1,3 +1,5 @@
+//! The Work view: the steps, tests, changed files and agents of the session in a terminal.
+
 mod log;
 mod output;
 mod record;
@@ -7,8 +9,9 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+use crate::cache::{Cache, private_cache};
 use crate::index::{log_folders, walk};
-use crate::{Cache, Workbench, field, private_cache, targets, uuid};
+use crate::{Install, field, targets, uuid};
 use anyhow::{Context, Result};
 use log::{Log, Notice, Via};
 use reply::View;
@@ -20,7 +23,7 @@ use std::path::{Path, PathBuf};
 use store::Store;
 
 // One transcript. The main session has no agent id.
-struct Source<'a> {
+struct Transcript<'a> {
     agent: String,
     path: PathBuf,
     // Its steps are in the store under this row.
@@ -30,14 +33,14 @@ struct Source<'a> {
 
 #[derive(Default)]
 struct Session<'a> {
-    sources: Vec<Source<'a>>,
+    transcripts: Vec<Transcript<'a>>,
     // Claude keeps facts of an agent beside its transcript.
     facts: HashMap<String, Value>,
 }
 
 impl Session<'_> {
     fn notice(&self, id: &str) -> Option<&Notice> {
-        self.sources.iter().find_map(|s| s.log.notices.get(id))
+        self.transcripts.iter().find_map(|s| s.log.notices.get(id))
     }
 }
 
@@ -56,23 +59,23 @@ fn unknown(reason: &str) -> Value {
 // `command` with a script for its newest finished run in `folder`, which is a
 // checkout or, outside Git, any folder. `here` is false if it has none there:
 // the run is then the newest one elsewhere.
-pub fn request(workbench: &Workbench, req: &Value) -> Value {
+pub fn request(install: &Install, req: &Value) -> Value {
     let mut live = req["live"].clone();
     let tool = field(&live, "tool").to_owned();
     if !matches!(tool.as_str(), "claude" | "codex") {
         return unknown("tool");
     }
-    targets::verify_active(workbench, &mut live);
+    targets::verify_active(install, &mut live);
     let (profile, id) = (field(&live, "profile"), field(&live, "id"));
     if profile.is_empty() || !uuid(id) {
         return unknown("session");
     }
-    let Ok(account) = workbench.account(profile) else {
+    let Ok(account) = install.account(profile) else {
         return unknown("session");
     };
     let root = &account.config;
     // Saved state only saves time, so a cache that cannot open is no failure.
-    private_cache(&workbench.root, Cache::Work)
+    private_cache(&install.root, Cache::Work)
         .or_else(|_| Ok(Connection::open_in_memory()?))
         .and_then(|mut db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -138,7 +141,7 @@ fn claude<'a>(store: &Store<'a>, root: &Path, id: &str) -> Result<Session<'a>> {
             continue;
         }
         let (row, log) = store.read("claude", &path)?;
-        session.sources.push(Source {
+        session.transcripts.push(Transcript {
             agent: String::new(),
             path,
             row,
@@ -164,7 +167,7 @@ fn claude<'a>(store: &Store<'a>, root: &Path, id: &str) -> Result<Session<'a>> {
     found.sort();
     for (_, agent, path) in found {
         let (row, log) = store.read("claude", &path)?;
-        session.sources.push(Source {
+        session.transcripts.push(Transcript {
             agent,
             path,
             row,
@@ -214,7 +217,7 @@ fn codex<'a>(store: &Store<'a>, root: &Path, id: &str) -> Result<Session<'a>> {
                     waiting.push_back((launch.agent.clone(), launch.agent.clone()));
                 }
             }
-            session.sources.push(Source {
+            session.transcripts.push(Transcript {
                 agent: agent.clone(),
                 path: path.to_path_buf(),
                 row,
@@ -222,6 +225,6 @@ fn codex<'a>(store: &Store<'a>, root: &Path, id: &str) -> Result<Session<'a>> {
             });
         }
     }
-    session.sources.first().context("rollout")?;
+    session.transcripts.first().context("rollout")?;
     Ok(session)
 }

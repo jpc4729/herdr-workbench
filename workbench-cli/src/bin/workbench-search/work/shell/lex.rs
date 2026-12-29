@@ -1,3 +1,5 @@
+//! Splits a shell script into words and operators.
+
 use std::iter::Peekable;
 use std::str::Chars;
 

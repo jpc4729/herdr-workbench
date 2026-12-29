@@ -1,7 +1,7 @@
 // The numbers of Overview, Usage and Work: what workbench-insights.py saved, the account limits
 // that workbench saved, and the sessions of the search index. Nothing here draws.
 import { appHome, exec } from "herdr";
-import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { helperPath, workbenchPath } from "../../shared/paths.js";
 import { accounts, resetText } from "../../shared/accounts.js";
 import { request } from "../../shared/search.js";
 
@@ -86,7 +86,7 @@ const reason = (error) => error instanceof Problem ? error.message : "Could not 
 
 /** @param {string[]} args @param {number} [timeout] */
 async function helper(args, timeout) {
-  const r = await exec("python3", ["-I", `${workbenchRoot(appHome())}/bin/workbench-insights.py`, ...args], { timeout });
+  const r = await exec("python3", ["-I", helperPath(appHome(), "insights"), ...args], { timeout });
   if (r.code !== 0) throw new Problem(r.stderr.trim().split("\n").pop() || "The Insights helper failed.");
   try {
     return JSON.parse(r.stdout);

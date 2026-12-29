@@ -1,7 +1,9 @@
+//! Builds the answer about a session, within the size that Herdr accepts.
+
 use super::log::{Run, State, Step, Text, Via, Work, is_zero, script};
 use super::shell::Place;
 use super::store::{Key, Store};
-use super::{Session, Source, output};
+use super::{Session, Transcript, output};
 use crate::field;
 use anyhow::Result;
 use serde::Serialize;
@@ -71,7 +73,7 @@ struct Checkout {
 
 // One step of the session. Its data stays in the store until a reply needs it.
 struct Item<'a> {
-    source: &'a Source<'a>,
+    transcript: &'a Transcript<'a>,
     key: Key,
     prompt: Option<Step>,
 }
@@ -95,7 +97,7 @@ impl<'a> View<'a> {
         id: &'a str,
         session: &'a Session,
     ) -> Result<Self> {
-        let main = || session.sources.iter().filter(|s| s.agent.is_empty());
+        let main = || session.transcripts.iter().filter(|s| s.agent.is_empty());
         let cwd = main()
             .map(|s| s.log.cwd.as_str())
             .find(|cwd| !cwd.is_empty());
@@ -108,14 +110,17 @@ impl<'a> View<'a> {
             "id": id,
             "cwd": cwd.unwrap_or_default(),
             "model": model.unwrap_or_default(),
-            "start": session.sources.iter().filter_map(|s| s.log.start).min(),
-            "end": session.sources.iter().filter_map(|s| s.log.end).max(),
+            "start": session.transcripts.iter().filter_map(|s| s.log.start).min(),
+            "end": session.transcripts.iter().filter_map(|s| s.log.end).max(),
         });
         let mut items = Vec::new();
-        for source in &session.sources {
-            let prompts = source.log.prompts().filter(|_| source.agent.is_empty());
+        for transcript in &session.transcripts {
+            let prompts = transcript
+                .log
+                .prompts()
+                .filter(|_| transcript.agent.is_empty());
             items.extend(prompts.map(|step| Item {
-                source,
+                transcript,
                 key: Key {
                     place: 0,
                     id: step.id.clone(),
@@ -125,8 +130,8 @@ impl<'a> View<'a> {
                 },
                 prompt: Some(step),
             }));
-            items.extend(store.keys(source.row)?.into_iter().map(|key| Item {
-                source,
+            items.extend(store.keys(transcript.row)?.into_iter().map(|key| Item {
+                transcript,
                 key,
                 prompt: None,
             }));
@@ -224,7 +229,7 @@ impl<'a> View<'a> {
         };
         let entry = self.shown(item)?;
         let text = match entry.step.record {
-            Some(start) => output::read(self.tool, &item.source.path, start, id)?,
+            Some(start) => output::read(self.tool, &item.transcript.path, start, id)?,
             None => None,
         };
         let left = self.space()?.saturating_sub(size(&entry)?);
@@ -278,7 +283,7 @@ impl<'a> View<'a> {
     fn entry(&self, item: &Item) -> Result<Entry> {
         let mut step = match &item.prompt {
             Some(step) => step.clone(),
-            None => self.store.step(item.source.row, item.key.place)?,
+            None => self.store.step(item.transcript.row, item.key.place)?,
         };
         if step.state == State::Running
             && let Some(notice) = self.session.notice(&step.id)
@@ -291,7 +296,7 @@ impl<'a> View<'a> {
             *folder = self.paths.borrow_mut().folder(place);
         }
         Ok(Entry {
-            agent: item.source.agent.clone(),
+            agent: item.transcript.agent.clone(),
             step,
         })
     }
@@ -332,17 +337,21 @@ impl<'a> View<'a> {
             return;
         };
         let owner = if workbench { &agent.parent } else { &agent.id };
-        let mut sources = self.session.sources.iter().filter(|s| s.agent == *owner);
-        let text = sources.find_map(|source| {
+        let mut transcripts = self
+            .session
+            .transcripts
+            .iter()
+            .filter(|s| s.agent == *owner);
+        let text = transcripts.find_map(|transcript| {
             if workbench {
-                let (position, id) = source.log.reviews.get(&run.id)?;
-                return output::workbench(self.tool, &source.path, *position, id, &agent.id);
+                let (position, id) = transcript.log.reviews.get(&run.id)?;
+                return output::workbench(self.tool, &transcript.path, *position, id, &agent.id);
             }
-            let (_, position) = source
+            let (_, position) = transcript
                 .log
                 .answer
                 .filter(|(at, _)| run.start <= *at && run.end >= Some(*at))?;
-            output::answer(&source.path, position)
+            output::answer(&transcript.path, position)
         });
         // Fit the first finding and the final verdict in the per-agent budget.
         run.report = text.map(|text| {
@@ -469,7 +478,7 @@ fn agents(id: &str, session: &Session) -> Vec<Agent> {
     let mut agents: BTreeMap<String, Agent> = BTreeMap::new();
     // An agent can also have copies of the turns of the main session.
     let mut seen: HashSet<_> = session
-        .sources
+        .transcripts
         .iter()
         .filter(|s| s.agent.is_empty())
         .flat_map(|s| s.log.turns.iter().map(|turn| turn.id.clone()))
@@ -479,8 +488,8 @@ fn agents(id: &str, session: &Session) -> Vec<Agent> {
         .iter()
         .map(|(agent, facts)| (field(facts, "toolUseId"), agent))
         .collect();
-    for source in &session.sources {
-        for launch in &source.log.launches {
+    for transcript in &session.transcripts {
+        for launch in &transcript.log.launches {
             let mut launch = launch.clone();
             if launch.agent.is_empty()
                 && let Some(agent) = by_call.get(launch.run.id.as_str())
@@ -500,16 +509,16 @@ fn agents(id: &str, session: &Session) -> Vec<Agent> {
                 kind: launch.kind,
                 name: launch.name,
                 model: launch.model,
-                parent: source.agent.clone(),
+                parent: transcript.agent.clone(),
                 via: launch.via,
                 ..Agent::default()
             });
             agent.runs.push(launch.run);
         }
     }
-    for source in session.sources.iter().filter(|s| !s.agent.is_empty()) {
-        let log = &source.log;
-        let agent = agents.entry(source.agent.clone()).or_default();
+    for transcript in session.transcripts.iter().filter(|s| !s.agent.is_empty()) {
+        let log = &transcript.log;
+        let agent = agents.entry(transcript.agent.clone()).or_default();
         // Codex records each turn of an agent, which is more exact than what
         // its parent saw.
         let turns = log.turns.iter().filter(|turn| seen.insert(turn.id.clone()));
@@ -522,7 +531,7 @@ fn agents(id: &str, session: &Session) -> Vec<Agent> {
         } else if agent.runs.is_empty() {
             // A workflow starts its agents without a call in the record.
             agent.runs.push(Run {
-                id: source.agent.clone(),
+                id: transcript.agent.clone(),
                 start: log.start.unwrap_or_default(),
                 end: log.end.filter(|_| log.complete),
                 report: None,
@@ -539,7 +548,7 @@ fn agents(id: &str, session: &Session) -> Vec<Agent> {
             let parent = Some(&log.parent).filter(|parent| *parent != id);
             agent.parent = parent.cloned().unwrap_or_default();
         }
-        let facts = session.facts.get(&source.agent).unwrap_or(&Value::Null);
+        let facts = session.facts.get(&transcript.agent).unwrap_or(&Value::Null);
         for (target, values) in [
             (&mut agent.kind, [field(facts, "agentType"), &log.kind]),
             (&mut agent.name, [field(facts, "description"), &log.name]),

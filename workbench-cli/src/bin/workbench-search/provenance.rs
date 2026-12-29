@@ -1,3 +1,5 @@
+//! Which session each prompt was first written in, so that a fork does not count it twice.
+
 use crate::history::Lineage;
 use crate::{index, patterns};
 use anyhow::Result;

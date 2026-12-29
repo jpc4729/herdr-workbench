@@ -1,3 +1,5 @@
+//! The exit codes that a script prints itself, which can prove a result that the shell hides.
+
 use serde::{Deserialize, Serialize};
 
 // The limits of what the store keeps until a command ends.

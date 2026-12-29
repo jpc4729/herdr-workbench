@@ -1,24 +1,49 @@
 #!/usr/bin/env bash
-# Run each test file whose path contains one of the words, or all of them, 6 at a time.
+# Run each test file whose path contains one of the words, or all of them, some at a time:
+#   tests/run tests/herdr-app/mods/spaces    the tests of one mod
+#   tests/run tests/skills/workbench         the tests of one skill
+#   tests/run workbench-cli/tests/search     one Rust target. workbench-cli/src has the unit tests.
 # Build workbench-cli first. This prints one line for each file, then the output of each one that failed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The tests of a folder cover the folder of the same name in the repo. A support/ folder has no tests.
+tests() {
+  find tests workbench-cli/tests \( -name '*.sh' -o -name '*.mjs' -o -name '*.py' -o -name main.rs \) \
+    -not -path '*/support/*' -exec ls -S {} +
+  echo workbench-cli/src
+}
 files=()
+rust=false
 while IFS= read -r file; do
-  if (($# == 0)); then files+=("$file"); fi
-  for word in "$@"; do
+  for word in "${@:-/}"; do
     if [[ $file == *"$word"* ]]; then
       files+=("$file")
+      if [[ $file == *.rs || $file == */src ]]; then rust=true; fi
       break
     fi
   done
-done < <(ls -S tests/*.sh tests/mods/*.mjs tests/skills/*.py workbench-cli/tests/*.py workbench-cli/Cargo.toml)
+done < <(tests)
 ((${#files[@]})) || { echo "no test file matches: $*" >&2 && exit 1; }
 
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 failed=0
+# Build the Rust tests once and start what that gives, because each `cargo test` replaces the programs
+# that the others test at that moment. Each line of the list has the path of a test file and its program.
+if "$rust"; then
+  cargo test --quiet --locked --manifest-path workbench-cli/Cargo.toml --no-run --message-format json-render-diagnostics |
+    jq -r 'select(.executable and .profile.test) |
+      (if .target.kind == ["test"] then "workbench-cli/tests/\(.target.name)/main.rs" else "workbench-cli/src" end) + " " + .executable' > "$logs/rust"
+fi
+# shellcheck disable=SC2329 # The bash of xargs runs it.
+rust_tests() {
+  local file program
+  while read -r file program; do
+    if [[ $file == "$2" ]]; then (cd workbench-cli && "$program" --quiet) || return 1; fi
+  done < "$1/rust"
+}
+export -f rust_tests
 # The app can start the helpers with the old Python of macOS, so test them with it there.
 old=python3
 if [[ $(uname) == Darwin && -x /usr/bin/python3 ]]; then old=/usr/bin/python3; fi
@@ -27,15 +52,15 @@ export old
 printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
   log="$0/${1//\//-}"
   case $1 in
+    *.rs | */src) run=(rust_tests "$0" "$1") ;;
     *.mjs) run=(node "$1") ;;
-    # Its other tests start a real Herdr Core.
-    */workbench-hc.py) run=(python3 -I "$1" --self-test) ;;
-    # These two tests need Python 3.11 themselves.
-    */accounts.py | */workbench-setup.py) run=(python3 -I "$1") ;;
-    workbench-cli/tests/*.py) run=("$old" -I "$1") ;;
-    *.py) run=(python3 -I "$1") ;;
     *.sh) run=(bash "$1") ;;
-    *) run=(cargo test --quiet --locked --manifest-path "$1") ;;
+    # Its other tests start a real Herdr Core.
+    */hc.py) run=(python3 -I "$1" --self-test) ;;
+    # This one reads TOML itself, which needs Python 3.11.
+    */workbench-setup.py) run=(python3 -I "$1") ;;
+    */helpers/*) run=("$old" -I "$1") ;;
+    *) run=(python3 -I "$1") ;;
   esac
   if "${run[@]}" > "$log" 2>&1 < /dev/null; then
     echo "ok ${SECONDS}s $1"
@@ -44,6 +69,7 @@ printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
     echo "FAIL ${SECONDS}s $1"
     exit 1
   fi' "$logs" || failed=1
+rm -f "$logs/rust"
 for log in "$logs"/*; do
   [[ -e $log ]] || continue
   printf '\n--- %s\n' "${log##*/}"

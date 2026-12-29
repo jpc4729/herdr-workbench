@@ -1,3 +1,4 @@
+// The width of the Spaces sidebar, and how it shows and hides.
 import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
 import { findNode, railed } from "./layout.js";
 

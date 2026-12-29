@@ -1,9 +1,11 @@
+//! The preview of what a provider would get to review one prompt. Nothing sends it.
+
 mod preview;
 #[cfg(test)]
 mod tests;
 
-use crate::Workbench;
-use crate::{Cache, database, field, private_cache};
+use crate::cache::{Cache, database, private_cache};
+use crate::{Install, field};
 use anyhow::{Context, Result, ensure};
 use preview::Selection;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -32,16 +34,16 @@ fn failure(error: anyhow::Error) -> Value {
     json!({"error":"The review could not be confirmed. Open a fresh preview.","code":code})
 }
 
-pub(super) fn request(workbench: &Workbench, req: &Value) -> Value {
-    private_cache(&workbench.root, Cache::Reservations)
-        .and_then(|db| handle(workbench, &db, req, || database(workbench, "assess")))
+pub(super) fn request(install: &Install, req: &Value) -> Value {
+    private_cache(&install.root, Cache::Reservations)
+        .and_then(|db| handle(install, &db, req, || database(install, "assess")))
         .unwrap_or_else(failure)
 }
 
 // No provider can receive a review, so this never sends one. A reference pages
 // through its preview or cancels it.
 fn handle(
-    workbench: &Workbench,
+    install: &Install,
     db: &Connection,
     req: &Value,
     open_search: impl FnOnce() -> Result<Connection>,
@@ -79,7 +81,7 @@ fn handle(
     }
     if reference.is_empty() {
         let selection = Selection::parse(req)?;
-        let preview = selection.preview(workbench, &open_search()?)?;
+        let preview = selection.preview(install, &open_search()?)?;
         let expires = now()? + TTL;
         let reference: String = db.query_row(
             "INSERT INTO reservations(target,state,expires,selection,binding)
@@ -102,7 +104,7 @@ fn handle(
         return Err(anyhow::Error::msg("expired"));
     }
     let selection: Selection = serde_json::from_str(&selection)?;
-    let preview = selection.preview(workbench, &open_search()?)?;
+    let preview = selection.preview(install, &open_search()?)?;
     ensure!(preview.binding == binding, changed());
     preview.page(reference, expires, field(req, "cursor"))
 }

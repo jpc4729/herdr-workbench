@@ -1,3 +1,5 @@
+//! Search in the index, and the pages of one conversation.
+
 use crate::{field, profile_tool, provenance, uuid};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, Row, params};

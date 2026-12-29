@@ -1,3 +1,4 @@
+// The page of one repeated pattern in Insights: its counts, examples and suggested rule.
 import { div } from "gpui-kit";
 import { Editor, h_flex, ScrollHandle, v_flex } from "gpui-base";
 import { machines } from "herdr";

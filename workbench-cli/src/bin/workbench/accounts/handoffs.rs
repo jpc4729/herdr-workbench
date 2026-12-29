@@ -1,5 +1,5 @@
-// What a new session gets from an earlier one, see workbench-handoff.py. Each handoff is
-// a private folder with a UUID as its name, and its file `account` has the source account.
+//! What a new session gets from an earlier one, see workbench-handoff.py. Each handoff is
+//! a private folder with a UUID as its name, and its file `account` has the source account.
 
 use super::session_id;
 use crate::paths;

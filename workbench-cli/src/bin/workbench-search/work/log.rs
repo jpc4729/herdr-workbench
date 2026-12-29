@@ -1,4 +1,6 @@
-use super::shell::{self, Errexit, Place, Proof, Workbench};
+//! Reads the records of one transcript in order, and keeps the steps and agents that they show.
+
+use super::shell::{self, Errexit, HerdCall, Place, Proof};
 use super::store::Steps;
 use super::{output, record};
 use crate::field;
@@ -198,7 +200,7 @@ pub struct Log<'a> {
     marks: Vec<(i64, usize)>,
     pub notices: HashMap<String, Notice>,
     // The herd.py calls of each command that did not end yet.
-    helpers: HashMap<String, Vec<Workbench>>,
+    helpers: HashMap<String, Vec<HerdCall>>,
     // The exit codes that each running command prints itself.
     proofs: HashMap<String, Proof>,
     // The step of each background command by the id of its task.
@@ -316,8 +318,8 @@ impl Log<'_> {
 
     fn command(&mut self, id: &str, script: &str, cwd: &str, errexit: Errexit) -> Work {
         let reading = shell::read(script, cwd, &self.home, errexit);
-        if !reading.workbench.is_empty() {
-            self.helpers.insert(id.to_owned(), reading.workbench);
+        if !reading.herd_calls.is_empty() {
+            self.helpers.insert(id.to_owned(), reading.herd_calls);
         }
         if let Some(proof) = reading.proof {
             self.proofs.insert(id.to_owned(), proof);

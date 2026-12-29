@@ -1,3 +1,4 @@
+// The rules for the name of a new branch.
 const TYPES = ["feat", "fix", "refactor", "perf", "docs", "test", "build", "ci", "chore", "exp"];
 
 // Null for a branch name that follows the Workbench branch rules, else why not:

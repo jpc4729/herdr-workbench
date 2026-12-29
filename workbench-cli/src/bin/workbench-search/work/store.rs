@@ -1,3 +1,5 @@
+//! What earlier reads found in each transcript, in a private database.
+
 use super::log::{Log, Step, Work};
 use crate::index::{prefix, same_file, stamp};
 use crate::private_file;
