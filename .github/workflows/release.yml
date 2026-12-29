@@ -1,0 +1,29 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag matches the files
+        run: scripts/release --notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - name: Check that the commit is on main and passed the checks
+        run: |
+          commit=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$commit" origin/main || { echo "::error::$commit is not on main" && exit 1; }
+          passed=$(gh run list --workflow checks.yml --branch main --commit "$commit" --status success --json databaseId --jq length)
+          ((passed)) || { echo "::error::The checks of $commit did not pass. When they pass, run this job again." && exit 1; }
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

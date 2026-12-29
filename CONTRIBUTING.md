@@ -15,6 +15,7 @@ Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for 
 | `roles/`         | The rules of the worker and the reviewer                                                     |
 | `skills/`        | The skills for the agents. `run-herdr-app` is only for this checkout and is not installed.   |
 | `docs/`          | One page for each part of the window                                                         |
+| `scripts/`       | `release`, which prepares a [release](#releases). It is not installed.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
 
 A session starts like this. `bin/workbench` runs the program `workbench`, or the window with `--desktop`. In the window, the mods call the same launcher. The program finds the account, adds what `workbench-setup.py` built from `skills/`, `roles/` and the profile of the user, and starts the tool.
@@ -57,6 +58,7 @@ A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its c
 | `tests/run tests/herdr-app/layouts`                      | The layout of the window                                                   |
 | `tests/run tests/skills/workbench`                       | One skill. The same for each folder in `tests/skills/`.                    |
 | `tests/run tests/bin`                                    | The launcher and `scratch`                                                 |
+| `tests/run tests/scripts`                                | The release script                                                         |
 | `tests/run tests/install`                                | The installer, the list of files and the imports of each mod               |
 | `tests/run workbench-cli/src`                            | The unit tests of the Rust programs                                        |
 | `tests/run workbench-cli/tests/search`                   | `workbench-search`. `insights`, `work` and `render` are the other targets. |
@@ -69,8 +71,18 @@ Add a test for behavior that a user or another program depends on and that could
 
 Before you push from macOS, run `tests/linux`. It runs the same tests on Linux in a Docker container, as CI does, with your uncommitted changes. It takes the same words as `tests/run`. To delete what it keeps, run `docker volume rm herdr-workbench-linux` and `docker rmi herdr-workbench-linux`.
 
+## Releases
+
+The whole repo has one version. Its source is `workbench-cli/Cargo.toml`, and each release has an annotated tag such as `v0.2.0` on `main`. Before 1.0.0, raise the second number for a new feature or for a change that needs an action of the user, and the third number for fixes only. Start the changelog line of a change that needs an action with “Action needed:”.
+
+1. On a clean `main` that is equal to `origin/main`, run `scripts/release 0.2.0`. It writes the version in `Cargo.toml` and `Cargo.lock`, and gives the “Unreleased” section of the changelog the version and date. It commits nothing.
+2. Read the changes, then commit and push them as the script prints.
+3. When the checks of that commit pass, push the tag as the script prints. The [release workflow](.github/workflows/release.yml) checks the tag and publishes the changelog section as a GitHub release.
+
+Never move or delete a published tag. Correct a bad release with a new version. For the next change after a release, start a new “Unreleased” section at the top of the changelog.
+
 ## Reports and pull requests
 
-For a bug report, include the operating system, tool versions, steps to reproduce and the expected and actual result. Remove account names, paths, tokens, transcripts and private repository details. For a possible credential leak, contact the maintainer privately before posting details.
+For a bug report, include the operating system, the output of `workbench --version`, tool versions, steps to reproduce and the expected and actual result. Remove account names, paths, tokens, transcripts and private repository details. For a possible credential leak, contact the maintainer privately before posting details.
 
 For a pull request, describe the user-visible change, add a regression test, update any affected instructions and list the checks you ran. Keep new storage under the Workbench root. Include license notices for new assets.

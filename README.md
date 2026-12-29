@@ -146,7 +146,7 @@ Then close and reopen the app on the phone. All `hc` commands in an SSH login re
 
 Run `"$workbench" --root` to check the installed folder. Each launcher stays with its own installation. The installer builds from the lockfile under `workbench-cli/target/` in the checkout. Its install record is `bin/.workbench-install`. `"$workbench" --help` lists the options.
 
-To update, run `git pull` and `./install.sh` in the checkout. An update stops before it replaces an unrecognized or locally edited file, so it keeps no old versions. To go back, check out the earlier commit and install it. The installer never deletes a file that a version no longer has. If it then refuses to replace one, in either direction, move that file out of the folder and run it again. The launcher regenerates `workbench.json` from the private Herdr layout and saves a backup when it changes.
+To update, run `git pull` and `./install.sh` in the checkout. An update stops before it replaces an unrecognized or locally edited file, so it keeps no old versions. `"$workbench" --version` prints the installed version, such as `v0.2.0`, or `v0.2.0-3-gb430eee` for the third commit after it. To go back, check out the tag of an earlier [release](https://github.com/jpc4729/herdr-workbench/releases), such as `git checkout v0.1.0`, and install it. `git checkout main` returns to the newest code. The installer never deletes a file that a version no longer has. If it then refuses to replace one, in either direction, move that file out of the folder and run it again. The launcher regenerates `workbench.json` from the private Herdr layout and saves a backup when it changes.
 
 ```text
 <root>/

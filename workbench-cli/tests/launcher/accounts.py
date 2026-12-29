@@ -26,6 +26,7 @@ def main(w):
         )
         / "herdr-workbench"
     )
+    assert re.fullmatch(r"workbench v\d+\.\d+\.\d+\n", run("--version").stdout)
     assert run("--root").stdout == f"{default}\n"
     env["XDG_DATA_HOME"] = "relative"
     assert run("--root").stdout == f"{default}\n"

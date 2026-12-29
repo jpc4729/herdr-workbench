@@ -42,6 +42,7 @@ set -eu
 release=target/configured/release
 if [[ " $* " == *" --target aarch64-apple-darwin "* ]]; then release=target/aarch64-apple-darwin/release; fi
 mkdir -p "$release"
+echo "$WORKBENCH_VERSION" > "$release/version"
 cat > "$release/workbench" << 'SH'
 #!/usr/bin/env bash
 set -eu
@@ -122,8 +123,16 @@ compare() {
 package_files compare
 [[ -z $(find "$root" -name 'private*') ]] || fail 'installed a file that is not in the list'
 [[ -f "$root/setup/claude.json" && -f "$root/setup/claude/skills/workbench/SKILL.md" ]] || fail 'the install built no setup'
+built="$fixture/workbench-cli/target/aarch64-apple-darwin/release/version"
+[[ -z $(< "$built") ]] || fail 'gave a version to a copy without Git'
 echo other > "$bin/cs"
+# With Git, the build gets the tag and commit.
+mkdir "$fixture/.git"
+rm "$tmp/bin/git"
+printf '%s\n' '#!/bin/sh' '[ "$3" = describe ] && echo v9.8.7-1-gabc' > "$tmp/bin/git"
+chmod +x "$tmp/bin/git"
 apply normal || fail 'repeat install failed'
+[[ $(< "$built") == v9.8.7-1-gabc ]] || fail 'the build got no version'
 [[ $(< "$bin/cs") == other && ! -e "$bin/workbench.bak" ]] || fail 'repeat install changed files'
 
 # The rest does not depend on the number of files, so it goes on with a few.

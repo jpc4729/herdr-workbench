@@ -114,7 +114,7 @@ impl Workbench {
 
     fn run(&self, mode: Mode) -> Result<ExitCode> {
         let (layout, info, query, chosen) = match mode {
-            Mode::Root | Mode::InitRoot | Mode::Imports | Mode::Import(_) => {
+            Mode::Version | Mode::Root | Mode::InitRoot | Mode::Imports | Mode::Import(_) => {
                 unreachable!("run() answers these before the accounts load")
             }
             Mode::Connect(tool, name) => {
@@ -217,6 +217,14 @@ fn run() -> Result<ExitCode> {
         .collect::<Result<Vec<_>>>()?;
     let mode = Mode::parse(&args)?;
     match &mode {
+        Mode::Version => {
+            // The installer gives the tag and commit of its checkout. Another build has only the version of the package.
+            let version = option_env!("WORKBENCH_VERSION")
+                .filter(|version| !version.is_empty())
+                .unwrap_or(concat!("v", env!("CARGO_PKG_VERSION")));
+            println!("workbench {version}");
+            return Ok(ExitCode::SUCCESS);
+        }
         Mode::Root | Mode::InitRoot => {
             if matches!(mode, Mode::InitRoot) {
                 paths::initialize(&root)?;

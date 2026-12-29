@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Prepare a release, or check a tag for the release workflow.
+
+  scripts/release 0.2.0            write the version and its date in the files. It commits nothing.
+  scripts/release --notes v0.2.0   print the changelog of the tag, if the files have the same version
+"""
+
+import re
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CARGO = ROOT / "workbench-cli/Cargo.toml"
+LOCK = ROOT / "workbench-cli/Cargo.lock"
+CHANGELOG = ROOT / "CHANGELOG.md"
+NUMBER = r"(?:0|[1-9][0-9]*)"
+VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+
+
+def fail(message):
+    sys.exit(f"release: {message}")
+
+
+def git(*args):
+    done = subprocess.run(["git", "-C", str(ROOT), *args], stdout=subprocess.PIPE, text=True)
+    if done.returncode:
+        fail(f"git {args[0]} failed")
+    return done.stdout.strip()
+
+
+def package(path, before=""):
+    """The text of a Cargo file, and where it has the version of this package."""
+    text = path.read_text()
+    found = list(re.finditer(rf'^{before}version = "({VERSION})"$', text, re.M))
+    if len(found) != 1:
+        fail(f"expected one package version in {path.relative_to(ROOT)}")
+    return text, found[0]
+
+
+def packages():
+    return {CARGO: package(CARGO), LOCK: package(LOCK, 'name = "workbench"\n')}
+
+
+def newest():
+    """The title and the text of the first section of the changelog."""
+    parts = re.split(r"^## (.+)\n", CHANGELOG.read_text(), maxsplit=2, flags=re.M)
+    if len(parts) < 3 or not parts[2].strip():
+        fail("the first section of CHANGELOG.md is missing or empty")
+    return parts[1], parts[2].strip()
+
+
+def notes(tag):
+    for path, (_, found) in packages().items():
+        if tag != f"v{found[1]}":
+            fail(f"{path.relative_to(ROOT)} has {found[1]}, but the tag is {tag}")
+    title, text = newest()
+    if tag != f"v{title.split()[0]}":
+        fail(f"CHANGELOG.md starts with {title}, but the tag is {tag}")
+    print(text)
+
+
+def prepare(version):
+    if git("branch", "--show-current") != "main":
+        fail("this checkout is not on main")
+    if git("status", "--porcelain"):
+        fail("commit or remove the changes in this checkout first")
+    git("fetch", "--quiet", "--tags", "origin", "main")
+    if git("rev-parse", "HEAD") != git("rev-parse", "origin/main"):
+        fail("main is not equal to origin/main")
+    if git("tag", "--list", f"v{version}"):
+        fail(f"the tag v{version} exists")
+    files = packages()
+    old = files[CARGO][1][1]
+    if [int(part) for part in version.split(".")] <= [int(part) for part in old.split(".")]:
+        fail(f"{version} is not later than {old}")
+    if newest()[0] != "Unreleased":
+        fail("CHANGELOG.md does not start with an Unreleased section")
+    for path, (text, found) in files.items():
+        path.write_text(text[: found.start(1)] + version + text[found.end(1) :])
+    title = f"## {version} - {date.today().isoformat()}\n"
+    CHANGELOG.write_text(CHANGELOG.read_text().replace("## Unreleased\n", title, 1))
+    print(f"""Wrote {version} in Cargo.toml, Cargo.lock and CHANGELOG.md. Read the changes, then:
+  git commit -am 'chore(release): v{version}' && git push origin main
+When the checks of that commit pass:
+  git tag -a v{version} -m v{version} && git push origin v{version}""")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--notes":
+        notes(args[1])
+    elif len(args) == 1 and re.fullmatch(VERSION, args[0]):
+        prepare(args[0])
+    else:
+        fail("usage: scripts/release X.Y.Z, or scripts/release --notes vX.Y.Z")

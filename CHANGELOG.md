@@ -20,6 +20,7 @@
 - Rows in Agents have a menu, and a checkout in Spaces can close its idle sessions.
 - Sharpen brings back earlier prompts. Connections keeps the result of the last check until you close the panel.
 - “Use VS Code keys…” in the command palette sets the keys of VS Code. `./install.sh --restore-text` shows the last screen of a terminal after a restart. Both are off until you ask.
+- `workbench --version` prints the version and commit that you installed.
 
 ## 0.1.0
 

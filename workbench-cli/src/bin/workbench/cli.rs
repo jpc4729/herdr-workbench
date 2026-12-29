@@ -18,6 +18,7 @@ pub struct Fork {
 #[derive(Debug)]
 pub enum Mode {
     // These need no account, so they run before the accounts load.
+    Version,
     Root,
     InitRoot,
     Imports,
@@ -49,6 +50,7 @@ impl Mode {
     pub fn parse(args: &[String]) -> Result<Self> {
         let fields: Vec<_> = args.iter().map(String::as_str).collect();
         Ok(match fields.as_slice() {
+            ["--version"] => Mode::Version,
             ["--root"] => Mode::Root,
             ["--init-root"] => Mode::InitRoot,
             ["--list", "imports"] => Mode::Imports,

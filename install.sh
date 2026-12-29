@@ -45,8 +45,15 @@ if ! "$dry"; then
   fzf --version | awk -F. '$1 > 0 || $2 >= 71 {ok=1} END {exit !ok}' || fail 'fzf 0.71 or later is required'
   host=$(cd "$repo/workbench-cli" && rustc -vV | sed -n 's/^host: //p')
   [[ -n "$host" ]] || fail 'rustc did not report a host target'
+  # For workbench --version, such as v0.2.0, or v0.2.0-3-gb430eee for a later commit. A copy without
+  # .git can be inside another repository, so it does not ask Git.
+  version=
+  if [[ -e "$repo/.git" ]]; then
+    version=$(git -C "$repo" describe --tags --match 'v[0-9]*' --always --dirty) || version=
+  fi
   # Build artifacts, including Cargo downloads, stay in the source checkout.
   (cd "$repo/workbench-cli" && env -u CARGO_BUILD_TARGET CARGO_HOME="$PWD/target/cargo-home" \
+    WORKBENCH_VERSION="$version" \
     cargo build --locked --release --target "$host" --target-dir target)
   root=$("$repo/workbench-cli/target/$host/release/workbench" --init-root)
   [[ "$root" == /* && "$root" != / && -d "$root" && ! -L "$root" ]] || fail 'expected a private Workbench root'
