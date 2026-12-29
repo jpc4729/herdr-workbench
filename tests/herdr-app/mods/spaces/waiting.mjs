@@ -272,3 +272,24 @@ await test("the only waiting row can be the current session and an empty list is
     assert.deepEqual(app.runs, [["pane.focus", { pane: "Current-p0" }]]);
   });
 });
+
+await test("a click, Enter or the menu key on an exited worker does nothing, and its row says that it exited", () => {
+  const store = globalThis[Symbol.for("workbench.runs.v1")], before = store.workers;
+  store.workers = new Map([["gone", {
+    parent: "Lead-t0", labels: { herd: "/tmp/run", name: "crashed" }, state: "finished", exit_code: 1, status: null, status_ms: null,
+  }]]);
+  return waitingPanel([agent("Lead", main, { status: "working", active: true })], [], ({ cx, draw, key, panel }) => {
+    panel.folded.clear();
+    panel.herds.clear();
+    const row = getRow(draw(), "sub-gone");
+    assert.ok(row.flat(Infinity).includes("Exited (1)"));
+    assert.equal(row.label, "crashed · Exited (1)");
+    assert.deepEqual([Object.hasOwn(row, "click"), row.presses.right.length], [false, 1], "only the press that gives the keyboard back");
+    panel.focus.handles.set("sub-gone", { is_focused: () => true, focus() {} });
+    for (const name of ["enter", "shift-f10"]) key(getRow(draw(), "sub-gone"), name);
+    assert.deepEqual([app.runs, panel.menu], [[], null]);
+    globalThis.sidebarWidth = 210;
+    panel.sidebar.read = () => 210;
+    assert.ok(!getRow(draw(), "sub-gone").flat(Infinity).includes("Exited (1)"), "a narrow row keeps the name");
+  }).finally(() => { store.workers = before; });
+});

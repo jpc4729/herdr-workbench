@@ -1,16 +1,16 @@
 // The live agents and terminals: their states in words, their order, and which rows they become.
 
 /** @import { AgentInfo, PaneInfo, Program, SpaceInfo, Status, TerminalSelectionState } from "herdr" */
+/** @import { Worker, Workers } from "./runs.js" */
 /** @typedef {TerminalSelectionState & {address: string, parent?: string, keep?: boolean, state: string, status?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, cwd?: string, machine?: string, program?: Program, foreground?: {pid?: number, argv?: string[], name?: string}, report?: {state?: string, app?: string, kind?: string}}} Terminal */
-/** @typedef {{terminal: Terminal, pane: PaneInfo | null, title: string, workbench: string | null, status: Status | null, lines: string[]}} Helper */
+/** @typedef {{terminal: Terminal, pane: PaneInfo | null, title: string, workbench: string | null, status: Status | null, lines: string[], exited: boolean}} Helper */
 
 const STATE = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 /** @param {Status | null} status */
 export const stateWords = (status) => STATE[status] ?? "Unreported";
 
-/** @param {Status | null} status @param {string} [age] @param {string} [reason] */
-export function stateDetail(status, age, reason) {
-  const words = status === "done" ? "Done, unread" : stateWords(status);
+/** @param {Status | null} status @param {string} [age] @param {string} [reason] @param {string} [words] in place of the state */
+export function stateDetail(status, age, reason, words = status === "done" ? "Done, unread" : stateWords(status)) {
   return [age ? `${words} for ${age}` : words, reason].filter(Boolean).join(" · ");
 }
 
@@ -24,11 +24,41 @@ function age(since, now) {
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
+// What the coordinator has to do about a worker's report, in full and for the row.
+const NEEDS = {
+  verify: { words: "Report not checked", short: "Not checked" },
+  answer: { words: "Needs an answer", short: "Needs answer" },
+  job: { words: "Waits for its own job", short: "Waits for job" },
+  report: { words: "No report", short: "No report" },
+};
+
+// The words of a Workbench worker: `words` take the place of its state, and
+// `short` goes in its row. A worker that works or needs the user keeps its state.
+/** @param {Worker} w @param {Status | null} status @returns {{ words?: string, short?: string, note?: string }} */
+function workerWords(w, status) {
+  if (w.state === "finished") {
+    const words = w.exit_code == null ? "Exited" : `Exited (${w.exit_code})`;
+    return { words, short: words, note: NEEDS[w.needs]?.words };
+  }
+  if (w.released) return { short: "Yours", note: "Yours" };
+  return !status || status === "idle" ? NEEDS[w.needs] ?? {} : {};
+}
+
+const PATHS = 3;
+// The tooltip's lines about the report and the owned paths of a worker. Only
+// herd.py's label still says where a worker that is gone ran.
+/** @param {Worker} w */
+function workerLines({ state, labels, report, owns = [] }) {
+  const more = owns.length - PATHS;
+  const paths = owns.slice(0, PATHS).join(", ") + (more > 0 ? ` and ${more} more` : "");
+  return [state === "finished" && labels.cwd && `Folder: ${labels.cwd}`, report && `Report: ${report}`, paths && `Owns: ${paths}`].filter(Boolean);
+}
+
 // Only hc's structured blocked kinds carry a reason. A kept pane overrides
 // the raw terminal even when the pane has no report.
 const REASONS = new Map([["permission", "Permission needed"], ["question", "Question"], ["auth", "Sign-in required"]]);
-/** @param {AgentInfo[]} list @param {Terminal[]} terminals */
-export function reports(list, terminals) {
+/** @param {AgentInfo[]} list @param {Terminal[]} terminals @param {Workers} [workers] */
+export function reports(list, terminals, workers = new Map()) {
   const agents = new Map(list.map((a) => [a.address, a]));
   const raw = new Map(terminals.map((k) => [k.address, k]));
   const now = Date.now();
@@ -38,10 +68,18 @@ export function reports(list, terminals) {
     const k = raw.get(address);
     const report = k?.report;
     const app = a?.program?.name || a?.app || k?.program?.name || report?.app;
-    const ageText = status && status === a?.status ? age(a.since, now) : null;
+    // A fact that is older than the worker's last change says nothing about it now.
+    const known = workers.get(address);
+    const worker = known && (k ? known.state === "live" && known.status === (k.status ?? null) : known.state === "finished") ? known : null;
+    const since = a ? status === a.status && a.since : worker?.status_ms;
+    const ageText = (status || worker?.state === "finished") && since ? age(since, now) : null;
     const reason = status !== "blocked" ? null : noPane && k?.status === "error" ? "Error"
       : report?.state === "blocked" ? REASONS.get(report.kind) : null;
-    return { app, ageText, reason, terminal: k, since: a?.since ?? null };
+    const { words, short = null, note } = worker ? workerWords(worker, status) : {};
+    const more = [reason, note].filter(Boolean).join(" · ");
+    const detail = worker?.state === "finished" ? stateDetail(null, null, more, ageText ? `${words} ${ageText} ago` : words)
+      : stateDetail(status, ageText, more, words);
+    return { app, ageText, reason, terminal: k, since: a?.since ?? null, short, detail, lines: worker ? workerLines(worker) : [] };
   };
 }
 
@@ -79,6 +117,18 @@ const urgent = (a, b) => urgency(b) > urgency(a) ? b : a;
 
 /** @param {{status: Status | null}[]} kids @param {Status | null} [own] */
 export const topStatus = (kids, own = null) => kids.reduce((top, k) => urgent(top, k.status), own);
+
+// An exited worker has a row, but no total counts it.
+/** @template {{exited: boolean}} T @param {T[]} kids */
+export const liveKids = (kids) => kids.filter((k) => !k.exited);
+
+// A parent's children in words, such as "2 sub-agents · Working · 1 exited".
+/** @param {{status: Status | null, exited: boolean}[]} kids */
+export function kidsDetail(kids) {
+  const live = liveKids(kids), exited = kids.length - live.length;
+  return [live.length && `${live.length} sub-agent${live.length === 1 ? "" : "s"} · ${stateDetail(topStatus(live))}`,
+    exited && `${exited} exited`].filter(Boolean).join(" · ");
+}
 
 /** @typedef {{count: number, subagents: number, status: Status | null, totals: Record<Status | "unreported", number>}} Summary */
 /** @returns {Summary} */
@@ -118,8 +168,9 @@ function workbenchSettings({ role, tool, model, effort, attempt }) {
 }
 
 // Only hide a kept terminal if a visible session reaches it through live children.
-/** @param {string[]} addresses @param {Terminal[]} terminals @param {Map<string, PaneInfo>} paneOf */
-export function liveTree(addresses, terminals, paneOf) {
+// An exited worker comes after the live children. It alone keeps no parent visible.
+/** @param {string[]} addresses @param {Terminal[]} terminals @param {Map<string, PaneInfo>} paneOf @param {Workers} [workers] */
+export function liveTree(addresses, terminals, paneOf, workers = new Map()) {
   /** @type {Map<string, Terminal[]>} */
   const children = new Map();
   const seen = new Set();
@@ -128,6 +179,13 @@ export function liveTree(addresses, terminals, paneOf) {
     seen.add(t.address);
     if (!children.has(t.parent)) children.set(t.parent, []);
     children.get(t.parent).push(t);
+  }
+  /** @type {Map<string, Terminal[]>} */
+  const exits = new Map();
+  for (const [address, { parent, labels, state }] of workers) {
+    if (state !== "finished" || !parent || seen.has(address) || paneOf.has(address)) continue;
+    if (!exits.has(parent)) exits.set(parent, []);
+    exits.get(parent).push({ address, parent, labels, state, selection: null });
   }
 
   /** @type {Set<string>} */
@@ -147,13 +205,11 @@ export function liveTree(addresses, terminals, paneOf) {
   function kidsOf(address) {
     /** @type {Helper[]} */
     const rows = [];
-    if (!children.has(address)) return rows;
     /** @type {{ k: Terminal, lead: string[], last: boolean }[]} */
     const stack = [];
     /** @param {string} parent @param {string[]} lead */
     const pushKids = (parent, lead) => {
-      const kids = children.get(parent);
-      if (!kids) return;
+      const kids = [...children.get(parent) ?? [], ...exits.get(parent) ?? []];
       for (let i = kids.length - 1; i >= 0; i--) stack.push({ k: kids[i], lead, last: i === kids.length - 1 });
     };
     pushKids(address, []);
@@ -163,7 +219,7 @@ export function liveTree(addresses, terminals, paneOf) {
       const wb = workbenchLabels(k.labels);
       const title = wb?.name || k.name || k.title || pane?.name || pane?.title || k.template || k.program?.name || k.address;
       const workbench = wb ? workbenchSettings(wb) : null;
-      rows.push({ terminal: k, pane, title, workbench, status: kidStatus(k, pane), lines: [...lead, last ? "└" : "├"] });
+      rows.push({ terminal: k, pane, title, workbench, status: kidStatus(k, pane), lines: [...lead, last ? "└" : "├"], exited: k.state !== "live" });
       pushKids(k.address, [...lead, last ? "" : "│"]);
     }
     return rows;

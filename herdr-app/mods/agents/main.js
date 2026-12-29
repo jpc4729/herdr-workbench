@@ -18,10 +18,11 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, theme } from "herdr";
 import { AgentList, groupedByCheckout } from "./agents.js";
 import { agentItems } from "./menu.js";
-import { number, total } from "../../shared/status.js";
+import { NOTE_WIDTH, number, total } from "../../shared/status.js";
 import { PopupMenu } from "../../shared/popup-menu.js";
 import { popupSize } from "../../shared/popup.js";
 import { toggleSidebar } from "../../shared/sidebar.js";
+import { followRuns } from "../../shared/runs.js";
 import { HEADER_RIGHT, SidebarWidth, railed } from "../../shared/layout.js";
 
 /** @import { Context, Element } from "gpui-kit" */
@@ -50,6 +51,7 @@ export default class RepoAgents extends View {
     }
     this.agents = new AgentList(cx, !checking());
     if (checking()) return;
+    followRuns(cx);
     // pane.go moved onto this copy, or its popup closed: the shown agent's row may take the keyboard.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -142,7 +144,9 @@ export default class RepoAgents extends View {
     const t = /** @type {Palette} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
     if (this.menu) return this.menu.render();
-    const list = this.agentList(t, railed(this.sidebar.read())).id("workbench-agents").on_size_change(this.sidebar.measure);
+    const width = this.sidebar.read();
+    this.agents.tight = width < NOTE_WIDTH;
+    const list = this.agentList(t, railed(width)).id("workbench-agents").on_size_change(this.sidebar.measure);
     this.agents.focus.sync(cx);
     return list;
   }

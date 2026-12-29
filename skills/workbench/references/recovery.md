@@ -12,7 +12,8 @@ Give a task to a new owner only after its worker finished or you stopped it.
 
 Never stop a worker only because it is silent. Tell the user what the screen shows.
 If its report exists, check that report and do not restart. Else read the screen and the diff of its files. After an error, send it the fix or a retry. If it exited in mid-work, resume it once with `herd.py resume --run <folder> <name> '<text>'`.
-If that fails, stop it and start once more. First add `Earlier attempt` to the brief, with the old report path, the decisions and what failed. After that, tell the user.
+Try again only after the cause changed, because the same start fails the same way. Never restart work that the user cancelled.
+If the resume fails, stop the worker and start once more. First add `Earlier attempt` to the brief, with the old report path, the decisions and what failed. After that, tell the user.
 If a worker shows the exact error `404 NOT_FOUND`, send `continue` once.
 At a usage limit, tell the user the reset time. Keep the worker, send it nothing, and go on only when the user says so.
 If Workbench is unavailable, give tasks that have not started to native workers and say so. If the user asked for Workbench only or for one tool, report the blocker instead.

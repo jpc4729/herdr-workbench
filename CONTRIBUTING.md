@@ -69,6 +69,8 @@ A `support/` folder has fixtures and fakes, and no tests. Several files run at t
 
 Add a test for behavior that a user or another program depends on and that could plausibly break. Leave out constants, exact colors and what another test already covers.
 
+After you change the text of the Workbench skill, the worker templates, the worker role or a `next` step of `herd.py`, you can compare the old and the new text with real Claude sessions: `python3 -I tests/skills/workbench/support/wording.py --old <commit>`. It spends your provider quota, about 60 short sessions, so `tests/run` never starts it.
+
 Before you push from macOS, run `tests/linux`. It runs the same tests on Linux in a Docker container, as CI does, with your uncommitted changes. It takes the same words as `tests/run`. To delete what it keeps, run `docker volume rm herdr-workbench-linux` and `docker rmi herdr-workbench-linux`.
 
 ## Releases

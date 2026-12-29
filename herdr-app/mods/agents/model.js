@@ -1,11 +1,12 @@
 // Group agents by checkout and format their rows.
 
-import { emptySummary, liveTree, stateDetail, tally, topStatus } from "../../shared/live.js";
+import { emptySummary, liveKids, liveTree, stateDetail, tally, topStatus } from "../../shared/live.js";
 import { addSpaceRoot, folderLabel, placeOf, withoutPlace } from "../../shared/place.js";
 import { projects } from "../../shared/paths.js";
 
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
 /** @import { Helper, Terminal } from "../../shared/live.js" */
+/** @import { Workers } from "../../shared/runs.js" */
 /** @typedef {Record<string, import("gpui-kit").Color>} Palette */
 /** @typedef {{ key: string, label: string, names: (string | null)[], isCheckout: boolean }} Checkout */
 /** @typedef {import("../../shared/place.js").Space} AgentSpace */
@@ -85,10 +86,10 @@ export function checkoutGroups(items, checkouts) {
 
 // The rail links to each agent pane. Only roots contribute sessions to the
 // totals, even when a pinned child also has a pane.
-/** @param {AgentInfo[]} list @param {PaneInfo[]} ps @param {Terminal[]} ts @param {boolean} rail */
-export function agentTree(list, ps, ts, rail) {
+/** @param {AgentInfo[]} list @param {PaneInfo[]} ps @param {Terminal[]} ts @param {boolean} rail @param {Workers} [workers] */
+export function agentTree(list, ps, ts, rail, workers) {
   const paneOf = new Map(ps.map((p) => [p.terminal, p]));
-  const { nested, kidsOf } = liveTree(list.map((a) => a.address), ts, paneOf);
+  const { nested, kidsOf } = liveTree(list.map((a) => a.address), ts, paneOf, workers);
   const summary = emptySummary();
   const items = [];
   for (const agent of list) {
@@ -98,7 +99,7 @@ export function agentTree(list, ps, ts, rail) {
     items.push({ agent, kids, state: topStatus(kids, agent.status) });
     if (child) continue;
     tally(summary, agent.status, false);
-    for (const k of kids) tally(summary, k.status, true);
+    for (const k of liveKids(kids)) tally(summary, k.status, true);
   }
   return { items, summary };
 }

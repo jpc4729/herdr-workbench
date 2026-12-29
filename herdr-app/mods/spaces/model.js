@@ -1,18 +1,19 @@
 // Discover the sidebar's repositories, places, sessions and child terminals.
 
 import { managedId, projects } from "../../shared/paths.js";
-import { emptySummary, liveTree, reports, stateDetail, tally, topStatus, urgency } from "../../shared/live.js";
+import { emptySummary, liveKids, liveTree, reports, tally, topStatus, urgency } from "../../shared/live.js";
 import { addSpaceRoot, folderLabel, placeOf, terminalTitle, withoutPlace } from "../../shared/place.js";
 
 /** @import { PaneInfo, Program, SpaceInfo, Status } from "herdr" */
 /** @import { Helper, Summary } from "../../shared/live.js" */
+/** @import { Workers } from "../../shared/runs.js" */
 /** @typedef {import("../../shared/live.js").Terminal & {created_ms?: number}} Terminal */
 /** @typedef {{path: string, machine: string}} Location */
 /** @typedef {{state: "blocked" | "running" | "completed", checkout: string, tool: string, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
-/** @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, session?: SessionReport}} LiveRow */
+/** @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, short?: string | null, session?: SessionReport}} LiveRow */
 /** @typedef {LiveRow & {key: string, branch: string, root: string}} Session */
 /** @typedef {Session & {id: string, kids: Kid[], kidStatus: Status | null, place?: never}} Entry */
-/** @typedef {LiveRow & {depth: number, lines: string[], machine: string, workbench: string | null, place?: Location, key?: never, id?: never, kids?: never}} Kid */
+/** @typedef {LiveRow & {depth: number, lines: string[], machine: string, workbench: string | null, exited: boolean, place?: Location, key?: never, id?: never, kids?: never}} Kid */
 /** @typedef {Entry | Kid} Row */
 /** @typedef {Summary & {id: string, key: string, label: string, path: string, selected: boolean}} Container */
 /** @typedef {Container & {name: string, places: Place[]}} Group */
@@ -51,11 +52,11 @@ export function counts(kids) {
 }
 
 /** @param {Helper} child @param {Map<string, string>} spaceOf @returns {Kid} */
-function kidRow({ terminal: k, pane, title, workbench, status, lines }, spaceOf) {
+function kidRow({ terminal: k, pane, title, workbench, status, lines, exited }, spaceOf) {
   return {
     terminal: k.address, pane: pane?.pane ?? null, tab: pane?.tab ?? null, space: pane ? spaceOf.get(pane.tab) ?? null : null,
     cwd: pane?.cwd || k.cwd, machine: k.machine,
-    title, workbench, status, program: pane?.program ?? k.program ?? null, depth: lines.length - 1, selected: false, lines,
+    title, workbench, status, program: pane?.program ?? k.program ?? null, depth: lines.length - 1, selected: false, lines, exited,
   };
 }
 
@@ -133,9 +134,10 @@ export function pinnedRepos(tsv, appDir) {
 // start on `machine` ("" for this computer), null for none; and `selected` when
 // the shown session is in it. A group's `path` is its main or master checkout,
 // else its first. A pinned repo without sessions uses workbench's path and
-// has no places, so it contributes no open checkout or session.
-/** @param {SpaceInfo[]} sp @param {PaneInfo[]} ps @param {Terminal[]} ts @param {string} home @param {string} appDir @param {Iterable<string>} [saved] @param {Pin[]} [pins] @param {import("herdr").AgentInfo[]} [agents] */
-export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = []) {
+// has no places, so it contributes no open checkout or session. `workers` adds
+// what herd.py knows, with a row for each exited worker. Git checks leave it out.
+/** @param {SpaceInfo[]} sp @param {PaneInfo[]} ps @param {Terminal[]} ts @param {string} home @param {string} appDir @param {Iterable<string>} [saved] @param {Pin[]} [pins] @param {import("herdr").AgentInfo[]} [agents] @param {Workers} [workers] */
+export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = [], workers) {
   const src = projects(appDir);
   /** @type {Map<string, string>} */
   const spaceOf = new Map();
@@ -157,9 +159,9 @@ export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = 
   /** @type {Set<string>} */
   const roots = new Set();
   const folders = { src, home, roots };
-  const { nested, kidsOf, hasKids } = liveTree([...paneOf.keys()], ts, paneOf);
+  const { nested, kidsOf, hasKids } = liveTree([...paneOf.keys()], ts, paneOf, workers);
   const entries = sp.flatMap((s) => entriesOf(s, mine.get(s.id), roots, home, hasKids));
-  const report = reports(agents, ts);
+  const report = reports(agents, ts, workers);
   // A child can be the only session in its repository. Count each owner once.
   /** @type {Map<string, Set<string>>} */
   const reposByName = new Map();
@@ -174,12 +176,14 @@ export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = 
   const describe = (row, parent, at) => {
     const space = byId.get(row.space) ?? byId.get(parent.space);
     const pane = paneOf.get(row.terminal);
-    const { app, ageText, reason, terminal, since } = report(row.terminal, row.status, !row.pane);
+    const { app, ageText, reason, terminal, since, short, detail, lines } = report(row.terminal, row.status, !row.pane);
     const branch = "branch" in row ? row.branch : pane?.branch;
-    const where = [row.place?.machine ?? space.machine, row.cwd || (row.place ? row.place.path : parent.cwd || space.name), branch];
+    // `lines` has the folder of an exited worker.
+    const where = "exited" in row && row.exited ? [] : [row.place?.machine ?? space.machine, row.cwd || (row.place ? row.place.path : parent.cwd || space.name), branch];
     const tool = row.program?.name || pane?.app || app;
     const workbench = "workbench" in row ? row.workbench : null;
-    row.detail = [row.title, workbench, tool, ...where, stateDetail(row.status, ageText, reason)].filter(Boolean).join(" · ");
+    row.short = short;
+    row.detail = [[row.title, workbench, tool, ...where, detail].filter(Boolean).join(" · "), ...lines].join("\n");
     const state = sessionState(row, terminal);
     if (!state) return;
     if (row.place?.path && at.repo) noteRepo(at.repo, at.name);
@@ -333,7 +337,7 @@ function summarize(items, byId) {
       if (x.path && !x.machine) open.push(x.path);
       for (const e of x.entries) {
         visit(e, x, group);
-        for (const k of e.kids) visit(k, x, group);
+        for (const k of liveKids(e.kids)) visit(k, x, group);
       }
       if (group) group.selected ||= x.selected;
     }

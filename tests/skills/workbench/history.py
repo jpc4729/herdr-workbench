@@ -496,6 +496,7 @@ def test_history_commands(bench):
         "start": ([], ["--run", run, "--name", "build", "--template", "claude-worker", "--context-file", str(context)]),
         "slots": ([done], []),
         "runs": ([done], []),
+        "view": ([done, old], []),
         "status": ([done, old], ["--run", run, "--full"]),
         "wait": ([done], ["--run", run, "--timeout", "1"]),
         "ack": ([done], ["--run", run, "done"]),

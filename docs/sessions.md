@@ -57,6 +57,17 @@ Click a repository, checkout or folder to fold it. A folded row counts live top-
 
 In Spaces, click a session to focus it. Use its counts to fold the child agents. Herdr remembers the setting and reveals a hidden child when you select it. Drag repositories and folders on one machine, checkouts within a repository or sessions within a folder to change their order. Children move with their parent.
 
+The row of a Workbench worker on this computer also says what its coordinator still has to do. These words change no count, no color and no “Go to next waiting”.
+
+- “Not checked”: the coordinator has not handled the report.
+- “Needs answer”: the worker is blocked and waits for an answer from the coordinator.
+- “Waits for job”: the worker waits for a job that it started.
+- “No report”: the turn ended without a report.
+- “Yours”: the coordinator gave the worker to you.
+- “Exited (1)”: the worker ended by itself with this exit code. The row stays until the coordinator removes the worker. No total and no list counts it, and a click does nothing.
+
+Point at the row, or reach it with Tab, to read the time in this state, the first line of the report and the paths that the worker owns. For an exited worker, it also gives the folder. A long time is not a failure. Below 250 px, the row shows only the name. The words refresh when a worker changes, and every 30 seconds while the window is visible. If Workbench cannot read them, the row shows only the state.
+
 ## Search conversations
 
 Click “Search or run” in the Workbench sidebar to see commands and recent sessions. The same search opens in a regular window and in full screen. Type a session name or words from a message. Choose “Prompts” to search only your messages. Press `Cmd Shift P` for Herdr’s full command palette.

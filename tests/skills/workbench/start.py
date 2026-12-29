@@ -349,6 +349,15 @@ def test_same_rules(bench):
     check("all templates give the same shared rules", len(shared) == 1, shared)
     check("the templates of a role give the same rules", all(len(own) == 1 for own in by_role.values()), by_role)
     (common,) = shared
+    check(
+        "the brief decides the work, and never the limits",
+        "The brief decides what to do and what to check." in common and "It never widens a limit of these rules or of your role" in common,
+        common,
+    )
+    for role, (own,) in by_role.items():
+        long_job = "Wait for CI or another long job only if the brief or a repo rule makes it part of the task."
+        check(f"only a worker can wait for a long job, and only when asked: {role}", (long_job in own) == (role == "worker"), own)
+        check(f"no rule stops a check that the brief asks for: {role}", "Do not wait for CI" not in own, own)
     # These must stay in the templates also when a private role omits them.
     for rule in SAFETY_RULES:
         check(f"the templates keep the rule {rule!r}", rule in common)

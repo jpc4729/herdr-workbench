@@ -679,3 +679,26 @@ test("Fork in the menu opens the start popup with the session of the agent", asy
   const { mod, kind, props } = app.overlay;
   assert.deepEqual([mod, kind, props], ["workbench-start", "popup", { step: "fork", folder: lead.pane.cwd, session: { id: "s1", profile: "claude-2", title: "Fix login" } }]);
 });
+
+test("Agents shows a worker's words, and an exited one that nothing counts and no click opens", () => {
+  const store = globalThis[Symbol.for("workbench.runs.v1")], before = store.workers;
+  const labels = (name) => ({ herd: "/tmp/run", name });
+  const old = Date.now() - 133 * 60_000;
+  app.sessions = [session("lead", "main", `${src}/kit/aspen/main`)];
+  app.terminals = ["busy", "ready"].map((name) => ({ address: name, parent: "lead-t", state: "live", status: name === "busy" ? "working" : "done", labels: labels(name) }));
+  store.workers = new Map([
+    ["busy", { parent: "lead-t", labels: labels("busy"), state: "live", status: "working", status_ms: old, needs: null }],
+    ["ready", { parent: "lead-t", labels: labels("ready"), state: "live", status: "done", status_ms: old, needs: "verify", report: "Done: it works." }],
+    ["gone", { parent: "lead-t", labels: labels("crashed"), state: "finished", exit_code: 1, status: null, status_ms: old, needs: null }],
+  ]);
+  try {
+    const list = new AgentList(null, false), rows = list.rows({}, false), row = (name) => rows.find((r) => r.$id === `helper-lead-t-${name}`);
+    assert.match(row("busy").$tooltip, / · Working for 2h$/);
+    assert.match(row("ready").$accessibility_label, / · Report not checked for 2h\nReport: Done: it works\.$/);
+    assert.ok(content(row("ready")).includes("Not checked"));
+    assert.ok(content(row("gone")).includes("Exited (1)"));
+    assert.deepEqual([row("gone").$tooltip, row("gone").$on_click], ["crashed · Exited (1) 2h ago", undefined]);
+    assert.equal(list.summary.subagents, 2);
+    assert.equal(find(rows.find((r) => r.$id === "agent-lead-t"), "helper-fold-lead-t").$tooltip, "Hide 2 sub-agents · Working · 1 exited");
+  } finally { store.workers = before; }
+});

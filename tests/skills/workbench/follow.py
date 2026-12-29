@@ -928,7 +928,7 @@ def test_brief_hash(bench):
     rows = status_rows(bench)
     for name, words in (("asks", "hc read t5"), ("silent", "Write your report"), ("result", "Read the file at `report_path`"), ("fresh", "Wait for its report")):
         row = rows[name]
-        check(f"{name} keeps its more urgent step", row["brief_changed"] is True and words in row["next"] and "brief" not in row["next"].split(name)[0], row)
+        check(f"{name} keeps its more urgent step", row["brief_changed"] is True and words in row["next"] and "brief changed" not in row["next"], row)
     check("an idle checked worker gets the changed brief", code == 0 and "brief changed" in rows["idles"]["next"], err or rows["idles"])
     (bench.logs / "handled.json").unlink()
     bench.can("events", {"terminals": []})
@@ -1232,6 +1232,112 @@ def test_wait_reports(bench):
     row = status_rows(bench)["whole"]
     check("status names only the file", "report_text" not in row and "Read the file at `report_path`" in row["next"], row)
     (bench.logs / "handled.json").unlink()
+    bench.can("events", {"terminals": []})
+
+
+def test_check_before_accept(bench):
+    """A report tells what a worker meant to do, so its step names the check before the stop or the ack."""
+    run = str(bench.run_folder)
+    done = {"state": "done"}
+    texts = {
+        "owner": "Done: it works.\n",
+        "free": "Partly done: one of two.\n",
+        "review": "P1 api.py:5 | error on empty input\nVERDICT: not ready | missing case\n",
+        "source": "Answer: yes, since 2.1.\n",
+        "gone": "Done: it works.\n",
+        "asks": "Blocked: which port?\n",
+        "left": "Blocked: which port?\n",
+    }
+    for name, text in texts.items():
+        bench.report(name).write_text(text)
+    terminals = [terminal(f"t{5 + number}", name, run, status=done) for number, name in enumerate(texts)]
+    terminals[list(texts).index("review")]["labels"]["role"] = "reviewer"
+    for name in ("gone", "left"):
+        terminals[list(texts).index(name)].update(state="finished", status=None, exit_code=0)
+    paths = ["/repo/src/api.py", "/repo/tests"]
+    (bench.logs / "owner.a1.owns.json").write_text(json.dumps({"paths": paths}))
+    bench.can("events", {"terminals": terminals})
+    steps = {name: row["next"] for name, row in status_rows(bench).items()}
+    bench.can("events", {"terminals": []})
+
+    diff, own_check = "read the diff", "run the check of its brief"
+    for name, end in (("owner", "herd.py ack"), ("free", "herd.py ack"), ("gone", "herd.py stop")):
+        step = steps[name]
+        check(
+            f"the step names the diff and the check before the end: {name}",
+            all(text in step for text in (diff, own_check, end))
+            and max(step.index(diff), step.index(own_check)) < min(step.index("herd.py stop"), step.index(end)),
+            step,
+        )
+    check("the step names the owned paths", ", ".join(paths) in steps["owner"], steps["owner"])
+    check("a gap goes back to the same worker", "herd.py send" in steps["owner"] and "herd.py resume" in steps["gone"], steps)
+    for name, words in (("review", "Check each finding in the code"), ("source", "Open its main sources")):
+        check(f"a report without a change gets its own check: {name}", words in steps[name] and diff not in steps[name], steps[name])
+    for name, answer in (("asks", "herd.py send"), ("left", "herd.py resume")):
+        check(f"a question gets an answer and no check: {name}", diff not in steps[name] and all(text in steps[name] for text in ("Ask the user", "Never relay approval", answer)), steps[name])
+
+
+def test_view(bench):
+    """The window gets the facts of all workers, also of an exited one, and nothing changes."""
+    run = str(bench.run_folder)
+    done = {"state": "done"}
+    texts = {
+        "result": "Done: it works.\nMore.\n",
+        "asks": "Blocked: which port?\n",
+        "job": "Waiting: the build runs.\n",
+        "handled": "Done: before.\n",
+        "kept": "Done: it works.\n",
+    }
+    for name, text in texts.items():
+        bench.report(name).write_text(text)
+    bench.report("cut").write_text("Waiting: the build runs.\n")
+    loop = bench.root / "loop"
+    loop.symlink_to(loop)
+    old, new = NOW_MS - 200 * MINUTE_MS, NOW_MS - 133 * MINUTE_MS
+    gone = {"state": "finished", "status": None, "reason": "exited", "exit_code": 1, "created_ms": old}
+    terminals = [
+        *(terminal(f"t1{number}", name, run, status=done) for number, name in enumerate(texts)),
+        terminal("t20", "mute", run, status=done),
+        terminal("t21", "busy", run, parent="t99", status_ms=new),
+        terminal("t30", "crashed", run, **gone),
+        terminal("t31", "stopped", run, **{**gone, "reason": "killed"}),
+        terminal("t32", "again", run, **gone),
+        terminal("t33", "again", run, created_ms=new),
+        terminal("t34", "ended", run, **gone, labels={"handoff": "true"}),
+        terminal("t35", "cut", run, **{**gone, "status": done}),
+        terminal("t40", "lost", str(bench.root / "no-such-run"), status=done),
+        terminal("t41", "loop", str(loop), status=done),
+        record("t50", parent=COORDINATOR),
+    ]
+    terminals[4]["labels"]["keep"] = "true"
+    owns_file(bench, "busy").write_text(json.dumps({"paths": ["/repo/src"]}))
+    bench.can("events", {"terminals": terminals})
+    code, _, err, _ = bench.herd("ack", "--run", run, "handled")
+    check("ack before the view", code == 0, err)
+    before = {path: (path.stat().st_mtime_ns, path.read_bytes()) for path in sorted(bench.logs.iterdir())}
+    code, out, err, calls = bench.herd("view", HC_TERMINAL_ID=None, HERD_NOW_MS=str(NOW_MS))
+    check("view needs no terminal and has no effects", code == 0 and out["effects"] == "none", err or out)
+    check("view changes no file in the run", before == {path: (path.stat().st_mtime_ns, path.read_bytes()) for path in sorted(bench.logs.iterdir())})
+    check("view asks hc only once", [call[0] for call in calls] == ["events"], calls)
+    rows = {row["labels"]["name"]: row for row in out["workers"].values()}
+    check(
+        "view gives live workers of each coordinator, and an exited one that still matters",
+        set(out["workers"]) == {*(f"t1{n}" for n in range(5)), "t20", "t21", "t30", "t33", "t35", "t40", "t41"},
+        sorted(out["workers"]),
+    )
+    check(
+        "view says what each report needs",
+        {name: row.get("needs") for name, row in rows.items()}
+        == {"result": "verify", "asks": "answer", "job": "job", "handled": None, "kept": None, "mute": "report",
+            "busy": None, "crashed": None, "again": None, "cut": None, "lost": None, "loop": None},
+        rows,
+    )
+    check("view gives the first line of a report", rows["result"]["report"] == "Done: it works.", rows["result"])
+    check("view marks a worker of the user", [name for name, row in rows.items() if row["released"]] == ["kept"], rows)
+    busy = rows["busy"]
+    check("view gives the state, its time and the owned paths", (busy["status"], busy["status_ms"], busy["owns"], busy["parent"]) == ("working", new, ["/repo/src"], "t99"), busy)
+    check("view gives the exit code", (rows["crashed"]["state"], rows["crashed"]["exit_code"]) == ("finished", 1), rows["crashed"])
+    check("a lost run gives an error only for its workers", [name for name, row in rows.items() if "error" in row] == ["lost", "loop"], rows)
     bench.can("events", {"terminals": []})
 
 

@@ -30,6 +30,13 @@ export function logo(program, tint, size = 13) {
 export const dot = (status) => symbol(`dot-${status ?? "unreported"}`, 12)
   .text_color(!status || status === "idle" ? "#858585" : COLORS[status]);
 
+// A narrower sidebar keeps the name of a worker in place of its note.
+export const NOTE_WIDTH = 250;
+
+// What a worker's row says before its dot, such as "Not checked".
+/** @param {string} text @param {import("gpui-kit").Color} tint */
+export const note = (text, tint) => div().flex_none().text_size(11).text_color(tint).child(text);
+
 /** @param {number} count */
 export const number = (count) => div().flex_none().min_w(9).text_center().text_size(11).font_medium()
   .text_color("#CCCCCC").child(count > 99 ? "99+" : String(count));

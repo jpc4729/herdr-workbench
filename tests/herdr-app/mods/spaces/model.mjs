@@ -2,10 +2,13 @@
 // How the sidebar groups spaces, checkouts, sessions and workers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reorder, moves, counts, sessionsIn, placeAt, startContext } from "../../../../herdr-app/mods/spaces/model.js";
+import { reorder, moves, counts, liveAgents, nextWaiting, sessionsIn, waitingIn, placeAt, startContext } from "../../../../herdr-app/mods/spaces/model.js";
+import { idleSessions } from "../../../../herdr-app/mods/spaces/idle.js";
 import {
   home, src, aspen, main, space, agent, sidebar, run, setup, aspenPin, setupPin,
 } from "../../support/spaces-host.mjs";
+
+const { herdLabel } = await import("../../../../herdr-app/mods/spaces/rows.js");
 
 const titles = (items) => items.flatMap(({ group, place }) =>
   (group?.places ?? [place]).map((x) => [group?.label ?? null, x.label, x.entries.map((e) => e.title)]));
@@ -175,4 +178,69 @@ test("a kept descendant counts once, even before its parent, with a missing pane
   assert.deepEqual([group.count, group.subagents, group.status, group.totals.unreported], [2, 2, null, 4]);
   assert.deepEqual([empty.count, empty.subagents, empty.status, empty.totals.unreported], [0, 0, null, 0]);
   assert.deepEqual(sessionsIn(items), [], "a kept pane with no report overrides its terminal");
+});
+
+// A row of `herd.py view`, 133 minutes in its state.
+const fact = (name, over = {}) => ({
+  parent: "Lead-t0", labels: { herd: "/tmp/run", name, role: "worker" }, state: "live", exit_code: null, status: "done",
+  status_ms: Date.now() - 133 * 60_000, released: false, needs: null, report: null, owns: [], ...over,
+});
+const herd = (facts) => {
+  const live = Object.entries(facts).filter(([, f]) => f.state === "live");
+  const ts = live.map(([address, { parent, labels, status }]) => ({ address, parent, labels, status, state: "live" }));
+  return { ts, workers: new Map(Object.entries(facts)) };
+};
+
+const kidsIn = ({ items }) => items[0].group.places[0].entries[0].kids;
+
+test("a worker says what its report needs, how long it is in its state, and what it owns", () => {
+  const { ts, workers } = herd({
+    a: fact("verify", { needs: "verify", report: "Done: it works.", owns: ["/r/a", "/r/b", "/r/c", "/r/d"] }),
+    b: fact("answer", { needs: "answer" }), c: fact("job", { needs: "job" }), d: fact("mute", { needs: "report" }),
+    e: fact("mine", { released: true }), f: fact("busy", { status: "working", needs: "verify" }), g: fact("plain"),
+  });
+  const view = sidebar([agent("Lead", main, { status: "working" })], ts, [], [], workers), kids = kidsIn(view);
+  const words = [
+    ["Not checked", "Report not checked for 2h"], ["Needs answer", "Needs an answer for 2h"], ["Waits for job", "Waits for its own job for 2h"],
+    ["No report", "No report for 2h"], ["Yours", "Idle for 2h · Yours"], [null, "Working for 2h"], [null, "Idle for 2h"],
+  ];
+  words.forEach(([short, full], i) => {
+    assert.equal(kids[i].short, short);
+    assert.ok(kids[i].detail.split("\n")[0].endsWith(` · ${full}`), kids[i].detail);
+  });
+  assert.deepEqual(kids[0].detail.split("\n").slice(1), ["Report: Done: it works.", "Owns: /r/a, /r/b, /r/c and 1 more"]);
+  assert.deepEqual([waitingIn(view.items[0].group), view.waiting], [[], []], "a report waits for the coordinator, not for the user");
+});
+
+test("a fact from before the worker's last change says nothing", () => {
+  const { ts, workers } = herd({ a: fact("verify", { needs: "verify", report: "Done: it works." }) });
+  ts[0].status = "working";
+  const [kid] = kidsIn(sidebar([agent("Lead", main)], ts, [], [], workers));
+  assert.equal(kid.short, null);
+  assert.match(kid.detail, / · Working$/);
+});
+
+test("an exited worker has a row under a visible parent, and no total, list or check counts it", () => {
+  const exit = { state: "finished", status: null, exit_code: 1 };
+  const { ts, workers } = herd({
+    a: fact("busy", { status: "working" }), b: fact("crashed", { ...exit, labels: { herd: "/tmp/run", name: "crashed", role: "worker", cwd: "/r/site" } }), c: fact("killed", { ...exit, exit_code: null, needs: "verify" }),
+    d: fact("lost", { ...exit, parent: "gone" }),
+  });
+  const lead = [agent("Lead", main, { status: "idle" })];
+  const view = sidebar(lead, ts, [], [], workers), kids = kidsIn(view), [{ group }] = view.items;
+  assert.deepEqual(kids.map((k) => [k.title, k.short, k.exited, k.lines]), [
+    ["busy", null, false, ["├"]], ["crashed", "Exited (1)", true, ["├"]], ["killed", "Exited", true, ["└"]],
+  ]);
+  assert.equal(kids[1].detail, "crashed · worker · Exited (1) 2h ago\nFolder: /r/site");
+  assert.deepEqual([kids[1].place, kids[1].cwd], [undefined, undefined], "the folder of a worker that is gone moves nothing");
+  assert.equal(kids[2].detail, "killed · worker · Exited 2h ago · Report not checked");
+  const without = sidebar(lead, ts);
+  assert.deepEqual([group.subagents, group.totals, view.rows.length], [1, without.items[0].group.totals, without.rows.length]);
+  assert.deepEqual(counts(kids), [["working", 1]]);
+  assert.equal(herdLabel(kids, true), "Hide 1 sub-agent: 1 working, and 2 exited");
+  assert.equal(herdLabel(kids.slice(1), false), "Show 2 exited");
+  assert.deepEqual([sessionsIn(view.items).length, waitingIn(group), nextWaiting(view).row], [1, [], null]);
+  assert.equal(liveAgents(group.places[0]).length, 1);
+  const alone = sidebar(lead, [], [], [], new Map([["b", workers.get("b")]]));
+  assert.equal(idleSessions(alone.items[0].group.places[0], new Set()).length, 1, "it does not keep its idle parent open");
 });

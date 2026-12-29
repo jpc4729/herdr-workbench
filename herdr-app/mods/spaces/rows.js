@@ -12,7 +12,7 @@ import { chromeIcon } from "./menus.js";
 import { countTip } from "./git-actions.js";
 import { spacesIcon } from "../../shared/paths.js";
 import { RING } from "../../shared/focus.js";
-import { stateDetail, statusOrder } from "../../shared/live.js";
+import { liveKids, stateDetail, statusOrder } from "../../shared/live.js";
 import { dot, logo, number, stateIcon, symbol, total } from "../../shared/status.js";
 
 /** @import { Context, Element, FocusHandle, KeyEvent } from "gpui-kit" */
@@ -392,7 +392,7 @@ export function unreported(row) {
 // A shell with children has a mixed summary but keeps its own terminal icon.
 /** @param {Row[]} rows */
 function unreportedGroup(rows) {
-  const kinds = new Set(rows.map((x) => x.kids?.length ? "circle-help" : unreported(x)));
+  const kinds = new Set(rows.map((x) => x.kids && liveKids(x.kids).length ? "circle-help" : unreported(x)));
   return kinds.size === 1 ? kinds.values().next().value : "circle-help";
 }
 
@@ -481,12 +481,13 @@ export function waitingList(row, items, selected, scroll, pick, close) {
 }
 
 // What a screen reader announces for a herd's chip, such as
-// "Hide 3 sub-agents: 1 blocked, 2 working".
+// "Hide 3 sub-agents: 1 blocked, 2 working" or "Show 1 sub-agent: 1 idle, and 1 exited".
 /** @param {Kid[]} kids @param {boolean} open */
 export function herdLabel(kids, open) {
   const states = counts(kids).map(([s, n]) => `${n} ${s}`).join(", ");
-  const noun = kids.length === 1 ? "sub-agent" : "sub-agents";
-  return `${open ? "Hide" : "Show"} ${kids.length} ${noun}${states ? `: ${states}` : ""}`;
+  const live = liveKids(kids).length, exited = kids.length - live;
+  const agents = live && `${total(live, "sub-agent")}${states ? `: ${states}` : ""}`;
+  return `${open ? "Hide" : "Show"} ${[agents, exited && `${exited} exited`].filter(Boolean).join(", and ")}`;
 }
 
 // A sub-agent's tree lines, as the shipped agents mod draws them: one cell per

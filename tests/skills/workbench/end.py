@@ -11,6 +11,7 @@ from herd_bench import (
     COORDINATOR,
     check,
     coordinator,
+    printed,
     record,
     refused,
     run_tests,
@@ -221,6 +222,23 @@ def test_hc_timeouts(bench):
         out or err,
     )
     bench.can("events", {"terminals": []})
+
+
+def test_task_list(bench):
+    """A start keeps the task list that the coordinator wrote, and clean still removes the run."""
+    bench.can("exec", printed(f"{bench.workbench}\n"))
+    folder = bench.tmp / "agents/owner/repo/herd-tasks.a1B2c3"
+    (folder / "logs").mkdir(parents=True)
+    text = "Decided: 10 requests a minute (user)\n- docs: waits for client\n"
+    (folder / "logs/run.md").write_text(text)
+    (folder / "logs/build.brief.md").write_text("Build it.\n")
+    bench.can("get", coordinator("claude-code"))
+    bench.can("run", {"address": "t5"})
+    bench.can("events", {"terminals": []})
+    code, out, err, _ = bench.herd("start", "--run", str(folder), "--name", "build", "--template", "grok-worker")
+    check("a start keeps the task list", code == 0 and (folder / "logs/run.md").read_text() == text, err or out)
+    code, out, err, _ = bench.herd("clean", "--run", str(folder))
+    check("clean removes a run with a task list", code == 0 and not folder.exists(), err or out)
 
 
 def test_runs(bench):

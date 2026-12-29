@@ -6,9 +6,10 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, machines, hc, home, appHome, openOverlay, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
 import { agentTree, checkoutGroups, checkoutsOf, rowText } from "./model.js";
-import { readyRows, reports, stateDetail, stateWords, topStatus, urgency } from "../../shared/live.js";
+import { kidsDetail, liveKids, readyRows, reports, stateDetail, stateWords, topStatus, urgency } from "../../shared/live.js";
 import { terminalTitle } from "../../shared/place.js";
-import { dot, logo, machineRows, number, stateIcon, symbol, total } from "../../shared/status.js";
+import { workers } from "../../shared/runs.js";
+import { dot, logo, machineRows, note, number, stateIcon, symbol, total } from "../../shared/status.js";
 import { RowFocus, RING } from "../../shared/focus.js";
 import { MENU_WIDTH, menuHeight } from "../../shared/popup-menu.js";
 import { popupSize } from "../../shared/popup.js";
@@ -115,6 +116,7 @@ export class AgentList {
     /** @type {Set<string>} */
     this.restoringPins = new Set();
     this.focus = new RowFocus();
+    this.tight = false; // a narrow list shows no notes
     /** @type {Map<string, string>} */
     this.agentRows = new Map();
     this.changed = loadChanges(persist);
@@ -294,8 +296,8 @@ export class AgentList {
     };
     const { app, ageText, reason } = this.report(a.address, a.status);
     const text = rowText({ label, programName: app, status: a.status, ageText, reason, place: this.places.get(a.address), grouped: !byPriority && !a.pinned, pinned: a.pinned });
-    const helperStatus = topStatus(members);
-    const children = members.length ? `${total(members.length, "sub-agent")} · ${stateDetail(helperStatus)}` : null;
+    const helperStatus = topStatus(members), live = liveKids(members).length;
+    const children = kidsDetail(members);
     const tip = [text.tip, machine(a.address), this.paths.get(a.address), children].filter(Boolean).join("\n");
     const id = rowId(a.address);
     const show = () => run("pane.focus", { pane: a.pane }), menu = () => this.openMenu(a.address);
@@ -322,7 +324,7 @@ export class AgentList {
           .hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(toggle))
         .tooltip(forced ? children : `${folded ? "Show" : "Hide"} ${children}`)
-        .child(stateIcon(helperStatus)).child(number(members.length)).child(chevron(!folded))))
+        .when(live > 0, chip => chip.child(stateIcon(helperStatus)).child(number(live))).child(chevron(!folded))))
       .child(dot(a.status))
       .child(this.hovered === a.address ? this.pinButton(t, a) : div().w(18).flex_none());
     return this.focus.focusable(row, id, { activate: show, menu }, t, tip);
@@ -335,17 +337,19 @@ export class AgentList {
    * @param {string | null} shown
    * @param {AgentInfo} pinned
    */
-  subRow(t, parent, { terminal: k, pane, title: name, workbench, status, lines }, shown, pinned) {
+  subRow(t, parent, { terminal: k, pane, title: name, workbench, status, lines, exited }, shown, pinned) {
     const id = rowId(k.address, parent);
-    const { app, ageText, reason } = this.report(k.address, status, !pane);
-    const where = pane?.cwd || k.cwd || this.paths.get(parent) || this.places.get(parent)?.label;
-    const tip = [name, workbench, pane?.program?.name || app, machine(k.address), where, pane?.branch, stateDetail(status, ageText, reason)].filter(Boolean).join(" · ");
+    const { app, detail, short, lines: about } = this.report(k.address, status, !pane);
+    // `about` has the folder of an exited worker.
+    const where = exited ? null : pane?.cwd || k.cwd || this.paths.get(parent) || this.places.get(parent)?.label;
+    const tip = [name, workbench, pane?.program?.name || app, machine(k.address), where, pane?.branch, detail].filter(Boolean).join(" · ") + about.map(line => `\n${line}`).join("");
+    // Herdr can show no terminal that finished, so that row only has its details.
     const show = () => run(pane ? "pane.focus" : "terminal.peek", { terminal: k.address }), menu = () => this.openMenu(k.address);
     // As in Spaces, limit the visible tree lines so the state and pin always fit.
     const row = h_flex().id(id).h(26).pl(11 - RING).pr(2 - RING).gap(5).rounded(7).flex_none().items_center().text_size(11.5)
-      .role("button").tooltip(tip).accessibility_label(tip)
-      .when(k.address === shown, el => el.bg(t.selected)).when(k.address !== shown, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
-      .on_click(show).on_mouse_down("right", menu)
+      .role(exited ? "group" : "button").tooltip(tip).accessibility_label(tip)
+      .when(k.address === shown, el => el.bg(t.selected)).when(k.address !== shown, el => el.hover(s => s.bg(t.hover)))
+      .when(!exited, el => el.cursor_pointer().on_click(show).on_mouse_down("right", menu))
       .children(lines.slice(-3).map((line, i, visible) => div().self_start().mt(-4).w(9).h(17).flex_none()
         .when(i < visible.length - 1, el => el.mr(3))
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
@@ -353,10 +357,11 @@ export class AgentList {
       .child(stateIcon(status))
       .child(logo(pane?.program ?? k.program, t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(name))
+      .when(Boolean(short) && !this.tight, el => el.child(note(short, t.muted)))
       .child(dot(status))
       .when(Boolean(pinned), el => el.on_hover((over, cx) => this.hoverPin(k.address, over, cx)))
       .child(pinned && this.hovered === k.address ? this.pinButton(t, pinned) : div().w(18).flex_none());
-    return this.focus.focusable(row, id, { activate: show, menu }, t, tip);
+    return this.focus.focusable(row, id, exited ? { activate() {} } : { activate: show, menu }, t, tip);
   }
 
   /** @param {Palette} t @param {boolean} rail */
@@ -376,8 +381,8 @@ export class AgentList {
     });
     const ps = ready.panes;
     this.paths = new Map(ps.map((p) => [p.terminal, p.cwd]));
-    this.report = reports(list, ready.terminals);
-    const { items: top, summary } = agentTree(list, ps, ready.terminals, rail);
+    this.report = reports(list, ready.terminals, workers());
+    const { items: top, summary } = agentTree(list, ps, ready.terminals, rail, workers());
     this.summary = summary;
     const now = Date.now();
     let choices = this.track(list, now);
@@ -424,7 +429,7 @@ export class AgentList {
       const idle = state === "idle";
       const open = idle ? this.idleOpen : !this.folded.has(id);
       const top = topStatus(members.map(({ state }) => ({ status: state })));
-      const count = members.reduce((sum, m) => sum + m.kids.length, 0);
+      const count = members.reduce((sum, m) => sum + liveKids(m.kids).length, 0);
       const tip = [label, total(members.length, "session"), total(count, "sub-agent"), stateDetail(top)].join(" · ");
       const key = `agent-section-${id}`;
       /** @param {Context} cx */

@@ -9,7 +9,7 @@ package_app() {
     {closed,drag,finish,finish-run,git,git-actions,git-commands,git-io,git-reads,idle,menus,outline,rows}.js \
     {session-search,sessions,start-data,toasts,worktree,worktree-run}.js \
     shared/{branch-name,close,focus,fork,git-state,github,last-terminal,layout,live,panels,paths}.js \
-    shared/{place,popup,prs,removal,search,sidebar,status,viewport}.js \
+    shared/{place,popup,prs,removal,runs,search,sidebar,status,viewport}.js \
     icons/LICENSE icons/{activity,archive-restore,arrow-down-up,arrow-right,circle-arrow-down,circle-arrow-up}.svg \
     icons/{circle-check,circle-help,cloud-off,copy,corner-down-right,dot-blocked,dot-done,dot-idle,dot-unreported,dot-working}.svg \
     icons/{ellipsis,eye,folder,git-branch-plus,git-branch,history,list,loader,message-square-warning,moon}.svg \
@@ -22,7 +22,7 @@ package_app() {
   package_mod "$emit" notes {quick,recent,stack,stickies}.js {sticky-note,wand-sparkles}.svg \
     shared/{focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
   package_mod "$emit" agents LICENSE {agents,menu,model}.js \
-    shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,search,shortcut,sidebar,status}.js
+    shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,runs,search,shortcut,sidebar,status}.js
   package_mod "$emit" accounts model.js shared/{accounts,paths,popup}.js
   package_mod "$emit" vitals {dialog,model,processes}.js shared/{filter,layout,lines,popup,viewport}.js
   package_mod "$emit" prompt-insights {detail,metrics,patterns,reports,review-panel,review,ui,usage}.js chart.svg \

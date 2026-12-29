@@ -21,6 +21,9 @@
 - Sharpen brings back earlier prompts. Connections keeps the result of the last check until you close the panel.
 - “Use VS Code keys…” in the command palette sets the keys of VS Code. `./install.sh --restore-text` shows the last screen of a terminal after a restart. Both are off until you ask.
 - `workbench --version` prints the version and commit that you installed.
+- The Workbench skill checks the result of a worker before it accepts the report or starts a task that depends on it. It keeps your decisions and the open tasks in a file, asks you what only you can decide, and tells you the outcome and proof of each task. A new reference shows an example brief and the common kinds of run. Agents can only suggest the skill.
+- A Workbench worker waits for a long check when its brief asks for it, and starts its report with the result.
+- In Spaces and Agents, the row of a Workbench worker says if its report is not checked, if it needs an answer, waits for its own job or gave no report. A worker that exited keeps a row. Point at a row for the time in its state, its report and the paths that it owns.
 
 ## 0.1.0
 

@@ -58,7 +58,7 @@ export const closedRec = (id, at, { repo = "kit/aspen", path = main } = {}) => (
   title: id, folder: path, path, repo, checkout: path.split("/").pop(), at,
 });
 
-export const sidebar = (list, ts = [], order, pins) => build(list.map((x) => x.s), list.flatMap((x) => x.ps), ts, home, appDir, order, pins);
+export const sidebar = (list, ts = [], order, pins, workers) => build(list.map((x) => x.s), list.flatMap((x) => x.ps), ts, home, appDir, order, pins, [], workers);
 export const run = (list, ts) => sidebar(list, ts).items;
 
 // The app provides these modules. Run Git and file operations in an isolated home.

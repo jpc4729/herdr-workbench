@@ -13,7 +13,7 @@ package_files() {
   done
   for file in {demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
     sharpen-prompt/{references/session.md,scripts/session.py} demo/scripts/visuals.py verify-recipe/scripts/recipe.py \
-    plan-work/{references/epic.md,scripts/plan.py} workbench/{references/recovery.md,scripts/herd.py}; do
+    plan-work/{references/epic.md,scripts/plan.py} workbench/{references/{recovery,runs}.md,scripts/herd.py}; do
     "$emit" "skills/$file" "skills/$file"
   done
   for file in worker reviewer limits; do "$emit" "roles/$file.md" "roles/$file.md"; done
