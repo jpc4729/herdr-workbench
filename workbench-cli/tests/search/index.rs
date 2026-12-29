@@ -144,6 +144,34 @@ fn an_index_from_another_version_is_empty_until_a_refresh_rebuilds_it() {
 }
 
 #[test]
+fn an_account_with_a_new_id_keeps_its_unchanged_history() {
+    for old in ["claude", "claude-old"] {
+        let home = Home::new();
+        home.claude("claude-default", ID, "Kept");
+        home.run(json!({"op":"refresh"}));
+        let db =
+            rusqlite::Connection::open(home.root().join("cache/workbench-search/index.sqlite3"))
+                .unwrap();
+        for table in ["parts", "sessions", "messages"] {
+            db.execute(
+                &format!("UPDATE {table} SET key=replace(key,'claude-default',?)"),
+                [old],
+            )
+            .unwrap();
+        }
+        db.execute("UPDATE sessions SET profile=?", [old]).unwrap();
+        // An ID of the old form means an old index, which is empty until the refresh.
+        let before = home.run(json!({"op":"query"}));
+        assert_eq!(before["error"].is_string(), old == "claude-old");
+        assert!(before["rows"].as_array().is_none_or(Vec::is_empty));
+        assert!(home.run(json!({"op":"refresh"}))["error"].is_null());
+        let rows = home.query("kept");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["profile"], "claude-default");
+    }
+}
+
+#[test]
 fn title_index_upgrades_in_place_and_tracks_renames_and_deletions() {
     let home = Home::new();
     let file = home.claude("claude-default", ID, "Café notes");

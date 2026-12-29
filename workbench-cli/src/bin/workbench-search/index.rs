@@ -22,7 +22,19 @@ const VERSION: i64 = 1;
 
 pub fn current(db: &Connection) -> Result<bool> {
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    Ok(version == VERSION)
+    if version != VERSION {
+        return Ok(false);
+    }
+    // An index can have account IDs from before they all had the form TOOL-NAME.
+    // To build it again is faster than to move each session to its new ID.
+    let mut ids =
+        db.prepare("SELECT DISTINCT substr(key,1,instr(key||':',':')-1) FROM parts WHERE key<>''")?;
+    for id in ids.query_map([], |r| r.get::<_, String>(0))? {
+        if profile_tool(&id?).is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub fn schema(db: &Connection) -> Result<()> {
@@ -581,7 +593,11 @@ impl Update<'_> {
                     }
                 };
                 let mark = stamp(&meta);
-                let matching = self.old.get(source).filter(|old| old.mark == mark);
+                // An account can get a new ID and keep its folder. Its files then need new keys.
+                let matching = self.old.get(source).filter(|old| {
+                    let owner = old.key.split(':').next().unwrap_or_default();
+                    old.mark == mark && (owner.is_empty() || owner == profile)
+                });
                 if matching.is_some_and(|old| !recheck.contains(&old.key)) {
                     // Another session's split may now belong to a stale session.
                     if tool != "codex"
