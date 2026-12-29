@@ -634,12 +634,12 @@ test("Resume ignores another terminal's new title, but not a new process of the 
 test("Grok passes only a resumed UUID, never a title or an argument after --", async () => {
   const id = "00000000-0012-0034-0056-000000000000";
   const { app, cx, calls, search } = setup(({ op }) => op === "refresh" ? {} : page([]));
-  app.terminals = () => [["--resume", id], ["-r", id], ["--resume", "private"], ["--", "--resume", id]].map((args, i) => ({
+  app.terminals = () => [["--resume", id], ["-r", id], ["--resume", "private"], ["--", "--resume", id], ["--resume", id, "--fork-session"]].map((args, i) => ({
     address: "t" + i, state: "live", program: { key: "grok" }, foreground: { name: "grok", pid: 40 + i, argv: ["grok", ...args] },
   }));
   search.open(cx);
   await cx.settle();
-  assert.deepEqual(calls[0].live.map((s) => s.id), [id, id, "", ""]);
+  assert.deepEqual(calls[0].live.map((s) => s.id), [id, id, "", "", ""], "a fork does not have the ID of its original");
   assert.doesNotMatch(JSON.stringify(calls), /private/);
 });
 

@@ -47,8 +47,9 @@ You can [reopen Workbench at macOS login](docs/sessions.md#reopen-at-macos-login
 ## Connect an account
 
 1. Click `+` in the sidebar header. Choose “Connect account” and select a provider.
-2. Complete the provider's sign-in in the terminal or browser it opens. Enter credentials only with the provider.
-3. Open `+` again. Enter an existing folder such as `~/code/my-app` or an absolute path. Press Enter and choose the new account.
+2. If your profile has [settings for this tool](#start-with-your-own-settings), type `1` in the terminal to start with them, or `2` for the defaults of the tool.
+3. Complete the provider's sign-in in the terminal or browser it opens. Enter credentials only with the provider.
+4. Open `+` again. Enter an existing folder such as `~/code/my-app` or an absolute path. Press Enter and choose the new account.
 
 If you already use a tool, Workbench can use its folder where it is, with the login and history that it has:
 
@@ -72,6 +73,28 @@ Workbench keeps the settings, login and history of each account that you connect
 - [Grok Build](https://docs.grok.com/build/settings/reference) needs a CLI that reports the session with `grok whoami --format json`. Both Grok and Codex must write a private `auth.json` file on login.
 - [Antigravity](https://antigravity.google/docs/cli/troubleshooting/) can use the shared Keychain. Workbench asks before login, requests file storage and checks the identity before use. If you need guaranteed file-only storage, skip Antigravity.
 
+### Start with your own settings
+
+A new account starts with the defaults of its tool. To offer your own settings too, put them in `accounts/<tool>/` of your [profile](#rules-skills-and-roles), with the names that they have in the folder of the tool:
+
+```text
+~/my-workbench/accounts/
+  claude/    settings.json, CLAUDE.md
+  codex/     config.toml, AGENTS.md
+  agy/       antigravity-cli/settings.json, config/mcp_config.json, AGENTS.md
+  grok/      config.toml, AGENTS.md
+```
+
+Workbench then asks at each `--connect` and `--import` which of the two the account gets. Your settings are copied before the sign-in. A later edit of the profile does not change an account that exists. To change one, edit the files in its tool folder, `<root>/accounts/<id>/.claude` for Claude Code. Put no links there, because Workbench refuses them.
+
+- A file can be a link, for example to your dotfiles. The account gets a copy of what it points at. A link to a folder is refused.
+- `@HOME@` in a file becomes the path of your home folder.
+- A login, such as `auth.json` or `.credentials.json`, is refused, because each account needs its own. So is a `.claude.json` with an `oauthAccount` or a `primaryApiKey`, and a Claude Code `settings.json` that sets `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` in `env`.
+- For Claude Code, Workbench installs the plugins that `enabledPlugins` turns on after the sign-in. If one fails, the account still works. The terminal names the plugin and waits for Enter.
+- For Codex, Workbench adds `cli_auth_credentials_store = "file"`. It refuses a file with another value.
+
+An account that you add with `--use` keeps the settings of its folder, so Workbench does not ask.
+
 ### Remove an account
 
 Workbench can remove Claude Code and Codex accounts, including the `default` ones. Close the sessions of the account first. In Accounts, select the account and choose “Remove” or press Delete. You can also use its ID in this command.
@@ -85,7 +108,7 @@ Workbench shows the email, the number of sessions and the size of the folder, th
 An account that you added with `--use` is different. Workbench only removes its own record and its link in the Codex folder. It logs nothing out, and your folder and its history stay.
 
 - “Keep history” leaves the account folder in place. Accounts lists it under “Kept history” with “Reconnect” and “Delete history”. `--relogin` with the same ID also connects it again.
-- “Delete history” moves the account folder to the Trash. This needs a `trash` command on your PATH, such as `/usr/bin/trash` on macOS. Without it, only “Keep history” is available.
+- “Delete history” moves the account folder to the Trash and deletes the handoffs that new sessions got from that account. A transcript that a fork copied to another Claude account stays there. This needs a `trash` command on your PATH, such as `/usr/bin/trash` on macOS. Without it, only “Keep history” is available.
 
 The removal stops an idle Codex background server of the account. It refuses an account that a program has open and then changes nothing. If it stops after the logout starts, no session can start in the account. Choose “Finish” in Accounts or run the same command to finish it with your first answer. If you close Accounts, the removal goes on.
 
@@ -117,31 +140,31 @@ The desktop command prints optional imports in the terminal. Discovery checks di
 
 When two folders map to the same account, the list includes the source folder in each choice. Use the full value shown, such as `.claude-default/claude-default`. Importing one reserves that account ID.
 
-Import creates a new profile. It copies Claude conversation files or Codex rollout files when present. For Antigravity and Grok it preserves only the profile ID. Settings, credentials and links stay behind. The source remains unchanged. An imported account stays out of the picker until you sign in.
+Import creates a new profile. It copies Claude conversation files or Codex rollout files when present. For Antigravity and Grok it preserves only the profile ID. Settings, credentials and links stay behind, but the new profile can [start with your own settings](#start-with-your-own-settings). The source remains unchanged. An imported account stays out of the picker until you sign in.
 
 ## Use the sidebar
 
 Click `+` in the sidebar header to start in any accessible folder, including one without Git. Use the [optional repository tree](docs/local-src.md) to discover projects and branches automatically. In Spaces, open `…` on a row for its actions.
 
-- [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Click a folded row’s count to see who is waiting.
+- [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see blocked, running and completed agents across projects, including sub-agents in folded groups.
 - [Search conversations](docs/sessions.md#search-conversations). Use “Search or run” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
 - [Work with Git and worktrees](docs/git.md). Click the branch beside Changes to review files, commit staged files, commit and push or move changes to a new worktree for a pull request.
 
-Press `Cmd Shift P` to open the command palette. The line above the sidebar footer shows CPU use, RAM use and free disk space. It updates every five seconds while the window is visible. A narrow sidebar uses shorter labels or three bars.
+Press `Cmd Shift P` to open the command palette. The line above the sidebar footer shows CPU use, RAM use and free disk space. It updates every 15 seconds while the window is visible. A narrow sidebar uses shorter labels or three bars. Click it, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
 
 ## Use the tabs and right panel
 
-Open [Files](docs/files.md) or Changes beside the tabs. Click a file to edit it in a tab. The `+` menu opens other files, shells and agent sessions. Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the bar on the right for these tools.
+Open [Files](docs/files.md) or Changes beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the bar on the right for these tools.
 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
 - [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session.
 - [Sources](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
-- [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it.
+- [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
-Sharpen and buttons that send prompts to an agent can use provider quota. The skills that Checks and Visuals ask for, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
+Sharpen, a new session from a summary or a transcript, and buttons that send prompts to an agent can use provider quota. The skills that Checks and Visuals ask for, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
 
 ## Use the picker
 
@@ -211,7 +234,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   accounts/               private tool folders, credentials, history and usage
     claude-default/
     codex-1/
-  herdr-app/              settings, 21 mods, layouts, notes, drafts and git.log
+  herdr-app/              settings, 22 mods, layouts, notes, drafts and git.log
   setup.json              your projects and profile folders, and what is off
   setup/                  what each session loads, built from the next two and your profile
   roles/                  worker and reviewer
@@ -222,6 +245,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   state/workbench/recovery/  records for local session recovery
   state/workbench/insights/  daily totals and session details
   state/workbench/sharpen/   prompts and results
+  state/workbench/handoffs/  what a new session got from another one
   cache/workbench-search/    history, reviews and work indexes
   cache/ tmp/             cache and working files
   run/                    sockets of Herdr Core
@@ -253,14 +277,15 @@ Each session that you start from Workbench loads the skills of this repo and its
 
 To add your own, make a folder and name it once with `./install.sh --profile ~/my-workbench`. Each file is optional:
 
-| File              | Effect                                                                                         |
-| ----------------- | ---------------------------------------------------------------------------------------------- |
-| `rules.md`        | Rules for each main session. A worker does not get them.                                       |
-| `rules.<tool>.md` | More rules for `claude`, `codex`, `agy` or `grok`                                              |
-| `roles.md`        | More limits for the worker and the reviewer                                                    |
-| `roles.json`      | `{"claude": {"worker": {"model": "opus", "effort": "medium"}}}`, for each tool                 |
-| `options.json`    | `{"claude": ["--permission-mode", "auto"]}`, [start options](#set-start-options) for each tool |
-| `skills/<name>/`  | More skills. One with the name of a Workbench skill replaces it.                               |
+| File               | Effect                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `rules.md`         | Rules for each main session. A worker does not get them.                                       |
+| `rules.<tool>.md`  | More rules for `claude`, `codex`, `agy` or `grok`                                              |
+| `roles.md`         | More limits for the worker and the reviewer                                                    |
+| `roles.json`       | `{"claude": {"worker": {"model": "opus", "effort": "medium"}}}`, for each tool                 |
+| `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](#set-start-options) for each tool |
+| `skills/<name>/`   | More skills. One with the name of a Workbench skill replaces it.                               |
+| `accounts/<tool>/` | [Settings that a new account can start with](#start-with-your-own-settings)                    |
 
 Claude Code and Codex show these skills as `workbench:<name>`. An edit of a skill counts at once, except the `SKILL.md` for Antigravity, which needs a copy. After such an edit or any other one, run `"$workbench" --setup`. It builds `<root>/setup`, and a mistake in a file leaves the last good one. If a file is missing later, Workbench does not start the session and says which one.
 
@@ -301,4 +326,4 @@ tests/run
 
 ## License
 
-[MIT](LICENSE). The tool logos and font use [LobeHub assets](workbench-cli/assets/LICENSE-LobeHub.txt). The Lucide icons use the [ISC license](herdr-app/mods/repo-spaces/icons/LICENSE). The [file icons](herdr-app/mods/repo-files/icons/LICENSE) have a separate license. The mods that adapt Herdr code include their own Apache License 2.0 files.
+[MIT](LICENSE). The tool logos and font use [LobeHub assets](workbench-cli/assets/LICENSE-LobeHub.txt). The Lucide icons use the [ISC license](herdr-app/mods/repo-spaces/icons/LICENSE). The [file icons](herdr-app/mods/repo-files/icons/LICENSE) and the [logos of services](herdr-app/mods/repo-connections/logos/LICENSES.md) have separate licenses. The mods that adapt Herdr code include their own Apache License 2.0 files.

@@ -13,7 +13,8 @@ Usage:
   session.py read ID --item N [--part N]   one clipped piece, whole
   session.py context ACCOUNT ID [--check]  the newest part of a Claude or Codex
                                            session as one text, for a reader that
-                                           cannot ask for more
+                                           cannot ask for more. --folder PATH takes
+                                           the copy of that folder if there is one
 The ID `current` is the session that runs the command. Nothing here writes.
 """
 
@@ -64,11 +65,18 @@ SECRET = re.compile(
     r"|gh[pousr]_[A-Za-z0-9]{30,}"
     r"|github_pat_[A-Za-z0-9_]{30,}"
     r"|xox[abprs]-[A-Za-z0-9-]{10,}"
-    r"|AKIA[0-9A-Z]{16}"
+    r"|A[KS]IA[0-9A-Z]{16}"
+    r"|AIza[A-Za-z0-9_-]{35}"
+    r"|xai-[A-Za-z0-9]{20,}"
+    r"|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|glpat-[A-Za-z0-9_-]{20,}"
+    r"|(?:npm|hf)_[A-Za-z0-9]{30,}"
+    r"|[A-Z][A-Z0-9_]*_(?:KEY|PASS|PWD|SECRET|TOKEN)\\*[\"']?\s*[:=]\s*\\*[\"']?[^\s\"',;]{8,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----)"
-    r"|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{16,}"
-    r"|(?i:password|passwd|api[_-]?key|secret[_-]?key|access[_-]?token"
+    r"|(?i:bearer|authorization\\*[\"']?\s*:\s*\\*[\"']?basic)\s+[A-Za-z0-9._~+/=-]{16,}"
+    r"|(?<=://)[^\s/:@\"']*:[^\s/@\"']+(?=@)"
+    r"|(?i:password|passwd|api[_-]?key|secret[_-]?key|secret[_-]?access[_-]?key|(?:access|session)[_-]?token"
     r"|auth[_-]?token|client[_-]?secret)"
     r"\\*[\"']?\s*[:=]\s*\\*[\"']?[^\s\"',;]{8,}"
 )
@@ -725,15 +733,20 @@ def newest(body):
     return [*older[::-1], note, *body[start:]]
 
 
-def claude_file(home, session):
-    """The transcript of a session in one account, else None."""
+def claude_file(home, session, folder):
+    """The transcript of a session in one account, else None.
+
+    A worktree move can leave an older copy. Claude Code resumes the one of the
+    current folder, whose name has only letters and digits.
+    """
     if (home / "projects").is_symlink():
         return None
     found = [path for path in home.glob(f"projects/*/{session}.jsonl") if not path.parent.is_symlink()]
-    return max(found, key=lambda path: path.lstat().st_mtime, default=None)
+    here = re.sub(r"[^A-Za-z0-9]", "-", folder)
+    return max(found, key=lambda path: (path.parent.name == here, path.lstat().st_mtime), default=None)
 
 
-def context(account, session, check):
+def context(account, session, check, folder):
     tool = account.partition("-")[0]
     try:
         homes = STATS["managed_homes"]().get(tool, {})
@@ -744,7 +757,7 @@ def context(account, session, check):
         sys.exit("This session is not in a connected Claude Code or Codex account.")
     turns = Turns(whole=False)
     try:
-        path = claude_file(home, session) if tool == "claude" else None
+        path = claude_file(home, session, folder) if tool == "claude" else None
         files = rollouts(home, session) if tool == "codex" else []
         replied, last = claude_state(path) if path else codex_state(files)
         if not replied:
@@ -876,9 +889,10 @@ def main():
     context_cmd.add_argument("account")
     context_cmd.add_argument("id")
     context_cmd.add_argument("--check", action="store_true", help="only print the last prompt, or exit 4 if there is no reply to read")
+    context_cmd.add_argument("--folder", default="", help="the folder whose copy of the session to prefer")
     args = parser.parse_args()
     if args.command == "context":
-        return context(args.account, args.id, args.check)
+        return context(args.account, args.id, args.check, args.folder)
     if args.command == "find":
         return find(args.words, args.skip)
     if args.id == "current" and not CURRENT:

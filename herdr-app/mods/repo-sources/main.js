@@ -5,13 +5,14 @@ import { View, div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, nextCommand, terminals, theme, window } from "herdr";
 import { shownTerminal } from "../../shared/last-terminal.js";
+import { Filter } from "../../shared/filter.js";
 import { Lines } from "../../shared/lines.js";
 import { openFile } from "../../shared/open.js";
 import { Opening, panelShown } from "../../shared/panels.js";
 import { tilde, workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { KIND, TOOLS, banner, count, isLoaded, isTool, ordered, switchAbout, switchArgs } from "./model.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Line } from "../../shared/lines.js" */
 /** @import { Group, Item, Sources } from "./model.js" */
 /** What the list is for. `tool` is "" with no agent in the terminal, and `pid` 0 for a new session. @typedef {{ tool: string, folder: string, pid: number, machine: string, name: string }} Target */
@@ -48,6 +49,7 @@ export default class SourcesPanel extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.lines = new Lines();
+    this.filter = new Filter({ name: "sources", lines: this.lines, back: (cx) => this.focus(cx) });
     this.opening = new Opening("sources");
     /** The tool that the user chose, until another session shows. @type {string} */
     this.chosen = "";
@@ -69,6 +71,7 @@ export default class SourcesPanel extends View {
     this.closed = true;
     this.handle.release();
     this.lines.release();
+    this.filter.release();
   }
 
   /** @param {Context} cx */
@@ -157,17 +160,18 @@ export default class SourcesPanel extends View {
     }];
   }
 
-  /** @param {Sources} sources @param {Group} group @param {boolean} folded @param {Record<string, Color>} t @returns {Line} */
-  header(sources, group, folded, t) {
-    const id = `group-${group.id}`, total = count(sources, group);
+  /** With `found`, the filter decides what shows, and the group does not fold. @param {Sources} sources @param {Group} group @param {boolean} folded @param {Record<string, Color>} t @param {number} [found] @returns {Line} */
+  header(sources, group, folded, t, found) {
+    const id = `group-${group.id}`, filtered = found !== undefined, total = filtered ? `${found} found` : count(sources, group);
     /** @param {Context} cx */
     const press = (cx) => { this.folds.set(group.id, !folded); cx.notify(); };
-    return { stops: [{ id, press }], draw: (chosen) => Button.new(id).flex().flex_none().w_full().px(14).pt(10).pb(4).gap(8).items_center().cursor_pointer()
+    return { stops: filtered ? [] : [{ id, press }], draw: (chosen) => Button.new(id).flex().flex_none().w_full().px(14).pt(10).pb(4).gap(8).items_center()
       .tooltip(group.folder).accessibility_label(`${group.name}, ${group.shown}, ${total}, ${folded ? "folded" : "open"}`)
-      .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).when(chosen === id, (el) => el.bg(t.selected)).on_click((_e, cx) => press(cx))
+      .focus((s) => s.bg(t.selected)).when(chosen === id, (el) => el.bg(t.selected))
+      .when(!filtered, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => press(cx)))
       .child(div().flex_none().font_medium().child(group.name))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(group.shown))
-      .child(div().flex_none().text_size(12).text_color(t.muted).child(`${total} · ${folded ? "Show" : "Hide"}`)) };
+      .child(div().flex_none().text_size(12).text_color(t.muted).child(filtered ? total : `${total} · ${folded ? "Show" : "Hide"}`)) };
   }
 
   /** @param {string} at the group and place of the item @param {Item} item @param {boolean} loaded @param {Record<string, Color>} t @returns {Line} */
@@ -198,6 +202,14 @@ export default class SourcesPanel extends View {
     if (key !== JSON.stringify(target)) return [this.note("reading", "Reading…", t)];
     const failed = error ? [this.note("error", error, t)] : [];
     if (!sources) return failed;
+    if (this.filter.query()) {
+      const found = sources.groups.flatMap((group) => {
+        const loaded = isLoaded(sources, group);
+        const rows = ordered(group).flatMap((item, i) => this.filter.matches(item.name, KIND[item.kind], item.note, item.about, item.source, group.name) ? [this.row(`${group.id}-${i}-${item.name}`, item, loaded, t)] : []);
+        return rows.length ? [this.header(sources, group, false, t, rows.length), ...rows] : [];
+      });
+      return [...failed, ...found.length ? found : [this.note("nothing", this.filter.nothing(), t)]];
+    }
     return [...failed, ...this.banner(sources, t), ...sources.groups.flatMap((group) => {
       const loaded = isLoaded(sources, group), folded = this.folds.get(group.id) ?? !loaded;
       const items = folded ? [] : ordered(group).map((item, i) => this.row(`${group.id}-${i}-${item.name}`, item, loaded, t));
@@ -216,10 +228,14 @@ export default class SourcesPanel extends View {
       }));
   }
 
-  /** @param {{ key: string }} event @param {Context} cx */
-  keyPressed({ key }, cx) {
-    if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
-    else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
+  /** @param {KeyEvent} event @param {Context} cx */
+  keyPressed(event, cx) {
+    const { key } = event, used = this.filter.key(event, this.handle.is_focused(), cx);
+    if (used === "text") return;
+    if (!used) {
+      if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
+      else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
+    }
     cx.stop_propagation();
   }
 
@@ -232,9 +248,10 @@ export default class SourcesPanel extends View {
     return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .accessibility_label("Sources").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
-        .child(div().font_medium().child("Sources"))
+        .child(h_flex().justify_between().child(div().font_medium().child("Sources")).child(this.filter.button(t)))
         .child(div().id("sources-session").truncate().text_size(12).text_color(t.muted).tooltip(which).child(which)))
       .child(this.tools(target, t))
-      .child(this.lines.draw("sources-list", this.list(target, t), !checking() && this.handle.is_focused(), cx));
+      .when(this.filter.open, (el) => el.child(this.filter.field(t)))
+      .child(this.lines.draw("sources-list", this.list(target, t), !checking() && (this.filter.typing || this.handle.is_focused()), cx));
   }
 }

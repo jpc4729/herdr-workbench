@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  firstStep, listLines, startAt, hasActions, lineAt, enterAt, profiles, otherClaudeProfiles,
+  firstStep, listLines, startAt, hasActions, lineAt, enterAt, profiles, otherClaudeProfiles, forkProfiles,
   cursorAt, repos, withPins, expandHome, choices,
 } from "../../herdr-app/mods/repo-start/model.js";
 import {
@@ -38,6 +38,7 @@ test("the popup opens at the step requested by each sidebar button", () => {
   assert.equal(firstStep({ repo, path: folder, step: "branch" }), "branch");
   assert.equal(firstStep({ repo, folder }), "profiles");
   assert.equal(firstStep({ step: "continue", folder }), "continue");
+  for (const step of ["fork", "summary"]) assert.equal(firstStep({ step, folder }), step);
   // A worktree's actions also open for a repo outside managed projects.
   assert.equal(firstStep({ step: "actions", repo: null, path: folder, worktree: "/tmp/aspen/feat-x" }), "actions");
   assert.equal(firstStep({ step: "actions", repo, path: folder, worktree: null, branch: "feat/x" }), "actions");
@@ -281,6 +282,27 @@ test("continue offers only other Claude profiles and keeps the suggested one whe
   const only = otherClaudeProfiles(profiles("claude-1\tClaude\tclaude\t\t\t\t1\n"), "claude-1");
   assert.deepEqual(only, { rows: [], picked: 0 });
   assert.deepEqual(choices("continue", only), [connect]);
+});
+
+test("a new session from another one starts with its own account, and the list says which accounts can fork it", () => {
+  const list = profiles(["codex-default", "claude-1", "agy-default", "claude-default", "codex-2"]
+    .map((id, i) => `${id}\tx\t${id.split("-")[0]}\t\t\t\t${i === 0 ? 1 : ""}`).join("\n"));
+  const ids = ({ rows }) => rows.map((r) => r.id);
+  const claude = forkProfiles(list, "claude-default"), codex = forkProfiles(list, "codex-2");
+  assert.deepEqual([ids(claude), claude.exact, claude.picked], [["claude-default", "claude-1", "codex-default", "agy-default", "codex-2"], 2, 0]);
+  assert.deepEqual([ids(codex), codex.exact], [["codex-2", "codex-default", "claude-1", "agy-default", "claude-default"], 1]);
+  const headers = (step, list) => choices(step, list).map((r) => r.header ?? "");
+  assert.deepEqual(headers("fork", claude), ["Exact fork", "Exact fork, with a copy of the transcript", "Starts with the transcript, which uses quota", "", "", ""]);
+  assert.deepEqual(headers("fork", codex), ["Exact fork", "Starts with the transcript, which uses quota", "", "", "", ""]);
+  assert.deepEqual(headers("summary", codex), ["", "", "", "", "", ""]);
+  assert.deepEqual(choices("fork", codex).at(-1), connect);
+  for (const step of ["fork", "summary"]) {
+    assert.equal(enterAt({ at: 0, count: 2, held: true, step }), null, "the held Enter of a menu starts nothing");
+    assert.equal(enterAt({ at: 0, count: 2, step }), 0);
+  }
+  const gone = forkProfiles(list, "claude-9");
+  assert.deepEqual(gone, { rows: [], picked: 0, exact: 0 });
+  for (const step of ["fork", "summary"]) for (const none of [gone, null]) assert.deepEqual(choices(step, none), [connect]);
 });
 
 test("a stale profile list cannot offer another provider as a Claude destination", () => {
@@ -1256,7 +1278,16 @@ async function startLoads(name, exercise) {
       view.init({}, cx);
       return view;
     };
+    /** The popup for a new session from one of `profile`, with the accounts of `list`. */
+    const from = (step, profile, list) => {
+      replies.profiles = list;
+      app.props = { step, folder: "/w", session: { id: "abc", title: "Fix it", profile }, agents: [{}] };
+      const view = new RepoStart();
+      view.init({}, cx);
+      return view;
+    };
     globalThis.herdrStandIn.exec = async (cmd, args, options) => {
+      if (args.includes("--list")) return { code: 0, stdout: replies[args[args.indexOf("--list") + 1]] ?? "", stderr: "" };
       if (cmd === "python3" && args.at(-1).endsWith("/modules")) return { code: 0, stdout: "", stderr: "" };
       const path = options?.cwd ?? args[1];
       const root = path.replace(/\/(linked|main)$/, "");
@@ -1275,7 +1306,7 @@ async function startLoads(name, exercise) {
     };
     const count = (...ops) => ops.map((op) => calls.filter((c) => c.op === op).length);
     try {
-      await exercise({ open, cx, count, replies, calls, advance });
+      await exercise({ open, from, cx, count, replies, calls, advance });
       assert.deepEqual(writes, [], "opening a popup never writes hints to storage");
     } finally {
       if (storage) Object.defineProperty(globalThis, "localStorage", storage);
@@ -1295,6 +1326,40 @@ await startLoads("each entry step shares its worktree list and Worktrunk read in
   assert.equal(list.rows.at(-1).count, 1);
   assert.deepEqual(cleanup.cleanupInput().facts.changed, [{ branch: "feat/x", path: "/org/cleanup/linked" }]);
   assert.equal(actions.actionInput().merged, true);
+});
+
+// The words of an element and all in it, as the test host keeps them.
+const words = (el) => JSON.stringify(el, (key, value) => (typeof value === "function" ? undefined : value));
+
+await startLoads("a session's menu opens the accounts for a new session from it, with what each one costs", async ({ from, cx }) => {
+  const list = "claude-default\tDefault\tclaude\t10\t20\t3h\t1\nclaude-2\tTeam\tclaude\nagy-default\tAgy\tagy\n\tOther models\tagy\t5\t6\ncodex-default\tCodex\tcodex\n";
+  const fork = from("fork", "claude-default", list), t = {};
+  assert.equal(fork.title(), "Fork “Fix it”");
+  assert.match(words(fork.render(cx)), /Loading profiles…/);
+  await cx.settle();
+  assert.deepEqual(fork.rows.map((r) => r.profile?.id ?? r.action), ["claude-default", "claude-2", "agy-default", "codex-default", "connect"]);
+  assert.equal(fork.at, 0);
+  let shown = words(fork.render(cx));
+  for (const text of ["Exact fork", "Starts with the transcript, which uses quota", "Other models", "5h", "week", "claude-default, exact fork, 5-hour", "this account gets a copy of the transcript", "uses the quota of this account at once"]) {
+    assert.ok(shown.includes(text), text);
+  }
+  assert.equal(fork.note(t), null);
+
+  const summary = from("summary", "codex-default", list);
+  assert.equal(summary.title(), "New session from “Fix it”");
+  await cx.settle();
+  assert.equal(summary.rows[0].profile.id, "codex-default");
+  shown = words(summary.render(cx));
+  const note = "codex-default writes a summary with its quota. The new session can also read the transcript.";
+  assert.equal(shown.split(note).length - 1, 2, "in the line and the label of the list");
+  assert.ok(!shown.includes("Exact fork"));
+
+  for (const step of ["fork", "summary"]) {
+    const gone = from(step, "claude-9", list);
+    await cx.settle();
+    assert.deepEqual(gone.rows.map((r) => r.action), ["connect"]);
+    assert.match(words(gone.render(cx)), /claude-9 is not connected\. Reconnect it in Accounts\./);
+  }
 });
 
 await startLoads("closing the owner of a stalled read cannot leave the next popup checking forever", async ({ open, cx, count, replies, advance }) => {
@@ -1724,6 +1789,12 @@ await testAsync("a second Enter or click before the popup closes starts, sends o
   assert.deepEqual(await twice(other, (view, cx) => view.choose(0, cx)), [
     ["space.new", { folder: "/w", machine: "", argv: [command, "--here", "--session", "/saved", "--account", "claude-work"] }],
   ]);
+  for (const step of ["fork", "summary"]) {
+    const from = popup({ step, session: { id: "abc", profile: "codex-2" }, target: { folder: "/w" }, rows: [{ profile: { id: "claude-work" } }] });
+    assert.deepEqual(await twice(from, (view, cx) => view.choose(0, cx)), [
+      ["space.new", { folder: "/w", machine: "", argv: [command, "--here", `--${step}`, "abc", "--from", "codex-2", "--account", "claude-work"] }],
+    ]);
+  }
   const work = ["space.new", { folder: "/w", machine: "", argv: [command, "--here", "--start", "claude-work"] }];
   assert.deepEqual(await twice(popup({ target: { folder: "/w", label: "w" } }), (view, cx) => view.pickProfile({ id: "claude-work" }, cx)), [work]);
   assert.deepEqual(await twice(popup({ engine: "c1" }), (view) => view.send({ at: 1 })), [["workbench-spaces.worktree-c1", undefined]]);

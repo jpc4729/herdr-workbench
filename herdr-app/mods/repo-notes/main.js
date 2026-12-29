@@ -11,6 +11,7 @@ import { activeTerminal } from "../../shared/last-terminal.js";
 import { notesFolder } from "../../shared/notes.js";
 import { EDITOR, errorMessage, keyPath } from "../../shared/open.js";
 import { PANELS, enabledPanels, openPanel, openPanels, togglePanel } from "../../shared/panels.js";
+import { QuickSharpen, STOP } from "./quick.js";
 import { RecentNotes } from "./recent.js";
 import { Stickies } from "./stickies.js";
 
@@ -92,11 +93,11 @@ function toolbarRoom(zoom, tabs) {
   return Math.max(ICONS, Math.floor(window.viewport_size().width / zoom - sidebar - around - tabs));
 }
 
-/** @param {string} id @param {string} tip @param {Record<string, Color>} t */
-function button(id, tip, t, on = false) {
+/** `hint`: whether the name shows below the pointer. @param {string} id @param {string} tip @param {Record<string, Color>} t */
+function button(id, tip, t, on = false, hint = true) {
   return Button.new(id).h(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
     .text_color(on ? t.foreground : t.muted).selected(on).when(on, (el) => el.font_medium().bg(t.selected))
-    .tooltip(tip).accessibility_label(tip)
+    .when(hint, (el) => el.tooltip(tip)).accessibility_label(tip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
@@ -108,6 +109,8 @@ export default class Notes extends View {
   stickies = undefined;
   /** @type {RecentNotes | undefined} */
   recent = undefined;
+  /** @type {QuickSharpen | undefined} */
+  quick = undefined;
 
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
@@ -116,12 +119,15 @@ export default class Notes extends View {
     if (this.part === "stickies") this.stickies = new Stickies();
     if (this.part !== "rail") return;
     this.recent = new RecentNotes();
+    this.quick = new QuickSharpen();
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "insights") openInsights();
         else if (command === "notes") this.recent.toggle(cx);
         else if (command === "stickies") toggleStickies();
+        else if (command === "sharpen-typed") this.quick.start(cx);
+        else if (command === STOP || command.startsWith(`${STOP}:`)) this.quick.stop(cx, command.slice(STOP.length + 1) || undefined);
         // The rail always shows, and a hidden panel gets no command.
         else if (PANELS.some((panel) => panel.id === command)) openPanel(command);
       }
@@ -161,17 +167,24 @@ export default class Notes extends View {
               .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none())))));
   }
 
-  /** The tools for the session and the user, at the right edge of the window. @param {Record<string, Color>} t */
-  rail(t) {
+  /** The tools for the session and the user, at the right edge of the window. @param {Record<string, Color>} t @param {Context} cx */
+  rail(t, cx) {
     const open = openPanels();
     /** @param {string} id @param {string} name @param {string} icon @param {boolean} on @param {(cx: Context) => void} click */
-    const tool = (id, name, icon, on, click) => button(id, name, t, on).w(ICON).relative()
+    const tool = (id, name, icon, on, click) => button(id, name, t, on, id !== "panel-sharpen").w(ICON).relative()
       .on_click((_e, cx) => click(cx)).child(svg(icon).size(16).flex_none())
       // The bar at the edge says "open" also without the color.
       .when(on, (el) => el.child(div().id(`${id}-open`).absolute().right(-(RAIL_EDGE + RING)).top(5).w(2).h(16).rounded(1).bg(t.foreground)));
     const notes = tool("notes", "Notes", "mods/workspace-chrome/file-text.svg", Boolean(this.recent?.menu) || noteShown(notesFolder()), (cx) => this.recent.toggle(cx));
     return v_flex().id("rail").role("toolbar").accessibility_label("Tools").size_full().px(RAIL_EDGE).gap(4)
-      .children(PANELS.filter((panel) => !panel.top).map(({ id, name, icon }) => tool(`panel-${id}`, name, icon, open.includes(id), () => togglePanel(id))))
+      .children(PANELS.filter((panel) => !panel.top).map(({ id, name, icon }) => {
+        const runs = id === "sharpen" && this.quick?.running.size > 0;
+        const panel = tool(`panel-${id}`, runs ? `${name}, a run is active` : name, icon, open.includes(id), () => togglePanel(id));
+        if (id !== "sharpen" || !this.quick) return panel;
+        // One icon for both: a click opens the panel, and a card beside it sharpens the text in the terminal.
+        return this.quick.render(panel.when(runs, (el) => el
+          .child(div().id("sharpen-runs").absolute().right(2).top(2).size(6).rounded(3).bg(t.accent))), t, cx);
+      }))
       .child(div().flex_1())
       .child(this.recent ? this.recent.render(notes, t) : notes)
       .child(tool("toggle-stickies", "Stickies", "mods/workbench-notes/sticky-note.svg", stickiesShown(), toggleStickies))
@@ -180,6 +193,7 @@ export default class Notes extends View {
 
   async close() {
     this.recent?.release();
+    this.quick?.release();
     if (!this.stickies) return;
     this.stickies.hide();
     if (!this.stickies.pending.size) return;
@@ -222,7 +236,7 @@ export default class Notes extends View {
   render(cx) {
     const t = /** @type {Record<string, Color>} */ (theme());
     if (this.part === "tools") return this.toolbar(localPane(), t);
-    if (this.part === "rail") return this.rail(t);
+    if (this.part === "rail") return this.rail(t, cx);
     return this.part === "stickies" ? this.float(cx, t) : div();
   }
 }

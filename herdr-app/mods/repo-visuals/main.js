@@ -16,7 +16,7 @@ import { look } from "./sets.js";
 import { SavedSets } from "./store.js";
 import { segments } from "./ui.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Model, Scope } from "./sets.js" */
 /** @import { Choice } from "./ui.js" */
 /** @typedef {"pictures" | "map" | "proof"} Tab */
@@ -25,7 +25,7 @@ import { segments } from "./ui.js";
  * What a tab does. A key function says whether it took the key. `focused`: the panel itself has the
  * keyboard, and not a button in it. `show` gets the key of a visual or the ID of a step. `leave` runs before the large view closes, and `back` after it in the panel.
  * @typedef {{
- *   panel(model: Model, t: Record<string, Color>, focused: boolean, cx: Context): Element, panelKey(key: string, focused: boolean, cx: Context): boolean,
+ *   panel(model: Model, t: Record<string, Color>, focused: boolean, cx: Context): Element, panelKey(event: KeyEvent, focused: boolean, cx: Context): boolean,
  *   large?(model: Model, t: Record<string, Color>, cx: Context): Element, largeKey?(key: string, cx: Context): boolean,
  *   show?(at: string, cx: Context): void, leave?(): void, back?(cx: Context): void, release(): void,
  * }} TabView
@@ -55,7 +55,7 @@ export default class VisualsPanel extends View {
       this.choose(tab, cx);
     };
     /** @type {Record<Tab, TabView>} */
-    this.tabs = { pictures: new Pictures(go, this.large), map: new SessionMap(go, this.large), proof: new Proof(go) };
+    this.tabs = { pictures: new Pictures(go, this.large), map: new SessionMap(go, this.large, (cx) => this.focus(cx)), proof: new Proof(go) };
     this.session = new SessionData("visuals");
     this.session.follow(cx);
     this.saved = new SavedSets("visuals");
@@ -114,11 +114,11 @@ export default class VisualsPanel extends View {
     return this.last.model;
   }
 
-  /** @param {{ key: string }} event @param {Context} cx */
-  keyPressed({ key }, cx) {
-    const tab = this.tabs[this.tab];
+  /** @param {KeyEvent} event @param {Context} cx */
+  keyPressed(event, cx) {
+    const { key } = event, tab = this.tabs[this.tab];
     if (this.large && key === "escape") closeOverlay(props().overlay);
-    else if (!(this.large ? tab.largeKey(key, cx) : tab.panelKey(key, this.handle.is_focused(), cx))) return;
+    else if (!(this.large ? tab.largeKey(key, cx) : tab.panelKey(event, this.handle.is_focused(), cx))) return;
     cx.stop_propagation();
   }
 

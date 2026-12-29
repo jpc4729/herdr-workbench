@@ -155,7 +155,7 @@ export function closedRecord(row, snap, now) {
   return {
     id: snap.id ?? sessionId(row), kind: row.kind, target: row.target, tool: row.tool, profile: row.profile,
     title: row.title || snap.title, folder: row.folder || snap.folder || snap.cwd,
-    path: snap.path, repo: snap.repo, checkout: snap.checkout, at: now,
+    path: snap.path, repo: snap.repo, checkout: snap.checkout, at: now, terminal: snap.terminal,
   };
 }
 

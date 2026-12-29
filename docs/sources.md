@@ -13,7 +13,9 @@ The panel follows the session in the focused terminal. If the terminal has no ag
 | This repository     | The rules, skills and roles between the root of the repository and the folder of the terminal. Claude Code also reads rules from the folders above it |
 | Managed             | What an administrator installed for Claude Code on this computer                                                                                      |
 
-Click a row to open its file. A note says if a name is in two places, if a profile skill replaces one of Workbench, or if a file or link is broken.
+Choose the search button, or start to type, to filter the list. Click a row to open its file. A note says if a name is in two places, if a profile skill replaces one of Workbench, or if a file or link is broken.
+
+The panel does not list the [settings for new accounts](../README.md#start-with-your-own-settings) of your profile, because a session loads only the copy in its account.
 
 ## Switches
 

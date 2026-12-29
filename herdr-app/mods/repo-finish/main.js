@@ -1,12 +1,14 @@
 // The sidebar owns the Git snapshot and runs a confirmed action once.
 // This dialog gets only display data and the command for that review.
 import { View, div, svg } from "gpui-kit";
-import { Button, Input, InputState, Radio, RadioGroup, Scrollbar, ScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
+import { Button, Input, InputState, Radio, RadioGroup, Scrollbar, ScrollHandle, Textarea, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, closeOverlay, props, run, setShared, theme } from "herdr";
 import { choices, files, review } from "./model.js";
+import { MessageField } from "../../shared/message.js";
 import { overlaySize } from "../../shared/popup.js";
 
-/** @import { Color, Context } from "gpui-kit" */
+/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { TextareaState } from "gpui-base" */
 /** @import { ReviewProps } from "./model.js" */
 
 const FILE_HEIGHT = 20;
@@ -22,18 +24,27 @@ export default class RepoFinish extends View {
   init(_props, cx) {
     this.p = { entries: [], files: 0, staged: 0, untracked: 0, ...props() };
     this.scroll = ScrollHandle.new();
-    this.message = InputState.new({ placeholder: "Describe the change" });
     this.branch = InputState.new({ placeholder: "fix/restore-filters" });
-    for (const input of [this.message, this.branch]) {
-      input.on("change", (_e, cx) => cx.notify());
-      input.on("focus", (_e, cx) => {
-        this.focused = input;
-        // Checkout, choices and files precede the fields. PR adds the branch first.
-        this.scroll.scroll_to_item(input === this.message && this.action === "pr" ? 4 : 3);
-        cx.notify();
-      });
-      input.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });
-    }
+    /** @param {boolean} on @param {"message" | "branch"} name @param {Context} cx */
+    const focus = (on, name, cx) => {
+      this.focused = on ? this[name] : null;
+      // Checkout, choices and files precede the fields. PR adds the branch first.
+      if (on) this.scroll.scroll_to_item(name === "message" && this.action === "pr" ? 4 : 3);
+      cx.notify();
+    };
+    const field = new MessageField({
+      placeholder: "Describe the change", rows: [2, 8], changed: (cx) => cx.notify(), focus: (on, cx) => focus(on, "message", cx),
+      // Tab goes on to the next control, also from a field that grows. Cmd+Enter confirms from here.
+      send: (text, cx) => {
+        field.set(text);
+        this.confirm();
+        if (!this.closed) cx.notify();
+      },
+    });
+    this.message = field.input;
+    this.branch.on("change", (_e, cx) => cx.notify());
+    this.branch.on("focus", (_e, cx) => focus(true, "branch", cx));
+    this.branch.on("blur", (_e, cx) => focus(false, "branch", cx));
     if (checking() || !this.p.command) return;
     cx.timer.after(Math.max(0, this.p.expires - Date.now()), (cx) => cx.notify());
     this.message.focus();
@@ -107,11 +118,12 @@ export default class RepoFinish extends View {
       .child(Scrollbar.vertical("finish-files").absolute().inset_0());
   }
 
-  /** @param {Record<string, Color>} t @param {string} label @param {InputState} input */
-  field(t, label, input) {
+  /** @param {Record<string, Color>} t @param {string} label @param {InputState | TextareaState} input @param {Element} frame @param {string} [hint] */
+  field(t, label, input, frame, hint) {
     return v_flex().gap(6).flex_none()
-      .child(div().text_size(12).font_semibold().child(label))
-      .child(Input.new(input).accessibility_label(label).h(36).px(10).rounded(8).border_1()
+      .child(h_flex().gap(8).child(div().text_size(12).font_semibold().child(label))
+        .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(hint))))
+      .child(frame.accessibility_label([label, hint].filter(Boolean).join(". ")).px(10).rounded(8).border_1()
         .border_color(this.focused === input ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground));
   }
 
@@ -120,7 +132,7 @@ export default class RepoFinish extends View {
     const p = this.p;
     /** @param {string} id @param {string} label @param {() => void} click */
     const button = (id, label, click, primary = false, disabled = false) =>
-      Button.new(id).disabled(disabled).accessibility_label(label).tooltip(label).h(32).min_w(0).px(14).rounded(7).text_size(12.5)
+      Button.new(id).disabled(disabled).accessibility_label(label).tooltip(primary ? `${label} (⌘↵)` : label).h(32).min_w(0).px(14).rounded(7).text_size(12.5)
         .bg(primary && !disabled ? t.solid : t.raised)
         .text_color(disabled ? t.dim : primary ? t.solid_foreground : t.foreground)
         .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
@@ -154,8 +166,9 @@ export default class RepoFinish extends View {
         .child(div().min_w(0).truncate().tooltip(counts).text_size(12).child(counts)))
       .child(this.options(t))
       .child(this.paths(t))
-      .when(this.action === "pr", (el) => el.child(this.field(t, "New branch", this.branch)))
-      .child(this.field(t, this.action === "pr" ? "Commit message and PR title" : "Commit message", this.message))
+      .when(this.action === "pr", (el) => el.child(this.field(t, "New branch", this.branch, Input.new(this.branch).h(36))))
+      .child(this.field(t, "Commit message", this.message, Textarea.new(this.message).py(8).line_height("18px"),
+        this.action === "pr" ? "The first line is the PR title and the rest is its text" : "The first line is the subject"))
       .child(div().flex_none().text_size(12).text_color(error ? t.blocked : t.muted).child(error || detail));
     return root.child(form)
       .child(h_flex().flex_none().justify_end().gap(8)

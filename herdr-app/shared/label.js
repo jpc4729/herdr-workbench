@@ -17,13 +17,15 @@ export const leadOf = (tab, panes) => panes.find((p) => p.tab === tab.id && p.pr
 /** @param {TabInfo} tab @param {PaneInfo | undefined} lead @param {TabFile | undefined} file @returns {string} */
 export function label(tab, lead, file) {
   const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : prog ?? file?.name ?? "Terminal";
+  // Herdr names the new tab of a moved terminal after the terminal's ID.
+  const named = tab.named && tab.name !== lead?.terminal;
+  const base = named ? tab.name : prog ?? file?.name ?? "Terminal";
   if (!lead?.program?.agent) return base;
   const live = clean(lead.title);
   // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return (tab.name === prog || !tab.named) && telling ? live : base;
+  return (tab.name === prog || !named) && telling ? live : base;
 }
 
 /** The last `depth` folders above a file. @param {string} place @param {number} depth */
@@ -65,11 +67,9 @@ export function tabsWidth(tabs, panes) {
   const files = tabFiles(tabs, (tab) => leadOf(tab, panes));
   return tabs.reduce((sum, tab) => {
     const lead = leadOf(tab, panes), file = files.get(tab.id);
-    // Beside an agent, a file can also show its unsaved edits.
-    const edits = lead?.program?.agent && panes.some((p) => p.tab === tab.id && p.mod === EDITOR);
-    // The padding, then a status that can come and go: 12 px and its gap of 7.
-    return sum + 26 + 19 + Math.min(170, textWidth(label(tab, lead, file)))
+    // The padding, then a status that can come and go and the place of the ×: 12 px and a gap of 7 each.
+    return sum + 26 + 19 + 19 + Math.min(170, textWidth(label(tab, lead, file)))
       + (file || lead?.program?.icon ? 21 : 0) + (file?.folder ? 7 + Math.min(110, textWidth(file.folder)) : 0)
-      + (tab.zoomed ? 19 : 0) + (edits ? 15 : 0) + (tab.active ? 19 + 18 : 0); // the × and the feet
+      + (tab.zoomed ? 19 : 0) + (tab.active ? 18 : 0); // the feet
   }, 0);
 }

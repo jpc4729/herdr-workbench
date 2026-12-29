@@ -1,1 +1,1 @@
-{ "place": "none", "title": "File editor", "focusable": true }
+{ "place": "none", "title": "File editor", "focusable": true, "link_handlers": [{ "kind": "file", "pattern": "." }] }

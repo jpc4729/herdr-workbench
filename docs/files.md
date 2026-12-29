@@ -8,13 +8,33 @@ A file tab has no folder of its own. While you are in one, or in an Insights tab
 
 ## Open a file
 
-Click a file in the panel. For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
+Click a file in the panel to see it in a preview tab. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file…”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
 
 The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. Tabs of files with the same name also show the folder.
 
+In a terminal, `Cmd`-click the path of a file, such as `src/main.ts` or `src/main.ts:12:5`, to open it in a tab, at that line. This works for each UTF-8 text file up to 1 MiB on this Mac, also `.html`. Images and other files open as they do without Workbench.
+
+## Work with the list
+
+Right-click a row, or press `Shift F10`, for its menu.
+
+- Create a file or folder, or rename one. The name of a new one can have folders, such as `api/users.ts`. Workbench never replaces a file that is there. After a rename, the open files show under their new name, each in a tab of its own with the place and the pin of the old one. If you type in the old tab during the rename, it stays open.
+- Move to Trash asks first.
+- Open the file beside the terminal, start a terminal in the folder, copy the path or show it in Finder.
+
+Files on another machine offer only the actions that change nothing.
+
+Drag a file or folder into a terminal to type its path. Start to type to filter the rows of the open folders. “Close all folders” is at the top of the panel. A folder that has only one folder shares its row with it, as in `src/main/java`.
+
+“Show open file in Files” in the command palette, or “Show in Files” in the menu of a tab, goes to the row of the shown file.
+
 ## Edit and save
 
-Press `Cmd S` or choose Save. A dot on the tab marks unsaved edits.
+Press `Cmd S` or choose Save. A dot on the tab marks unsaved edits. `Cmd Option S` saves all open files.
+
+“Auto save” in the bar below the text saves the edits of all files one second after you stop typing. It is off until you choose it. It does not write over newer text on disk, a read-only file or a file that was deleted.
+
+`Ctrl G` goes to a line. For Markdown, Preview or `Cmd Shift V` shows the text as it reads. A file that you open again shows the place where you left it.
 
 - Unsaved edits stay when you close the tab or quit Herdr, and return when you open the file again. Choose Revert to discard them. Herdr keeps them as plain text in `<root>/herdr-app/data/workbench-editor/` until you save or discard them.
 - If another program changes the file, a tab without edits loads the new text. A tab with edits offers Reload, which discards your edits, and Overwrite, which replaces the text on disk. `Cmd Z` brings back what Reload or Revert discarded.
@@ -61,4 +81,8 @@ Press `Cmd Option →` in the pane beside the panel to go to the list, and `Cmd 
 | `↑`, `↓`, Page Up, Page Down, Home or End | Move in the list                                         |
 | `→`                                       | Open the folder, then go to its first row                |
 | `←`                                       | Close the folder, or go to the folder that holds the row |
-| Enter                                     | Open the file, or open or close the folder               |
+| Enter                                     | Open the file and keep its tab, or open or close the folder |
+| Space                                     | Open the file as a preview, or open or close the folder  |
+| `Cmd Enter`                               | Open the file beside the terminal                        |
+| `Shift F10`                               | Open the menu of the row                                 |
+| Any letter                                | Filter the rows. Escape clears the filter                |

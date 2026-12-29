@@ -43,7 +43,7 @@ pub enum Session {
 const REBUILD: &str = "Build it again with workbench --setup";
 
 impl Account {
-    pub(super) fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         self.home.ancestors().nth(2).unwrap_or(&self.home)
     }
 

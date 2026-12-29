@@ -7,6 +7,7 @@ import { lanesOf } from "../../herdr-app/mods/repo-visuals/lanes.js";
 import { factsOf, inputOf, laterPass, lasted, linesOf, mapOf, nameOf, turnsOf, visible, wordsOf } from "../../herdr-app/mods/repo-visuals/steps.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
 import { scratch as temp } from "./support/scratch.mjs";
+import { FAKE_INPUT } from "./support/fake-input.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime();
@@ -158,16 +159,17 @@ const host = `
     return self;
   };
   export const div = () => element(), h_flex = div, v_flex = div, Button = { new: (id) => element(id) }, svg = (path) => element(path), image = (path) => element().image(path), PathBuilder = {};
+  ${FAKE_INPUT}
   export const ScrollHandle = { new: () => ({ scroll_to_item: (at) => { app.scrolled = at; }, viewport_size: () => ({ width: 380, height: 900 }), offset: () => ({ x: 0, y: app.y }), release() {} }) };
   export const theme = () => ({ foreground: "ink", muted: "muted", selected: "selected", accent: "accent", border: "border" }), checking = () => false, settings = () => ({ zoom: 1, dark: true }), home = () => "/home/me", appHome = () => app.home;
-  export const shared = () => null, setShared = () => {}, layout = () => ({ id: "visuals" }), nextCommand = () => new Promise((resolve) => { app.send = resolve; }), props = () => app.props, run = (name) => { app.ran.push(name); };
+  export const shared = () => null, setShared = () => {}, notify = () => {}, layout = () => ({ id: "visuals" }), nextCommand = () => new Promise((resolve) => { app.send = resolve; }), props = () => app.props, run = (name, args) => { app.ran.push(name); if (name === "tab.new") app.tabs.push(args); };
   export const openOverlay = ({ props }) => { app.overlays.push(props); }, closeOverlay = () => { app.closed = true; };
   export const readTextFile = async (path) => readFileSync(path, "utf8"), watchFolder = () => Object.assign(Promise.resolve(), { cancel() {} });
   export const spaces = () => [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }];
-  export const panes = () => [{ pane: "p", terminal: app.terminal, tab: "t", focused: true, cwd: "/repo", title: "Invoices", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }];
+  export const panes = () => [...app.tabs.map(({ props: { path } }, i) => ({ pane: "e" + i, tab: "e", mod: "workbench-editor", name: path.split("/").pop() + " · " + path })), { pane: "p", terminal: app.terminal, tab: "t", focused: true, cwd: "/repo", title: "Invoices", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }];
   export const terminals = () => [{ address: app.terminal, foreground: { pid: 72 } }], agents = () => [{ address: app.terminal, since: 1, status: "idle" }], machines = () => [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
   export const hc = async () => { throw Error("nothing talks to a session"); }, focused = () => null, window = () => ({ visible: true });
-  export const exec = async (cmd, args, options) => { app.requests.push([cmd, args, options]); return { code: 0, stdout: JSON.stringify(await app.reader(JSON.parse(args[0]))) }; };
+  export const exec = async (cmd, args, options) => { app.requests.push([cmd, args, options]); if (cmd === "realpath") return { code: 0, stdout: args[0] + "\\n" }; return { code: 0, stdout: JSON.stringify(await app.reader(JSON.parse(args[0]))) }; };
 `;
 registerHooks({
   resolve: (name, ctx, next) => ["gpui-kit", "gpui-base", "herdr"].includes(name) || name === "fs/promises" && ctx.parentURL?.startsWith(mods.href)
@@ -272,6 +274,40 @@ const PANEL = {
     assert.deepEqual(ids(view, "step-"), ["e3"]);
     assert.equal(app.requests.length, 1);
     for (const [cmd, args] of app.requests) assert.ok(cmd.endsWith("/workbench-search") && JSON.parse(args[0]).op === "work", cmd);
+  },
+  "a click on a changed file opens it": async () => {
+    const view = await map(work("c49e"));
+    await click(view, "map-file-b.js");
+    assert.deepEqual(app.requests, [["realpath", ["/repo/b.js"], { on: null }]]);
+    assert.deepEqual(app.tabs.map(({ space, props }) => [space, props]), [["s", { path: "/repo/b.js" }]]);
+    view.tabs.map.lines.choose("map-file-gen.json");
+    await press(view, "enter");
+    assert.equal(app.tabs[1].props.path, "/repo/gen.json");
+  },
+  "the filter finds steps in closed prompts and groups, and files": async () => {
+    const view = await map(work("c49f", { steps: [...FIRST, prompt("p2", 12, "Now the footer"), edit("e3", 13)] }));
+    view.render(cx).$on_key_down({ key: "g", key_char: "g" }, cx);
+    const { filter } = view.tabs.map, words = async (value) => { filter.input.type(value, cx); view.render(cx); await settle(); };
+    assert.ok(find(view, "filter") && filter.typing && filter.query() === "g");
+    await words("js generate");
+    assert.deepEqual([ids(view, "turn-"), ids(view, "step-"), ids(view, "map-file-")], [["p1"], ["gen"], []]);
+    await words("r2.js");
+    assert.deepEqual(ids(view, "step-"), ["r2"], "a quiet step shows without its group");
+    await words("footer");
+    assert.deepEqual([ids(view, "turn-"), ids(view, "step-")], [["p2"], []]);
+    await words("gen.json");
+    assert.deepEqual([ids(view, "turn-"), ids(view, "map-file-")], [[], ["gen.json"]]);
+    await words("r2.js");
+    filter.input.emit("submit", cx);
+    assert.ok(find(view, "step-r2").$selected, "Enter in the field presses the first thing found");
+    await press(view, "escape");
+    assert.ok(!find(view, "filter") && filter.query() === "" && app.keyboard === view.handle);
+    assert.deepEqual(ids(view, "turn-"), ["p2", "p1"]);
+    await words("");
+    await click(view, "filter-open");
+    await words("nowhere");
+    view.tabs.map.show("t1", cx);
+    assert.ok(!filter.open && find(view, "step-t1").$selected, "Show step ends the filter, which could hide the step");
   },
   "the output is read only for the step that is selected": async () => {
     const view = await map(work("c50"));
@@ -448,7 +484,9 @@ const PANEL = {
     assert.equal(chosen(), "group/r1");
     await press(view, "enter", "down");
     assert.equal(chosen(), "r1");
-    await press(view, "end", "enter", "down", "enter");
+    await press(view, "end");
+    assert.equal(chosen(), "map-file-gen.json", "the files come last, and Enter opens one");
+    await press(view, ...ids(view, "map-file-").map(() => "up"), "enter", "down", "enter");
     assert.deepEqual([chosen(), app.overlays], ["large/i2", [{ tab: "map", scope: "session", at: "i2" }]]);
     app.keyboard = null; // a button has it, and presses itself
     const { stopped } = app;
@@ -486,7 +524,7 @@ const PANEL = {
 };
 for (const [name, fn] of Object.entries(PANEL)) {
   app.home = join(temp, `${cases}`);
-  Object.assign(app, { overlays: [], requests: [], ran: [], timers: [], stopped: 0, y: 0, scrolled: null, keyboard: null, closed: false, props: null });
+  Object.assign(app, { overlays: [], tabs: [], requests: [], ran: [], timers: [], stopped: 0, y: 0, scrolled: null, keyboard: null, closed: false, props: null });
   app.reader = ({ output }) => ({ status: "ok", session: store.work.session, step: output, output: { text: `1 failed\nline of ${output}\n` } });
   mkdirSync(join(app.home, "data/session-visuals"), { recursive: true });
   try { await fn(); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }

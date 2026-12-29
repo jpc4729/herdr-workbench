@@ -22,7 +22,8 @@ Keep this directory and its backups private. Workbench stores the following data
 - [Insights](sessions.md#insights) keeps daily counts and session details in `<root>/state/workbench/insights/`. A disconnected account can still contribute to historical counts. Workbench hides the linked sessions until all accounts that supplied their details are available. This includes a removed account.
 - [Connections](connections.md#logos) keeps the icons of websites in `<root>/herdr-app/data/workbench-connections/`.
 - [Checks](checks.md#saved-data-and-privacy) and [Visuals](visuals.md#saved-data-and-privacy) use `work.sqlite3` in the search cache. Saved pictures and claims go in `<root>/herdr-app/data/session-visuals/`.
-- [Sharpen](sharpen.md#history-and-privacy) keeps up to 200 prompts and results in `<root>/state/workbench/sharpen/`.
+- [A new session from another one](sessions.md#start-from-another-session) can read a transcript or a summary in `<root>/state/workbench/handoffs/`. The start of any session from Workbench removes those older than seven days. Deleting the history of an account removes those from it, but not a transcript that a fork copied to another Claude account.
+- [Sharpen](sharpen.md#history-and-privacy) keeps up to 200 prompts and results in `<root>/state/workbench/sharpen/`. “Sharpen what I typed” passes your text through `<root>/state/workbench/drafts/` and deletes it there within seconds. After a crash, a copy can stay there. Sharpen deletes one that is older than 60 seconds the next time that you open the panel or use it.
 - [Plans](workflows.md#plan-files) of large work are in `<root>/state/plans/`. They hold your request, your approvals and the results.
 - [Notes](notes.md) are in `<root>/herdr-app/notes/`. The [editor](files.md#edit-and-save) keeps unsaved drafts in the app’s data folder.
 
@@ -34,7 +35,9 @@ The setup changes one thing outside `<root>`: a Codex account that you added wit
 
 ## Provider credentials
 
-Each connected account has its tool folder below `accounts/<id>`, and Workbench points the tool at it with the variable of that tool. The tool gets your own `HOME` and environment, without the variables that could change the login: those that start with `ANTHROPIC_`, `CLAUDE`, `OPENAI_`, `CODEX_`, `GEMINI_`, `AGY_`, `ANTIGRAVITY_`, `GROK_` or `XAI_`, and `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS`. A connected Antigravity account also gets a private `HOME` and XDG paths in `accounts/<id>`. The separate Workbench window sets XDG paths in its root for Herdr. Workbench gives the tools your own values again and removes other variables that point into those folders.
+Each connected account has its tool folder below `accounts/<id>`, and Workbench points the tool at it with the variable of that tool. The tool gets your own `HOME` and environment, without the variables that could change the login: those that start with `ANTHROPIC_`, `CLAUDE`, `OPENAI_`, `CODEX_`, `GEMINI_`, `AGY_`, `ANTIGRAVITY_`, `GROK_` or `XAI_`, and `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS`. A connected Antigravity account also gets a private `HOME` and XDG paths in `accounts/<id>`. The separate Workbench window sets XDG paths in its root for Herdr. Workbench gives the tools your own values again and removes other variables that point into those folders. In a main session, it also sets `VISUAL`, or `EDITOR` for Antigravity, for [Sharpen what I typed](sharpen.md#sharpen-what-you-typed). Your own editor still opens when you ask for one.
+
+If you choose [your own settings](../README.md#start-with-your-own-settings) for a new account, Workbench copies them from your profile into its tool folder, as private files. It never copies a login.
 
 An account that you add with `--use` has a private `.linked` file with the path of your existing folder in place of a tool folder. Workbench never copies, moves, logs out or deletes that folder. For `~/.claude` it leaves `CLAUDE_CONFIG_DIR` unset, because Claude Code names its login for the value of that variable.
 

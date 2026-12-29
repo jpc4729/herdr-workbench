@@ -38,7 +38,8 @@ const host = `
     text: "", value() { return this.text; }, on(event, fn) { this[event] = fn; },
     edit(text, cx) { this.text = text; this.change({}, cx); },
   }) };
-  export const Input = { new: (state) => div().child(state) };
+  export const TextareaState = { new: () => Object.assign(InputState.new(), { set_auto_grow() {}, selected_range() { return this.at ?? { start: this.text.length }; }, set_value(text) { this.text = text; } }) };
+  export const Input = { new: (state) => div().child(state) }, Textarea = Input;
   export const theme = () => ({ dim: "dim", foreground: "foreground" });
   export const props = () => app.props, checking = () => !app.viewport, settings = () => ({ zoom: 3 });
   export const closeOverlay = (id) => app.closed.push(id);
@@ -141,7 +142,7 @@ test("only a named action with a message can confirm, once", () => {
   select("push");
   assert.match(text(render()), /origin\/main.*2.*unpushed/);
   assert.equal(inputs().length, 1);
-  for (const value of [" ", "one\ntwo"]) {
+  for (const value of [" ", "one\0two"]) {
     inputs()[0].edit(value, cx);
     assert.ok(control("confirm").off);
     control("confirm").click();
@@ -150,11 +151,30 @@ test("only a named action with a message can confirm, once", () => {
   const button = control("confirm");
   assert.equal(button.off, false);
   assert.match(text(button), /Commit all and push to main/);
+  assert.equal(button.tip, "Commit all and push to main (⌘↵)");
   button.click();
   button.click();
   assert.deepEqual(app.runs, [command]);
   assert.deepEqual(app.closed, ["review"]);
   assert.deepEqual(app.shared["workbench-spaces.finish"], { command: "finish-abcd1-confirmed", action: "push", message: "fix: search" });
+});
+
+test("the message can have more lines, and Cmd+Enter confirms without the line break of that key", () => {
+  const { inputs, render, select } = dialog();
+  const [message] = inputs();
+  message.edit("fix: search\n\nKeep the filters.", cx);
+  message.submit({ secondary: true }, cx);
+  assert.deepEqual(app.runs, [], "no action is chosen yet");
+  select("push");
+  assert.match(text(render()), /first line is the subject/);
+  message.submit({ secondary: false }, cx);
+  assert.deepEqual(app.runs, [], "Enter alone only adds a line");
+  // Herdr puts a line break at the cursor before it tells of the key.
+  message.at = { start: 5 };
+  message.edit("fix:\n search\n\nKeep the filters.", cx);
+  message.submit({ secondary: true }, cx);
+  assert.deepEqual(app.runs, [command]);
+  assert.equal(app.shared["workbench-spaces.finish"].message, "fix: search\n\nKeep the filters.");
 });
 
 test("A first push warns about earlier commits even without a tracked count", () => {

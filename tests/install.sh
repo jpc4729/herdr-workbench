@@ -80,7 +80,7 @@ reject() {
 apply no-host -n || fail 'preview needed Rust'
 [[ ! -e "$fixture/workbench-cli/target" ]] || fail 'preview ran cargo'
 for file in bin/{scratch,workbench-setup.py,workbench,workbench-core,workbench-search,workbench-render,.workbench-install,workbench.jq,workbench-shell.zsh} \
-  bin/{agent-stats,workbench-insights,workbench-recovery,workbench-sharpen}.py \
+  bin/{agent-stats,workbench-handoff,workbench-insights,workbench-recovery,workbench-sharpen}.py \
   skills/{demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe}/{SKILL.md,agents/openai.yaml} \
   skills/sharpen-prompt/{references/session.md,scripts/session.py} skills/{demo/scripts/visuals,verify-recipe/scripts/recipe}.py \
   skills/plan-work/{references/epic.md,scripts/plan.py} skills/workbench/{SKILL.md,references/recovery.md,scripts/herd.py} \
@@ -124,7 +124,7 @@ mv "$app" "$tmp/unmanaged-mod"
 
 apply normal || fail 'initial install failed'
 [[ -z $(find "$root" ! -type l ! -perm 700 ! -perm 600) ]] || fail 'new Workbench files are not private'
-for exe in workbench workbench-core workbench-search workbench-render; do [[ -x "$bin/$exe" ]] || fail "$exe is not executable"; done
+for exe in workbench workbench-{core,search,render,editor}; do [[ -x "$bin/$exe" ]] || fail "$exe is not executable"; done
 cmp "$bin/workbench" "$repo/bin/workbench"
 core="$root/config/herdr-core/config.toml"
 [[ -d "$root/run" && $(< "$core") == "socket = \"$root/run/hc.sock\"" ]] || fail 'the core has no short socket'
@@ -208,6 +208,16 @@ apply normal || fail 'install with an own socket failed'
 [[ $(< "$core") == 'socket = "/tmp/own.sock"' ]] || fail 'replaced the socket of the user'
 cmp "$repo/herdr-app/shared/paths.js" "$app/mods/workbench-agents/paths.js"
 [[ $(< "$core.bak") == 'detach_key = "ctrl+]"' ]] || fail 'kept no copy of the core config'
+
+# The text of a terminal comes back after a restart only on request.
+! grep -q restore_screen "$core" || fail 'turned on the text of terminals without the option'
+printf '%s\n' '[table]' 'a = 1' > "$core"
+apply normal --restore-text || fail 'install with the text of terminals failed'
+[[ $(< "$core") == $'restore_screen = true\n'"socket = \"$root/run/hc.sock\""$'\n[table]\na = 1' ]] || fail 'did not turn on the text of terminals'
+apply normal --restore-text || fail 'a second install with the text of terminals failed'
+[[ $(grep -c restore_screen "$core") == 1 ]] || fail 'repeated the line for the text of terminals'
+# This second change of the core config keeps its own copy, which is not part of the update below.
+rm "$core.bak.1"
 
 # An update that stops halfway can run again.
 cp "$bin/.workbench-install" "$tmp/finished"

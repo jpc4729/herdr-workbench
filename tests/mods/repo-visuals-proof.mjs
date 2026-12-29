@@ -9,6 +9,7 @@ import { proofs } from "../../herdr-app/mods/repo-visuals/claims.js";
 import { look, readSet } from "../../herdr-app/mods/repo-visuals/sets.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
 import { scratch as temp } from "./support/scratch.mjs";
+import { FAKE_INPUT } from "./support/fake-input.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime();
@@ -154,9 +155,10 @@ const host = `
     return self;
   };
   export const div = () => element(), h_flex = div, v_flex = div, Button = { new: (id) => element(id) }, svg = () => element(), image = (path) => element().image(path), PathBuilder = {};
+  ${FAKE_INPUT}
   export const ScrollHandle = { new: () => ({ scroll_to_item: (at) => { app.scrolled = at; }, release() {} }) };
   export const theme = () => ({ foreground: "ink", muted: "muted", selected: "selected", ansi1: "red", ansi3: "yellow" }), checking = () => false, settings = () => ({ zoom: 1, dark: true }), home = () => "/home/me", appHome = () => app.home;
-  export const shared = () => null, setShared = () => {}, layout = () => ({ id: "visuals" }), nextCommand = () => new Promise((resolve) => { app.send = resolve; }), props = () => null, run = () => {};
+  export const shared = () => null, setShared = () => {}, notify = () => {}, layout = () => ({ id: "visuals" }), nextCommand = () => new Promise((resolve) => { app.send = resolve; }), props = () => null, run = () => {};
   export const openOverlay = ({ props }) => { app.overlays.push(props); }, closeOverlay = () => {};
   export const readTextFile = async (path) => readFileSync(path, "utf8"), watchFolder = () => Object.assign(Promise.resolve(), { cancel() {} });
   export const spaces = () => [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }];

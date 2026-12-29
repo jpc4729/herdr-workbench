@@ -118,21 +118,30 @@ pub fn root(home: &Path) -> Result<PathBuf> {
 // The folder with the checkouts of the user. install.sh --projects can name one
 // outside the root, such as ~/code, in setup.json.
 pub fn projects(root: &Path) -> Result<PathBuf> {
+    Ok(chosen(root, "projects")?.unwrap_or_else(|| root.join("projects")))
+}
+
+// The folder with the user's own rules, skills and settings, if there is one.
+pub fn profile(root: &Path) -> Result<Option<PathBuf>> {
+    chosen(root, "profile")
+}
+
+fn chosen(root: &Path, name: &str) -> Result<Option<PathBuf>> {
     let setup = root.join("setup.json");
     if private_record(&setup)?.is_none() {
-        return Ok(root.join("projects"));
+        return Ok(None);
     }
     let setup: serde_json::Value = serde_json::from_slice(&fs::read(setup)?)
         .ok()
         .context("setup.json in the Workbench root is not JSON")?;
-    let Some(folder) = setup.get("projects") else {
-        return Ok(root.join("projects"));
+    let Some(folder) = setup.get(name) else {
+        return Ok(None);
     };
     folder
         .as_str()
         .filter(|path| path.starts_with('/') && !path.contains(char::is_control))
-        .map(PathBuf::from)
-        .context("projects in setup.json is not an absolute path")
+        .map(|path| Some(PathBuf::from(path)))
+        .with_context(|| format!("{name} in setup.json is not an absolute path"))
 }
 
 pub fn initialize(path: &Path) -> Result<()> {

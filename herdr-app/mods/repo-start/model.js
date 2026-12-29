@@ -13,21 +13,22 @@ import { actionRows, cleanupRows } from "./actions.js";
  * @typedef {{
  *   step?: Step, repo?: string, path?: string, folder?: string, label?: string, worktree?: string, branch?: string,
  *   open?: string[], sessions?: Session[], busy?: Agent[], engine?: string, profileTsv?: string, agents?: KnownAgent[],
- *   session?: {target: string, title: string, profile: string}
+ *   session?: {title: string, profile: string, target?: string, id?: string}
  * }} StartProps
  */
 /** @typedef {{label: string, tool: string, fiveHour: number | null, week: number | null, resets: string | null}} Usage */
 /** @typedef {Usage & {id: string, pools: Usage[]}} Profile */
 /** @typedef {ReturnType<typeof profiles>} Profiles */
+/** @typedef {ReturnType<typeof forkProfiles>} ForkProfiles */
 /** @typedef {ReturnType<typeof repos>[number]} Repo */
 /** @typedef {Omit<CleanupFacts, "changed"> & {local: Branches["local"]}} CleanupPreview */
-/** @typedef {{repos: Repo[], checkouts: Branches, profiles: Profiles, continue: Profiles, actions: ActionFacts, cleanup: CleanupPreview}} Lists */
+/** @typedef {{repos: Repo[], checkouts: Branches, profiles: Profiles, continue: Profiles, fork: ForkProfiles, summary: ForkProfiles, actions: ActionFacts, cleanup: CleanupPreview}} Lists */
 /** @typedef {keyof Lists | "branch" | "loss" | "providers"} Step */
 /** @typedef {WorktreeChoice & {primary: string, folder?: never}} BranchTarget */
 /** @typedef {{folder: string, label: string, sessions: Session[]} | BranchTarget} Target */
 /**
  * @typedef {BranchRow & ActionRow & {
- *   repo?: Repo, folder?: string, profile?: Profile, provider?: string, name?: string, count?: number,
+ *   repo?: Repo, folder?: string, profile?: Profile, how?: string, provider?: string, name?: string, count?: number,
  *   action?: "connect" | "empty" | "branch" | "create" | "cleanup" | "terminal" | "saved"
  * }} Row
  */
@@ -35,11 +36,12 @@ import { actionRows, cleanupRows } from "./actions.js";
 /**
  * @typedef {["repos", Repo[], string?] | ["checkouts", Branches, string?, Target?, number?] |
  *   ["actions", ActionInput] | ["cleanup", CleanupInput] | ["loss", PendingLoss["text"]] |
- *   ["profiles" | "continue", Profiles, string, Target] | ["branch" | "providers"]} ChoiceArgs
+ *   ["profiles" | "continue", Profiles, string, Target] | ["fork" | "summary", ForkProfiles] | ["branch" | "providers"]} ChoiceArgs
  */
 
 // The step the popup opens at, from its props: with a `folder`, its profiles,
-// or the Claude profiles to continue a session in for `step: "continue"`;
+// or the Claude profiles to continue a session in for `step: "continue"`, or
+// the profiles for a new session from it for `step: "fork"` or `"summary"`;
 // the actions of a worktree or branch for `step: "actions"`, or the merged
 // worktrees and branches for `step: "cleanup"`, with the repo's primary
 // checkout as `path` (`repo` is null outside <root>/projects); else the
@@ -47,7 +49,7 @@ import { actionRows, cleanupRows } from "./actions.js";
 // "branch"`, else the checkouts.
 /** @param {StartProps} p @returns {Step} */
 export function firstStep(p) {
-  if (p?.folder) return p.step === "continue" ? "continue" : "profiles";
+  if (p?.folder) return p.step === "continue" || p.step === "fork" || p.step === "summary" ? p.step : "profiles";
   if ((p?.step === "actions" || p?.step === "cleanup") && p.path) return p.step;
   if (!p?.repo) return "repos";
   return p.step === "branch" ? "branch" : "checkouts";
@@ -115,6 +117,19 @@ export function otherClaudeProfiles(list, current) {
   const preselected = list.rows[list.picked];
   const rows = list.rows.filter((r) => r.tool === "claude" && r.id !== current);
   return { rows, picked: Math.max(0, rows.indexOf(preselected)) };
+}
+
+// The profiles of `list` for a new session from one of profile `current`, which
+// comes first, as { rows, picked, exact }. The first `exact` ones can fork it:
+// only Claude Code can fork a session of another account.
+/** @param {Profiles} list @param {string} current */
+export function forkProfiles(list, current) {
+  const own = list.rows.find((r) => r.id === current);
+  if (!own) return { rows: [], picked: 0, exact: 0 };
+  /** @param {Profile} r */
+  const forks = (r) => own.tool === "claude" && r.tool === "claude";
+  const others = list.rows.filter((r) => r !== own), exact = [own, ...others.filter(forks)];
+  return { rows: [...exact, ...others.filter((r) => !forks(r))], picked: 0, exact: exact.length };
 }
 
 // The repos of `workbench --list repos`, in its order: { key, label, path, pinned },
@@ -209,6 +224,18 @@ export function choices(...args) {
   if (step === "actions") return actionRows(list);
   if (step === "cleanup") return cleanupRows(list);
   if (step === "loss") return [{ act: "back", label: "Back, keep everything" }, { act: "loss", label: list.label }];
+  if (step === "fork" || step === "summary") {
+    /** @type {Row[]} */
+    const rows = (list?.rows ?? []).map((profile) => ({ profile }));
+    if (step === "fork") rows.forEach((row, i) => {
+      if (i === 0) row.header = "Exact fork";
+      else if (i === 1 && i < list.exact) row.header = "Exact fork, with a copy of the transcript";
+      else if (i === list.exact) row.header = "Starts with the transcript, which uses quota";
+      row.how = i === 0 ? "exact fork" : i < list.exact ? "exact fork, and this account gets a copy of the transcript"
+        : "starts with the transcript, which uses the quota of this account at once";
+    });
+    return [...rows, { action: "connect" }];
+  }
   if (step === "profiles" || step === "continue") {
     /** @type {Row[]} */
     const rows = (list?.rows ?? []).map((profile) => ({ profile }));
@@ -272,7 +299,10 @@ const STEP_KEYS = {
 export const keyHints = (step, back) => [...(STEP_KEYS[step] ?? ["↵ open"]), back ? "esc back" : "esc close"];
 
 // What each step lists, for its loading and failure lines.
-const OBJECTS = { repos: "repos", checkouts: "branches", profiles: "profiles", continue: "profiles", actions: "git state", cleanup: "merged branches" };
+const OBJECTS = { repos: "repos", checkouts: "branches", profiles: "profiles", continue: "profiles", fork: "profiles", summary: "profiles", actions: "git state", cleanup: "merged branches" };
+
+/** Whether the rows of a step are profiles, with their usage. @param {Step} step @returns {step is "profiles" | "continue" | "fork" | "summary"} */
+export const listsProfiles = (step) => step === "profiles" || step === "continue" || step === "fork" || step === "summary";
 
 /** @param {keyof Lists} step */
 export const loadingText = (step) => `Loading ${OBJECTS[step]}…`;
@@ -294,11 +324,11 @@ export function cursorAt(rows, previous, fallback) {
 // none either when the repo filter has text that matches no repo
 // (`unmatched`), unless the arrows `moved` the cursor onto the row left;
 // and none for a `held` Enter at the `step` that runs, confirms or checks an
-// action.
+// action, or that a menu item opens and that can use quota.
 /** @param {{at: number, count: number, loading?: boolean, unmatched?: boolean, moved?: boolean, held?: boolean, step?: Step}} input */
 export function enterAt({ at, count, loading = false, unmatched = false, moved = false, held = false, step = null }) {
   if (loading || at < 0 || at >= count) return null;
-  if (held && (step === "providers" || step === "actions" || step === "loss" || step === "cleanup")) return null;
+  if (held && (step === "providers" || step === "actions" || step === "loss" || step === "cleanup" || step === "fork" || step === "summary")) return null;
   if (unmatched && !moved) return null;
   return at;
 }

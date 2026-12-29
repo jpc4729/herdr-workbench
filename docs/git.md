@@ -6,9 +6,26 @@ Open `…` on a checkout to pull, push, sync, stash, pop a stash or abort a stop
 
 “Copy path” and “Copy name” use the root of the selected worktree, even when the session is in a subfolder. Git commands in the palette use the selected session’s local folder, including a nested worker’s folder. They skip remote workers.
 
-## Commit changes
+## Stage, discard and commit in Changes
 
-Click the branch beside Changes or choose “Git: Commit changes…” in the palette. Review the files and destination, choose an action and enter a one-line message. A working or blocked agent in that checkout stops the commit.
+Changes lists the staged files first, then the other changes. Click a file to see its diff in the panel.
+
+- Point at a row to stage, unstage or discard the file, or to open its diff in a tab. The title of a group has a button to stage or unstage all its files.
+- Discard asks first, because Git cannot bring the changes back. It moves a new file to the Trash. If a new file has a staged version and later edits, only the version in the folder goes to the Trash, and the staged version is lost. If the file changed after the question, Workbench discards nothing. Discard on a staged file also removes its later changes. It does not offer to discard a conflict or a submodule.
+- The tab shows the diff with two sides if it is at least 900 pixels wide. `Option F5` goes to the next change and `Shift Option F5` to the one before.
+- The buttons above the diff stage, unstage or discard only the change that you are at. If the change is not on the screen, the first press only shows it. If the file changed since the diff was read, Workbench changes nothing. This works for a file that Git already had. Discard of one change works only on this Mac, and not if Git stores the file in another form, such as with other line ends, or has a version that is not UTF-8 text.
+- Enter in the message adds a line, and `Cmd Enter` commits. The first line is the subject. In an empty message, Up brings back earlier messages of the repository.
+- “Commit all” stops if a folder is a Git repository or a worktree of its own. Stage the other files one by one.
+- If a commit fails, the panel shows the last lines of the output. Point at them to see more. After a failed “Commit all”, the files are not staged, so repair them and commit again. If you were in another space, the output and your message show when you come back. A commit hook can run for ten minutes.
+- “History” shows the last commits. Click one to see its diff. Undo takes back the last commit and keeps its changes staged. Amend puts the staged changes, and your new message if there is one, in the last commit. Both are off when a remote already has the commit.
+
+If an agent works in the checkout, the panel says so. A commit, a discard, Undo and Amend then name the agents in their question. Stage and unstage do not ask.
+
+Use the arrow keys in the list. Space stages or unstages a file and goes to the next one of its group, `Shift Space` does it for its whole group, Enter opens its diff in a tab and Delete discards it. In the tab, Space and Delete act on one change.
+
+## Review, push and open a pull request
+
+Click the branch beside Changes or choose “Git: Commit changes…” in the palette. Review the files and destination, choose an action and enter a message. The first line is the subject, and the title of a pull request. The rest is the body of both. Enter adds a line, and `Cmd Enter` confirms the action. A working or blocked agent in that checkout stops the commit.
 
 - “Commit staged” saves only staged changes locally.
 - “Commit all and push” includes new files Git does not ignore. It pushes earlier outgoing commits too. On `main` it pushes directly to `main`. If the push fails, the commit stays local.

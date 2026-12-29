@@ -1,4 +1,7 @@
-"""Print recent agy sessions as id, cwd, update time and title in tab-separated rows."""
+"""Print recent agy sessions as id, cwd, update time and title in tab-separated rows.
+
+With --fork ID, copy that session and print the ID of the copy.
+"""
 
 import json
 import os
@@ -18,6 +21,7 @@ PER_CHECKOUT = 30
 # Each Workbench session also has this folder open, for its rules and skills.
 SETUP = Path(__file__).resolve().parents[1] / "setup/agy"
 TIMEOUT = 2
+FORK_TIMEOUT = 60
 LIST_ROW = re.compile(
     r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s+"
     r"\d+(?:\.\d+)?\s+[kKMGT]?B\s+\d{4}-\d\d-\d\d\s+\d\d:\d\d\s+(\w+)(?:\s|$)"
@@ -149,6 +153,47 @@ def recent_sessions(checkouts, exact):
         yield updated, key, cwd, session_title(title, preview)
 
 
+def fork(key):
+    """Ask the protocol server of agy for a copy. It reads the original and calls no model."""
+    requests = (
+        ("initialize", {"protocolVersion": 1, "clientCapabilities": {}}),
+        ("session/fork", {"sessionId": key, "cwd": os.getcwd(), "mcpServers": []}),
+    )
+    signal.signal(signal.SIGALRM, timed_out)
+    signal.alarm(FORK_TIMEOUT)
+    with sp.Popen(["agy", "acp"], stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL, encoding="utf-8") as server:
+        try:
+            for number, (method, params) in enumerate(requests):
+                request = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+                server.stdin.write(json.dumps(request) + "\n")
+                server.stdin.flush()
+                reply = next((row for row in map(as_row, server.stdout) if row.get("id") == number and "method" not in row), {})
+                if "result" not in reply:
+                    error = reply.get("error") or {}
+                    sys.exit(f"Antigravity: {error.get('message') or 'no answer'}")
+            server.stdin.close()
+            try:
+                server.wait(5)  # to save the copy
+            except sp.TimeoutExpired:
+                pass
+            print(reply["result"]["sessionId"])
+        except DeadlineReached:
+            sys.exit("Antigravity took too long to fork the session.")
+        except (OSError, KeyError, TypeError):
+            sys.exit("Antigravity did not fork the session.")
+        finally:
+            signal.alarm(0)
+            server.kill()
+
+
+def as_row(line):
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return {}
+    return row if isinstance(row, dict) else {}
+
+
 def main(args):
     exact = args[:1] == ["--exact"]
     folders = args[1:] if exact else args
@@ -165,7 +210,9 @@ def main(args):
         signal.alarm(0)
 
 
-if __name__ == "__main__" and sys.argv[1:]:
+if __name__ == "__main__" and sys.argv[1:2] == ["--fork"]:
+    fork(*sys.argv[2:])
+elif __name__ == "__main__" and sys.argv[1:]:
     try:
         main(sys.argv[1:])
     except (

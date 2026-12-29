@@ -10,6 +10,7 @@ use anyhow::{Context, Result, ensure};
 use cli::Mode;
 use std::env;
 use std::ffi::OsStr;
+use std::io::{self, IsTerminal};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -156,6 +157,8 @@ impl Workbench {
                 return Ok(ExitCode::SUCCESS);
             }
             Mode::Start(id) => return exec(&mut self.accounts.get(&id)?.launch()?),
+            Mode::Fork(fork) => return self.fork(&fork),
+            Mode::Handoff(key, id) => return self.handoff(&key, &id),
             Mode::Session(target, chosen) => {
                 let tool = self.accounts.get(&chosen)?.tool;
                 let sessions = self.data("sessions").stderr(Stdio::inherit()).output()?;
@@ -222,6 +225,34 @@ fn run() -> Result<ExitCode> {
         return accounts::imports::import(&home, &root, source);
     }
     let mode = Mode::parse(&args)?;
+    // The mods run these as the program of a terminal, which closes with it.
+    let closes = matches!(
+        mode,
+        Mode::Fork(_) | Mode::Handoff(..) | Mode::Connect(..) | Mode::Relogin(_)
+    );
+    let done = start(root, mode);
+    if closes && let Err(err) = &done {
+        report(err);
+        wait_for_enter()?;
+        return Ok(ExitCode::FAILURE);
+    }
+    done
+}
+
+// Keeps a message on screen in a terminal that closes with this program.
+fn wait_for_enter() -> io::Result<()> {
+    if io::stdin().is_terminal() {
+        eprintln!("\nPress Enter to close.");
+        io::stdin().read_line(&mut String::new())?;
+    }
+    Ok(())
+}
+
+fn report(err: &anyhow::Error) {
+    eprintln!("workbench: {err:#}");
+}
+
+fn start(root: PathBuf, mode: Mode) -> Result<ExitCode> {
     let accounts = Accounts::load(root, &mode)?;
     let mut dir = accounts
         .bin
@@ -240,7 +271,7 @@ fn run() -> Result<ExitCode> {
 
 fn main() -> ExitCode {
     run().unwrap_or_else(|err| {
-        eprintln!("workbench: {err:#}");
+        report(&err);
         ExitCode::FAILURE
     })
 }

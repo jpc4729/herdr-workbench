@@ -119,32 +119,42 @@ export const remoteMenu = ({ machine }) => [
 /** @param {string} key @param {string} label @param {string} icon @returns {MenuOption} */
 const option = (key, label, icon) => [key, label, icon];
 
+/** @typedef {{action: string, label: string, icon: string}[]} Choices */
+// A group for the `choices` of a session (see sessionChoices in shared/fork.js), if it has any.
+/** @param {Choices} choices @returns {MenuOption[]} */
+const fromSession = (choices) => (choices.length ? [null, ...choices.map(({ action, label, icon }) => option(action, label, icon))] : []);
+
 // `kids`, how many sub-agents the session has; `herdOpen`, whether they show.
-/** @param {{kids: number, herdOpen: boolean}} options @returns {MenuOption[]} */
-export const sessionMenu = ({ kids, herdOpen }) => [
+/** @param {{kids: number, herdOpen: boolean, choices: Choices}} options @returns {MenuOption[]} */
+export const sessionMenu = ({ kids, herdOpen, choices }) => [
   ["show", "Show", chromeIcon("square")],
   ["rename", "Rename space…", chromeIcon("square-pen")],
   ...(kids ? [option("herd", herdOpen ? "Hide sub-agents" : "Show sub-agents", chromeIcon("layers"))] : []),
+  ...fromSession(choices),
   null,
   ["close", "Close space", chromeIcon("x")],
 ];
 
 // A `kept` sub-agent has a pane, which "Send back" removes, as in the shipped menu mod.
-/** @param {{kept: boolean}} options @returns {MenuOption[]} */
-export const kidMenu = ({ kept }) => [
+/** @param {{kept: boolean, choices: Choices}} options @returns {MenuOption[]} */
+export const kidMenu = ({ kept, choices }) => [
   ["show", "Show", chromeIcon("square")],
   ["peek", "Peek", spacesIcon("eye")],
   ...(kept ? [option("park", "Send back to parent", spacesIcon("undo-2"))] : []),
+  ...fromSession(choices),
 ];
 
 // Only Claude sessions continue in another profile.
-/** @param {{claude: boolean}} options @returns {MenuOption[]} */
-export const savedMenu = ({ claude }) => [
+/** @param {{claude: boolean, choices: Choices}} options @returns {MenuOption[]} */
+export const savedMenu = ({ claude, choices }) => [
   ["resume", "Resume in a new space", HISTORY_ICON],
   ...(claude ? [option("continue", "Continue in another profile…", spacesIcon("users"))] : []),
-  null,
-  ["copy-id", "Copy session ID", spacesIcon("copy")],
+  ...fromSession(choices),
 ];
+
+// A session that a search found. A click reads it, too.
+/** @param {{choices: Choices}} options @returns {MenuOption[]} */
+export const hitMenu = ({ choices }) => [["read", "Read session", spacesIcon("eye")], ...fromSession(choices)];
 
 // The git actions' labels, one per action: the checkout menu shows them, the
 // palette's "Git: …" entries in mod.json use the same words after their area,

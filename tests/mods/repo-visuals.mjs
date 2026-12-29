@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { aboutOf, filesOf, look, otherOf, readSet } from "../../herdr-app/mods/repo-visuals/sets.js";
 import { drawsAsHerdr, takeKeyboard } from "./support/fake-keyboard.mjs";
 import { scratch as temp } from "./support/scratch.mjs";
+import { FAKE_INPUT } from "./support/fake-input.mjs";
 
 const repo = new URL("../../", import.meta.url), mods = new URL("herdr-app/mods/", repo);
 const T = new Date(2026, 0, 2, 10, 0).getTime();
@@ -176,11 +177,13 @@ const host = `
   // Diagrams have their own test.
   export const PathBuilder = { stroke: () => element() };
   globalThis.window.paint_path = () => element();
+  ${FAKE_INPUT}
   export const ScrollHandle = { new: () => ({ scroll_to_item: (at) => { app.scrolled = at; }, release() {} }) };
   export const theme = () => ({ foreground: "ink", muted: "muted", selected: "selected", accent: "accent", border: "border" }), checking = () => app.checking, settings = () => ({ zoom: 1 }), home = () => "/home/me", appHome = () => app.home;
   export const shared = (key) => app.shared[key], setShared = (key, value) => { app.shared[key] = value; };
   export const layout = () => app.layout, nextCommand = () => new Promise((resolve) => { app.send = resolve; }), props = () => app.props;
   export const openOverlay = (spec) => { app.overlays.push(spec); return "o1"; }, closeOverlay = (id) => { app.closed.push(id); };
+  export const notify = () => {};
   export const run = (...args) => { app.commands.push(args); };
   export const readTextFile = async (path) => { app.files.push(path); if (app.unreadable) throw Error("private"); return existsSync(path) ? readFileSync(path, "utf8") : null; };
   export const watchFolder = (path) => {

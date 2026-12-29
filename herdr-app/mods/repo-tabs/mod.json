@@ -1,1 +1,26 @@
-{ "place": "none", "title": "Repo tabs", "palette": [{ "title": "Open file…", "command": "workbench-tabs.open-file", "words": "edit pick tab" }] }
+{ "place": "none", "title": "Repo tabs", "overlay": { "width": 260, "height": 289 }, "palette": [
+  { "title": "Open file…", "command": "workbench-tabs.open-file", "words": "edit pick tab" },
+  { "title": "Go to file…", "command": "workbench-tabs.find", "words": "quick open find tab agent search" },
+  { "title": "Find text in files…", "command": "workbench-tabs.find-text", "words": "search grep rg" },
+  { "title": "Close other tabs", "command": "workbench-tabs.close-others", "words": "bulk" },
+  { "title": "Close tabs to the right", "command": "workbench-tabs.close-right", "words": "bulk" },
+  { "title": "Close saved files", "command": "workbench-tabs.close-files", "words": "bulk tabs editors" },
+  { "title": "Close all tabs", "command": "workbench-tabs.close-all", "words": "bulk" },
+  { "title": "Reopen closed tab", "command": "workbench-tabs.reopen-closed", "words": "undo restore" },
+  { "title": "Pin or unpin tab", "command": "workbench-tabs.pin", "words": "keep" },
+  { "title": "Keep preview tab open", "command": "workbench-tabs.keep-open", "words": "file" },
+  { "title": "Move tab left", "command": "workbench-tabs.move-left", "words": "order" },
+  { "title": "Move tab right", "command": "workbench-tabs.move-right", "words": "order" },
+  { "title": "Move pane to its own tab", "command": "workbench-tabs.own-tab", "words": "unsplit" },
+  { "title": "Join tab with its neighbor", "command": "workbench-tabs.join", "words": "merge split pane" },
+  { "title": "Go back", "command": "workbench-tabs.back", "words": "previous tab history" },
+  { "title": "Go forward", "command": "workbench-tabs.forward", "words": "next tab history" },
+  { "title": "Copy path of tab", "command": "workbench-tabs.copy-path", "words": "file folder" },
+  { "title": "Copy relative path of tab", "command": "workbench-tabs.copy-relative-path", "words": "file folder" },
+  { "title": "Reveal tab in Finder", "command": "workbench-tabs.reveal", "words": "file folder" },
+  { "title": "Show open file in Files", "command": "workbench-tabs.show-in-files", "words": "reveal active editor tree explorer" },
+  { "title": "Save all files", "command": "workbench-tabs.save-all", "words": "editor" },
+  { "title": "Auto save: Turn on or off", "command": "workbench-tabs.autosave", "words": "files editor autosave" },
+  { "title": "Focus mode: Hide or show sidebar and panel", "command": "workbench-tabs.focus-mode", "words": "zen full" },
+  { "title": "Use VS Code keys…", "command": "workbench-tabs.use-keys", "words": "keyboard shortcuts keybindings" }
+] }

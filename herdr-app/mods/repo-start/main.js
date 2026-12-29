@@ -7,7 +7,9 @@
 // step: "branch" as well, and a checkout row at its profiles, with props
 // { folder, label, repo?, profileTsv?, agents? }. A saved Claude session opens it at the other
 // Claude profiles to continue it in, with props { step: "continue", folder,
-// session: { target, title, profile } }. A worktree's "Remove worktree…"
+// session: { target, title, profile } }. A live or saved session opens it with
+// step: "fork" or "summary" and session: { id, title, profile }, at the profiles
+// for a new session from it (see shared/fork.js). A worktree's "Remove worktree…"
 // opens it at that worktree's actions, with props { step: "actions", repo,
 // path, worktree, branch? }: `path` is the primary checkout, `worktree` the
 // folder to act on, else null for the local `branch`. A repo's "Clean up
@@ -36,7 +38,7 @@ import { tilde, workbenchRoot, workbenchPath, worktreeFolder } from "../../share
 import { overlaySize, START_SIZE } from "../../shared/popup.js";
 import {
   firstStep, enterAt, hasActions, targetsBranch, lineAt, listLines, startAt, keyHints, ACTIONS_KEY, RUN_KEY,
-  profiles, cursorAt, withPins, expandHome, choices, loadingText, failedText,
+  profiles, cursorAt, withPins, expandHome, choices, loadingText, failedText, listsProfiles,
 } from "./model.js";
 import { stateHint, actionHints, mergedCount, mergedWithChanges, newWorktreeArgs } from "./branches.js";
 import {
@@ -184,7 +186,7 @@ export default class RepoStart extends View {
     /** @type {{step: Step, at: number, row?: Row}[]} */
     this.trail = []; // steps and cursor positions for Esc
     /** @type {Lists} */
-    this.lists = { repos: null, checkouts: null, profiles: initial, continue: null, actions: null, cleanup: null };
+    this.lists = { repos: null, checkouts: null, profiles: initial, continue: null, fork: null, summary: null, actions: null, cleanup: null };
     /** @type {Partial<Record<keyof Lists, string>>} */
     this.failures = {};
     this.hints = newHints();
@@ -311,6 +313,7 @@ export default class RepoStart extends View {
     else if (step === "cleanup") rows = choices(step, this.cleanupInput());
     else if (step === "loss") rows = choices(step, this.pendingLoss.text);
     else if (step === "branch" || step === "providers") rows = choices(step);
+    else if (step === "fork" || step === "summary") rows = choices(step, lists[step]);
     else rows = choices(step, lists[step], rowsQuery, target);
     this.rows = rows;
     this.branchLayout = null;
@@ -324,7 +327,7 @@ export default class RepoStart extends View {
     const selected = this.moved && this.rows[this.at]?.action === "connect" ? this.rows[this.at] : null;
     this.updateChoices();
     if (selected) this.at = cursorAt(this.rows, selected, 0);
-    else if (step === "profiles" || step === "continue") this.at = this.lists[step]?.picked ?? 0;
+    else if (listsProfiles(step)) this.at = this.lists[step]?.picked ?? 0;
     else if ((step === "checkouts" || step === "cleanup") && !this.moved) this.at = startAt(this.rows);
   }
 
@@ -379,6 +382,8 @@ export default class RepoStart extends View {
     if (this.step === "checkouts") return this.repo.key;
     if (this.step === "branch") return crumbs(repoName(this.repo.key), "New worktree");
     if (this.step === "continue") return `Continue “${this.session.title}”`;
+    if (this.step === "fork") return `Fork “${this.session.title}”`;
+    if (this.step === "summary") return `New session from “${this.session.title}”`;
     if (this.step === "actions") return crumbs(repoName(this.repo.key), this.subjectLabel());
     if (this.step === "cleanup") return crumbs(repoName(this.repo.key), "Clean up merged");
     if (this.step === "loss") return crumbs(repoName(this.repo.key), this.subjectLabel(), this.lists.actions.path ? "Remove" : "Delete");
@@ -391,6 +396,12 @@ export default class RepoStart extends View {
   subjectLabel() {
     const { path, branch } = this.lists.actions ?? this.subject;
     return branch ?? path.split("/").pop();
+  }
+
+  // Who writes the summary that a new session starts from.
+  summaryNote() {
+    if (this.step !== "summary" || !this.lists.summary?.rows.length) return "";
+    return `${this.session.profile} writes a summary with its quota. The new session can also read the transcript.`;
   }
 
   // An optional first line above the rows the cursor can pick.
@@ -411,6 +422,11 @@ export default class RepoStart extends View {
     if (this.step === "checkouts" && list && this.rows[0]?.action) return line.text_color(t.dim).child("No matching branches");
     if (this.step === "profiles" && list && !this.lists.profiles.rows.length) {
       return line.text_color(t.dim).child(icon("x")).child("No accounts connected");
+    }
+    if (list && (this.step === "fork" || this.step === "summary")) {
+      if (!this.lists[this.step].rows.length) return line.text_color(t.dim).child(icon("x")).child(`${this.session.profile} is not connected. Reconnect it in Accounts.`);
+      const text = this.summaryNote();
+      return text ? div().flex_none().px(8).pb(4).text_size(11.5).text_color(t.muted).child(text) : null;
     }
     if (list) return this.step === "continue" && !this.lists.continue.rows.length ? line.text_color(t.dim).child(icon("x")).child("No other Claude account") : null;
     const failed = this.failures[this.step];
@@ -685,6 +701,14 @@ export default class RepoStart extends View {
     this.start(this.target.folder, argv);
   }
 
+  // Starts a new session from this one in the profile `r`. workbench forks it, or gives
+  // the new one its transcript or a summary.
+  /** @param {"fork" | "summary"} how @param {Profile} r */
+  startFrom(how, r) {
+    const { id, profile } = this.session;
+    this.start(this.target.folder, [workbenchPath(appHome()), "--here", `--${how}`, id, "--from", profile, "--account", r.id]);
+  }
+
   // Moves to `step` and loads its list. Esc comes back to this step's row.
   /** @param {Step} step @param {Context} [cx] */
   go(step, cx) {
@@ -716,6 +740,7 @@ export default class RepoStart extends View {
     else if (row.remote) this.newWorktree(row.remote, cx);
     else if (row.session) this.goToSession(row.session);
     else if (row.profile && this.step === "continue") this.continueIn(row.profile);
+    else if (row.profile && (this.step === "fork" || this.step === "summary")) this.startFrom(this.step, row.profile);
     else if (row.profile) this.pickProfile(row.profile, cx);
     else if (row.action === "connect") this.go("providers", cx);
     else if (row.provider) this.start(workbenchRoot(appHome()), [workbenchPath(appHome()), "--connect", row.provider]);
@@ -796,7 +821,7 @@ export default class RepoStart extends View {
   // is off), the label's `tone`, the cells after the label, its dim hint, and
   // the words a screen reader says for those cells.
   /** @param {Row} row @param {Theme} t */
-  draw({ repo, folder, checkout, branch, remote, session, profile, provider, action, name, count, act, label, meta, off, prune, checked }, t) {
+  draw({ repo, folder, checkout, branch, remote, session, profile, how, provider, action, name, count, act, label, meta, off, prune, checked }, t) {
     if (act) {
       const tone = act === "loss" ? t.blocked : null;
       const lead = (ACT_ICONS[act] ? icon(ACT_ICONS[act]) : spacesIcon("trash-2")).text_color(tone ?? t.muted);
@@ -815,7 +840,7 @@ export default class RepoStart extends View {
     if (profile) return {
       lead: logo(this.agent(profile.tool), t), label: profile.label,
       rest: this.usageCells(profile, t),
-      said: [`5-hour ${percent(profile.fiveHour)}`, `week ${percent(profile.week)}`, profile.resets && `resets ${profile.resets}`],
+      said: [how, `5-hour ${percent(profile.fiveHour)}`, `week ${percent(profile.week)}`, profile.resets && `resets ${profile.resets}`],
     };
     if (action === "connect") return { lead: icon("plus").text_color(t.muted), label: "Connect account…" };
     if (provider) return { lead: logo(this.agent(provider), t), label, hint: provider === "agy" ? "May share the system keyring" : null };
@@ -1023,13 +1048,13 @@ export default class RepoStart extends View {
       const r = this.rows[i];
       const line = this.row(`rs-${this.step}-${i}`, i, r, t)
         .on_click((_e, cx) => { if (this.rows[i] === r) this.choose(i, cx); });
-      const pools = r.profile?.pools;
+      const pools = (r.profile?.pools ?? []).map((p) => this.pool(p, t));
       if (r.sep) children.push(v_flex().flex_none().child(div().h(1).mx(8).my(4).bg(t.border)).child(line));
-      else if (r.header) children.push(v_flex().flex_none().child(sectionHeader(`rs-${this.step}-h${i}`, r.header, t)).child(line));
-      else children.push(pools?.length ? v_flex().flex_none().child(line).children(pools.map((p) => this.pool(p, t))) : line);
+      else if (r.header) children.push(v_flex().flex_none().child(sectionHeader(`rs-${this.step}-h${i}`, r.header, t)).child(line).children(pools));
+      else children.push(pools.length ? v_flex().flex_none().child(line).children(pools) : line);
     }
     return v_flex().id("rs-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
-      .role("list_box").accessibility_label(this.title()).children(children);
+      .role("list_box").accessibility_label([this.title(), this.summaryNote()].filter(Boolean).join(". ")).children(children);
   }
 
   /** @param {Context} cx */
@@ -1052,7 +1077,7 @@ export default class RepoStart extends View {
       .on_key_down((e, cx) => this.onKey(e, cx))
       .when(title > 0, (root) => root.child(h_flex().h(title).flex_none().px(8).gap(this.gap).items_center().text_size(11.5).text_color(t.dim)
         .child(div().flex_1().min_w(0).truncate().child(this.title()))
-        .when(this.step === "profiles" || this.step === "continue", (el) => el
+        .when(listsProfiles(this.step), (el) => el
           .child(div().w(this.usageWidth).text_right().child("5h"))
           .child(div().w(this.usageWidth).text_right().child("week"))
           .when(this.showResets, (line) => line.child(div().w(52).text_right().child("resets"))))))

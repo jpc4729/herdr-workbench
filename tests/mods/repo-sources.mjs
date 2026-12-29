@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { banner, count, isLoaded, ordered, switchArgs } from "../../herdr-app/mods/repo-sources/model.js";
+import { FAKE_INPUT } from "./support/fake-input.mjs";
 
 // ---- The words ---------------------------------------------------------------
 
@@ -41,7 +42,8 @@ const host = `
     } });
     return self;
   };
-  export const div = () => element(), h_flex = div, v_flex = div, Button = { new: (id) => element(id) };
+  export const div = () => element(), svg = div, h_flex = div, v_flex = div, Button = { new: (id) => element(id) };
+  ${FAKE_INPUT}
   export const ScrollHandle = { new: () => ({ scroll_to_item() {}, viewport_size: () => ({ height: 500 }), offset: () => ({ y: 0 }), release() {} }) };
   export const theme = () => ({}), settings = () => ({}), checking = () => app.checking, home = () => "/home/me", appHome = () => "/root dir/herdr-app";
   export const window = () => ({ visible: app.visible }), layout = () => ({ id: "root", children: [{ id: "panel", hidden: !app.panel, children: [{ id: "panel-body", active: "sources", children: [{ id: "sources" }] }] }] });
@@ -140,5 +142,28 @@ const before = app.calls.length;
 await tick();
 assert.equal(app.calls.length, before);
 assert.match(text(draw()), /only this computer/);
+
+// The filter: each word in any order, also in a folded group. Escape clears and closes it.
+app.reply = undefined;
+reply = answer("not", workbench, group("tool", item("plugin", "p"), item("rules", "CLAUDE.md", { about: "For all projects" })));
+session("claude", 14);
+await tick();
+panel.folds.set("tool", true);
+assert.ok(!find("filter") && !find("item-tool-0-CLAUDE.md"));
+panel.keyPressed({ key: "space", key_char: " " }, cx);
+assert.ok(!find("filter"), "Space presses the chosen line");
+panel.keyPressed({ key: "c", key_char: "c" }, cx);
+assert.ok(find("filter") && panel.filter.query() === "c");
+panel.filter.input.type("projects rules", cx);
+assert.ok(find("item-tool-0-CLAUDE.md") && !find("item-tool-1-p") && !find("group-workbench") && text(find("group-tool")).includes("1 found"));
+panel.filter.input.type("demo", cx);
+assert.ok(find("item-workbench-2-demo"), "also in a group that is not loaded");
+panel.filter.input.type("nowhere", cx);
+assert.ok(text(draw()).includes("Nothing here has “nowhere”."));
+let stopped = 0;
+panel.keyPressed({ key: "home" }, { ...cx, stop_propagation() { stopped += 1; } });
+assert.equal(stopped, 0, "the field keeps its own keys");
+panel.keyPressed({ key: "escape" }, cx);
+assert.ok(!find("filter") && find("group-workbench") && !panel.filter.query());
 panel.close();
 console.log("Sources: the words, the reads, the switches and the failures pass.");

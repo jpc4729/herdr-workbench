@@ -10,6 +10,8 @@
 /** @typedef {{ head: string } | { group: Group, open: boolean } | { model: Model, tool: string, detail: string }} Row */
 
 export const RECENT = "workbench-sharpen.recent";
+/** The shared value that is new when another mod started or ended a run. */
+export const CHANGED = "workbench-sharpen.changed";
 /** As in the helper, which refuses a longer one. */
 export const PROMPT_CHARACTERS = 50_000;
 /** Who gets the text of a run with this tool. @type {Record<string, string>} */
@@ -89,6 +91,9 @@ export function pickerRows(groups, recent, query, open) {
   return rows;
 }
 
+/** @param {number} at */
+export const entryId = (at) => `${at}-${Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, "0")}`;
+
 /** @param {Entry} entry */
 export const isLive = ({ state }) => state === "queued" || state === "running";
 
@@ -116,10 +121,4 @@ export function titleOf({ title, result, prompt }) {
   if (title) return title;
   const words = (result?.trim() || prompt).replace(/^[#>*\s-]+/, "").split(/\s+/), few = words.slice(0, 7).join(" ");
   return preview(words.length > 7 ? `${few}…` : few, 60);
-}
-
-/** The text without the line break that Enter itself puts at the cursor of a text area. @param {string} value @param {number} cursor @param {string} earlier the text before the last change */
-export function beforeEnter(value, cursor, earlier) {
-  const head = value.slice(0, cursor).replace(/\n[ \t]*$/, "");
-  return head + value.slice(cursor) === earlier ? earlier : value;
 }

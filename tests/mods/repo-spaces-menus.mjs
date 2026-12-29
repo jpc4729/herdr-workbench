@@ -2,12 +2,15 @@
 // The row menus and the keyboard in the sidebar.
 import assert from "node:assert/strict";
 import {
-  rowLanes, countTip, placeLabel, menuHeader, repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, checkoutMenu, MENU_WIDTH,
+  rowLanes, countTip, placeLabel, menuHeader, repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, hitMenu, checkoutMenu, MENU_WIDTH,
   checkoutItems, menuRows, checkoutParts, gitActions, factsPath,
 } from "../../herdr-app/mods/repo-spaces/menus.js";
+import { idleCommands, idleQuestion, idleSessions } from "../../herdr-app/mods/repo-spaces/idle.js";
 import {
-  home, bin, main, agent, sidebar, run, cases, test, app, storage, withStandIn, testAsync, panelOf, getRow, pressContext, assertSpacesIcon,
+  home, bin, main, agent, claudeIn, space, sidebar, run, cases, test, app, storage, withStandIn, testAsync, panelOf, getRow, pressContext, assertSpacesIcon, drawPanel, withSpaces,
 } from "./support/repo-spaces-host.mjs";
+
+const { sessionChoices } = await import("../../herdr-app/shared/fork.js");
 
 test("counts read in words in the tooltip and as ↑n ↓m in the menu caption", () => {
   const git = { branch: "main", upstream: "origin/main", gone: false, behind: 3, ahead: 1 };
@@ -23,13 +26,19 @@ test("each row kind's menu has its items in order", () => {
   assert.deepEqual(labels(repoMenu({ pinned: false })), ["New session in a checkout…", "New worktree…", "Clean up merged…", "|", "Fetch all remotes", "|", "Copy repo path", "|", "Pin repo", "|", "Open git settings…"]);
   assert.deepEqual(labels(repoMenu({ pinned: true }))[8], "Unpin repo");
   assert.deepEqual(labels(remoteMenu({ machine: "studio", path: "/w" })), ["New or saved session…", "Terminal on studio", "|", "Copy path"]);
-  assert.deepEqual(labels(sessionMenu({ kids: 0, herdOpen: true })), ["Show", "Rename space…", "|", "Close space"]);
-  assert.deepEqual(labels(sessionMenu({ kids: 2, herdOpen: true })), ["Show", "Rename space…", "Hide sub-agents", "|", "Close space"]);
-  assert.deepEqual(labels(sessionMenu({ kids: 2, herdOpen: false }))[2], "Show sub-agents");
-  assert.deepEqual(labels(kidMenu({ kept: false })), ["Show", "Peek"]);
-  assert.deepEqual(labels(kidMenu({ kept: true })), ["Show", "Peek", "Send back to parent"]);
-  assert.deepEqual(labels(savedMenu({ claude: true })), ["Resume in a new space", "Continue in another profile…", "|", "Copy session ID"]);
-  assert.deepEqual(labels(savedMenu({ claude: false })), ["Resume in a new space", "|", "Copy session ID"]);
+  const local = sessionChoices("claude", false), remote = sessionChoices("claude", true), shell = sessionChoices(undefined, false);
+  const from = ["|", "Fork session…", "New session from a summary…", "Copy session ID"];
+  assert.deepEqual(labels(sessionMenu({ kids: 0, herdOpen: true, choices: local })), ["Show", "Rename space…", ...from, "|", "Close space"]);
+  assert.deepEqual(labels(sessionMenu({ kids: 0, herdOpen: true, choices: remote })), ["Show", "Rename space…", "|", "Copy session ID", "|", "Close space"]);
+  assert.deepEqual(labels(sessionMenu({ kids: 0, herdOpen: true, choices: shell })), ["Show", "Rename space…", "|", "Close space"]);
+  assert.deepEqual(labels(sessionMenu({ kids: 2, herdOpen: true, choices: shell })), ["Show", "Rename space…", "Hide sub-agents", "|", "Close space"]);
+  assert.deepEqual(labels(sessionMenu({ kids: 2, herdOpen: false, choices: shell }))[2], "Show sub-agents");
+  assert.deepEqual(labels(kidMenu({ kept: false, choices: shell })), ["Show", "Peek"]);
+  assert.deepEqual(labels(kidMenu({ kept: true, choices: local })), ["Show", "Peek", "Send back to parent", ...from]);
+  assert.deepEqual(labels(hitMenu({ choices: local })), ["Read session", ...from]);
+  assert.deepEqual(labels(hitMenu({ choices: remote })), ["Read session", "|", "Copy session ID"]);
+  assert.deepEqual(labels(savedMenu({ claude: true, choices: local })), ["Resume in a new space", "Continue in another profile…", ...from]);
+  assert.deepEqual(labels(savedMenu({ claude: false, choices: local })), ["Resume in a new space", ...from]);
   const git = { conflict: null };
   const primary = { conflict: null, gitDir: "/r/.git", common: "/r/.git" };
   for (const items of [checkoutMenu(null), checkoutMenu(git), checkoutMenu(primary)]) {
@@ -37,7 +46,7 @@ test("each row kind's menu has its items in order", () => {
   }
   const linked = checkoutMenu({ conflict: null, gitDir: "/r/.git/worktrees/feat-x", common: "/r/.git" });
   assert.deepEqual(linked.slice(-2), [null, ["remove", "Remove worktree…", "mods/workbench-spaces/icons/trash-2.svg"]], "a linked worktree's menu ends with Remove worktree…");
-  for (const items of [repoMenu({ pinned: false }), sessionMenu({ kids: 1, herdOpen: true }), kidMenu({ kept: true }), savedMenu({ claude: true }), linked]) {
+  for (const items of [repoMenu({ pinned: false }), sessionMenu({ kids: 1, herdOpen: true, choices: local }), kidMenu({ kept: true, choices: local }), savedMenu({ claude: true, choices: local }), linked]) {
     for (const [, label, icon] of items.filter(Boolean)) {
       assert.match(icon, /^mods\/.+\.svg$/, `${label} has an icon`);
       if (!icon.startsWith("mods/workspace-chrome/")) assertSpacesIcon(icon);
@@ -313,6 +322,124 @@ test("← folds and → unfolds a focused row, and a repo, remote, session or sa
   assert.deepEqual(app.runs, [["pane.focus", { pane: e.pane }], ["space.new", { folder: main, machine: "", argv: [bin, "--here", "--session", "/t/old.jsonl", "--account", "claude-default"] }]]);
 });
 
+await testAsync("a live, sub-agent or saved session starts a new one from its menu, and a live one gives its ID", async () => {
+  const id = "11111111-0000-4000-8000-000000000001";
+  const [place] = run([claudeIn("Fix", main, "t1")])[0].group.places;
+  const e = place.entries[0], panel = panelOf();
+  const kid = { ...e, terminal: "t2", title: "Worker", pane: null, lines: [] };
+  const s = { kind: "r", target: `/t/${id}.jsonl`, tool: "claude", profile: "claude-default", age: "2h", folder: main, title: "Old" };
+  panel.agents = [];
+  panel.leafRow = (_id, _x, { menu }) => ({ menu });
+  panel.more = (_id, menu) => { panel.savedActions = menu; return []; };
+  panel.openStart = (props) => panel.started.push(props);
+  panel.hovered = "saved-old"; // shows its "…"
+  panel.savedRow("saved-old", s, place, 2, {}, { list: [s] });
+  const live = panel.sessionRow(e, place, 0, true, null, {}).menu;
+  const menus = [[live, "claude-2", "Fix"], [panel.savedActions, "claude-default", "Old"]];
+  const { menu: worker } = withoutHover(panel, () => panel.kidRow(kid, 0, false, {}, true));
+  menus.push([worker, "claude-2", "Worker"]);
+  const answer = { code: 0, stdout: JSON.stringify({ live: [{ id, profile: "claude-2" }] }), stderr: "" };
+  const terminals = ["t1", "t2"].map((address) => ({ address, program: e.program, cwd: main, foreground: { pid: 42 } }));
+  await withStandIn("terminals", () => terminals, () => withStandIn("exec", async () => answer, async () => {
+    for (const [menu, profile, title] of menus) {
+      assert.ok(["fork", "summary", "copy-id"].every((key) => menu.items().some((item) => item?.[0] === key)), title);
+      for (const step of ["fork", "summary"]) {
+        panel.started = [];
+        await chosen(menu, step);
+        assert.deepEqual(panel.started, [{ step, folder: main, session: { id, profile, title } }]);
+      }
+      assert.deepEqual(await chosen(menu, "copy-id"), [id], title);
+    }
+  }));
+});
+
+await testAsync("a session in the Sessions view or in the search results has the same menu", async () => {
+  const id = "11111111-0000-4000-8000-000000000001";
+  const [place] = run([claudeIn("Fix", main, "t1")])[0].group.places;
+  const panel = panelOf(), started = [];
+  panel.openStart = (props) => started.push(props);
+  const keys = (menu) => menu.items().filter((item) => item && item.key !== null).map((item) => item[0]);
+  const from = ["fork", "summary", "copy-id"];
+  assert.deepEqual(keys(panel.entryMenu(place.entries[0], place, null)), ["show", "rename", ...from, "close"]);
+  assert.deepEqual(keys(panel.entryMenu(place.entries[0], { ...place, machine: "studio" }, null)), ["show", "rename", "copy-id", "close"]);
+  assert.deepEqual(keys(panel.workerMenu({ terminal: "studio/t2", title: "W", pane: null, program: { key: "claude" } })), ["show", "peek", "copy-id"]);
+
+  // The index knows the ID and the account of a saved session, so nothing asks for them.
+  const hit = { key: "k", tool: "grok", profile: "grok-default", id, cwd: "/w", machine: "", name: "Old", state: "", terminal: "" };
+  for (const step of ["fork", "summary"]) {
+    await chosen(panel.hitActions(hit), step);
+    assert.deepEqual(started.pop(), { step, folder: "/w", session: { id, title: "Old", profile: "grok-default" } });
+  }
+  assert.deepEqual(await chosen(panel.hitActions({ ...hit, machine: "studio" }), "copy-id"), [id]);
+  assert.deepEqual(keys(panel.hitActions({ ...hit, machine: "studio" })), ["read", "copy-id"]);
+  assert.deepEqual(keys(panel.hitActions({ ...hit, cwd: "" })), ["read", "copy-id"], "no folder to start in");
+  assert.deepEqual(keys(panel.hitActions({ ...hit, profile: "" })), ["read"], "nothing says which session it is");
+  // A terminal that the index cannot join to a session says so itself.
+  const live = panel.hitActions({ ...hit, tool: "claude", profile: "", id: "", terminal: "t1" });
+  const answer = { code: 0, stdout: JSON.stringify({ live: [{ id, profile: "claude-2" }] }), stderr: "" };
+  const terminal = { address: "t1", program: { key: "claude" }, cwd: main, foreground: { pid: 42 } };
+  await withStandIn("terminals", () => [terminal], () => withStandIn("exec", async () => answer, () => chosen(live, "fork")));
+  assert.deepEqual(started.pop(), { step: "fork", folder: main, session: { id, profile: "claude-2", title: "Old" } });
+
+  // A live row, and its sub-agent, show their menu when the pointer is on them, and for the menu key.
+  let hasKeys = false;
+  panel.focus.handles.set("result-1", { is_focused: () => hasKeys, focus() {} });
+  const [entry] = place.entries, kid = { ...entry, id: undefined, kids: undefined, terminal: "t2", title: "Worker", pane: null };
+  delete kid.kidStatus;
+  for (const [x, label] of [[entry, "Close space"], [kid, "Peek"]]) {
+    const item = { key: x.terminal, row: x, place, state: "running", checkout: "main", tool: "Claude", ageText: "2m", reason: null };
+    const draw = (visible = true) => panel.drawRow({ kind: "result", id: "result-1", item }, visible, null, true, {});
+    assert.equal(getRow(draw(), "more-result-1"), undefined);
+    panel.hovered = "result-1";
+    assert.ok(getRow(draw(), "more-result-1"));
+    panel.hovered = null;
+    for (const visible of [true, false]) {
+      hasKeys = true;
+      draw(visible).keyDown({ keystroke: "shift-f10" }, pressContext());
+      hasKeys = false;
+      assert.equal(panel.menu.id, "result-1");
+      assert.match(JSON.stringify(getRow(draw(), "menu-result-1"), (_k, v) => (typeof v === "function" ? undefined : v)), new RegExp(label));
+      panel.closeMenu(pressContext(), false);
+    }
+  }
+
+  // A right-click opens the menu, whose "…" takes the place of the state. The keys of the search field do too.
+  const row = () => panel.drawRow({ kind: "hit", id: "hit-k", hit }, true, null, true, {});
+  assert.equal(getRow(row(), "more-hit-k"), undefined);
+  const cx = pressContext();
+  for (const handler of row().presses.right) handler(null, cx);
+  assert.equal(panel.menu.id, "hit-k");
+  assert.ok(getRow(row(), "more-hit-k") && getRow(row(), "menu-hit-k"), "the menu is in the row");
+  panel.closeMenu(cx, false);
+  panel.results.selected = "k";
+  panel.queryFocused = true;
+  let asked = 0;
+  panel.query = { focus: () => asked++, value: () => "old" };
+  panel.searchKey({ keystroke: "shift-f10" }, cx);
+  assert.equal(panel.menu.id, "hit-k");
+  panel.closeMenu(cx);
+  assert.equal(asked, 1, "Esc gives the keyboard back to the search field");
+});
+
+/** Choose an item and wait for its task. Gives what it copied. */
+async function chosen(menu, key) {
+  const copied = [], tasks = [];
+  const cx = { notify() {}, write_to_clipboard: (text) => copied.push(text), spawn: (body) => { tasks.push(body(cx)); } };
+  menu.choose(key, cx);
+  await Promise.all(tasks);
+  return copied;
+}
+
+/** The row that `draw` makes, when its last calls style it. */
+function withoutHover(panel, draw) {
+  const { leafRow } = panel;
+  panel.leafRow = (...args) => {
+    const row = { ...leafRow(...args), on_hover: () => row, when: () => row };
+    return row;
+  };
+  try { return draw(); } finally { panel.leafRow = leafRow; }
+}
+
 await testAsync("pane navigation gives the keyboard to the shown session's row, else the first row, with its ring", async () => {
   app.home = home;
   const handles = new Map();
@@ -331,6 +458,35 @@ await testAsync("pane navigation gives the keyboard to the shown session's row, 
   handles.clear();
   await focusWith([agent("A", main), agent("B", main)]);
   assert.deepEqual([...handles], [["repo-x", 1]], "with no session shown, the first row");
+});
+
+test("Close idle sessions names and closes only the idle ones, and a space that has nothing else closes whole", () => {
+  const list = [
+    agent("Idle", main, { status: "idle" }), agent("Done", main, { status: "done" }), agent("Works", main, { status: "working" }), agent("Pinned", main, { status: "idle" }),
+    space("Mixed", [[{ cwd: main, branch: "main", status: "idle", title: "Mixed", agent: true }], [{ cwd: main, branch: "main" }]]),
+  ];
+  const [place] = run(list)[0].group.places;
+  const idle = idleSessions(place, new Set(["Pinned-t0"]));
+  assert.deepEqual(idle.map((e) => e.title).sort(), ["Done", "Idle", "Mixed"]);
+  const question = idleQuestion(place, idle);
+  assert.equal(question.title, "Close 3 idle sessions in main?");
+  assert.match(question.detail, /^“Saved sessions” can resume Claude Code, Codex and Antigravity\./);
+  assert.deepEqual(JSON.parse(question.command.name.slice("workbench-spaces.close-idle:".length)), { path: main, terminals: idle.map((e) => e.terminal) });
+  const commands = idleCommands(idle, list.map((x) => x.s), list.flatMap((x) => x.ps));
+  assert.deepEqual(commands, [["space.close", { id: "Idle", confirmed: true }], ["space.close", { id: "Done", confirmed: true }], ["pane.close", { pane: "Mixed-p0" }]]);
+  assert.deepEqual(idleSessions({ ...place, machine: "vps" }, new Set()), []);
+});
+
+await testAsync("a session that starts to work, or gets a pin, between the question and the answer stays open", async () => {
+  const list = [agent("Idle", main, { status: "idle" }), agent("Woke", main, { status: "idle" }), agent("Pinned", main, { status: "idle" })];
+  const panel = drawPanel(), [place] = run(list)[0].group.places, { command } = idleQuestion(place, idleSessions(place, new Set()));
+  Object.assign(app, { runs: [], notes: [], requests: { "workbench-tabs.pinned": { [list[2].ps[0].tab]: true } } });
+  list[1].ps[0].status = "working";
+  list.push(agent("Later", main, { status: "idle" })); // the question did not name it
+  await withSpaces(list, [], () => panel.closeIdle(command.name.slice("workbench-spaces.close-idle:".length)));
+  assert.deepEqual(app.runs, [["space.close", { id: "Idle", confirmed: true }]]);
+  assert.equal(app.notes[0].title, "Closed 1 of 3 sessions");
+  app.requests = {};
 });
 
 console.log(`herdr-app workbench-spaces-menus: ${cases} cases passed`);

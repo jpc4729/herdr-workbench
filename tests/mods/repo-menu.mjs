@@ -21,7 +21,7 @@ const host = `
   };
   const picture = (kind) => (path) => { const el = div(); el[kind](path); return el; };
   export const svg = picture("svg"), image = picture("image");
-  export const h_flex = div, v_flex = div;
+  export const h_flex = div, v_flex = div, ScrollHandle = { new: () => ({ scroll_to_item(i) { app.scrolled = i; } }) };
   export const theme = () => ({ foreground: "#f", dim: "#d" }), props = () => ({ overlay: "o1" }), window = () => ({ platform: "macos" });
   export const spaces = () => [{ id: "s1", active: true, machine: app.machine }], panes = () => [{ focused: true, cwd: "/repo" }];
   export const knownAgents = (options) => { app.asked = options; return app.agents; };
@@ -77,6 +77,27 @@ assert.deepEqual(app.log, []);
 const many = await start(Array.from({ length: 12 }, (_, i) => agent(i + 1)));
 for (let n = 1; n <= 9; n++) many.menu.$on_key_down({ key: String(n), modifiers: none });
 assert.deepEqual(app.log.filter(([name]) => name === "tab.new").map(([, args]) => args.argv[0]), [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `agent${n}`));
+
+// ↑ and ↓ go through the rows that can run, and Enter runs the marked one.
+{
+  const { menu } = await start([agent(1), agent(2), agent(3, false)]);
+  const press = (key, more = {}) => menu.$on_key_down({ key, modifiers: none, ...more }, { stop_propagation() {}, notify() {} });
+  press("enter");
+  assert.deepEqual(app.log.splice(0), [["close", "o1"], ["tab.new", { space: "s1" }]]);
+  for (let i = 0; i < 4; i++) press("down");
+  assert.equal(app.scrolled, 1);
+  press("enter", { is_held: true });
+  assert.deepEqual(app.log, [], "a held Enter runs nothing");
+  press("enter");
+  assert.deepEqual(app.log.splice(0), [["close", "o1"], ["space.new"]], "the agent that is not installed has no stop");
+  press("up");
+  press("enter");
+  assert.deepEqual(app.log.splice(0).at(-1), ["tab.new", { space: "s1", argv: ["agent2"] }]);
+  press("home");
+  press("up");
+  press("enter");
+  assert.deepEqual(app.log.splice(0).at(-1), ["overlay", "open"]);
+}
 
 // The height has one row of 31 px more than the shipped 167 and 491.
 assert.equal(menu.$h, 198 + 3 * 31);

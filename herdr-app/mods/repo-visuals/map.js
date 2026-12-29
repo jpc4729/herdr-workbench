@@ -7,19 +7,22 @@ import { closeOverlay, props, settings } from "herdr";
 import { clock } from "../../shared/checks.js";
 import { alarm, fileRow } from "../../shared/parts.js";
 import { BOX, lanesOf } from "./lanes.js";
+import { Filter } from "../../shared/filter.js";
+import { location } from "../../shared/last-terminal.js";
 import { Lines, UNIT, placeOf, watched } from "../../shared/lines.js";
+import { openFile } from "../../shared/open.js";
 import { olderState, readOlder, readOutput } from "./record.js";
 import { counted, unread } from "./sets.js";
 import { factsOf, hasOutput, inputOf, linesOf, mapOf, visible, visualsOf, visualsText, wordsOf } from "./steps.js";
 import { Frames, Sliced, iconButton, link, monospace, note, openLarge } from "./ui.js";
 import { RowViewport } from "../../shared/viewport.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Box, Lane, Lanes } from "./lanes.js" */
 /** @import { Go } from "./main.js" */
 /** @import { Model, Scope } from "./sets.js" */
 /** @import { Target } from "../../shared/session.js" */
-/** @import { Item, SessionSteps, Shown, Turn } from "./steps.js" */
+/** @import { Item, MapFile, SessionSteps, Shown, Turn } from "./steps.js" */
 /** @import { Line } from "../../shared/lines.js" */
 /** `state` is "" once the read has ended, and `shown` is null if the record has no output. @typedef {{ of: string, state: "" | "reading" | "failed", shown: Shown | null, cut: boolean }} Output */
 
@@ -39,8 +42,8 @@ const topOf = ({ top }) => top;
 let left = { key: "", step: "" };
 
 export class SessionMap {
-  /** @param {Go} go @param {boolean} large */
-  constructor(go, large) {
+  /** @param {Go} go @param {boolean} large @param {(cx: Context) => void} focus gives the keyboard to the panel */
+  constructor(go, large, focus) {
     this.go = go;
     this.isLarge = large;
     // What the last frame was drawn with.
@@ -72,6 +75,8 @@ export class SessionMap {
     this.lines = new Lines();
     /** @type {{ key: unknown[], lines: Line[] }} */
     this.list = { key: [], lines: [] };
+    /** Only the panel has one. */
+    this.filter = large ? null : new Filter({ name: "steps", lines: this.lines, back: focus });
     // The large view.
     this.lanes = /** @type {Sliced<Lanes>} */ (new Sliced());
     this.scroll = ScrollHandle.new();
@@ -89,6 +94,7 @@ export class SessionMap {
 
   release() {
     this.lines.release();
+    this.filter?.release();
     this.viewport.pause();
     this.scroll.release();
   }
@@ -97,6 +103,7 @@ export class SessionMap {
   show(id, cx) {
     this.wanted = id;
     this.lost = "";
+    if (this.filter?.open) this.filter.hide(cx); // it could hide the step
     cx.notify();
   }
 
@@ -216,10 +223,12 @@ export class SessionMap {
 
   // ---- In the panel --------------------------------------------------------
 
-  /** @param {string} key @param {boolean} focused @param {Context} cx */
-  panelKey(key, focused, cx) {
+  /** @param {KeyEvent} event @param {boolean} focused @param {Context} cx */
+  panelKey(event, focused, cx) {
+    const { key } = event, used = this.filter.key(event, focused, cx);
+    if (used) return used === "done";
     if (key === "pageup" || key === "pagedown") {
-      this.lines.page(key === "pageup" ? -1 : 1, cx); // also to the files, which have no stops
+      this.lines.page(key === "pageup" ? -1 : 1, cx);
       return true;
     }
     return this.lines.key(key, focused, cx);
@@ -230,21 +239,21 @@ export class SessionMap {
     return this.turns.get(turn.id) ?? turn === map.turns.at(-1);
   }
 
-  /** @param {Turn} turn @param {SessionSteps} map @returns {Line} */
-  turn(turn, map) {
-    const { id, prompt, count } = turn, open = this.isOpen(turn, map), steps = open ? "" : counted(count, "step");
+  /** With `found`, the filter decides what shows, and the turn does not fold. @param {Turn} turn @param {SessionSteps} map @param {number} [found] @returns {Line} */
+  turn(turn, map, found) {
+    const { id, prompt, count } = turn, filtered = found !== undefined, open = filtered || this.isOpen(turn, map), steps = filtered ? `${found} found` : open ? "" : counted(count, "step");
     const text = prompt ? wordsOf(prompt, map).text : map.record.older ? "Steps of an earlier prompt" : "Before the first prompt";
     /** @param {Context} cx */
     const press = (cx) => {
       this.turns.set(id, !open);
       this.changed(cx);
     };
-    return { height: 40, stops: [{ id: `turn/${id}`, press }], draw: (chosen) => {
+    return { height: 40, stops: found ? [] : [{ id: `turn/${id}`, press: filtered ? undefined : press }], draw: (chosen) => {
       const t = this.t, on = chosen === `turn/${id}`;
-      return Button.new(`turn-${id}`).flex().flex_none().items_center().h(34).mx(14).px(8).gap(8).rounded(7).cursor_pointer().border_1().border_color(on ? t.foreground : open ? t.accent : t.border).bg(open ? tint(t.accent) : t.raised)
-        .tooltip(text).accessibility_label(`${prompt ? `${clock(prompt.at, this.now)}. ` : ""}${text}. ${counted(count, "step")}, ${open ? "open" : "closed"}`)
-        .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.foreground)).on_click((_e, cx) => press(cx))
-        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none())
+      return Button.new(`turn-${id}`).flex().flex_none().items_center().h(34).mx(14).px(8).gap(8).rounded(7).border_1().border_color(on ? t.foreground : open ? t.accent : t.border).bg(open ? tint(t.accent) : t.raised)
+        .tooltip(text).accessibility_label(`${prompt ? `${clock(prompt.at, this.now)}. ` : ""}${text}. ${filtered ? steps : `${counted(count, "step")}, ${open ? "open" : "closed"}`}`)
+        .focus((s) => s.border_color(t.foreground))
+        .when(!filtered, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx)).child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none()))
         .when(Boolean(prompt), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(clock(prompt.at, this.now))))
         .child(div().flex_1().min_w(0).truncate().font_medium().child(text))
         .child(div().flex_none().text_size(12).text_color(t.muted).child(steps));
@@ -297,22 +306,70 @@ export class SessionMap {
     return { height, draw: () => note(text, this.t).h(height).px(14).pt(3).truncate() };
   }
 
+  /** A changed file. A press opens it. @param {MapFile} file @returns {Line} */
+  file({ path, name, text }) {
+    const id = `map-file-${name}`, { target } = this;
+    /** @param {Context} cx */
+    const press = (cx) => { cx.spawn((cx) => openFile({ path, on: target?.machine || null, space: location().space, preview: true }, cx)); };
+    return { height: 24, stops: [{ id, press }], draw: (chosen) => fileRow(id, { path: name, added: null, removed: null }, this.t, text).role("button").cursor_pointer()
+      .hover((s) => s.bg(this.t.hover)).when(chosen === id, (el) => el.bg(this.t.selected)).on_click((_e, cx) => press(cx)) };
+  }
+
+  /** @returns {Line} */
+  filesHead() {
+    return { height: 52, draw: () => div().h(52).px(14).pt(12).child(div().h(40).pt(14).border_t_1().border_color(this.t.border).font_medium().child("Files")) };
+  }
+
+  /** What the filter leaves: the steps with the words, also those of closed prompts and groups, each below its prompt. @param {SessionSteps} map @returns {Line[]} */
+  found(map) {
+    /** @param {Item} item */
+    const fits = (item) => {
+      const { who, text, side } = wordsOf(item, map);
+      return this.filter.matches(who, text, side, "text" in item ? item.text : "", ...item.kind === "edit" ? item.files.map(({ path }) => path) : []);
+    };
+    const turns = [...map.turns].reverse().flatMap((turn) => {
+      const steps = turn.items.flatMap((item) => item.kind === "group" ? item.steps : [item]).filter(fits);
+      const asked = turn.prompt && this.filter.matches(wordsOf(turn.prompt, map).text, turn.prompt.text);
+      return steps.length || asked ? [this.turn(turn, map, steps.length), ...steps.flatMap((step) => this.item(step, map))] : [];
+    });
+    const files = map.files.filter(({ name, text }) => this.filter.matches(name, text));
+    return [
+      ...turns.length || files.length ? [] : [this.words(this.filter.nothing())],
+      ...turns, ...files.length ? [this.filesHead(), ...files.map((file) => this.file(file))] : [],
+      ...map.record.older ? [this.words("The filter does not look at the older steps before you show them."), this.olderLine(map.record.older)] : [],
+    ];
+  }
+
+  /** @param {number} older @returns {Line} */
+  olderLine(older) {
+    return { height: 34, stops: [{ id: "older", press: (cx) => this.older(cx) }], draw: (chosen) => h_flex().h(34).px(14).items_center()
+      .child(link("map-older", this.olderText(older), "Show older steps", this.t).when(chosen === "older", (el) => el.bg(this.t.selected)).on_click((_e, cx) => this.older(cx))) };
+  }
+
   /** The lines of the list, the newest prompt first and its steps in the order of time. @param {SessionSteps} map @returns {Line[]} */
   build(map) {
-    const { record: { older }, turns, files, notes, summary } = map;
+    const { summary } = map, filtered = Boolean(this.filter.query());
     const large = () => openLarge("map", this.selected, this.scope);
     return [
-      { height: 40, stops: [{ id: "open", press: large }], draw: (chosen) => h_flex().h(40).px(14).gap(8).items_center()
+      // With words in the filter, the keys begin at the first thing found.
+      { height: 40, stops: filtered ? [] : [{ id: "open", press: large }], draw: (chosen) => h_flex().h(40).px(14).gap(8).items_center()
         .child(div().id("map-summary").flex_1().min_w(0).truncate().text_color(this.t.muted).child(summary))
+        .child(this.filter.button(this.t))
         .child(link("map-open", "Open large", "Open the map large", this.t).when(chosen === "open", (el) => el.bg(this.t.selected)).on_click(large)) },
+      ...filtered ? this.found(map) : this.whole(map),
+    ];
+  }
+
+  /** @param {SessionSteps} map @returns {Line[]} */
+  whole(map) {
+    const { record, turns, files, notes } = map;
+    return [
       ...this.scope === "pr" ? [this.words("Only the steps of this session, not of the whole PR.")] : [],
       ...this.lost ? [this.words(this.lost)] : [],
       ...turns.length ? [] : [this.words("This session has no steps yet.")],
       ...[...turns].reverse().flatMap((turn) => [this.turn(turn, map), ...this.isOpen(turn, map) ? turn.items.flatMap((item) => this.item(item, map)) : []]),
-      ...older ? [{ height: 34, stops: [{ id: "older", press: (/** @type {Context} */ cx) => this.older(cx) }], draw: (/** @type {string} */ chosen) => h_flex().h(34).px(14).items_center()
-        .child(link("map-older", this.olderText(older), "Show older steps", this.t).when(chosen === "older", (el) => el.bg(this.t.selected)).on_click((_e, cx) => this.older(cx))) }] : [],
-      ...files.length ? [{ height: 52, draw: () => div().h(52).px(14).pt(12).child(div().h(40).pt(14).border_t_1().border_color(this.t.border).font_medium().child("Files")) }] : [],
-      ...files.map(({ name, text }) => ({ height: 24, draw: () => fileRow(`map-file-${name}`, { path: name, added: null, removed: null }, this.t, text) })),
+      ...record.older ? [this.olderLine(record.older)] : [],
+      ...files.length ? [this.filesHead(), ...files.map((file) => this.file(file))] : [],
       ...notes.map((text) => this.words(text)),
     ];
   }
@@ -323,9 +380,10 @@ export class SessionMap {
     Object.assign(this, { t, scope: model.scope, now: Date.now() });
     const map = this.read(model, cx);
     if (!map) return this.frames.finish(note(unread(model.shown) || "Reading the session…", t).id("visuals-map").px(14).pt(12));
-    const key = [map, this.version, this.scope, olderState()];
+    const { filter } = this, key = [map, this.version, this.scope, olderState(), filter.query(), filter.open];
     if (key.some((part, i) => part !== this.list.key[i])) this.list = { key, lines: this.build(map) };
-    return this.frames.finish(this.lines.draw("visuals-map", this.list.lines, focused, cx));
+    const list = this.lines.draw("visuals-map", this.list.lines, focused || filter.typing, cx);
+    return this.frames.finish(filter.open ? v_flex().flex_1().min_h(0).pt(10).child(filter.field(t)).child(list) : list);
   }
 
   // ---- In the large view ---------------------------------------------------

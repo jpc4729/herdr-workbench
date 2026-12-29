@@ -156,9 +156,10 @@ const host = `
   export const setShared = (key, value) => app.shared.set(key, value);
   export const layout = () => { app.reads++; return { children: [{ id: "sidebar", size: { px: app.width } }] }; };
   export const settings = () => ({ zoom: app.zoom ?? 3 }), openOverlay = (spec) => { app.overlay = spec; };
-  export const props = () => ({}), theme = () => ({}), closeOverlay = () => {}, nextCommand = () => app.nextCommand();
+  export const props = () => app.props ?? {}, theme = () => ({}), closeOverlay = () => {}, nextCommand = () => app.nextCommand();
   export const setAgentOrder = (addresses) => { app.order = addresses; return null; };
-  export const hc = async () => ({ code: 0 }), window = () => null;
+  export const hc = async () => ({ code: 0 }), window = () => null, keys = () => [];
+  export const exec = async () => app.answer, notify = (note) => { app.note = note; };
   export const run = (...command) => { app.runs.push(command); return null; };
   export class View {}
   export const div = () => new Proxy({ parts: [] }, { get: (row, key, self) => key in row ? row[key] : (arg, fn) => {
@@ -168,6 +169,7 @@ const host = `
     if (key === "tooltip") row.tip = arg;
     if (key === "content") row.popup = arg;
     if (key === "on_click") row.click = arg;
+    if (key === "on_mouse_down" && arg === "right") (row.rights ??= []).push(fn);
     if (key === "on_hover") row.hovered = arg;
     if (key === "on_size_change") row.resize = arg;
     if (key === "accessibility_label") row.said = arg;
@@ -193,6 +195,7 @@ registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent(host)}`, shortCircuit: true } : next(name, ctx),
 });
 const { AgentList } = await import("../../herdr-app/mods/repo-agents/agents.js");
+const { agentItems } = await import("../../herdr-app/mods/repo-agents/menu.js");
 const { RowFocus } = await import("../../herdr-app/shared/focus.js");
 const { default: RepoAgents } = await import("../../herdr-app/mods/repo-agents/main.js");
 
@@ -755,5 +758,49 @@ test("a parent keeps its own dot beside its child chip, even when pinned or focu
   view.rows({}, false);
   assert.equal(view.summary.count, 2);
 });
+
+test("a right-click and Shift-F10 open the menu of an agent, whose End asks first", () => {
+  const lead = session("lead", "aspen", `${src}/kit/aspen/main`);
+  lead.pane.title = "Fix login";
+  lead.pane.status = "working";
+  app.sessions = [lead];
+  app.terminals = [{ address: "lead-t", state: "live", status: "working" }, { address: "worker", name: "docs", state: "live", parent: "lead-t", status: "idle" }];
+  const rows = new AgentList(null, false).rows({}, false);
+  for (const [id, address] of [["agent-lead-t", "lead-t"], ["helper-lead-t-worker", "worker"]]) {
+    for (const press of rows.find((row) => row.id === id).rights) press(null, { timer: { after() {} } });
+    assert.deepEqual([app.overlay.mod, app.overlay.props], ["workbench-agents", { agentMenu: address }]);
+  }
+  const labels = (address) => agentItems(address).map((group) => group.map((item) => item.label));
+  const from = ["Fork session…", "New session from a summary…", "Copy session ID"];
+  assert.deepEqual(labels("lead-t"), [["Show", "Rename pane…", "Pin to the top"], ["Split right", "Split down"], from, ["End agent…"]]);
+  assert.deepEqual(labels("worker"), [["Peek", "Open in a tab"], ["End agent…"]]);
+  assert.deepEqual(labels("gone"), []);
+  app.terminals.push({ address: "studio/t1", name: "far", state: "live", program: { key: "claude" } });
+  assert.deepEqual(labels("studio/t1")[1], ["Copy session ID"], "the popup and the accounts are on this computer");
+  app.runs = [];
+  agentItems("lead-t").at(-1)[0].run();
+  assert.deepEqual(app.runs, [], "nothing ends before the answer");
+  const { title, lines, command } = app.overlay.props;
+  assert.deepEqual([title, lines.length, command], ["End “Fix login”?", 1, { name: "terminal.kill", args: { terminal: "lead-t" } }]);
+});
+
+{
+  const lead = session("lead", "aspen", `${src}/kit/aspen/main`);
+  lead.pane.title = "Fix login";
+  Object.assign(app, { sessions: [lead], terminals: [{ address: "lead-t", state: "live", foreground: { pid: 42 } }], machines: [{ name: null, layout: "ready" }] });
+  app.answer = { code: 0, stdout: JSON.stringify({ live: [{ id: "s1", profile: "claude-2" }] }) };
+  globalThis.window = { viewport_size: () => ({ width: 3000, height: 3000 }) };
+  let task;
+  // The menu is a popup of its own copy of the mod.
+  app.props = { agentMenu: "lead-t" };
+  const view = new RepoAgents();
+  view.init({}, { focus_handle: () => ({ focus() {} }), timer: { after() {} }, spawn: (body) => { task = body({}); } });
+  view.menu.groups()[2][0].run();
+  delete app.props;
+  await task;
+  const { mod, kind, props } = app.overlay;
+  assert.deepEqual([mod, kind, props], ["workbench-start", "popup", { step: "fork", folder: lead.pane.cwd, session: { id: "s1", profile: "claude-2", title: "Fix login" } }]);
+  cases++;
+}
 
 console.log(`herdr-app repo-agents: ${cases} cases passed`);

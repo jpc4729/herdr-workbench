@@ -696,7 +696,7 @@ await testAsync("a dirty linked checkout keeps its open PR on hover and opens th
   const menu = (x) => menuRows(panel.menuItems(x, engine.git.get(x.path)));
   const item = menu(place).find((row) => row?.key === "pr");
   assert.deepEqual([item?.label, item?.action.hint, item?.said], ["View PR on GitHub", "#131", "View PR on GitHub, #131"]);
-  assert.equal(menu({ path: a }).some((row) => row?.key === "pr"), false, "a fork's main is not this repo's main");
+  assert.equal(menu({ path: a, entries: [] }).some((row) => row?.key === "pr"), false, "a fork's main is not this repo's main");
   for (const hovered of [null, place.id]) {
     panel.hovered = hovered;
     const row = panel.placeRow(place, 1, null, true, {});
@@ -726,7 +726,7 @@ await testAsync("the checkout loses its PR when the remote or branch changes, Gi
   const now = Date.now;
   let elapsed = 0;
   Date.now = () => now() + elapsed;
-  const hint = () => panel.menuItems({ path: a }, engine.git.get(a)).find((item) => item?.[0] === "pr")?.[3].hint;
+  const hint = () => panel.menuItems({ path: a, entries: [] }, engine.git.get(a)).find((item) => item?.[0] === "pr")?.[3].hint;
   const read = async (json, advance = 0) => {
     elapsed += advance;
     if (json === null) rmSync(file, { force: true });
@@ -777,7 +777,7 @@ await testAsync("the worktree menu copies and opens the root from a nested sessi
   panel.engine = engine;
   panel.engine.net.set(state.common, { op: "fetch", path });
   panel.eyes = new Set([path]);
-  const items = panel.menuItems({ path, key: path }, state);
+  const items = panel.menuItems({ path, key: path, entries: [] }, state);
   assert.deepEqual(items.find((item) => item?.[0] === "saved")[3].hint, "✓", "Saved sessions shows whether it is on");
   assert.equal(items.find((item) => item?.[0] === "fetch")[3].busy, true, "a git item takes its gitActions");
   const { exec } = globalThis.herdrStandIn;

@@ -23,7 +23,7 @@ Below the thumbnails are the files of the visual, and the changed files that no 
 
 ## Map
 
-Map lists the recorded steps under each of your prompts, the newest prompt first. It uses no model and no quota.
+Map lists the recorded steps under each of your prompts, the newest prompt first. It uses no model and no quota. Choose the search button, or start to type, to filter the steps. Click a changed file to open it. The filter does not search older steps until you show them.
 
 - Steps that ended with no failure and no known file change are grouped. Click a group to open it.
 - Click a step to see its output. The panel shows up to 12 lines, and “Open large” up to 2,000.

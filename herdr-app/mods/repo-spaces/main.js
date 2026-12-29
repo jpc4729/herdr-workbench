@@ -13,7 +13,7 @@ import {
   setShared, knownAgents, notify, agents, settings, props,
 } from "herdr";
 import {
-  build, reorder, moves, nextWaiting, freshProfiles, sessionLabel, revealTarget, hasKid,
+  build, placeAt, reorder, moves, nextWaiting, freshProfiles, sessionLabel, revealTarget, hasKid,
   toggleHerds, keepShutAfter, startContext, sessionId, placeName, waitingIn, waitingJump, sessionsIn, sessionCounts,
 } from "./model.js";
 import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, HEADER_RIGHT, SidebarWidth } from "../../shared/layout.js";
@@ -22,10 +22,13 @@ import { SessionSearch } from "../../shared/search.js";
 import { RowViewport } from "../../shared/viewport.js";
 import {
   capital, errorText, countParts, placeLabel, menuHeader, sidebarLayout, rowLanes, placeKind, factsPath,
-  repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, checkoutItems, withActions, menuRows, checkoutParts,
+  repoMenu, remoteMenu, sessionMenu, kidMenu, savedMenu, hitMenu, checkoutItems, withActions, menuRows, checkoutParts,
   copiedToast, placeTip, chromeIcon, spacesIcon, MENU_WIDTH,
 } from "./menus.js";
 import { closedItems, withClosed } from "./closed.js";
+import { PINNED, helpers } from "../../shared/close.js";
+import { chooseSession, sessionChoices } from "../../shared/fork.js";
+import { idleCommands, idleQuestion, idleSessions } from "./idle.js";
 import { IDS_EVERY, SessionHistory, resumeSaved, terminalList } from "./sessions.js";
 import { StartData, pinData } from "./start-data.js";
 import { GitEngine, AUTOFETCH_TICK } from "./git.js";
@@ -53,8 +56,8 @@ import {
 /** @import { RowAction, RowButton, SessionFilter } from "./rows.js" */
 /** @typedef {Awaited<ReturnType<typeof knownAgents>>} KnownAgents */
 /** @typedef {ReturnType<GitEngine["prOf"]>} Pr */
-/** @typedef {{step?: string, repo?: string, path?: string, worktree?: string, branch?: string, folder?: string, label?: string, agents?: KnownAgents, profileTsv?: string, session?: Pick<Saved, "target" | "title" | "profile">}} Start */
-/** @typedef {{id: string, path: string, read?: Promise<Facts>, scope?: string, selectedIndex?: number}} OpenMenu */
+/** @typedef {{step?: string, repo?: string, path?: string, worktree?: string, branch?: string, folder?: string, label?: string, agents?: KnownAgents, profileTsv?: string, session?: {title: string, profile: string, target?: string, id?: string}}} Start */
+/** @typedef {{id: string, path: string, query: boolean, read?: Promise<Facts>, scope?: string, selectedIndex?: number}} OpenMenu */
 /** @typedef {{tip: string, label: string, caption?: () => string, items: () => MenuLine[], choose: (key: string, cx: Context) => void, history?: HistoryScope, facts?: string, spin?: boolean}} Menu */
 /** @typedef {Record<string, RowButton>} Buttons */
 /** @typedef {Record<string, Element | Element[]>} Parts */
@@ -168,7 +171,7 @@ export default class RepoSpaces extends View {
     // loads the open menu's Stash and Pop state again.
     this.engine = new GitEngine(allRows, (path, cx) => { if (this.menu?.path === path) this.loadFacts(path, cx); }, (props) => this.openStart(props), (spec) => this.showOverlay(spec));
     /** @type {OpenMenu} */
-    this.menu = null; // the open menu: { id } of its row, with `path`, the checkout whose facts it shows, or null
+    this.menu = null; // the open menu: { id } of its row, with `path`, the checkout whose facts it shows, and `query`, if the search field had the keyboard, or null
     /** @type {string} */
     this.menuKey = null; // keep the same action highlighted when a PR appears or goes away
     /** @type {Facts} */
@@ -216,6 +219,8 @@ export default class RepoSpaces extends View {
         if (command === "next-waiting") this.showNextWaiting(cx);
         if (command === "accounts") this.openAccounts();
         if (command === "reopen-closed") this.sessions.reopenLast(cx);
+        if (command.startsWith("reopen-closed:")) this.sessions.reopenTerminal(command.slice(14), cx);
+        if (command.startsWith("close-idle:")) this.closeIdle(command.slice(11));
         if (command.startsWith("forget:")) this.sessions.forget(command.slice(7), cx);
         if (command === "show-panels") enablePanels(PANELS.map((panel) => panel.id));
         if (command === "focus") this.focusCommand();
@@ -398,9 +403,9 @@ export default class RepoSpaces extends View {
   // keeps the facts of the last one. `history` selects the closed sessions.
   /** @param {string} id @param {Context} cx @param {string} factsPath @param {HistoryScope} history */
   openMenu(id, cx, factsPath = null, history = null) {
+    this.menu = { id, path: factsPath, query: this.queryFocused };
     this.focus.menuOpening();
     this.menuScroll.scroll_to_item(0);
-    this.menu = { id, path: factsPath };
     this.menuKey = null;
     this.facts = null;
     if (factsPath) this.loadFacts(factsPath, cx);
@@ -412,10 +417,11 @@ export default class RepoSpaces extends View {
   /** @param {Context | null} cx @param {boolean} refocus */
   closeMenu(cx, refocus = true) {
     if (!this.menu) return;
-    const { id } = this.menu;
+    const { id, query } = this.menu;
     this.menu = null;
     this.sessions.showHistory(null, cx);
-    this.focus.menuClosed(id, refocus);
+    this.focus.menuClosed(id, refocus && !query);
+    if (refocus && query) this.query.focus();
     cx?.notify();
   }
 
@@ -424,7 +430,8 @@ export default class RepoSpaces extends View {
   // (owner/repo), which git lists from `path`, any checkout of it, or at a new
   // worktree's branch name with `step` "branch"; { repo?, folder, label, profileTsv, agents }
   // at the profiles of `folder`; { step: "continue", folder, session } at the
-  // Claude profiles to continue a saved session in; { step: "actions", repo,
+  // Claude profiles to continue a saved session in; { step: "fork" | "summary",
+  // folder, session } at the profiles for a new session from it; { step: "actions", repo,
   // path, worktree, branch? } at a worktree's actions; and { step: "cleanup",
   // repo, path } at the merged worktrees and branches of the repo whose
   // primary checkout or any checkout is `path`. Each also gets, as the app
@@ -436,6 +443,16 @@ export default class RepoSpaces extends View {
     const { items, open } = sidebar(spaces(), this.startData.pins);
     const { sessions, busy } = startContext(items);
     this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: { ...props, open, sessions, busy, engine: this.engine.copyId } });
+    // The search field gets the keyboard back, see focusCommand.
+    if (this.sessionsView && this.results.active) this.focus.overlayKeys = true;
+  }
+
+  // Runs the item `key` of a menu for the session `id` of `profile`, which starts a
+  // new one from it in `folder` or copies its ID.
+  /** @param {string} key @param {string} folder @param {{id: string, title: string, profile: string}} session @param {Context} cx */
+  chooseFrom(key, folder, session, cx) {
+    if (key === "fork" || key === "summary") return this.openStart({ step: key, folder, session });
+    if (key === "copy-id") return copy(cx, "session ID", session.id);
   }
 
   /** @param {Hit} [hit] */
@@ -567,7 +584,8 @@ export default class RepoSpaces extends View {
       if (next === rows.length && this.results.more) this.results.next(cx);
       else this.results.selected = rows[Math.max(0, Math.min(next, rows.length - 1))].key;
       cx.notify();
-    } else return;
+    } else if ((key === "menu" || key === "shift-f10") && this.results.selected) this.openMenu(`hit-${this.results.selected}`, cx);
+    else return;
     cx.stop_propagation();
   };
 
@@ -646,7 +664,27 @@ export default class RepoSpaces extends View {
   // [id, label, icon, action] each, null for a separator.
   /** @param {Place} x @param {Git} git @param {Pr} pr */
   menuItems(x, git, pr = git && this.engine.prOf(x.path)) {
-    return checkoutItems(git, git ? this.engine.actionsOf(x.path, git, this.facts) : null, this.eyes.has(x.key), pr);
+    const items = checkoutItems(git, git ? this.engine.actionsOf(x.path, git, this.facts) : null, this.eyes.has(x.key), pr);
+    const idle = this.idleIn(x).length;
+    return idle ? [...items, null, ...withActions([["close-idle", `Close ${total(idle, "idle session")}…`, chromeIcon("x")]])] : items;
+  }
+
+  /** @param {Place} x */
+  idleIn(x) {
+    const tabs = /** @type {Record<string, boolean>} */ (shared(PINNED)) ?? {};
+    const pinned = [...agents().filter((a) => a.pinned).map((a) => a.address), ...panes().filter((p) => tabs[p.tab]).map((p) => p.terminal)];
+    // A server that an idle agent started ends with it.
+    return idleSessions(x, new Set(pinned)).filter((e) => !helpers(e.terminal).length);
+  }
+
+  // The question took time: a session that works by now, or that the question did not name, stays open.
+  /** @param {string} arg */
+  closeIdle(arg) {
+    const { path, terminals } = JSON.parse(arg), x = placeAt(allRows(spaces(), this.startData.pins).items, path);
+    if (!x) return;
+    const idle = this.idleIn(x).filter((e) => terminals.includes(e.terminal));
+    for (const [name, args] of idleCommands(idle, spaces(), panes())) run(name, args);
+    if (idle.length < terminals.length) notify({ title: `Closed ${idle.length} of ${terminals.length} sessions`, body: "The others are gone or no longer idle." });
   }
 
   // Runs the git item `id` of the checkout `path`, after closing the menu.
@@ -668,6 +706,11 @@ export default class RepoSpaces extends View {
     if (id === "copy-path") return this.copyPath(x, cx);
     if (id === "copy-name") return this.copyName(x, cx);
     if (id === "finish") return cx.spawn(() => this.engine.openFinish({ folder: x.path, branch: x.branch ?? git?.branch, git }));
+    if (id === "close-idle") {
+      const idle = this.idleIn(x), props = idleQuestion(x, idle);
+      if (idle.length) this.showOverlay({ mod: "workbench-confirm", kind: "dialog", width: 460, height: 186 + 24 * props.lines.length, props });
+      return;
+    }
     if (id === "code") return cx.spawn(() => this.engine.openInCode(x.path));
     if (id === "pr") return cx.spawn(() => this.engine.viewPr(x.path, pr));
     this.chooseItem(id, x.path, cx, { git, stashSha });
@@ -775,7 +818,7 @@ export default class RepoSpaces extends View {
 
   // A saved session: an empty state cell, its tool's logo, its title and its
   // owner and age, all dim. A click resumes it; its menu also continues a
-  // Claude one in another Claude profile and copies its ID.
+  // Claude one in another Claude profile, starts a new session from it and copies its ID.
   /** @param {string} id @param {Saved} s @param {Place} place @param {number} depth @param {Palette} t @param {SavedState} state */
   savedRow(id, s, place, depth, t, state, visible = true) {
     const { path } = place;
@@ -794,11 +837,11 @@ export default class RepoSpaces extends View {
     /** @type {Menu} */
     const menu = {
       tip: `Actions for ${s.title}`, label: s.title,
-      items: () => withActions(savedMenu({ claude: s.tool === "claude" })),
+      items: () => withActions(savedMenu({ claude: s.tool === "claude", choices: sessionChoices(s.tool, false) })),
       choose: (key, cx) => {
         if (key === "resume") return resume(cx);
         if (key === "continue") return this.openStart({ step: "continue", folder: path, session: { target: s.target, title: s.title, profile: s.profile } });
-        if (key === "copy-id") return copy(cx, "session ID", sessionId(s));
+        this.chooseFrom(key, path, { id: sessionId(s), title: s.title, profile: s.profile }, cx);
       },
     };
     const lanes = rowLanes("saved", { hovered: this.hovered === id, focused: this.isFocused(id), menuOpen: this.menu?.id === id });
@@ -1027,22 +1070,67 @@ export default class RepoSpaces extends View {
     return this.focus.focusable(row, id, keys, t, tip);
   }
 
-  // A session row. Its menu shows it, renames or closes its space, and hides
-  // or shows its sub-agents. With sub-agents, its chip shows their counts and
-  // hides or shows them.
-  /** @param {Entry} e @param {Place} place @param {number} depth @param {boolean} open @param {string} target @param {Palette} t */
-  sessionRow(e, place, depth, open, target, t, visible = true) {
-    /** @type {Menu} */
-    const menu = visible ? {
+  // The menu of a session: it shows it, renames or closes its space and starts a new
+  // one from it. With `herd`, for a row that can show its sub-agents, also hides or shows them.
+  /** @param {Entry} e @param {Place} place @param {{open: boolean, target: string} | null} herd @returns {Menu} */
+  entryMenu(e, place, herd) {
+    return {
       tip: `Actions for ${e.title}`, label: e.title,
-      items: () => withActions(sessionMenu({ kids: e.kids.length, herdOpen: open })),
+      items: () => withActions(sessionMenu({ kids: herd ? e.kids.length : 0, herdOpen: Boolean(herd?.open), choices: sessionChoices(e.program?.key, Boolean(place.machine)) })),
       choose: (id, cx) => {
         if (id === "show") return show(e);
         if (id === "rename") return this.spacePrompt("space.rename", e.space);
-        if (id === "herd") return this.toggleHerd(e, open, target, cx);
+        if (id === "herd") return this.toggleHerd(e, herd.open, herd.target, cx);
         if (id === "close") return this.spacePrompt("space.close", e.space);
+        if (id === "fork" || id === "summary" || id === "copy-id") return chooseSession(cx, e.terminal, e.title, id, (props) => this.openStart(props));
       },
-    } : null;
+    };
+  }
+
+  // The menu of a sub-agent: it shows it, peeks at it, sends a kept one back to its
+  // parent and starts a new session from it.
+  /** @param {Kid} k @returns {Menu} */
+  workerMenu(k) {
+    return {
+      tip: `Actions for ${k.title}`, label: k.title,
+      items: () => withActions(kidMenu({ kept: Boolean(k.pane), choices: sessionChoices(k.program?.key, k.terminal.includes("/")) })),
+      choose: (key, cx) => {
+        if (key === "show") return show(k);
+        if (key === "peek") return run("terminal.peek", { terminal: k.terminal });
+        if (key === "park") return run("terminal.park", { terminal: k.terminal });
+        if (key === "fork" || key === "summary" || key === "copy-id") return chooseSession(cx, k.terminal, k.title, key, (props) => this.openStart(props));
+      },
+    };
+  }
+
+  // The menu of a session that a search found. The index knows its ID and account,
+  // except for a terminal that it cannot join to a saved session.
+  /** @param {Hit} hit @returns {Menu} */
+  hitActions(hit) {
+    const title = hit.name || hit.id, known = Boolean(hit.id && hit.profile);
+    const choices = known || hit.terminal ? sessionChoices(hit.tool, Boolean(hit.machine) || (known && !hit.cwd.startsWith("/"))) : [];
+    return {
+      tip: `Actions for ${title}`, label: title,
+      items: () => withActions(hitMenu({ choices })),
+      choose: (key, cx) => {
+        if (key === "read") return this.readHit(hit, cx);
+        if (known) return this.chooseFrom(key, hit.cwd, { id: hit.id, title, profile: hit.profile }, cx);
+        if (key === "fork" || key === "summary" || key === "copy-id") chooseSession(cx, hit.terminal, title, key, (props) => this.openStart(props));
+      },
+    };
+  }
+
+  // The menu of a row of the Sessions view.
+  /** @param {string} id @param {Menu} menu @param {Palette} t @returns {import("./rows.js").FlatMenu} */
+  flatMenu(id, menu, t) {
+    const shown = this.hovered === id || this.isFocused(id) || this.menu?.id === id;
+    return { dots: shown ? this.more(id, menu, t) : null, open: (cx) => this.openMenu(id, cx), hover: (on, cx) => this.hover(id, on, cx) };
+  }
+
+  // A session row. With sub-agents, its chip shows their counts and hides or shows them.
+  /** @param {Entry} e @param {Place} place @param {number} depth @param {boolean} open @param {string} target @param {Palette} t */
+  sessionRow(e, place, depth, open, target, t, visible = true) {
+    const menu = visible ? this.entryMenu(e, place, { open, target }) : null;
     const status = visible && e.kids.length ? { herd: this.herdChip(e, open, target, t) } : {};
     return this.leafRow(e.id, e, { kind: "session", left: pad(depth), onClick: () => show(e), menu, status, label: visible ? sessionLabel(e.title, place) : e.title }, t, visible);
   }
@@ -1062,21 +1150,11 @@ export default class RepoSpaces extends View {
 
   // A sub-agent row, its first tree line under the state of its session at
   // `depth`, so its state is where one level of indent puts it. The reveal
-  // target that a waiting jump only peeked at has a light mark. Its menu
-  // shows it, peeks at it, and sends a kept one back to its parent.
+  // target that a waiting jump only peeked at has a light mark.
   /** @param {Kid} k @param {number} depth @param {boolean} peeked @param {Palette} t */
   kidRow(k, depth, peeked, t, visible = true) {
     const id = `sub-${k.terminal}`;
-    /** @type {Menu} */
-    const menu = visible ? {
-      tip: `Actions for ${k.title}`, label: k.title,
-      items: () => withActions(kidMenu({ kept: Boolean(k.pane) })),
-      choose: (key) => {
-        if (key === "show") return show(k);
-        if (key === "peek") return run("terminal.peek", { terminal: k.terminal });
-        if (key === "park") return run("terminal.park", { terminal: k.terminal });
-      },
-    } : null;
+    const menu = visible ? this.workerMenu(k) : null;
     const row = this.leafRow(id, k, { kind: "kid", left: pad(depth) + 3, lines: k.lines, onClick: () => show(k), menu }, t, visible);
     if (!visible) return row;
     return row
@@ -1188,9 +1266,13 @@ export default class RepoSpaces extends View {
   drawRow(row, visible, target, inline, t) {
     switch (row.kind) {
       case "rail": return compact(row, this.focus, t, visible);
-      case "result": return sessionResult(row, this.focus, t, visible, this.compactSessions, row.item.row.terminal === target,
-        (cx) => this.pickSession(row.item, cx));
-      case "hit": return searchResult(row.id, row.hit, row.hit.key === this.results.selected, visible, t, (cx) => this.readHit(row.hit, cx));
+      case "result": {
+        const { row: x, place } = row.item;
+        return sessionResult(row, this.focus, t, visible, this.compactSessions, x.terminal === target, (cx) => this.pickSession(row.item, cx),
+          this.flatMenu(row.id, "kidStatus" in x ? this.entryMenu(x, place, null) : this.workerMenu(x), t));
+      }
+      case "hit": return searchResult(row.id, row.hit, row.hit.key === this.results.selected, visible, t, (cx) => this.readHit(row.hit, cx),
+        this.flatMenu(row.id, this.hitActions(row.hit), t));
       case "repo": return this.repoRow(row.group, inline, t, visible);
       case "place": return this.placeRow(row.place, row.depth, row.repo, inline, t, visible);
       case "session": return this.sessionRow(row.entry, row.place, row.depth, row.open, target, t, visible);
@@ -1307,8 +1389,8 @@ export default class RepoSpaces extends View {
     const out = this.rows(lines, siblings, target, inline, viewport, reveal, t);
     this.focus.sync(cx);
     const menu = this.menu;
-    if (menu?.scope && !this.focus.listed.includes(menu.id)) {
-      // The last session left its group. The missing count cannot take focus.
+    if (menu && (menu.scope ? !this.focus.listed.includes(menu.id) : flat && !lines.some((line) => line.id === menu.id))) {
+      // The last session left its group or this filter. The missing row cannot take focus.
       cx.timer.after(0, (cx) => {
         if (this.menu !== menu) return;
         this.focus.menuKeys = false;

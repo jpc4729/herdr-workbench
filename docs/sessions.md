@@ -7,12 +7,41 @@ Spaces groups paths under `<root>/projects/<owner>/<repo>/<folder>` by repositor
 - Click `+` in the sidebar header to find a repository, choose an empty space or enter an existing folder path. Use `~`, a path starting with `~/` or an absolute path. Press `Ctrl-S` to pin or unpin a repository. Pinned repositories stay in Spaces after the last session closes. Click an idle pin to choose a checkout.
 - On a checkout or folder, open `…` or right-click the row. Choose “New session…” to select an account or “Terminal here” for a shell. The account list shows cached usage. Choose “Saved sessions” in the account list to open the [terminal picker](../README.md#use-the-picker) in that folder.
 - In the folder menu, “Saved sessions” shows the ten newest saved sessions below the live ones. The list updates every 30 seconds and when live sessions change. Click a session to resume it. Right-click a saved Claude session to select another profile. Saved Claude and Codex worker titles begin with `worker:`. Handoff sessions keep their titles.
+- To start a new session from another one, right-click a live session, a sub-agent, a saved session or a search result. See [Start from another session](#start-from-another-session).
 - “Recently closed” shows up to five sessions from the last seven days. If a session’s folder was removed, the menu disables its entry. To reopen the last session, choose “Agents: Reopen last closed session” in the command palette.
+- To end many sessions at once, choose “Close … idle sessions…” in the menu of a checkout or folder on this Mac. A question lists them first. Sessions that work, wait for you or are pinned, also by their tab, stay open. So does one with a sub-agent or a program that still runs.
+- Right-click a row in Agents to show, rename, pin, split or end the agent. For a sub-agent without a tab, the menu has “Peek” and “Open in a tab”.
 - On a remote folder, “New or saved session…” runs `workbench --here` on that machine. Build the [release](../README.md#checks) there. Put all three release binaries and the [helpers](../workbench-cli/helpers) in the remote Workbench root’s `bin/` directory and add it to PATH. Connect accounts there separately.
 
 Spaces checks several folders in one request. Each folder keeps its own results and limit. “Recently closed” keeps separate entries when accounts share a session ID. Spaces checks Claude Code again after `/clear` and skips a process ID that appears in more than one account. For Codex and Antigravity, Spaces checks the running terminal. If it cannot confirm the account and session before you close the terminal, use “Saved sessions” and select the correct account. Closing a folder clears its cached list. The conversations stay on disk.
 
 The picker skips Codex threads with an active writer. On Linux, it reads `/proc/locks` without taking a lock. If it cannot read that file, it skips threads with an existing lock file.
+
+## Start from another session
+
+Right-click a session in Spaces, Sessions or Agents, or a result of the search in Sessions, on this Mac. In that search field, `Shift F10` opens the menu of the selected result. Search also finds saved Grok sessions and those older than the ten under “Saved sessions”. The original stays as it is, also while it works. The new session opens in its own space and in the same folder. It does not copy your files, so two sessions in one folder can change the same file.
+
+- **Fork session…** continues from the conversation in a new session. The list starts with the account of the session. Under the two “Exact fork” headings, the tool copies the whole conversation itself. For a Claude Code session, that also works in your other Claude accounts, which get a copy of the transcript. If the other account already has its own copy of the session, for example because it went on there, Workbench can stop and tell you to fork that one. “Delete history” for the first account does not remove the copy in the other one. Under “Starts with the transcript”, the new session reads the newest part of the conversation from a file, up to 200,000 characters. It loses images, thinking and long tool output. A long transcript uses much of the quota of that account at once.
+- **New session from a summary…** first asks the account of the original session for a summary, with the default model of its tool. This uses its quota and can take some minutes. The new session starts with the summary and can search the transcript. If the summary fails, for example at a usage limit, the terminal asks if the new session gets the transcript in its place.
+- **Copy session ID** copies the ID that the tool uses. For a live session, Workbench first checks which session the terminal has now. A new session can have no ID before its first message. This is the only one of the three that works for a session on another machine.
+
+With a transcript or a summary, the new session reads the file, tells you the goal, the state and the next step, and waits for you. It is told to change nothing before that. A fork has only what the tool saved, so a turn that still runs can be missing. Permissions that you gave for one session do not carry over.
+
+| Tool | Exact fork | What it cannot do |
+| --- | --- | --- |
+| Claude Code | `--resume ID --fork-session` | Fork a session of another tool |
+| Codex | `codex fork ID` | Fork into another account. The fork needs the file of the original, so keep it |
+| Antigravity | `session/fork` of `agy acp`, because it has no option for it | Fork into another account, or without a sign-in |
+| Grok | `--resume ID --fork-session` | Fork into another account |
+
+Workbench writes the transcript and the summary to `<root>/state/workbench/handoffs/`, where only your account can read them. It masks common shapes of keys and passwords, but not each secret. The start of any session from Workbench removes those older than seven days, and “Delete history” for an account removes those from that account. A process list never shows the text.
+
+The same in a terminal, in the folder of the session:
+
+```sh
+"$workbench" --here --fork '<session-id>' --from '<its-account>' --account '<account-id>'
+"$workbench" --here --summary '<session-id>' --from '<its-account>' --account '<account-id>'
+```
 
 ## Read the sidebar
 

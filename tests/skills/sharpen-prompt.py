@@ -314,6 +314,14 @@ def test_context(home):
     write(home, "claude-default", CANCELLED, [user("go"), *(call(f"t{i}", "Bash", command=line) for i, line in enumerate(escaped))], mtime=3_100)
     out = run(home, "context", "claude-default", CANCELLED)
     assert FAKE_KEY not in out and "hunterhunter" not in out and out.count("[secret masked]") == 2, out
+    # Built in parts, so a secret scan does not match this file.
+    body = "a1B2" * 10
+    secrets = [f"{start}{body}" for start in ("xai" + "-", "sk" + "_live_", "gl" + "pat-", "np" + "m_", "h" + "f_", "ghp" + "_")]
+    secrets += ["AI" + "za" + body[:35], "GITHUB_TOKEN=" + body, "aws_secret_access_key = " + body, "aws_session_token = " + body, f'"SecretAccessKey": "{body}', "export AWS_SECRET_ACCESS_KEY='" + body, "https://kit:" + body + "@example.com", "Authorization: Basic " + body]
+    plain = ["max_tokens: 1234567890", "http://localhost:8080/a@b", "a basic understanding-of-the-code", "hf_model_name"]
+    write(home, "claude-default", CANCELLED, [user("go"), *(assistant(text(f"{line} end")) for line in [*secrets, *plain])], mtime=3_100)
+    out = run(home, "context", "claude-default", CANCELLED)
+    assert body[:20] not in out and out.count("[secret masked]") == len(secrets) and all(f"| {line} end" in out for line in plain), out
     run(home, "context", "claude-default", COPIED, expected=4)
     run(home, "context", "claude-1", MAIN, expected=1)
 

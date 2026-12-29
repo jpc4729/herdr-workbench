@@ -5,18 +5,21 @@
 // that this panel creates, never in an argument.
 import { View, div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { appHome, checking, exec, focused, nextCommand, notify, run, setShared, settings, shared, theme, writeTextFile } from "herdr";
+import { appHome, checking, focused, nextCommand, notify, run, setShared, settings, shared, theme, writeTextFile } from "herdr";
 import { workbenchRoot } from "../../shared/paths.js";
 import { location, shownTerminal } from "../../shared/last-terminal.js";
-import { PROMPT_CHARACTERS, RECENT, beforeEnter, choices, choose, inScope, isLive, label, modeName, modelName, otherChoice, preview, provider, titleOf, when, withChoice } from "./model.js";
+import { CHANGED as RUNS, PROMPT_CHARACTERS, RECENT, choices, choose, entryId, inScope, isLive, label, modeName, modelName, otherChoice, preview, provider, titleOf, when, withChoice } from "../../shared/sharpen-model.js";
+import { beforeEnter } from "../../shared/message.js";
 import { Opening } from "../../shared/panels.js";
 import { ModelPicker } from "./picker.js";
-import { RepoSource, SessionSource, paneOf } from "./source.js";
+import { RepoSource, SessionSource, checkSession, helper, paneOf } from "../../shared/sharpen-source.js";
 
 /** @import { Color, Context } from "gpui-kit" */
-/** @import { Choice, Entry, Group, Mode, Repo, Session } from "./model.js" */
+/** @import { Choice, Entry, Group, Mode, Repo, Session } from "../../shared/sharpen-model.js" */
 /** What a run reads, and where its prompt belongs. @typedef {{ session?: Session | null, repo?: Repo | null }} Reads */
 
+const MOD = "workbench-sharpen";
+const DRAFT = "SharpenDraft"; // the key context of a text that Up and Down can replace
 const PAGE = 30;
 const POLL = 1000;
 const MOVED = "This terminal has another session now, so nothing was sent. Look at its last prompt, then press Enter again.";
@@ -24,13 +27,6 @@ const CHANGED = "The terminal changed, so nothing was sent. Look at what Enter s
 
 /** @param {unknown} error */
 const message = (error) => error instanceof Error ? error.message : String(error);
-
-/** @param {string[]} args */
-async function helper(...args) {
-  const r = await exec("python3", ["-I", `${workbenchRoot(appHome())}/bin/workbench-sharpen.py`, ...args], { timeout: 60_000 });
-  if (r.code !== 0) throw Error(r.stderr.trim().split("\n").at(-1) || "The Sharpen helper failed.");
-  return r.stdout;
-}
 
 /** @param {string} id @param {string} text @param {string} said */
 function button(id, text, said) {
@@ -55,6 +51,8 @@ export default class Sharpen extends View {
     this.groups = [];
     /** The text before the last change, and the text now. */
     this.texts = ["", ""];
+    /** The earlier prompt in the text area, and its place from the newest one. @type {{ prompts: string[], at: number } | null} */
+    this.recalled = null;
     this.opening = new Opening("sharpen");
     this.folder = this.error = "";
     this.limit = PAGE;
@@ -63,13 +61,14 @@ export default class Sharpen extends View {
     /** The prompts that the user opened or closed, if that is not how they show by default. @type {Map<string, boolean>} */
     this.toggled = new Map();
     this.polling = this.loadingModels = this.closed = this.typing = false;
-    this.source = new SessionSource(async (profile, id) => JSON.parse(await helper("session", profile, id)));
+    this.source = new SessionSource(checkSession);
     this.repo = new RepoSource();
     /** The space on screen, and the text that the user left in the others. @type {string | undefined} */
     this.space = undefined;
     /** @type {Map<string, string>} */
     this.drafts = new Map();
     this.scope = ""; // what the thread showed in the last frame
+    this.runs = shared(RUNS); // the last run of “Sharpen what I typed” that this read
     /** The mode that the user chose for a terminal. @type {Map<string, Mode>} */
     this.modes = new Map();
     /** What the line under the text says that Enter sends: the mode and the session. */
@@ -78,9 +77,10 @@ export default class Sharpen extends View {
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write it rough…" });
     this.input.set_auto_grow(2, 12);
-    this.input.on("change", () => {
-      const value = this.input.value();
+    this.input.on("change", (_e, cx) => {
+      const value = this.input.value(), recalls = this.recalls(this.texts[1]);
       if (value !== this.texts[1]) this.texts = [this.texts[1], value];
+      if (this.recalls() !== recalls) cx.notify();
     });
     this.input.on("submit", (e, cx) => {
       if (!e.shift) this.submit(cx);
@@ -94,6 +94,8 @@ export default class Sharpen extends View {
       closed: () => this.input.focus(),
     });
     if (checking()) return;
+    // The text area's own bindings take Up and Down before a key handler does.
+    cx.bind_keys(["up", "down"].map((keystroke) => ({ keystroke, action: `${MOD}.${keystroke}`, context: `${DRAFT} > Input` })));
     this.refresh(cx);
     this.loadModels(cx);
     cx.spawn(async () => {
@@ -209,9 +211,7 @@ export default class Sharpen extends View {
   swap(space) {
     this.drafts.set(this.space, this.input.value());
     this.space = space;
-    const text = this.drafts.get(space) ?? "";
-    this.texts = ["", text];
-    this.input.set_value(text);
+    this.put(this.drafts.get(space) ?? "");
     this.error = "";
   }
 
@@ -219,6 +219,41 @@ export default class Sharpen extends View {
   setMode(mode, cx) {
     this.modes.set(this.place(), mode);
     this.error = "";
+    this.input.focus();
+    cx.notify();
+  }
+
+  /** Whether Up and Down can replace the text: only an empty one, or an earlier prompt that the user did not change. */
+  recalls(text = this.input.value()) {
+    return !text || Boolean(this.recalled) && text === this.recalled.prompts[this.recalled.at];
+  }
+
+  /** As in a shell: Up brings the prompt before this one, and Down goes back to the empty text. Nothing is sent. @param {1 | -1} by @param {Context} cx @returns {boolean} false if the key is for the text area */
+  recall(by, cx) {
+    const text = this.input.value();
+    if (!this.recalls(text) || this.input.selected_range().start) return false;
+    // The prompts of the list on screen, each one once.
+    const { prompts, at } = text ? this.recalled : { prompts: [...new Set(this.thread().reverse().map(({ prompt }) => prompt))], at: -1 };
+    if (at + by >= prompts.length) return Boolean(text);
+    if (at + by < -1) return false;
+    this.recalled = at + by < 0 ? null : { prompts, at: at + by };
+    this.put(this.recalled ? prompts[at + by] : "");
+    this.input.set_selected_range({ start: 0, end: 0 }); // where Up and Down go on
+    cx.notify();
+    return true;
+  }
+
+  /** @param {string} text */
+  put(text) {
+    this.texts = ["", text];
+    this.input.set_value(text);
+  }
+
+  /** Put an earlier prompt in the text area to edit it. It never replaces what the user wrote. @param {Entry} entry @param {Context} cx */
+  reuse({ prompt }, cx) {
+    if (!this.recalls()) return;
+    this.recalled = null;
+    this.put(prompt);
     this.input.focus();
     cx.notify();
   }
@@ -249,16 +284,14 @@ export default class Sharpen extends View {
     const space = location().space ?? "", moved = this.space !== undefined && this.space !== space;
     const unseen = moved || this.drawn && this.drawn !== this.sending(), blocked = this.blocked(mode);
     if (unseen || blocked) {
-      this.texts = ["", text];
-      this.input.set_value(text); // without the line break of Enter
+      this.put(text); // without the line break of Enter
       if (moved) this.swap(space);
       this.fail(unseen ? CHANGED : `${blocked} Nothing was sent.`, cx);
       if (this.source.found.state === "closed") this.source.forget();
       return;
     }
     if (!this.send(text, this.recent()[0], { session, repo }, cx, true)) return;
-    this.texts = ["", ""];
-    this.input.set_value("");
+    this.put("");
   }
 
   /** With `check`, only if the shown terminal still has the session. @param {string} text @param {Choice} choice @param {Reads} reads @param {Context} cx */
@@ -269,7 +302,7 @@ export default class Sharpen extends View {
       this.fail(`Shorten the prompt to ${PROMPT_CHARACTERS.toLocaleString("en")} characters.`, cx);
       return false;
     }
-    const at = Date.now(), id = `${at}-${Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, "0")}`;
+    const at = Date.now(), id = entryId(at);
     const { tool, model, effort } = choice, { space } = this;
     const request = { state: /** @type {const} */ ("queued"), prompt, tool, model, name: modelName(choice, this.groups), effort, session, repo };
     this.sent.set(id, { ...request, id, at });
@@ -304,8 +337,7 @@ export default class Sharpen extends View {
         if (!saved && fromInput && this.space !== space) {
           if (!this.drafts.get(space)) this.drafts.set(space, text);
         } else if (!saved && fromInput && !this.closed && !this.input.value()) {
-          this.input.set_value(text);
-          this.texts = ["", text];
+          this.put(text);
           if (moved) {
             this.sent.delete(id);
             return this.fail(e, cx);
@@ -478,6 +510,7 @@ export default class Sharpen extends View {
           .when(Boolean(other), (el) => el.child(button(`sharpen-other-${id}`, `Use ${other.name}`, this.again("Try again", entry, other)).tooltip(this.again("Try again", entry, other)).px(12).bg(soft)
             .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
             .on_click((_e, cx) => { this.setChoice(other, cx); this.send(entry.prompt, other, entry, cx, false, entry.unsaved); })))
+          .child(this.useAgain(entry, t))
           .child(button(`sharpen-again-${id}`, "Try again", this.again("Try again", entry, entry)).tooltip(this.again("Try again", entry, entry)).px(8).text_color(t.muted)
             .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx, false, entry.unsaved); }))));
     }
@@ -490,8 +523,16 @@ export default class Sharpen extends View {
           .on_click((_e, cx) => this.paste(entry, cx))))
         .child(button(`sharpen-copy-${id}`, "Copy", "Copy the result").px(12).bg(soft).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
           .on_click((_e, cx) => this.copy(entry, cx)))
+        .child(this.useAgain(entry, t))
         .child(button(`sharpen-again-${id}`, "Run again", this.again("Run again", entry, entry)).tooltip(this.again("Run again", entry, entry)).px(8).text_color(t.muted)
           .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx); })));
+  }
+
+  /** @param {Entry} entry @param {Record<string, Color>} t */
+  useAgain(entry, t) {
+    const free = this.recalls(), said = free ? "Put this prompt in the text area to edit it. Nothing is sent." : "Send or clear your text first. This does not replace it.";
+    return button(`sharpen-use-${entry.id}`, "Use again", said).tooltip(said).px(8).text_color(t.muted).disabled(!free)
+      .when(free, (el) => el.hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.reuse(entry, cx)));
   }
 
   /** What Enter sends, before the user presses it. @param {Mode} mode @param {Record<string, Color>} t */
@@ -528,11 +569,14 @@ export default class Sharpen extends View {
     const mode = this.mode();
     return div().flex_none().px(12).pb(12).child(v_flex().id("sharpen-composer").pt(12).pb(8).pl(14).pr(12).gap(10).rounded(10).bg(t.canvas)
       .border_1().border_color(this.typing ? t.accent : t.border)
-      .child(Textarea.new(this.input).accessibility_label("Rough prompt. Enter sharpens it, Shift Enter adds a line").w_full().text_size(13).line_height("18px").text_color(t.foreground))
+      .when(this.recalls(), (el) => el.key_context(DRAFT))
+      .on_action(`${MOD}.up`, (_e, cx) => { if (!this.recall(1, cx)) cx.propagate(); })
+      .on_action(`${MOD}.down`, (_e, cx) => { if (!this.recall(-1, cx)) cx.propagate(); })
+      .child(Textarea.new(this.input).accessibility_label("Rough prompt. Enter sharpens it, Shift Enter adds a line, Up in the empty text brings earlier prompts").w_full().text_size(13).line_height("18px").text_color(t.foreground))
       .child(this.sends(mode, t))
       .child(h_flex().gap(8).items_center().justify_between()
         .child(this.picker.render(t, { recent: this.recent(), groups: this.groups, loading: this.loadingModels }))
-        .child(div().flex_none().text_size(12).text_color(t.muted).child("Enter to sharpen"))));
+        .child(div().flex_none().text_size(12).text_color(t.muted).child(this.input.value() || !this.thread().length ? "Enter to sharpen" : "↑ for earlier prompts"))));
   }
 
   /** Call it in `render`. Another space has its own text, and another scope its own thread. @param {Context} cx */
@@ -567,6 +611,10 @@ export default class Sharpen extends View {
     this.source.now(cx);
     this.repo.now(cx);
     this.follow(cx);
+    if (this.runs !== shared(RUNS)) {
+      this.runs = shared(RUNS);
+      cx.timer.after(0, (cx) => { if (!this.closed) this.refresh(cx); });
+    }
     const thread = this.thread(), shown = thread.slice(-this.limit), last = thread.at(-1), to = shownTerminal();
     return v_flex().id("sharpen").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .track_focus(this.handle)

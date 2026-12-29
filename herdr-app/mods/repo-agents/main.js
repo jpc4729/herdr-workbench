@@ -8,16 +8,18 @@
 // popup. It keeps the shared `agents.sort` value `grouped`, so the choice holds
 // across layouts. Rows follow repo-spaces' lanes (row and subRow in
 // agents.js, rowText in model.js) and are tab stops that pane.go reaches, as the
-// mod is "focusable" (focus.js); the sort button
-// has a 14 px icon, the button role and its mode in its label, and sits where
-// repo-spaces' header button does (HEADER_RIGHT); the section turns into the
-// rail below 200 px, as Spaces and Vitals do (railed in layout.js). Keep the rest
-// as shipped so Herdr updates port by diff.
+// mod is "focusable" (focus.js); a right-click on a row opens its menu
+// (menu.js); the sort button has a 14 px icon, the button role and its mode in
+// its label, and sits where repo-spaces' header button does (HEADER_RIGHT); the
+// section turns into the rail below 200 px, as Spaces and Vitals do (railed in
+// layout.js). Keep the rest as shipped so Herdr updates port by diff.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, theme } from "herdr";
 import { AgentList, groupedByCheckout } from "./agents.js";
+import { agentItems } from "./menu.js";
 import { number, total } from "../../shared/status.js";
+import { PopupMenu } from "../../shared/popup-menu.js";
 import { popupSize } from "../../shared/popup.js";
 import { toggleSidebar } from "../../shared/sidebar.js";
 import { HEADER_RIGHT, SidebarWidth, railed } from "../../shared/layout.js";
@@ -42,6 +44,10 @@ export default class RepoAgents extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
     if (props()?.sortMenu) return;
+    if (props()?.agentMenu) {
+      this.menu = new PopupMenu(cx, () => agentItems(props().agentMenu, cx));
+      return;
+    }
     this.agents = new AgentList(cx, !checking());
     if (checking()) return;
     // pane.go moved onto this copy, or its popup closed: the shown agent's row may take the keyboard.
@@ -135,6 +141,7 @@ export default class RepoAgents extends View {
   render(cx) {
     const t = /** @type {Palette} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (this.menu) return this.menu.render();
     const list = this.agentList(t, railed(this.sidebar.read())).id("workbench-agents").on_size_change(this.sidebar.measure);
     this.agents.focus.sync(cx);
     return list;

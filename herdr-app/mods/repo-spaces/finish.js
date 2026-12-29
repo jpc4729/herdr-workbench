@@ -286,10 +286,19 @@ async function publish(exec, target, commit, createOnly, guard) {
   return null;
 }
 
-/** @param {Exec} exec @param {Snapshot} source @param {Snapshot} target @param {string} message */
-async function openPr(exec, source, target, message) {
+// The first line is the commit subject and the PR title. The rest is the body
+// of both. Git ends a subject at an empty line, so there is one between them.
+/** @param {string} text */
+function messageParts(text) {
+  const [title, ...rest] = text.replace(/\r\n?/g, "\n").trim().split("\n");
+  const subject = title.trimEnd(), body = rest.join("\n").replace(/^(?:[ \t]*\n)+/, "");
+  return { subject, body, message: body ? subject + "\n\n" + body : subject };
+}
+
+/** @param {Exec} exec @param {Snapshot} source @param {Snapshot} target @param {ReturnType<typeof messageParts>} message */
+async function openPr(exec, source, target, { subject, body }) {
   const args = ["GH_PROMPT_DISABLED=1", "gh", "pr", "create", "--repo", "github.com/" + source.repo, "--base", source.branch,
-    "--head", target.branch, "--title", message, "--body", ""];
+    "--head", target.branch, "--title", subject, "--body", body];
   const r = await exec("env", args, { cwd: target.path, timeout: NETWORK.timeout });
   if (r.code !== 0) throw new Error(r.stderr.trim() || "GitHub could not create the pull request.");
   const url = r.stdout.trim();
@@ -300,9 +309,9 @@ async function openPr(exec, source, target, message) {
 /** @param {Exec} exec @param {Snapshot} source @param {FinishRequest} request @param {{appDir?: string, guard?: Guard, progress?: (title: string) => void}} [options] */
 export async function runFinish(exec, source, request, { appDir, guard, progress } = {}) {
   const { action, branch } = request;
-  const message = request.message?.trim();
+  const parts = messageParts(request.message ?? ""), { message } = parts;
   if (!["staged", "push", "pr"].includes(action)) throw new Error("Unknown finish action.");
-  if (!message || /[\r\n\0]/.test(message)) throw new Error("Enter a one-line commit message.");
+  if (!message || message.includes("\0")) throw new Error("Enter a commit message.");
   if (action === "staged" && !source.staged) throw new Error("No staged changes to commit.");
   if (action !== "staged" && !source.all) throw new Error("No changes to commit.");
   const block = action === "push" ? source.pushBlock : action === "pr" ? finishBranchError(branch) ?? source.prBlock : null;
@@ -357,7 +366,7 @@ export async function runFinish(exec, source, request, { appDir, guard, progress
       if (action === "pr") {
         progress?.("Creating the pull request…");
         recovery = target.branch + " was pushed. Check GitHub before trying the pull request again.";
-        url = await openPr(exec, source, target, message);
+        url = await openPr(exec, source, target, parts);
       }
     }
     return { path: target.path, branch: target.branch, url, backup, warning };

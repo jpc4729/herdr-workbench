@@ -55,7 +55,11 @@ transform <<< "$layout" | jq -e '
       {"id":"connections","type":"block","content":{"mod":"workbench-connections"}}
     ]}
   ] and
-  .children[4] == {"id":"rail","type":"block","size":{"px":36},"content":{"mod":"workbench-notes","props":{"part":"rail"}}}' > /dev/null
+  .children[4] == {"id":"rail","type":"block","size":{"px":36},"content":{"mod":"workbench-notes","props":{"part":"rail"}}} and
+  .terminal_menu == "workbench-tabs" and .link_handlers == ["workbench-editor"]' > /dev/null
+jq '.terminal_menu = "mine"' <<< "$layout" | transform | jq -e '.terminal_menu == "mine"' > /dev/null
+# The user's own handlers stay and go first.
+jq '.link_handlers = ["workbench-editor", "mine"]' <<< "$layout" | transform | jq -e '.link_handlers == ["mine", "workbench-editor"]' > /dev/null
 for change in empty '., .' 'del(.children[0].children[0])' 'del(.children[0].children[1])' \
   'del(.children[0].children[2])' '.children[0].children[0].content.props.part = "other"' \
   '.children += [{"id":"sidebar-footer"}]' '.children += [.children[1]]' \

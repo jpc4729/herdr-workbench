@@ -32,8 +32,10 @@ const BRANDS = [
 // These logos are black or white, so they get the color of the text.
 const PLAIN = new Set(("aws clerk cursor elasticsearch elevenlabs expo github grok miro netlify nextdotjs openai planetscale posthog prisma pubmed railway render resend "
   + "sanity sentry shadcn sqlite square tradingview vercel wix").split(" "));
-// These have several servers that are not the same service, so only the address or the name tells which are.
-const SEVERAL = new Set("aws azure claude cloudflare codex google googlecloud microsoft".split(" "));
+// These have several servers that are not the same service, such as two databases, so only the address or the name tells which are.
+const SEVERAL = new Set("atlassian aws azure claude cloudflare codex elasticsearch google googlecloud microsoft mongodb mysql postgresql redis sqlite".split(" "));
+// These are too dark for a dark panel, so they get a light tile.
+const DARK = new Set(["datadog", "exa"]);
 // A name that is more than the first letter in upper case.
 const TITLES = new Map(Object.entries({
   clickup: "ClickUp", digitalocean: "DigitalOcean", elevenlabs: "ElevenLabs", github: "GitHub", gitlab: "GitLab", googlecalendar: "Google Calendar", googledocs: "Google Docs", googledrive: "Google Drive",
@@ -52,7 +54,8 @@ const STARTERS = new Set("node deno python python3 docker podman bash sh zsh npx
 
 /** @param {string} text of a name or a package */
 function byWords(text) {
-  const said = text.toLowerCase().split(/[^a-z0-9]+/), words = said.filter((word) => word && !FILLER.has(word) && !/^\d+$/.test(word)), ids = words.map((word) => WORDS.get(word));
+  const said = text.toLowerCase().split(/[^a-z0-9]+/), words = said.filter((word) => word && !FILLER.has(word) && !/^\d+$/.test(word));
+  const ids = words.map((word) => WORDS.get(word));
   return WORDS.get(said.join("")) ?? WORDS.get(words.join("")) ?? (ids.every(Boolean) ? ids.at(-1) ?? "" : "");
 }
 
@@ -66,7 +69,7 @@ function byHost(host) {
 }
 
 /** The host of a server on the internet, or "". @param {{ remote: boolean, target: string }} server */
-export function hostOf({ remote, target }) {
+function hostOf({ remote, target }) {
   const host = remote ? target.split("/")[0].replace(/:\d+$/, "").toLowerCase() : "";
   // The helper has the same pattern.
   return /^(?=.{4,250}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(host) && !/\.(local|localhost|internal|test|lan)$/.test(host) ? host : "";
@@ -103,16 +106,22 @@ export function serviceOf(server) {
 /** The logo of the tool of an account. @param {string} tool */
 export const toolBrand = (tool) => TOOLS.get(tool) ?? "";
 
-/** The hosts whose icon a check can ask for: the server is on, and the panel has no logo for it. @param {{ name: string, remote: boolean, target: string, icon?: string, site?: string, on: boolean }[]} servers */
-export const hostsWithoutLogo = (servers) => [...new Set(servers.filter((server) => server.on && !server.icon && (server.site || !brandOf(server))).map((server) => server.site || hostOf(server)).filter(Boolean))].slice(0, 20);
+/**
+ * The hosts whose icon a check can ask for: the server is on, and the panel has no logo for it.
+ * @param {{ name: string, remote: boolean, target: string, icon?: string, site?: string, on: boolean }[]} servers
+ */
+export function hostsWithoutLogo(servers) {
+  const plain = servers.filter((server) => server.on && !server.icon && (server.site || !brandOf(server)));
+  return [...new Set(plain.map((server) => server.site || hostOf(server)).filter(Boolean))].slice(0, 20);
+}
 
 /** `icon` is a saved picture for a service without a logo here. Without both, this is a plug. @param {string} brand @param {Record<string, Color>} t @param {string} [icon] */
 export function logo(brand, t, icon = "") {
-  if (!IDS.has(brand)) {
-    // Many websites have a dark icon for a light tab, so it gets a light tile.
-    return icon ? h_flex().size(LOGO).flex_none().items_center().justify_center().rounded(3).bg("#FFFFFF").child(image(icon).size(LOGO - 2).rounded(2))
-      : svg(`${FOLDER}/plug.svg`).size(LOGO).flex_none().text_color(t.muted);
-  }
+  /** @param {string} path */
+  const onLight = (path) => h_flex().size(LOGO).flex_none().items_center().justify_center().rounded(3).bg("#FFFFFF").child(image(path).size(LOGO - 2).rounded(2));
+  // Many websites have a dark icon for a light tab.
+  if (!IDS.has(brand)) return icon ? onLight(icon) : svg(`${FOLDER}/plug.svg`).size(LOGO).flex_none().text_color(t.muted);
   const path = `${FOLDER}/logos/${brand}.svg`;
+  if (DARK.has(brand)) return onLight(path);
   return PLAIN.has(brand) ? svg(path).size(LOGO).flex_none().text_color(t.foreground) : image(path).size(LOGO).flex_none();
 }

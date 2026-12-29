@@ -7,10 +7,11 @@ fail() {
   exit 1
 }
 
-usage='usage: ./install.sh [-n] [--projects FOLDER] [--profile FOLDER]'
+usage='usage: ./install.sh [-n] [--projects FOLDER] [--profile FOLDER] [--restore-text]'
 dry=false
 projects=
 profile=
+restore=false
 folder_option() {
   [[ ${2-} == /* && $2 != *[[:cntrl:]]* && -d $2 ]] || fail "$1 takes the absolute path of an existing folder"
   (cd "$2" && pwd -P)
@@ -26,6 +27,8 @@ while (($#)); do
       profile=$(folder_option "$@")
       shift
       ;;
+    # Opt in, because the text of a terminal can hold a secret.
+    --restore-text) restore=true ;;
     *) fail "$usage" ;;
   esac
   shift
@@ -117,6 +120,7 @@ echo "install $receipt"
 for folder in "$projects" "$profile"; do
   if [[ -n "$folder" ]]; then echo "save $folder in $setup"; fi
 done
+if "$restore"; then echo "save restore_screen in $root/config/herdr-core/config.toml"; fi
 echo "build $root/setup"
 if "$dry"; then exit 0; fi
 check_install
@@ -144,6 +148,15 @@ if ! grep -Eqs '^[[:space:]]*socket[[:space:]]*=' "$core"; then
     printf 'socket = %s\n' "$(jq -n --arg path "$root/run/hc.sock" '$path')"
     if [[ -f "$core" ]]; then cat "$core"; fi
   } > "$tmp/core.toml"
+fi
+if "$restore"; then
+  if grep -Eqs '^[[:space:]]*restore_screen[[:space:]]*=' "$core"; then
+    echo "keep the restore_screen line in $core"
+  else
+    if [[ -f "$tmp/core.toml" ]]; then cat "$tmp/core.toml"; else cat "$core"; fi > "$tmp/core.old"
+    # First, because a line after a [table] belongs to that table.
+    { echo 'restore_screen = true' && cat "$tmp/core.old"; } > "$tmp/core.toml"
+  fi
 fi
 {
   echo "$receipt_header"

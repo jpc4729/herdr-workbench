@@ -1,4 +1,4 @@
-use super::{Account, Accounts, LINKED, TOOLS, parse, private_file};
+use super::{Account, Accounts, LINKED, TOOLS, Template, parse, private_file};
 use crate::{cli, paths};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{CWD, Mode, OFlags, RenameFlags, open, renameat_with};
@@ -133,11 +133,12 @@ pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
     );
 
     paths::initialize(root)?;
+    let template = Template::choose(root, tool)?;
     let folder = root.join("accounts");
     paths::create(&folder)?;
     let staging = staging(&folder)?;
     let account = Account::at(tool, staging.path().to_owned())?;
-    account.setup()?;
+    account.setup(template.as_ref())?;
     let history = match account.tool {
         "claude" => Some(("projects", 1, "")),
         "codex" => Some(("sessions", 3, "rollout-")),

@@ -74,6 +74,7 @@ function resumed(tool, fg) {
   const flags = { codex: ["resume"], agy: ["--conversation"], grok: ["--resume", "-r"] }[tool];
   const args = fg?.argv;
   if (!Array.isArray(flags) || !fg.pid || (fg.name && fg.name !== tool) || args?.[0]?.split("/").pop() !== tool) return "";
+  if (args.includes("--fork-session")) return ""; // That ID is of the original.
   const i = args.findIndex((arg) => arg === "--" || flags.includes(arg));
   const id = i >= 0 && args[i] !== "--" ? args[i + 1] : "";
   return UUID.test(id) ? id : "";

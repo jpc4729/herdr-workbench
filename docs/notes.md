@@ -7,6 +7,7 @@ Notes are Markdown files. Stickies are short texts that stay over the terminal. 
 Choose Notes in the rail at the right edge of the window, or “Notes” in the command palette (`Cmd Shift P`). A list opens with “New note” first. Press Enter to open a new note in its own tab, and type.
 
 - The first character creates the file in `<root>/herdr-app/notes`, with the date and time as its name. A note with no text makes no file.
+- Preview, or `Cmd Shift V`, shows the Markdown as it reads.
 - Notes save by themselves about half a second after you stop typing. A note that is marked read-only waits for Save.
 - The tab shows the first line of the note, unless you rename the tab.
 - Long lines wrap, and Markdown has colors.

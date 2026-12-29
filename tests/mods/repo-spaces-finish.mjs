@@ -104,6 +104,26 @@ test("Commit all pushes directly to main with ahead commits, deletions, links an
   assert.equal(calls.some(({ argv }) => ["gh", "wt"].includes(argv[0])), false);
 });
 
+test("The first line is the subject and the rest is the body, also without an empty line between them", async (t) => {
+  const { write, git, run, exec } = fixture(t);
+  for (const [text, body] of [["fix: one\r\nWhy it broke.\r\n\r\n# Not a comment\n", "Why it broke.\n\n# Not a comment"], ["fix: one\n\n\nWhy.", "Why."], ["fix: one", ""]]) {
+    write("file", text);
+    git("add", "file");
+    await run({ ...staged, message: text });
+    assert.deepEqual([git("log", "-1", "--format=%s"), git("log", "-1", "--format=%b")], ["fix: one", body]);
+  }
+  await assert.rejects(runFinish(exec, { staged: 1 }, { ...staged, message: "a\0b" }), /message/i);
+});
+
+test("The PR title is the first line and the PR text is the rest", { skip: !hasWt }, async (t) => {
+  const { write, run, remote, calls } = fixture(t);
+  write("file", "body");
+  await run({ ...pr, message: "fix: one\nWhy it broke.\n\n- a list" });
+  const { argv } = calls.find(({ argv }) => argv[0] === "gh");
+  assert.deepEqual(["--title", "--body"].map((name) => argv[argv.indexOf(name) + 1]), ["fix: one", "Why it broke.\n\n- a list"]);
+  assert.equal(remote("log", "-1", "--format=%B", pr.branch), "fix: one\n\nWhy it broke.\n\n- a list");
+});
+
 for (const [name, disk, expected] of [["file", 0o755, "100644"], ["file", 0o644, "100755"], ["new", 0o755, "100644"]]) {
   test(`Commit all honors core.filemode=false for ${name === "file" ? "tracked" : "untracked"} files (${expected})`, async (t) => {
     const { path, write, git, remote, run } = fixture(t);

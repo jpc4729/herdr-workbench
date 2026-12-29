@@ -1,7 +1,7 @@
 // Sign in to an account, and check who is signed in.
 
-use super::{Account, Accounts, TOOLS, private_file, remove, remove_marker, valid_name};
-use crate::{cli, paths};
+use super::{Account, Accounts, TOOLS, Template, private_file, remove, remove_marker, valid_name};
+use crate::{cli, paths, wait_for_enter};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
 use std::io::{self, ErrorKind, Read, Seek, Write};
@@ -44,7 +44,8 @@ impl Accounts {
         if let Some(info) = &retry {
             ensure!(info.len() == 0, "invalid pending login marker for {id}");
         }
-        if account.home.join(".ready").try_exists()? {
+        let first = !account.home.join(".ready").try_exists()?;
+        if !first {
             self.registered(id)?.relogin(dir, id)?;
         } else {
             ensure!(retry.is_some(), "{id} is not connected");
@@ -54,7 +55,11 @@ impl Accounts {
         // Search keeps the hidden history while the account has a removal marker.
         fs::remove_file(pending)?;
         remove_marker(&removed)?;
+        let complete = !first || account.install_plugins();
         println!("Connected {id}.");
+        if !complete {
+            wait_for_enter()?;
+        }
         Ok(ExitCode::SUCCESS)
     }
 
@@ -69,25 +74,28 @@ impl Accounts {
         confirm_login(tool)?;
         let folder = self.root.join("accounts");
         paths::create(&folder)?;
+        if let Some(name) = name {
+            let id = format!("{tool}-{name}");
+            for entry in fs::read_dir(&folder)? {
+                let entry = entry?;
+                let used = entry.file_name().eq_ignore_ascii_case(&id);
+                ensure!(
+                    !used || !entry.path().join(remove::REMOVED).try_exists()?,
+                    "{id} was removed. Connect it again with workbench --relogin {id}"
+                );
+                ensure!(
+                    !used || !entry.path().join(remove::REMOVING).try_exists()?,
+                    "the removal of {id} is not finished. Finish it with workbench --remove-account {id}"
+                );
+                ensure!(!used, "{id} already exists");
+            }
+        }
+        let template = Template::choose(&self.root, tool)?;
         // The new directory reserves this ID even if a second login starts
         // concurrently. A cancelled provider can leave credentials behind.
         for number in 0..=u32::MAX {
             let id = if let Some(name) = name {
-                let id = format!("{tool}-{name}");
-                for entry in fs::read_dir(&folder)? {
-                    let entry = entry?;
-                    let used = entry.file_name().eq_ignore_ascii_case(&id);
-                    ensure!(
-                        !used || !entry.path().join(remove::REMOVED).try_exists()?,
-                        "{id} was removed. Connect it again with workbench --relogin {id}"
-                    );
-                    ensure!(
-                        !used || !entry.path().join(remove::REMOVING).try_exists()?,
-                        "the removal of {id} is not finished. Finish it with workbench --remove-account {id}"
-                    );
-                    ensure!(!used, "{id} already exists");
-                }
-                id
+                format!("{tool}-{name}")
             } else if number == 0 {
                 format!("{tool}-default")
             } else {
@@ -95,14 +103,20 @@ impl Accounts {
             };
             let home = folder.join(&id);
             if let Err(err) = fs::DirBuilder::new().mode(0o700).create(&home) {
-                if name.is_none() && err.kind() == ErrorKind::AlreadyExists {
+                if err.kind() == ErrorKind::AlreadyExists {
+                    // Another command took the name while the question was open.
+                    ensure!(name.is_none(), "{id} already exists");
                     continue;
                 }
                 return Err(err.into());
             }
             let account = Account::at(tool, home)?;
             let _login = account.lock_login()?;
-            account.setup()?;
+            if let Err(err) = account.setup(template.as_ref()) {
+                // No login ran, so the folder has only what this command put in it.
+                let _ = fs::remove_dir_all(&account.home);
+                return Err(err);
+            }
             if name.is_some() {
                 let pending = account.home.join(".pending");
                 private_file(&pending)?;
@@ -113,7 +127,11 @@ impl Accounts {
             } else {
                 account.first_login(dir)?;
             }
+            let complete = account.install_plugins();
             println!("Connected {id}.");
+            if !complete {
+                wait_for_enter()?;
+            }
             return Ok(ExitCode::SUCCESS);
         }
         bail!("no account ID available")

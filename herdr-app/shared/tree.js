@@ -18,6 +18,12 @@ export function gitLetter(xy) {
   return last === "A" || last === "D" ? last : "M"; // " A" is from git add --intent-to-add
 }
 
+/** What is staged and what is not, each with its letter, or null for no change. A conflict is never staged. @param {string} xy @returns {{ staged: Letter | null, changes: Letter | null }} */
+export function splitStatus(xy) {
+  if (xy === "??" || CONFLICTS.has(xy)) return { staged: null, changes: gitLetter(xy) };
+  return { staged: xy[0] === " " ? null : gitLetter(`${xy[0]} `), changes: xy[1] === " " ? null : gitLetter(` ${xy[1]}`) };
+}
+
 /** @param {string} path @returns {[string, string]} The folder and the name */
 function split(path) {
   const slash = path.lastIndexOf("/");

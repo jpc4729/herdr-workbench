@@ -6,15 +6,17 @@
 /**
  * `managed` is the chezmoi source, if it has one. `shared` is a sign-in that all accounts of the tool use.
  * Only a server of the repository has `uses`. `icon` is a saved picture of its website, in the app home, and
- * `site` the website of a connector that has no logo here. `link` is a number that is the same only for the same whole address.
- * @typedef {{ name: string, remote: boolean, target: string, icon?: string, site?: string, source: string, shown: string, where: string, managed: string, link: number, on: boolean, note: string, scope: string, auth: Auth, shared?: boolean, why: Why, uses?: Use[] }} Server
+ * `site` the website of a connector that has no logo here. `link` is a number that is the same only for the same whole address,
+ * and `version` a text that changes with any option in the file, also one that the panel does not show.
+ * @typedef {{ name: string, remote: boolean, target: string, icon?: string, site?: string, source: string, shown: string, where: string, managed: string,
+ *   link: number, version?: string, on: boolean, note: string, scope: string, auth: Auth, shared?: boolean, why: Why, uses?: Use[] }} Server
  */
-/** `add` says why nothing can be added to the file, or is "". @typedef {{ id: string, tool: string, name: string, folder: string, shown: string, servers: Server[], error: string, add: string }} Account */
+/** `add` says why nothing can be added to the file, or is "". @typedef {{ id: string, tool: string, name: string, shown: string, servers: Server[], error: string, add: string }} Account */
 /** @typedef {{ file: string, path: string, tool: string, servers: Server[], error: string }} RepoFile */
 /** @typedef {{ id: string, name: string, project: string, source: string, shown: string, note: string }} Service */
-/** @typedef {{ repo: { root: string, shown: string, git: boolean, files: RepoFile[], services: Service[] }, accounts: Account[] }} Connections */
+/** @typedef {{ repo: { root: string, files: RepoFile[], services: Service[] }, accounts: Account[] }} Connections */
 /** A server as one account has it, and the ID of its row. `own` is what `ownName` says. @typedef {{ id: string, account: string, server: Server, own?: string }} Place */
-/** One line of the list: a service with the accounts that have it, or a server in a file of the repository. `under` tells it from another line with the same name. @typedef {{ key: string, name: string, brand: string, places: Place[], under: string, file?: RepoFile, server?: Server }} Group */
+/** One line of the list: a service with the accounts that have it, or a server in a file of the repository. `under` tells it from another line with the same name, and `words` is what the filter reads. @typedef {{ key: string, name: string, brand: string, places: Place[], under: string, file?: RepoFile, server?: Server, words?: string }} Group */
 /** What a cell of the table says. `ok` is a check that connected. @typedef {"none" | "off" | "on" | "ok" | "wants"} Mark */
 /** @typedef {"login" | "logout" | "on" | "off" | "remove"} Act */
 /** @typedef {{ act: Act, text: string, about: string }} Action */
@@ -44,33 +46,50 @@ export const wantsUser = (server, checked = "") => server.on && (checked === "fa
 /** Whether sessions load the server, as far as the files and the last check say. @param {Pick<Server, "on">} server @param {string} [checked] */
 export const runs = ({ on }, checked = "") => on && !["off", "rejected", "pending"].includes(checked);
 
-/** The changes that the panel offers for a server, as `account` has it. @param {Pick<Server, "name" | "remote" | "on" | "auth" | "shared" | "why">} server @param {string} account @param {string} [checked] @returns {Action[]} */
+/** Whether a server can have a sign-in: not a local program, one with a key, or an address that a check found without one. @param {boolean} remote @param {Auth} auth */
+const signs = (remote, auth) => remote && auth !== "key" && auth !== "none";
+
+/** What a file of the repository says of its readers. */
+const EACH = "for each account and person that uses the file";
+
+/**
+ * The changes that the panel offers for a server, as `account` has it.
+ * @param {Pick<Server, "name" | "remote" | "shown" | "scope" | "on" | "auth" | "shared" | "why">} server @param {string} account @param {string} [checked] @returns {Action[]}
+ */
 export function actions(server, account, checked = "") {
-  const { name, on, shared, why } = server, auth = authOf(server, checked);
+  const { name, remote, shown, scope, on, shared, why } = server, auth = authOf(server, checked), turn = on ? "off" : "on";
   /** @type {Action[]} */
   const list = [];
-  if (server.remote && auth !== "key") {
+  if (signs(remote, auth)) {
     if (!why.login && auth !== "saved" && checked !== "connected") list.push({ act: "login", text: "Sign in…", about: `Opens a terminal and signs ${account} in to ${name}.` });
-    if (!why.logout && auth !== "needed") list.push({ act: "logout", text: "Sign out", about: `Removes the sign-in of ${shared ? "all Codex accounts" : account} to ${name}.` });
+    if (!why.logout && auth !== "needed") list.push({ act: "logout", text: "Sign out", about: `Removes the sign-in of ${shared ? "all Codex accounts with this address" : account} to ${name}.` });
   }
-  if (!why.switch) list.push({ act: on ? "off" : "on", text: on ? "Turn off" : "Turn on", about: `Turns ${name} ${on ? "off" : "on"} for new sessions of ${account}.` });
-  if (!why.remove) list.push({ act: "remove", text: "Remove", about: `Removes ${name} from ${account}.` });
+  if (!why.switch) list.push({ act: turn, text: `Turn ${turn}`, about: `Turns ${name} ${turn} for new sessions of ${account}.` });
+  if (!why.remove) list.push({ act: "remove", text: "Remove", about: scope === "project" ? `Removes ${name} from ${shown}, ${EACH}.` : `Removes ${name} from ${account}.` });
   return list;
 }
 
 /** Why the other changes are not possible, each reason once. @param {Pick<Server, "remote" | "auth">} server @param {Why[]} whys */
 export function reasons({ remote, auth }, whys) {
-  const said = whys.flatMap((why) => [why.switch, why.remove, ...remote && auth !== "key" ? [why.login, why.logout] : []]);
+  const said = whys.flatMap((why) => [why.switch, why.remove, ...signs(remote, auth) ? [why.login, why.logout] : []]);
   return [...new Set(said.filter((reason) => reason !== undefined && reason !== ""))];
 }
 
 /** The question before a change that takes something away. @param {Act} act @param {Pick<Server, "name" | "shown" | "scope" | "shared">} server @param {string} account */
 export function question(act, { name, shown, scope, shared }, account) {
-  if (act === "logout" && shared) return `Sign all Codex accounts out of ${name}? On this Mac they share the sign-in.`;
+  if (act === "logout" && shared) return `Sign all Codex accounts with this address out of ${name}? On this Mac they share the sign-in.`;
   if (act === "logout") return `Sign ${account} out of ${name}?`;
   if (act !== "remove") return "";
-  if (scope === "project") return `Remove ${name} from ${shown}? This changes the file for each account and person that uses it.`;
+  if (scope === "project") return `Remove ${name} from ${shown}? This changes it ${EACH}.`;
   return `Remove ${name} from ${account}, ${scope === "local" ? "only for this repository" : "for all repositories"}?`;
+}
+
+/** What to try if a check says that a server does not connect. The tools give no reason that is sure to have no key in it. @param {Pick<Server, "remote" | "target">} server @param {string} tool */
+export function advice({ remote, target }, tool) {
+  const first = remote ? "The address did not answer, or did not accept the sign-in or the key. See if it is right in the file, and if the service works."
+    : `The program did not start, or it stopped. See if ${target.split(" ")[0] === "a" ? "it" : target.split(" ")[0]} is installed, and if the package and the arguments in the file are right.`;
+  const screen = { claude: "/mcp", grok: "/mcps" }[tool];
+  return screen ? `${first} The ${screen} screen in a session of this account can show more.` : first;
 }
 
 /** The account whose tool can remove a server of a repository file, or "". @param {string} tool the name of the tool @param {Account[]} accounts */
@@ -87,7 +106,7 @@ export function scopes(tool) {
 const SECRET = /key|token|secret|pass|\bpwd\b|credential|auth(?!or\b)|bearer|signature|\b(sig|pat|code)\b/i;
 
 /** Whether an address or command seems to have a key in it. The helper has the same rules. @param {string} target */
-export function hasKey(target) {
+function hasKey(target) {
   /** @param {RegExp} names */
   const secret = (names) => [...target.matchAll(names)].some(([, name]) => SECRET.test(name));
   return /\b(sk|pk|rk|ghp|gho|ghs|glpat|github_pat|xox[a-z])[-_][A-Za-z0-9]/.test(target)
@@ -99,8 +118,17 @@ export function hasKey(target) {
 const LONG = 200;
 const HEADER = /\b(bearer|basic)\s+\S|\bauthorization\b|(password|secret|token|key)["']?\s*[:=]/i;
 
+const ADVICE = /^[\w ]+ stopped with an error\. To read it, (?:go to (.+) in a terminal and )?run: (.+)$/; // the helper's own words
+
+/** What to paste in a terminal to read why a tool failed, or "". @param {string} text */
+export function commandOf(text) {
+  const [, folder, command] = ADVICE.exec(text) ?? [];
+  return folder ? `cd ${folder} && ${command}` : command ?? "";
+}
+
 /** The text of a check, short and on one line, without a word that seems to have a key in it. The helper gives none, so this is only for an error that nobody expects. @param {string} text */
 export function safeText(text) {
+  if (commandOf(text)) return text; // a part of a folder can look like a key
   const words = text.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().split(" "), clean = words.map((word) => hasKey(word) ? "[removed]" : word).join(" ");
   // After an option or a header, the key is the next word.
   if (words.some((word) => /^["']?-/.test(word) && hasKey(word)) || HEADER.test(clean) || hasKey(clean)) return "The text of this check could have a key in it, so the panel does not show it.";
@@ -113,13 +141,19 @@ export function lastText(server, state, error) {
   return state === undefined ? "The tool gave no result for this name." : safeText(stateText({ ...server, on: true }, state));
 }
 
-/** Why the form cannot add this server, or "". The helper checks it again. @param {string} name @param {string} target */
+/** Why the form cannot add this server, and which field is wrong. `text` is "" for no error. @typedef {{ field: "" | "name" | "address", text: string }} FormError */
+
+const SAFE = /^(https:\/\/[^/?#]|http:\/\/(localhost|127(\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#]|$))/i;
+
+/** The helper checks it again. @param {string} name @param {string} target @returns {FormError} */
 export function formError(name, target) {
-  if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(name)) return "Use up to 64 letters, digits, - or _ for the name. Start with a letter or _.";
-  if (!target) return "Give an address or a command.";
-  if (hasKey(target)) return "This seems to have a key in it. Add the server without the key, then put the key in its file.";
-  if (/^[a-z][\w+.-]*:\/\//i.test(target) && (/\s/.test(target) || !/^(https:\/\/[^/?#]|http:\/\/(localhost|127(\.\d{1,3}){3}|\[::1\])(:\d+)?([/?#]|$))/i.test(target))) return "Use an https:// address without a space. Only this computer can have http://.";
-  return "";
+  if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(name)) return { field: "name", text: "Use up to 64 letters, digits, - or _ for the name. Start with a letter or _." };
+  /** @param {string} text @returns {FormError} */
+  const wrong = (text) => ({ field: "address", text });
+  if (!target) return wrong("Give an address or a command.");
+  if (hasKey(target)) return wrong("This seems to have a key in it. Add the server without the key, then put the key in its file.");
+  if (/^[a-z][\w+.-]*:\/\//i.test(target) && (/\s/.test(target) || !SAFE.test(target))) return wrong("Use an https:// address without a space. Only this computer can have http://.");
+  return { field: "", text: "" };
 }
 
 /** Codex signs in as soon as it adds an address, which needs a terminal. @param {string} tool @param {string} target */
@@ -156,7 +190,7 @@ export function ownName({ name, places }, place) {
 export const accountName = ({ id, tool, name }) => `${name} · ${id.slice(tool.length + 1)}`;
 
 /** @template T @param {T[]} list @param {(item: T) => string} keyOf */
-function grouped(list, keyOf) {
+export function grouped(list, keyOf) {
   /** @type {Map<string, T[]>} */
   const found = new Map();
   for (const item of list) {
@@ -174,11 +208,15 @@ function grouped(list, keyOf) {
  * @param {Connections} found @param {(server: Server) => { key: string, brand: string, title: string }} serviceOf @returns {Group[]}
  */
 export function groups({ repo, accounts }, serviceOf) {
-  const inFiles = grouped(repo.files.flatMap(({ servers }) => servers), (server) => serviceOf(server).title); // also two names that differ only in case
+  const inFiles = grouped(repo.files.flatMap(({ servers }) => servers), (server) => serviceOf(server).title);
   const shared = repo.files.flatMap((file) => file.servers.map((server) => {
-    const id = `repo-${file.path}-${server.name}`, { brand, title } = serviceOf(server), several = new Set(inFiles.get(title)?.map(({ name }) => shortName(name))).size > 1;
+    const id = `repo-${file.path}-${server.name}`, { brand, title } = serviceOf(server);
+    const several = new Set(inFiles.get(title)?.map(({ name }) => shortName(name))).size > 1; // also two names that differ only in case
     // Not the account but the tool of the file removes it, for all accounts.
-    const places = (server.uses ?? []).map((use) => ({ id: `${id}-${use.account}`, account: use.account, server: { ...server, where: file.file, ...use, why: { ...server.why, ...use.why, remove: /** @type {string | undefined} */ (undefined) } } }));
+    const places = (server.uses ?? []).map((use) => {
+      const why = { ...server.why, ...use.why, remove: /** @type {string | undefined} */ (undefined) };
+      return { id: `${id}-${use.account}`, account: use.account, server: { ...server, where: file.file, ...use, why } };
+    });
     return { key: id, name: several ? shortName(server.name) : title || shortName(server.name), brand, places, under: file.file, file, server };
   }));
   const all = accounts.flatMap(({ id, servers }) => servers.map((server) => ({ id: `server-${id}-${server.scope}-${server.source}-${server.name}`, account: id, server })));
@@ -186,10 +224,13 @@ export function groups({ repo, accounts }, serviceOf) {
   const named = ({ server }) => shortName(server.name).toLowerCase();
   const own = [...grouped(all, ({ server }) => serviceOf(server).key)].flatMap(([key, places]) => {
     const { brand, title } = serviceOf(places[0].server);
-    if ([...grouped(places, ({ account }) => account).values()].every((mine) => new Set(mine.map(named)).size === 1)) return [{ key, name: title || shortName(places[0].server.name), brand, places, under: "" }];
+    const one = [...grouped(places, ({ account }) => account).values()].every((mine) => new Set(mine.map(named)).size === 1);
+    if (one) return [{ key, name: title || shortName(places[0].server.name), brand, places, under: "" }];
     return [...grouped(places, named)].map(([name, same]) => ({ key: `${key} ${name}`, name: shortName(same[0].server.name), brand, places: same, under: "" }));
   });
-  for (const same of grouped(own, ({ name }) => name.toLowerCase()).values()) if (same.length > 1) for (const group of same) group.under = group.places[0].server.target;
+  for (const same of grouped(own, ({ name }) => name.toLowerCase()).values()) {
+    if (same.length > 1) for (const group of same) group.under = group.places[0].server.target;
+  }
   /** @param {Group[]} list */
   const sorted = (list) => list.sort((a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
   const list = [...sorted(shared), ...sorted(own)];
@@ -202,7 +243,8 @@ const TILES = 3; // fewer are shorter as lines of the table
 /** A service that only one account has needs no line in the table. @param {Group[]} list @param {Account[]} accounts @returns {{ table: Group[], tiles: { account: Account, list: Group[] }[] }} */
 export function split(list, accounts) {
   const single = accounts.length < 2 ? [] : list.filter(({ file, places }) => !file && places.every(({ account }) => account === places[0].account));
-  const tiles = accounts.map((account) => ({ account, list: single.filter(({ places }) => places[0].account === account.id) })).filter(({ list }) => list.length >= TILES);
+  const tiles = accounts.map((account) => ({ account, list: single.filter(({ places }) => places[0].account === account.id) }))
+    .filter(({ list }) => list.length >= TILES);
   const shown = new Set(tiles.flatMap(({ list }) => list));
   return { table: list.filter((group) => !shown.has(group)), tiles };
 }
@@ -215,15 +257,18 @@ export function markOf(servers) {
   return on.every(({ checked }) => checked === "connected") ? "ok" : "on";
 }
 
-/** A name for the narrow column of each account, not the same for two accounts of a tool. @param {Pick<Account, "id" | "tool">[]} accounts @returns {Map<string, string>} */
-export function labels(accounts) {
+/**
+ * A name for the column of each account, not the same for two accounts of a tool.
+ * @param {Pick<Account, "id" | "tool">[]} accounts @param {number} [most] the letters that fit @returns {Map<string, string>}
+ */
+export function labels(accounts, most = 4) {
   const named = accounts.map(({ id, tool }) => ({ id, tool, name: id.slice(tool.length + 1) }));
   /** @type {((name: string) => string)[]} */
-  const short = [(name) => name.length < 5 ? name : `${name.slice(0, 3)}.`, (name) => `.${name.slice(-3)}`];
+  const short = [(name) => name.length <= most ? name : `${name.slice(0, most - 1)}.`, (name) => name.length <= most ? name : `.${name.slice(1 - most)}`];
   return new Map(named.map(({ id, tool, name }) => {
     const mine = named.filter((other) => other.tool === tool);
     const cut = short.find((cut) => mine.every((other) => other.id === id || cut(other.name) !== cut(name)));
-    return [id, cut ? cut(name) : `${mine.findIndex((other) => other.id === id) + 1}`];
+    return [id, cut ? cut(name) : `#${mine.findIndex((other) => other.id === id) + 1}`]; // no account has a # in its name
   }));
 }
 

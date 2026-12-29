@@ -207,8 +207,17 @@ export function searchStatus(results, t) {
 export const moreResults = (t, more) => searchButton("search-more", "More results", t, more)
   .mx(8).mb(6).justify_center().text_color(t.accent).child("More results");
 
-/** @param {string} id @param {Hit} hit @param {boolean} selected @param {boolean} visible @param {Palette} t @param {RowAction} open */
-export function searchResult(id, hit, selected, visible, t, open) {
+// The menu of a row that shows its age or state at the right: `dots`, its "…" in
+// that place while the row has the pointer, the keyboard or its menu open.
+/** @typedef {{dots: Element | null, open: RowAction, hover: (on: boolean, cx: Context) => void}} FlatMenu */
+
+/** @param {Element} row @param {FlatMenu} menu */
+const withMenu = (row, menu) => row.on_mouse_down("right", (_e, cx) => menu.open(cx)).on_hover(menu.hover);
+/** @param {FlatMenu} menu @param {Element} usual */
+const endOf = ({ dots }, usual) => (dots ? h_flex().h(17).items_center().child(dots) : usual).flex_none();
+
+/** @param {string} id @param {Hit} hit @param {boolean} selected @param {boolean} visible @param {Palette} t @param {RowAction} open @param {FlatMenu} menu */
+export function searchResult(id, hit, selected, visible, t, open, menu) {
   const row = v_flex().id(id).h(HIT_HEIGHT).flex_none().role("list_box_option").aria_selected(selected)
     .when(selected, (el) => el.aria_active_descendant().bg(t.selected)).on_click((_e, cx) => open(cx));
   if (!visible) return row;
@@ -220,11 +229,11 @@ export function searchResult(id, hit, selected, visible, t, open) {
   const meta = [account, hit.machine, excerpt && checkout].filter(Boolean).join(" · ");
   const matches = hit.count === 1 ? "1 match" : `${hit.count} matches`;
   const tip = [title, [account, state, hit.machine].filter(Boolean).join(" · "), hit.cwd, hit.count && matches, excerpt].filter(Boolean).join("\n");
-  return row.px(8).justify_center().rounded(7).cursor_pointer().tooltip(tip).accessibility_label(tip)
+  return withMenu(row, menu).px(8).justify_center().rounded(7).cursor_pointer().tooltip(tip).accessibility_label(tip)
     .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).text_color(t.muted).text_size(11.5).line_height("17px")
     .child(h_flex().items_center().gap(5)
       .child(div().flex_1().min_w(0).truncate().font_medium().text_size(12.8).text_color(t.foreground).child(title))
-      .child(div().flex_none().child(state)))
+      .child(endOf(menu, div().child(state))))
     .child(h_flex().items_center().gap(5)
       .child(div().flex_1().min_w(0).truncate().child(meta))
       .when(hit.count > 0, (el) => el.child(div().flex_none().child(matches))))
@@ -258,8 +267,8 @@ export function resumedSession(item, t, choose) {
 }
 
 /** @param {LiveResult} result @param {RowFocus} focus @param {Palette} t @param {boolean} visible
- * @param {boolean} narrow @param {boolean} peeked @param {RowAction} activate */
-export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, activate) {
+ * @param {boolean} narrow @param {boolean} peeked @param {RowAction} activate @param {FlatMenu} menu */
+export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, activate, menu) {
   const { row, state, checkout, tool, ageText, reason, path, place } = item;
   const child = !row.kids, done = state === "completed", unread = done && row.status === "done";
   const extra = done ? unread ? "Unread" : "Read" : reason;
@@ -270,9 +279,10 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, a
   ].filter(Boolean).join("\n");
   /** @param {unknown} _e @param {Context} cx */
   const click = (_e, cx) => activate(cx);
-  if (!visible) return offscreen(focus, id, tip, { activate }, SESSION_HEIGHT).on_click(click);
+  const keys = { activate, menu: menu.open };
+  if (!visible) return offscreen(focus, id, tip, keys, SESSION_HEIGHT).on_click(click);
   const color = state === "blocked" ? "#FF8988" : unread ? "#23D18B" : t.muted;
-  const result = h_flex().id(id).h(SESSION_HEIGHT).flex_none().px(8 - RING).gap(8).items_center().rounded(7)
+  const result = withMenu(h_flex(), menu).id(id).h(SESSION_HEIGHT).flex_none().px(8 - RING).gap(8).items_center().rounded(7)
     .role("button").tooltip(tip).accessibility_label(tip).cursor_pointer().on_click(click)
     .when(row.selected, (el) => el.bg(t.selected))
     .when(!row.selected, (el) => el.hover((s) => s.bg(t.hover)))
@@ -284,13 +294,13 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, a
       .child(h_flex().items_center().gap(4).line_height("18px")
         .child(logo(row.program, t.muted))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).text_size(12.8).font_medium().child(row.title))
-        .when(Boolean(ageText), (el) => el.child(div().flex_none().text_size(11).child(ageText))))
+        .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(11).child(ageText)))))
       .child(h_flex().items_center().gap(4).text_size(11.5).line_height("16px")
         .child(div().flex_1().min_w(0).truncate().child(checkout))
         .child(h_flex().flex_none().items_center().text_color(color)
           .when(unread, (el) => el.child(dot("done")))
           .child(narrow && extra ? extra : status))));
-  return focus.focusable(result, id, { activate }, t, tip);
+  return focus.focusable(result, id, keys, t, tip);
 }
 
 // A level's indent is a chevron and its gap, so a row's label starts under its parent's.

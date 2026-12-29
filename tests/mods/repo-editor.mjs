@@ -34,7 +34,8 @@ const host = `
       if (key === "accessibility_label") row.label = arg;
       if (key === "disabled") row.off = arg;
       if (key === "font_family") row.font = arg;
-      if (key === "text_size") row.size = arg;
+      if (key === "text_size") row.size ??= arg;
+      if (key === "track_focus") row.handle = arg;
       if (key === "focus") row.focusLook = true;
       if (key === "on_click") row.click = arg;
       if (key === "on_key_down") row.keyDown = arg;
@@ -51,7 +52,7 @@ const host = `
       value() { if (this.released) throw Error("released"); return value; },
       set_value(text) { value = text; range = { start: 0, end: 0 }; },
       selected_range: () => range,
-      set_selected_range(next) { if (next.end > value.length) throw Error("outside"); range = next; },
+      set_selected_range(next) { if (app.rendering) throw Error("set_selected_range cannot run during render"); if (next.end > value.length) throw Error("outside"); range = next; },
       replace(text) {
         if (options.readonly) throw Error("read-only");
         app.undo.push(value);
@@ -67,6 +68,16 @@ const host = `
       release() { this.released = true; },
     };
   } };
+  export const InputState = { new: () => {
+    if (app.rendering) throw Error("Cannot create native state during render");
+    let value = "";
+    return app.jump = {
+      value: () => value, on(event, fn) { this[event] = fn; }, type(text) { value = text; this.change({}, app.cx); },
+      focus() { app.focus = this; }, release() { this.released = true; },
+    };
+  } };
+  export const Input = { new: (state) => div().child(state) };
+  export const TextView = { markdown: (id, text) => ({ id, text, raw_html(value) { this.html = value; return this; }, selectable() { return this; }, on_link_click(fn) { this.link = fn; return this; } }) };
   export const Editor = { new: (state) => div().child(state) };
   export const theme = () => ({ foreground: "#f", accent: "#a" }), props = () => app.props, checking = () => app.checking, home = () => "/home/me", appHome = () => "/private root/herdr-app";
   export const settings = () => ({ font_family: "Mono", font_size: 15, dark: true });
@@ -88,8 +99,9 @@ registerHooks({
 const mod = "../../herdr-app/mods/repo-editor";
 const { default: FileEditor } = await import(`${mod}/main.js`);
 const { NEW_NOTE, noteTitle, openNote } = await import(`${mod}/../../shared/notes.js`);
-const { DIRTY, EDITOR, errorMessage, fileKey, isKey, keyPath, keyPlace, openFile } = await import(`${mod}/../../shared/open.js`);
+const { AUTOSAVE, DIRTY, EDITOR, GOTO, PREVIEW, SAVE_ALL, errorMessage, fileKey, isKey, isPreview, keepOpen, keyPath, keyPlace, openFile, saveAll } = await import(`${mod}/../../shared/open.js`);
 const { readDraft, removeDraft, writeDraft } = await import(`${mod}/draft.js`);
+const { handleLink } = await import(`${mod}/link.js`);
 const { indentOf, syntaxOf } = await import(`${mod}/syntax.js`);
 
 // Timers and sleeps run in order of their time, only when a test advances it.
@@ -110,9 +122,12 @@ async function advance(ms) {
   now = end;
 }
 const after = (ms, fn) => { timers.push({ at: now + ms, fn }); };
+// Lets the tasks run that a draw left for later.
+const settle = () => advance(1);
 const makeCx = (life = { alive: true }) => {
   const cx = {
     notify() { app.redraws++; }, stop_propagation() {},
+    focus_handle: () => ({ focus() { app.focus = this; } }),
     spawn(fn) { const task = fn(cx); task?.catch((e) => { app.crash = e; }); },
     sleep: (ms) => new Promise((resolve) => after(ms, () => { if (life.alive) resolve(); })),
     timer: {
@@ -124,12 +139,14 @@ const makeCx = (life = { alive: true }) => {
 };
 
 const PATH = "/repo/main.ts";
+const reindex = () => { for (const s of app.spaces) s.tabs.forEach((t, i) => { t.index = i + 1; }); };
 /** Adds a tab whose only pane is a mod, and shows it. */
 function addTab({ mod = EDITOR, props, name = null, space = "s1" }, paneName = null) {
   const id = `tab${++app.ids}`;
   for (const s of app.spaces) for (const t of s.tabs) t.active = false;
   for (const s of app.spaces) s.active = s.id === space;
   app.spaces.find((s) => s.id === space).tabs.push({ id, name, named: Boolean(name), active: true });
+  reindex();
   app.panes.push({ pane: `pane${app.ids}`, terminal: null, mod, tab: id, name: paneName, focused: true, props });
   return app.panes.at(-1);
 }
@@ -152,6 +169,7 @@ async function test(name, fn) {
           if (args.length > 3) assert.deepEqual(args.slice(3, 6), ["-a", "!", "-L"]);
           return { code: args.some((arg) => app.links[arg]) ? 1 : 0 };
         }
+        if (path === "-f") return { code: disk.has(args[1]) ? 0 : 1 };
         assert.deepEqual(args, ["-e", args[1], "-a", "!", "-w", args[1]]);
         return { code: disk.has(args[1]) && app.locked ? 0 : 1, stdout: "", stderr: "" };
       }
@@ -164,6 +182,7 @@ async function test(name, fn) {
         app.folders.add(args.at(-1));
         return { code: 0, stdout: "", stderr: "" };
       }
+      if (command === "sleep") return app.cx.sleep(Number(path) * 1000).then(() => ({ code: 0 }));
       assert.equal(command, "realpath");
       app.execOptions = options;
       const real = app.links[path] ?? path;
@@ -188,6 +207,20 @@ async function test(name, fn) {
         for (const t of app.spaces.flatMap((s) => s.tabs)) if (t.id === args.id) Object.assign(t, { name: args.name, named: true });
       });
       if (command === "tab.select") app.selected = args.id;
+      if (command === "pane.split") after(app.delay, () => {
+        const { tab } = app.panes.find((p) => p.pane === args.pane);
+        app.panes.push({ pane: `pane${++app.ids}`, terminal: null, mod: args.mod, tab, name: null, focused: true, props: args.props });
+      });
+      if (command === "tab.move") {
+        const { tabs } = app.spaces.find((s) => s.tabs.some((t) => t.id === args.id)), [tab] = tabs.splice(tabs.findIndex((t) => t.id === args.id), 1);
+        tabs.splice(args.index - 1, 0, tab);
+        reindex();
+      }
+      if (command === "tab.close") {
+        for (const s of app.spaces) s.tabs = s.tabs.filter((t) => t.id !== args.id);
+        app.panes = app.panes.filter((p) => p.tab !== args.id);
+        reindex();
+      }
     },
   });
   await fn();
@@ -198,6 +231,8 @@ async function test(name, fn) {
 }
 
 const element = (row, id) => row.name === id ? row : row.filter(Array.isArray).map((child) => element(child, id)).find(Boolean);
+/** The row without its choices of how to show and save the text. */
+const plain = (row) => row.filter((child) => !["rendered", "autosave"].includes(child?.name)).map((child) => Array.isArray(child) ? plain(child) : child);
 const words = (row) => row.flat(Infinity).filter((v) => typeof v === "string").join(" ");
 /** Starts the editor of a file, in its own tab unless the test made one. */
 async function start({ path = PATH, on = null, tab = true } = {}) {
@@ -212,11 +247,11 @@ async function start({ path = PATH, on = null, tab = true } = {}) {
   };
   return {
     view, draw,
-    text: () => words(draw()).replace(`${keyPlace(fileKey(path, on))} `, ""),
+    text: () => words(plain(draw())).replace(`${keyPlace(fileKey(path, on))} `, ""),
     get field() { return draw().flat(Infinity).find((v) => v?.edit); },
     get save() { return element(draw(), "save"); },
     async click(id) { element(draw(), id).click({}, cx); await turn(); },
-    async key(modifiers = { platform: true }) { draw().keyDown({ key: "s", modifiers }, cx); await turn(); },
+    async key(modifiers = { platform: true }, key = "s") { draw().keyDown({ key, modifiers }, cx); await turn(); },
     async close() {
       const done = view.close(makeCx());
       life.alive = false;
@@ -1323,6 +1358,366 @@ await test("a check and missing props draw without side effects", async () => {
     assert.ok(view.render(app.cx).length);
   }
   assert.deepEqual([app.reads, app.shares.length, timers.length], [0, 0, 0]);
+});
+
+/** The paths of the space's tabs, from left to right. */
+const tabs = (space = 0) => app.spaces[space].tabs.map((t) => app.panes.find((p) => p.tab === t.id)?.props?.path ?? t.id);
+const select = (path) => { for (const t of app.spaces[0].tabs) t.active = t.id === app.panes.find((p) => p.props?.path === path).tab; };
+async function show(file, cx = app.cx) {
+  if (!app.disk.has(file.path)) app.disk.set(file.path, "text");
+  openFile({ space: "s1", ...file }, cx);
+  await advance(500);
+}
+
+await test("a new tab goes right after the selected one", async () => {
+  for (const path of ["/a", "/b", "/c"]) await show({ path });
+  select("/a");
+  await show({ path: "/d" });
+  assert.deepEqual(tabs(), ["/a", "/d", "/b", "/c"]);
+  await show({ path: "/e" });
+  assert.deepEqual(tabs(), ["/a", "/d", "/e", "/b", "/c"]);
+});
+
+await test("a preview takes the place of the last one, and each space has its own", async () => {
+  for (const path of ["/a", "/b"]) await show({ path });
+  select("/a");
+  await show({ path: "/p1", preview: true });
+  assert.deepEqual([tabs(), app.shared[PREVIEW]], [["/a", "/p1", "/b"], { s1: fileKey("/p1") }]);
+  select("/b");
+  await show({ path: "/p2", preview: true });
+  assert.deepEqual([tabs(), isPreview(fileKey("/p2")), isPreview(fileKey("/p1"))], [["/a", "/p2", "/b"], true, false]);
+  await show({ path: "/p3", preview: true, space: "s2" });
+  assert.deepEqual([tabs(), tabs(1)], [["/a", "/p2", "/b"], ["/p3"]]);
+  assert.deepEqual(app.shared[PREVIEW], { s1: fileKey("/p2"), s2: fileKey("/p3") });
+  await show({ path: "/a", preview: true });
+  assert.equal(isPreview(fileKey("/a")), false, "a file that is open stays as it is");
+  assert.deepEqual(tabs(), ["/a", "/p2", "/b"]);
+});
+
+await test("previews opened fast leave only the last one", async () => {
+  for (const path of ["/p1", "/p2", "/p3"]) {
+    app.disk.set(path, "text");
+    openFile({ path, space: "s1", preview: true }, makeCx());
+  }
+  await advance(3000);
+  assert.equal(tabs().length, 1);
+  assert.equal(isPreview(fileKey(tabs()[0])), true);
+  assert.deepEqual(app.notices, []);
+});
+
+await test("a preview stays open once it is opened again, kept, edited, or shares its tab", async () => {
+  await show({ path: "/p1", preview: true });
+  await show({ path: "/p1", preview: true });
+  assert.equal(isPreview(fileKey("/p1")), true);
+  await show({ path: "/p1" });
+  assert.equal(isPreview(fileKey("/p1")), false);
+  await show({ path: "/p2", preview: true });
+  keepOpen(fileKey("/p2"));
+  await show({ path: "/p3", preview: true });
+  app.shared[DIRTY] = { [fileKey("/p3")]: true };
+  await show({ path: "/p4", preview: true });
+  app.panes.push({ pane: "x", mod: "other", tab: app.panes.find((p) => p.props.path === "/p4").tab, name: null });
+  await show({ path: "/p5", preview: true });
+  assert.deepEqual(tabs(), ["/p1", "/p2", "/p3", "/p4", "/p5"]);
+  assert.ok(!app.commands.some(([name]) => name === "tab.close"));
+});
+
+await test("a double click keeps the file open", async () => {
+  openFile({ path: PATH, space: "s1", preview: true }, app.cx);
+  openFile({ path: PATH, space: "s1" }, makeCx());
+  await advance(500);
+  assert.deepEqual([opened(), isPreview(fileKey(PATH))], [1, false]);
+});
+
+await test("a preview that did not open leaves the old one, and no mark on the next tab", async () => {
+  await show({ path: "/p1", preview: true });
+  app.lost = true;
+  app.disk.set("/p2", "text");
+  openFile({ path: "/p2", space: "s1", preview: true }, app.cx);
+  await advance(6000);
+  assert.deepEqual(tabs(), ["/p1"]);
+  app.lost = false;
+  await show({ path: "/p2" });
+  assert.deepEqual([tabs(), isPreview(fileKey("/p2"))], [["/p1", "/p2"], false]);
+});
+
+await test("an edit, a draft that comes back and a deleted file keep a preview open", async () => {
+  const preview = () => { app.shared[PREVIEW] = { s1: fileKey(PATH), s2: "other" }; };
+  let ui = await start();
+  preview();
+  await advance(3000);
+  assert.equal(isPreview(fileKey(PATH)), true);
+  ui.field.edit("mine");
+  assert.deepEqual(app.shared[PREVIEW], { s2: "other" });
+  await ui.close();
+  preview();
+  ui = await start();
+  assert.equal(isPreview(fileKey(PATH)), false);
+  await ui.click("revert");
+  preview();
+  app.disk.delete(PATH);
+  await advance(3000);
+  assert.equal(isPreview(fileKey(PATH)), false, "its tab has the only copy");
+});
+
+await test("a quiet file opens without a change of the shown tab, also when it is open", async () => {
+  await show({ path: "/q", quiet: true });
+  assert.deepEqual(app.commands[0], ["tab.new", { mod: EDITOR, props: { path: "/q" }, name: "q", space: "s1", focus: false }]);
+  app.commands = [];
+  await show({ path: "/q", quiet: true });
+  assert.ok(!app.commands.some(([name]) => /select|focus/.test(name)));
+});
+
+await test("a file opens beside the focused pane and stays open", async () => {
+  const pane = addTab({ mod: "terminal" }, "x");
+  await show({ path: PATH, beside: true, preview: true });
+  assert.deepEqual(app.commands[0], ["pane.split", { direction: "right", pane: pane.pane, mod: EDITOR, props: { path: PATH } }]);
+  assert.deepEqual([app.panes.length, app.panes[1].name, app.panes[1].tab, isPreview(fileKey(PATH))], [2, fileKey(PATH), pane.tab, false]);
+  await show({ path: PATH, beside: true });
+  assert.equal(app.panes.length, 2, "a file that is open only shows");
+  await show({ path: "/in/s2", space: "s2", beside: true });
+  assert.deepEqual(tabs(1), ["/in/s2"], "without a pane it gets a tab");
+});
+
+await test("a file opens at a line and column, also when it is already open", async () => {
+  app.disk.set(PATH, "one\r\ntwo\r\n😀x");
+  await show({ path: PATH, line: 2, column: 3 });
+  const ui = await start({ tab: false });
+  ui.draw();
+  await settle();
+  assert.deepEqual([ui.field.selected_range(), app.shared[GOTO], app.focus], [{ start: 7, end: 7 }, null, ui.field]);
+  for (const [line, column, at] of [[1, undefined, 0], [1, 99, 3], [3, 2, 10], [3, 3, 12], [99, 1, 10], [2, 1, 5]]) {
+    app.focus = null;
+    await show({ path: PATH, line, column });
+    assert.deepEqual([ui.field.selected_range().start, app.focus], [at, ui.field], `${line}:${column}`);
+  }
+  app.shared[GOTO] = { key: "other", line: 1, column: 1, id: "1" };
+  ui.draw();
+  await settle();
+  assert.equal(app.shared[GOTO].key, "other", "another file's place stays");
+});
+
+await test("a line that a file never went to does not move it later", async () => {
+  app.lost = true;
+  openFile({ path: PATH, space: "s1", line: 2 }, app.cx);
+  await advance(6000);
+  assert.equal(app.shared[GOTO].line, 2);
+  app.lost = false;
+  await show({ path: PATH });
+  assert.equal(app.shared[GOTO], null);
+});
+
+await test("a link in a terminal opens local text at its line, and passes on the rest", async () => {
+  const source = { space: "s2" }, link = (file) => handleLink({ link: { kind: "file", raw: "", ...file }, source });
+  app.disk.set("/big", Error("`herdr.readTextFile`: Text file exceeds 1 MiB")).set("/bin", "a\0b").set("/a.PNG", "x").set("/a.svg", "<svg/>");
+  for (const path of [null, "/missing", "/home/me", "/big", "/bin", "/a.PNG", "/a.svg"]) assert.equal(await link({ path }), "pass", path);
+  assert.equal(await handleLink({ link: { kind: "url", raw: "", url: "https://a.b" }, source }), "pass");
+  assert.deepEqual([app.commands, app.notices], [[], []]);
+  const done = link({ path: PATH, line: 2, column: 1 });
+  await advance(1000);
+  assert.equal(await done, "handled");
+  assert.deepEqual([tabs(1), app.shared[GOTO].line, isPreview(fileKey(PATH))], [[PATH], 2, false]);
+  const { link_handlers: rules } = JSON.parse(readFileSync(new URL(`${mod}/mod.json`, import.meta.url), "utf8"));
+  assert.deepEqual(rules, [{ kind: "file", pattern: "." }]);
+});
+
+await test("Ctrl+G goes to a line, and Escape or a click elsewhere cancels", async () => {
+  const ui = await start(), open = () => ui.key({ control: true }, "g"), shown = () => Boolean(element(ui.draw(), "go-to-line"));
+  for (const [text, at] of [["2", 4], [" 2:3 ", 6], ["1,2", 1]]) {
+    await open();
+    assert.equal(app.focus, app.jump);
+    app.jump.type(text);
+    app.jump.submit({}, app.cx);
+    await turn();
+    assert.deepEqual([ui.field.selected_range(), shown(), app.focus, app.jump.released], [{ start: at, end: at }, false, ui.field, true]);
+  }
+  await open();
+  for (const text of ["", "x", "-1", "2:"]) {
+    app.jump.type(text);
+    app.jump.submit({}, app.cx);
+    assert.match(words(ui.draw()), /Type a line/, text);
+  }
+  app.jump.type("3");
+  assert.doesNotMatch(words(ui.draw()), /Type a line/);
+  app.focus = null;
+  await ui.key({}, "escape");
+  assert.deepEqual([shown(), app.focus, ui.field.selected_range().start], [false, ui.field, 1]);
+  await open();
+  app.jump.blur({}, app.cx);
+  assert.equal(shown(), false);
+  await open();
+  await ui.close();
+  assert.equal(app.jump.released, true);
+});
+
+await test("Markdown shows as it reads, with the unsaved text and without its HTML", async () => {
+  const path = "/repo/README.MD";
+  app.disk.set(path, "# One");
+  const ui = await start({ path }), view = () => element(ui.draw(), "markdown");
+  assert.equal(view(), undefined);
+  ui.field.edit("# Two <b>");
+  const { field } = ui;
+  await ui.key({ platform: true, shift: true }, "v");
+  assert.deepEqual([view()[0].text, view()[0].html, ui.field, app.focus], ["# Two <b>", false, undefined, view().handle]);
+  const urls = [];
+  for (const url of ["https://x.y/", "file:///Applications/A.app", "ssh://x", "mailto:a@b", "HTTP://z"]) view()[0].link(url, { open_url: (to) => urls.push(to) });
+  assert.deepEqual(urls, ["https://x.y/", "HTTP://z"]);
+  assert.equal(element(ui.draw(), "rendered").label, "Edit");
+  await ui.key();
+  assert.equal(app.disk.get(path), "# Two <b>", "the keys still work");
+  app.redraws = 0;
+  app.disk.set(path, "# Three");
+  await advance(2000);
+  assert.deepEqual([view()[0].text, app.redraws > 0], ["# Three", true]);
+  await ui.click("rendered");
+  assert.deepEqual([view(), ui.field, app.focus], [undefined, field, field]);
+  await ui.click("rendered");
+  app.shared[GOTO] = { key: fileKey(path), line: 1, column: 3, id: "1" };
+  ui.draw();
+  await settle();
+  assert.deepEqual([ui.field, field.selected_range().start], [field, 2], "a line is a place in the text");
+});
+
+await test("a note without a bar has the Markdown button, and other files have none", async () => {
+  app.disk.set(NOTE, "# Note");
+  let ui = await start({ path: NOTE });
+  assert.equal(element(ui.draw(), "editor-bar"), undefined);
+  await ui.click("rendered");
+  assert.equal(element(ui.draw(), "markdown")[0].text, "# Note");
+  ui.crash();
+  ui = await start();
+  assert.equal(element(ui.draw(), "rendered"), undefined);
+  await ui.key({ platform: true, shift: true }, "v");
+  assert.ok(ui.field);
+});
+
+await test("Save All saves each open file, also in a hidden tab, but nothing over newer text or a read-only file", async () => {
+  const files = ["/a", "/b", "/conflict", "/readonly"], { exec } = app;
+  app.exec = async (command, args, ...rest) => command === "test" && args[1] === "/readonly" ? { code: 0 } : exec(command, args, ...rest);
+  const uis = [];
+  for (const path of files) {
+    app.disk.set(path, "old");
+    uis.push(await start({ path }));
+    uis.at(-1).view.editor.edit(`new ${path}`);
+  }
+  app.disk.set("/conflict", "theirs");
+  await uis[0].key({ platform: true, alt: true });
+  await settle();
+  assert.equal(app.disk.get("/a"), "new /a", "at once where the key was pressed");
+  await advance(1000);
+  assert.deepEqual(files.map((path) => app.disk.get(path)), ["new /a", "new /b", "theirs", "old"]);
+  assert.match(uis[2].text(), /changed on disk/);
+  uis[1].view.editor.edit("later");
+  await advance(3000);
+  assert.equal(app.disk.get("/b"), "new /b", "one request saves once");
+  app.active = false;
+  saveAll();
+  await advance(1000);
+  assert.equal(app.disk.get("/b"), "later", "also in an inactive window");
+  assert.equal(typeof app.shared[SAVE_ALL], "string");
+  const late = await start({ path: "/a" });
+  late.field.edit("newer");
+  await advance(1000);
+  assert.equal(app.disk.get("/a"), "new /a", "an old request does not count for a new copy");
+});
+
+await test("Save All during a save also saves the newer text", async () => {
+  const ui = await start(), { write } = app;
+  app.write = async (...args) => { await app.cx.sleep(300); return write(...args); };
+  ui.field.edit("one");
+  await ui.key();
+  ui.field.edit("one two");
+  saveAll();
+  ui.draw();
+  await advance(1500);
+  assert.equal(app.disk.get(PATH), "one two");
+});
+
+await test("auto save is off at first, and saves 1 second after the last edit", async () => {
+  const ui = await start();
+  ui.field.edit("1");
+  await advance(3000);
+  assert.equal(app.disk.get(PATH), "one\ntwo\n");
+  assert.equal(element(ui.draw(), "autosave").label, "Auto save: off");
+  await ui.click("autosave");
+  assert.deepEqual([app.shared[AUTOSAVE], element(ui.draw(), "autosave").label], [true, "Auto save: on"]);
+  await advance(200);
+  assert.equal(app.disk.get(PATH), "1", "edits that wait are saved now");
+  for (const text of ["12", "123", "1234"]) {
+    ui.field.edit(text);
+    await advance(900);
+  }
+  assert.equal(app.disk.get(PATH), "1");
+  await advance(100);
+  assert.deepEqual([app.disk.get(PATH), draft(), ui.text()], ["1234", null, "Save"]);
+  ui.field.edit("closed");
+  await ui.close();
+  assert.deepEqual([app.disk.get(PATH), app.notices], ["closed", []]);
+});
+
+await test("auto save never replaces newer text or a read-only file, and creates no deleted file", async () => {
+  app.shared[AUTOSAVE] = true;
+  let ui = await start();
+  ui.field.edit("mine");
+  app.disk.set(PATH, "theirs");
+  await advance(5000);
+  assert.deepEqual([app.disk.get(PATH), draft().text], ["theirs", "mine"]);
+  await ui.close();
+  assert.equal(app.disk.get(PATH), "theirs");
+  ui = await start();
+  await ui.click("reload");
+  app.locked = true;
+  ui.field.edit("mine");
+  await advance(3000);
+  assert.equal(app.disk.get(PATH), "theirs");
+  await ui.close();
+  assert.equal(app.disk.get(PATH), "theirs");
+  app.locked = false;
+  ui = await start();
+  await advance(3000);
+  assert.match(ui.text(), /^Your unsaved edits are back Revert/);
+  assert.equal(app.disk.get(PATH), "theirs", "edits that came back wait for new typing");
+  app.disk.delete(PATH);
+  await advance(2000);
+  ui.field.edit("mine too");
+  await advance(3000);
+  assert.equal(app.disk.has(PATH), false);
+});
+
+await test("the cursor comes back with the file, also after a save and in a shorter text", async () => {
+  let ui = await start();
+  ui.field.edit("one two");
+  ui.field.set_selected_range({ start: 2, end: 6 });
+  await ui.key();
+  ui.field.blur({}, app.cx);
+  const shares = app.shares.length;
+  ui.field.blur({}, app.cx);
+  assert.equal(app.shares.length, shares, "the same place is not shared again");
+  await ui.close();
+  assert.equal(storage.size, 0, "the draft's store stays empty");
+  ui = await start();
+  assert.deepEqual(ui.field.selected_range(), { start: 2, end: 6 });
+  await ui.close();
+  app.disk.set(PATH, "a😀");
+  ui = await start();
+  assert.deepEqual(ui.field.selected_range(), { start: 1, end: 3 });
+  ui.field.set_selected_range({ start: 0, end: 0 });
+  await ui.close();
+  ui = await start();
+  assert.deepEqual(ui.field.selected_range(), { start: 0, end: 0 });
+  await ui.close();
+  for (const broken of ["x", [[fileKey(PATH), "a", null]], [[fileKey(PATH)]]]) {
+    app.shared["workbench-editor.cursors"] = broken;
+    ui = await start();
+    assert.deepEqual([ui.field.value(), ui.field.selected_range().start], ["a😀", 0]);
+    ui.crash();
+  }
+  app.shared["workbench-editor.cursors"] = Array.from({ length: 200 }, (_, i) => [`k${i}`, 0, 1]);
+  ui = await start();
+  ui.field.set_selected_range({ start: 1, end: 1 });
+  await ui.close();
+  const kept = app.shared["workbench-editor.cursors"];
+  assert.deepEqual([kept.length, kept[0][0], kept.at(-1)], [200, "k1", [fileKey(PATH), 1, 1]]);
 });
 
 console.log(`herdr-app workbench-editor: ${cases} cases passed`);

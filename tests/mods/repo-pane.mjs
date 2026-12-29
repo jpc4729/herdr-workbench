@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
 // Draw the header of a pane through a fake Herdr.
-const app = globalThis.paneApp = {};
+const app = globalThis.paneApp = { log: [] };
 const host = `
   const app = globalThis.paneApp;
   export class View {}
@@ -23,7 +23,8 @@ const host = `
   export const svg = picture("svg"), image = picture("image"), h_flex = div;
   export const panes = () => [app.pane], props = () => ({ pane: "p" }), settings = () => ({ dark: true }), home = () => "/home/me";
   export const theme = () => ({ foreground: "#f", muted: "#m", dim: "#d", background: "#0" });
-  export const run = () => {}, exec = run, notify = run, setShared = run, shared = run, nextCommand = run, pickFiles = run, spaces = run;
+  export const run = (...args) => { app.log.push(args); }, openOverlay = (spec) => { app.log.push(["overlay", spec]); }, terminals = () => [];
+  export const exec = () => {}; export const layout = exec, keys = exec, window = exec, notify = exec, setShared = exec, shared = exec, nextCommand = exec, pickFiles = exec, spaces = exec;
 `;
 registerHooks({
   resolve: (name, ctx, next) => ["gpui-kit", "gpui-base", "herdr"].includes(name)
@@ -56,4 +57,18 @@ assert.deepEqual(header({ terminal: "t1", program: claude, cwd: "/home/me/src", 
 assert.deepEqual(header({ mod: "other", name: fileKey("/etc/hosts") }).texts, ["hosts · /etc/hosts", ""]);
 assert.equal(header({ mod: "workbench-prompt-insights", name: null, title: "workbench-prompt-insights" }).texts[0], "Insights");
 
-console.log("herdr-app workbench-pane: 9 cases passed");
+// The × asks before it stops an agent that works.
+function close(pane) {
+  app.pane = { pane: "p", tab: "a", terminal: "t1", program: claude, focused: true, ...pane };
+  app.log = [];
+  const view = new Pane();
+  view.init();
+  view.hovered = true;
+  all(view.render()).find((el) => el.$id === "ph-x-p").$on_click({}, { stop_propagation() {} });
+  return app.log;
+}
+assert.deepEqual(close({ status: "idle" }), [["pane.close", { pane: "p" }]]);
+const [[kind, spec]] = close({ status: "working", title: "fix login" });
+assert.deepEqual([kind, spec.mod, spec.props.lines, spec.props.command], ["overlay", "workbench-confirm", ["Claude Code, “fix login”, is working"], { name: "pane.close", args: { pane: "p" } }]);
+
+console.log("herdr-app workbench-pane: 11 cases passed");

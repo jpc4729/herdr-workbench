@@ -74,6 +74,7 @@ const reopening = (r, now) => Boolean(r.reopened) && now - r.reopened.at < REOPE
 // A closed session is kept once workbench lists it, which it does only after
 // its Claude process ended: these waits, in ms, before each look.
 const CLOSE_LOOKS = [2_000, 5_000, 10_000];
+const REOPEN_WAIT = 20_000; // all looks, with the time that they take
 // Live sessions look up their session ID again this often, besides a Claude's after each change of its state.
 export const IDS_EVERY = 60_000;
 const localReady = () => !checking() && machines().some((m) => m.name == null && m.layout === "ready");
@@ -116,6 +117,8 @@ export class SessionHistory {
     this.warned = false;
     /** @type {Map<string, number>} */
     this.forgotten = new Map(); // when each removed account lost its records
+    /** @type {Map<string, number>} */
+    this.closing = new Map(); // the terminals whose closed session is not kept yet
     /** @type {{scope: HistoryScope, records: Closed[]}} */
     this.history = null; // only a repo or checkout menu shows recently closed sessions
     /** @type {Set<string>} */
@@ -376,28 +379,37 @@ export class SessionHistory {
   confirmClosed(snap, cx) {
     // A later close can finish its listing first. Order by the close event.
     const closedAt = Date.now();
+    this.closing.set(snap.terminal, closedAt);
     cx.spawn(async (cx) => {
-      for (const wait of CLOSE_LOOKS) {
-        await cx.sleep(wait);
-        if (!localReady()) continue;
-        let rows;
-        try { rows = await this.sessionsOf(snap.folder ?? snap.cwd, cx); } catch { continue; }
-        if (!localReady() || !rows.length) continue;
-        // The listing can outlive a resume, its ID lookup or the local layout.
-        const now = Date.now();
-        const live = [...this.tracked.values()];
-        const list = keptClosed(closedStore(), now);
-        const row = closedRow(rows, snap, [...live, ...toolTerminals(terminalList(), this.tracked)]);
-        if (!row) continue;
-        const record = closedRecord(row, snap, closedAt);
-        // workbench lists the account until its removal ends.
-        if (this.forgotten.get(record.profile) >= closedAt) return;
-        if (live.some((s) => s.tool === record.tool && s.id === record.id && (!s.profile || s.profile === record.profile))) return;
-        if (list.some((r) => historyKey(r) === historyKey(record) && (r.at >= closedAt || reopening(r, now)))) return;
-        saveClosed(addClosed(list, record, now));
-        return cx.notify();
+      try { await this.keepClosed(snap, closedAt, cx); } finally {
+        // After a move between tabs, a second close of the terminal can wait too.
+        if (this.closing.get(snap.terminal) === closedAt) this.closing.delete(snap.terminal);
       }
     });
+  }
+
+  /** @param {Tracked} snap @param {number} closedAt @param {import("gpui-kit").AsyncContext} cx */
+  async keepClosed(snap, closedAt, cx) {
+    for (const wait of CLOSE_LOOKS) {
+      await cx.sleep(wait);
+      if (!localReady()) continue;
+      let rows;
+      try { rows = await this.sessionsOf(snap.folder ?? snap.cwd, cx); } catch { continue; }
+      if (!localReady() || !rows.length) continue;
+      // The listing can outlive a resume, its ID lookup or the local layout.
+      const now = Date.now();
+      const live = [...this.tracked.values()];
+      const list = keptClosed(closedStore(), now);
+      const row = closedRow(rows, snap, [...live, ...toolTerminals(terminalList(), this.tracked)]);
+      if (!row) continue;
+      const record = closedRecord(row, snap, closedAt);
+      // workbench lists the account until its removal ends.
+      if (this.forgotten.get(record.profile) >= closedAt) return;
+      if (live.some((s) => s.tool === record.tool && s.id === record.id && (!s.profile || s.profile === record.profile))) return;
+      if (list.some((r) => historyKey(r) === historyKey(record) && (r.at >= closedAt || reopening(r, now)))) return;
+      saveClosed(addClosed(list, record, now));
+      return cx.notify();
+    }
   }
 
   // The account removal in Workbench sends the account that it removes.
@@ -425,15 +437,45 @@ export class SessionHistory {
   // the folder is gone or the check fails.
   /** @param {Context} cx */
   reopenLast(cx) {
+    if (!this.claimReopen()) return;
+    const r = this.availableClosed(Date.now())[0];
+    if (!r) return notify({ title: "No recently closed session", body: "Claude, Codex and agy sessions you closed in the last 7 days show here.", level: "info" });
+    this.reopenChecked(r, cx);
+  }
+
+  // Whether this copy runs the command that every shown copy gets.
+  claimReopen() {
     const now = Date.now(), by = this.copyId;
     /** @type {{by: string, at: number}} */
     let claim = null;
     try { claim = JSON.parse(localStorage.getItem(REOPEN_KEY) ?? "null"); } catch {}
-    if (claim && claim.by !== by && now - claim.at < REOPEN_CLAIM) return;
+    if (claim && claim.by !== by && now - claim.at < REOPEN_CLAIM) return false;
     localStorage.setItem(REOPEN_KEY, JSON.stringify({ by, at: now }));
-    const r = this.availableClosed(now)[0];
-    if (!r) return notify({ title: "No recently closed session", body: "Claude, Codex and agy sessions you closed in the last 7 days show here.", level: "info" });
-    markReopened(r, this.copyId, now);
+    return true;
+  }
+
+  // "Reopen closed tab" means the session of that tab and no other. Its record
+  // comes some seconds after the close. A terminal ID can come back after a
+  // restart, so an older record with it is another session.
+  /** @param {string} arg @param {Context} cx */
+  reopenTerminal(arg, cx) {
+    const { terminal, time } = /** @type {{terminal: string, time: number}} */ (JSON.parse(arg));
+    if (!this.claimReopen()) return;
+    cx.spawn(async (cx) => {
+      for (let waited = 0; waited <= REOPEN_WAIT; waited += 500) {
+        const r = this.availableClosed(Date.now()).find((x) => x.terminal === terminal && x.at >= time - 5_000);
+        if (r) return this.reopenChecked(r, cx);
+        if (waited >= 1_500 && !this.closing.has(terminal)) break; // nothing keeps it
+        if (waited === 1_500) notify({ title: "The session reopens once it is saved", body: "This can take some seconds.", level: "info", timeout: 4_000 });
+        await cx.sleep(500);
+      }
+      notify(withWarningIcon({ title: "This session cannot reopen from here", body: "Look in “Saved sessions” in the menu of its folder.", level: "warning" }));
+    });
+  }
+
+  /** @param {Closed} r @param {Context | import("gpui-kit").AsyncContext} cx */
+  reopenChecked(r, cx) {
+    markReopened(r, this.copyId, Date.now());
     cx.spawn(async (cx) => {
       let gone = true;
       try {

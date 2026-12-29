@@ -2,16 +2,26 @@
 // it, the pane that has it later, and the repo of the shown folder. This only asks the helpers. It
 // never types into a session, resumes it or forks it.
 import { agents, appHome, checking, exec, panes } from "herdr";
-import { location, shownTerminal } from "../../shared/last-terminal.js";
-import { repoLabel } from "../../shared/paths.js";
-import { request } from "../../shared/search.js";
-import { shownTarget, targetKey, targetOf } from "../../shared/target.js";
+import { location, shownTerminal } from "./last-terminal.js";
+import { repoLabel, workbenchRoot } from "./paths.js";
+import { request } from "./search.js";
+import { shownTarget, targetKey, targetOf } from "./target.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Target } from "../../shared/target.js" */
-/** @import { Repo, Session } from "./model.js" */
+/** @import { Target } from "./target.js" */
+/** @import { Repo, Session } from "./sharpen-model.js" */
 /** `none`: no agent in the terminal. `new`: no reply yet. `closed`: Sharpen cannot read it, and `reason` says why. `last` is the last prompt of the session, because two sessions can have one name. It is only for the screen. @typedef {{ state: "none" | "looking" | "ready" | "new" | "closed", session: Session | null, reason: string, last: string }} Found */
 /** What the helper says of a session. @typedef {(profile: string, id: string) => Promise<{ readable: boolean, reason: string, last: string }>} Check */
+
+/** @param {string[]} args */
+export async function helper(...args) {
+  const r = await exec("python3", ["-I", `${workbenchRoot(appHome())}/bin/workbench-sharpen.py`, ...args], { timeout: 60_000 });
+  if (r.code !== 0) throw Error(r.stderr.trim().split("\n").at(-1) || "The Sharpen helper failed.");
+  return r.stdout;
+}
+
+/** @type {Check} */
+export const checkSession = async (profile, id) => JSON.parse(await helper("session", profile, id));
 
 /** The tools whose sessions session.py reads. */
 const READS = ["claude", "codex"];
@@ -109,6 +119,11 @@ export class SessionSource {
   forget() {
     this.news = "";
   }
+
+  /** As `forget`, but the old session is gone too: the next `now` says "looking" until it has the answer. */
+  reset() {
+    this.key = this.news = "";
+  }
 }
 
 /** @typedef {{ state: "none" | "looking" | "ready", repo: Repo | null, reason: string }} FoundRepo */
@@ -160,6 +175,12 @@ export class RepoSource {
   /** Look again at the next `render`, such as after `git init`. */
   forget() {
     this.key = "";
+  }
+
+  /** As `forget`, but also without the repos seen before: the next `now` says "looking" until it has the answer. */
+  reset() {
+    this.key = "";
+    this.seen.clear();
   }
 }
 

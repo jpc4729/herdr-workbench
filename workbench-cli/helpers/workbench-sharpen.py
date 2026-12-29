@@ -1,8 +1,10 @@
 """Sharpen rough prompts with the headless mode of the installed agent CLIs.
 
 models        the models of each CLI, with no model call
-list          the folder of the history and its entries, oldest first
+folder        the folder of the history, which this makes
+list          that folder and its entries, oldest first
 run <id>      start the run that the entry <id> asks for, and return at once
+state <id>    how the run of an entry stands, without its text
 stop <id>     ask a live run to end
 clear <ids>   delete only the confirmed entries, except live runs
 session <account> <session>   if a run can read this session, and its last prompt
@@ -11,6 +13,8 @@ The mod creates <id>.json with the prompt, so no prompt is ever in an argv.
 An entry can name a session. Its run gives the model the transcript, which only
 session.py of the skill reads, and which no file here ever holds. An entry with a
 repo and no session gives the model the instructions and the file names of the repo.
+An entry with a draft has no prompt yet: the run takes the text that the user typed
+in that terminal, and puts the result in its place if the user did not change it.
 """
 
 import fcntl
@@ -57,6 +61,26 @@ SESSION_READER = SKILL.parent / "scripts/session.py"
 NO_REPLY = 4  # as in session.py
 READ_SECONDS = 120
 SECTIONS = ("Read", "Write", "Report")
+DRAFTS = ROOT / "state/workbench/drafts"
+EDITOR = ROOT / "bin/workbench-editor"
+PLAIN = not re.search(r"""[\s'"\\$`]""", str(ROOT))  # else launch.rs sets no editor
+DRAFT = {"terminal": re.compile(r"t[a-z0-9]{1,20}"), "tool": re.compile(r"claude|codex|grok|agy")}
+# A row of Grok's palette is between two lines. The list of sessions beside it has the same sign.
+PALETTE_ROW = re.compile(r"│ +◆ ([^│\n]+?) {2,}[^│\n]*│")
+# The first line of an input box in shell mode, under its border. The tools do not give the "!" to an editor.
+# Claude Code has a no-break space after it.
+SHELL_MODE = re.compile(r"(?:.*│)? ?!\s")
+# What stands for an image, a long paste, a file or a skill in an input box. Without it, the tool does not send that.
+MARK = re.compile(r"\[(?:Image|Audio|(?:\.\.\.)?(?:Pasted|Truncated) text) #\d+[^\]\n]*\]|\[Pasted Content \d+ chars\]"
+                  r"|(?<!\S)@[\w~./-]*[./][\w/-]*\w"
+                  # A path with a space, and a skill of Codex: lower case, and not a price or code such as $user->name.
+                  r'|(?<!\S)@"[^"\n]*[./][^"\n]*"|(?<![\w$\\])\$[a-z][a-z0-9]+(?:[:_-][a-z0-9]+)*(?![\w/=(\[]|->|[:-]\w)')
+COMMAND = re.compile(r"/[\w:.-]+")  # and not a path, such as /tmp/a
+# A line that Claude Code adds with its option “Show last response in external editor”.
+LAST_RESPONSE = re.compile(r"^#.*\(for reference; removed on save\)", re.M)
+OPEN_EDITOR = re.compile(r"\bsh -c .*workbench-draft-editor /", re.S)  # see workbench-editor
+DRAFT_SECONDS = 6  # that a tool can take to open its editor
+PALETTE_SECONDS = 3  # that Grok can take to draw its palette
 FOLDER = ROOT / "state/workbench/sharpen"
 TEMP = ROOT / "tmp"
 CLAUDE = ["-p", "--safe-mode", "--tools", "", "--no-session-persistence"]
@@ -93,6 +117,11 @@ WITH_NO_SESSION = """You get no session, and neither does the reader. The prompt
 Make the prompt stand alone, and use the limit for a new session. Keep each fact, path and name that the user gave.
 If the rough prompt points at something that it does not explain, such as "the plan" or "option B", never write as if the reader knows it. Say in the prompt what to find first, and name what is missing in the `Fill in` line.
 
+"""
+WITH_DRAFT = """The user typed the rough prompt in the input box of an open session, and your prompt takes its place there.
+Keep each `@path` and `@"path"`, each `$skill`, each placeholder such as `[Image #1]` and a `/command` at the start exactly as written.
+"""
+WITH_UNREAD = """That session can know earlier messages that you do not get. This replaces what is said above about it: keep a reference that the rough prompt does not explain, such as "the plan" or "option B", as written.
 """
 ROUGH_PROMPT = """# Rough prompt
 
@@ -187,14 +216,21 @@ def shown(path):
         return entry
     if entry.get("state") == "queued" and waiting(path):
         return entry
+    if entry.get("result"):
+        return {**entry, "state": "done", "kept": "The run ended before the result was in the input box."}
     return {**entry, "state": "failed", "error": "The run ended before it had a result."}
 
 
 def history():
+    sweep()
     entries, size = [], 0
     for path in reversed(files()):
         entry = shown(path)
         if not entry:
+            continue
+        if not entry["prompt"]:  # a draft that a run reads now, or whose run ended before it had the text
+            if not busy(path):
+                remove(path)
             continue
         if entry["state"] == "queued":
             path.chmod(0o600)  # The mod cannot choose the mode of a file.
@@ -238,8 +274,8 @@ def accounts():
     return ready
 
 
-def program(tool):
-    profile = accounts().get(tool)
+def program(tool, profile=""):
+    profile = profile or accounts().get(tool)
     if not profile:
         raise Failure(f"Connect a {NAMES[tool]} account in Workbench.")
     if not shutil.which(tool, path=environment()["PATH"]):
@@ -256,7 +292,7 @@ def ask(tool, args, text=""):
 
 def rows(text):
     """The JSON objects of an output with one on each line. Other lines are notices."""
-    for line in text.splitlines():
+    for line in text.split("\n"):  # splitlines() also cuts at U+2028, which JSON allows in a string
         try:
             row = json.loads(line)
         except ValueError:
@@ -332,7 +368,7 @@ def sections(path, needed):
     return head.strip(), found
 
 
-def rules(transcript=None, repo=None):
+def rules(transcript=None, repo=None, draft=False):
     """All that goes before the rough prompt, with the transcript of a session, the facts of a repo or neither."""
     head, found = sections(SKILL, SECTIONS)
     kept = [f"# {name}\n\n{content}" for name, content in found.items() if name != "Read"]
@@ -341,6 +377,8 @@ def rules(transcript=None, repo=None):
     else:
         use = sections(SESSION_RULES, ["Use it"])[1]["Use it"]
         mode = WITH_SESSION.format(rules=use, transcript=transcript.strip())
+    if draft:
+        mode += WITH_DRAFT + (WITH_UNREAD if transcript is None else "") + "\n"
     return "\n\n".join([head, *kept, THIS_RUN + mode + ROUGH_PROMPT])
 
 
@@ -418,23 +456,24 @@ def readable(profile, key):
 
 
 def command(tool, model, effort, session):
-    """The arguments of a run. The prompt and the rules go to stdin."""
+    """The arguments of a run. The prompt and the rules go to stdin. With no model, the tool takes its default."""
     level = ["--effort", effort] if effort else []
+    chosen = ["-m" if tool in ("codex", "grok") else "--model", model] if model else []
     if tool == "claude":
-        return [*CLAUDE, "--output-format", "json", "--model", model, *level]
+        return [*CLAUDE, "--output-format", "json", *chosen, *level]
     if tool == "codex":
         off = ("shell_tool", "hooks", "plugins", "apps", "view_image", "image_generation")
         return ["exec", "--ephemeral", "--ignore-user-config", "-s", "read-only", "--skip-git-repo-check",
                 *(word for name in off for word in ("--disable", name)), "--no-subagents", "--web-search", "disabled",
-                "--json", "-m", model, *level, "-"]
+                "--json", *chosen, *level, "-"]
     if tool == "grok":
         tools = "run_terminal_cmd,read_file,grep,list_dir,search_replace,write,web_search,web_fetch,Agent"
         return ["-s", session, "--output-format", "json", "--permission-mode", "dontAsk", "--disallowed-tools", tools,
-                "--disable-web-search", "--no-subagents", "--no-plan", "--no-memory", "-m", model, *level, "-p", "-"]
+                "--disable-web-search", "--no-subagents", "--no-plan", "--no-memory", *chosen, *level, "-p", "-"]
     # Its own server, so that a stop also ends the turn. No paid credits after the quota.
     settings = {"agentMode": "", "toolPermission": "strict", "allowNonWorkspaceAccess": False, "useG1Credits": False}
     return ["--input-format", "stream-json", "--output-format", "stream-json", "--no-server", "--sandbox",
-            "--disable-slash-commands", "--settings", json.dumps(settings), "--model", model, *level]
+            "--disable-slash-commands", "--settings", json.dumps(settings), *chosen, *level]
 
 
 def answer(tool, output):
@@ -539,7 +578,7 @@ def finish(process):
     process.wait()
 
 
-def forget(tool, session, output, cwd):
+def forget(tool, session, output, cwd, profile=""):
     """Delete the session that this run made, by its exact ID. With no exact ID, delete nothing."""
     if tool == "grok":
         args = ["sessions", "delete", session]
@@ -556,58 +595,267 @@ def forget(tool, session, output, cwd):
     else:
         return
     try:
-        sp.run([*program(tool), *args], cwd=cwd, env=environment(), stdin=sp.DEVNULL, stdout=sp.DEVNULL,
-               stderr=sp.DEVNULL, timeout=20, check=False)
+        sp.run([*program(tool, profile), *args], cwd=cwd, env=environment(), stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+               stderr=sp.DEVNULL, timeout=20, check=False, start_new_session=True)  # Ctrl+C must not end it
     except (Failure, OSError, sp.SubprocessError):
         pass  # The result is worth more than the cleanup.
 
 
-def sharpen(entry, stop):
-    tool, session = entry["tool"], str(uuid4())
-    transcript = read_session(entry["session"]) if entry["session"] else None
-    repo = read_repo(entry["repo"]) if entry["repo"] and not transcript else None
-    text = rules(transcript, repo) + entry["prompt"].strip() + "\n"
+def core(*args):
+    """The output of a command to the core of Herdr, which has the terminals."""
+    env, socket = dict(os.environ), ROOT / "run/hc.sock"
+    # The commands of a mod get the user's own settings, which name another core.
+    if not env.keys() & {"HC_SOCKET", "HC_SESSION"} and socket.exists():
+        env["HC_SOCKET"] = str(socket)
+    try:
+        return sp.run(["hc", *args], env=env, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL, encoding="utf-8", errors="replace",
+                      timeout=10, check=True).stdout
+    except (OSError, sp.SubprocessError):
+        raise Failure("Sharpen could not reach the terminal.") from None
+
+
+def gives_draft(pid, tool):
+    """If this process has the editor of Workbench. Else its editor would open in front of the user."""
+    variable = b"EDITOR=" if tool == "agy" else b"VISUAL="  # as launch.rs sets it
+    try:
+        if sys.platform == "darwin":
+            shown = sp.run(["/bin/ps", "-E", "-ww", "-o", "command=", "-p", str(pid)], stdin=sp.DEVNULL, stdout=sp.PIPE,
+                           stderr=sp.DEVNULL, timeout=10, check=True).stdout.split(b" ")
+        else:
+            shown = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except (OSError, sp.SubprocessError):
+        return False
+    # A folder of the root can be a link.
+    editors = [word.strip().removeprefix(variable) for word in shown if word.startswith(variable)]
+    return any(os.path.realpath(editor) == os.fsencode(EDITOR) for editor in editors)
+
+
+def user_edits(pid):
+    """If the user has the draft of this process open in an editor. Keys would go to that editor."""
+    try:
+        listed = sp.run(["ps", "-ax", "-ww", "-o", "pid=,ppid=,command="], stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL,
+                        encoding="utf-8", errors="replace", timeout=10, check=True).stdout
+    except (OSError, sp.SubprocessError):
+        raise Failure("Sharpen could not check the programs in this terminal.") from None
+    found = [line.split(None, 2) for line in listed.splitlines()]
+    parents = {row[0]: row[1] for row in found if len(row) == 3}
+    for key in (row[0] for row in found if len(row) == 3 and OPEN_EDITOR.search(row[2])):
+        seen = set()
+        while key in parents and key not in seen:
+            seen.add(key)
+            key = parents[key]
+            if key == str(pid):
+                return True
+    return False
+
+
+def shell_mode(lines):
+    """If the input box takes a command. It is the last box, but a line of the tool can follow it."""
+    borders = [i for i, line in enumerate(lines) if "───" in line]
+    return any(SHELL_MODE.match(line) for i in borders[-3:] for line in lines[i + 1:i + 2])
+
+
+def sweep():
+    """Delete what a run that crashed left. A request lives for seconds."""
+    if DRAFTS.is_symlink() or not DRAFTS.is_dir():
+        return
+    for old in DRAFTS.iterdir():
+        try:
+            if time.time() - old.lstat().st_mtime > 60:
+                old.unlink()
+        except FileNotFoundError:
+            pass  # another run or an editor took it
+
+
+def appears(check, seconds):
+    until = time.monotonic() + seconds
+    while not (found := check()) and time.monotonic() < until:
+        time.sleep(0.05)
+    return found
+
+
+def open_editor(terminal, tool):
+    """Press the keys with which a tool opens its draft in the editor."""
+    if tool != "grok":
+        core("keys", terminal, "ctrl+g")
+        return
+    # Grok has no key for it, only a line in its command palette. Type and press Enter only while that is on screen.
+    def palette():
+        text = core("read", terminal)
+        return text if "Enter select" in text and "Esc close" in text else ""
+
+    def found():
+        text = palette()
+        return "search: external editor" in text and PALETTE_ROW.findall(text) == ["Edit Prompt in External Editor"]
+
+    core("keys", terminal, "ctrl+p")
+    if not appears(palette, PALETTE_SECONDS):
+        raise Failure("Grok did not open its command palette.")
+    core("keys", terminal, *"external", "space", *"editor")
+    if appears(found, PALETTE_SECONDS):
+        core("keys", terminal, "enter")
+        return
+    # The first Esc clears the search and the next one closes the palette. One more could clear the draft.
+    for _ in range(2):
+        if palette():
+            core("keys", terminal, "esc")
+            time.sleep(0.5)
+    raise Failure("Grok did not show the command that opens the draft.")
+
+
+def edit(draft, **change):
+    """One edit at a time, so that two runs cannot take the request of each other."""
+    DRAFTS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if DRAFTS.is_symlink():
+        raise Failure("The Sharpen drafts must use a real folder.")
+    lock = os.open(DRAFTS, os.O_RDONLY)
+
+    def alone():
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+
+    try:
+        if not appears(alone, 2 * DRAFT_SECONDS + 4 * PALETTE_SECONDS):
+            raise Failure("Sharpen is busy with another terminal. Try again.")
+        return edit_alone(draft, **change)
+    finally:
+        os.close(lock)
+
+
+def edit_alone(draft, **change):
+    """What workbench-editor answers for the draft of a terminal: its text, or if `new` took the place of `old`."""
+    terminal, tool, name = draft["terminal"], draft["tool"], NAMES[draft["tool"]]
+    try:
+        info = json.loads(core("get", terminal, "--json"))
+    except ValueError:
+        raise Failure("Sharpen could not reach the terminal.") from None
+    if (info.get("foreground") or {}).get("pid") != draft["pid"]:
+        raise Failure("This terminal has another program now.")
+    if (info.get("status") or {}).get("state") == "blocked":
+        raise Failure(f"{name} waits for your answer in this terminal.")
+    if not gives_draft(draft["pid"], tool):
+        if not PLAIN:
+            raise Failure("Sharpen cannot read the input box, because the path of the Workbench folder has a space or a special character.")
+        raise Failure(f"This {name} session cannot give its text yet. Exit it and resume it from Workbench once.")
+    if user_edits(draft["pid"]):
+        raise Failure("The text of this session is open in your editor. Close it there first.")
+    if shell_mode(core("read", terminal).splitlines()):
+        raise Failure("This input box is in shell mode, so Enter would run its text as a command.")
+    sweep()
+    key, request = uuid4().hex, DRAFTS / f"{terminal}.json"
+    answer, until = DRAFTS / f"{key}.answer", time.time() + DRAFT_SECONDS + (2 * PALETTE_SECONDS if tool == "grok" else 0)
+    save(request, {"key": key, "until": until, **change})
+    try:
+        open_editor(terminal, tool)
+        if not appears(answer.exists, until - time.time()):
+            also = " It cannot do that for text with a paste or an image." if tool == "grok" else ""
+            raise Failure(f"{name} did not give the text of its input box.{also}")
+        return json.loads(answer.read_text(encoding="utf-8"))
+    except BaseException:
+        # A slow tool can still open its editor. This request makes that one end at once.
+        save(request, {"key": key, "until": 0 if answer.exists() else time.time()})
+        raise
+    finally:
+        answer.unlink(missing_ok=True)
+
+
+def take(draft):
+    if not isinstance(draft, dict) or set(draft) != {*DRAFT, "pid"} or type(draft["pid"]) is not int or draft["pid"] < 2 or not all(
+            isinstance(draft[name], str) and shape.fullmatch(draft[name]) for name, shape in DRAFT.items()):
+        raise Failure("The request has no valid draft.")
+    text = edit(draft)["text"].strip()
+    if not text:
+        raise Failure("The input box of this terminal is empty. Type your rough prompt there first.")
+    if text.startswith("!"):
+        raise Failure("This input box is in shell mode, so Enter would run its text as a command.")
+    if draft["tool"] == "claude" and LAST_RESPONSE.search(text):
+        raise Failure("Claude Code adds its last response to your text. Turn off “Show last response in external editor” in /config.")
+    if len(text) > PROMPT_CHARACTERS:
+        raise Failure(f"Shorten the text to {PROMPT_CHARACTERS:,} characters.")
+    return text
+
+
+def differs(old, new):
+    """Why this result would do more or less than the text of the user, or "". The rules ask for this, but a model can fail."""
+    lost = next((mark for mark in MARK.findall(old) if mark not in new), "")
+    if lost:
+        return f"The result has no {lost}, so your text stayed."
+    first, was = new.split(None, 1)[0], old.split(None, 1)[0]
+    if first != was and COMMAND.fullmatch(was):
+        return f"The result does not start with {was}, so your text stayed."
+    if first != was and (first.startswith("!") or COMMAND.fullmatch(first)):
+        return f"The result starts with “{first[0]}”, so the tool could run it as a command. Your text stayed."
+    return ""
+
+
+def place(draft, old, new):
+    """Put the result in the input box. Why the box kept its text, or ""."""
+    if why := differs(old, new):
+        return why
+    try:
+        return "" if edit(draft, old=old, new=new)["replaced"] else "The text in the input box is not the same as before, so it stayed."
+    except Failure as failure:
+        return str(failure)
+    except Exception as error:  # The result must reach the panel in each case.
+        return f"Sharpen could not replace the text: {type(error).__name__}."
+
+
+def call(tool, text, stopped, model="", effort="", profile="", private=False):
+    """The reply of one run of a CLI. `stopped` gives the reason to end the run early, or "". `private` is for reason()."""
+    session = str(uuid4())
     if tool == "agy":
         text = json.dumps({"event": "user", "message": {"content": text}}) + "\n"
-    args = [*program(tool), *command(tool, entry["model"], entry["effort"], session)]
+    args = [*program(tool, profile), *command(tool, model, effort, session)]
     # Unnamed files hold the input and output, so the folder of the run stays empty.
     with tempfile.TemporaryDirectory(prefix="sharpen-", dir=TEMP) as cwd, \
             tempfile.TemporaryFile(dir=TEMP) as source, tempfile.TemporaryFile(dir=TEMP) as output, \
             tempfile.TemporaryFile(dir=TEMP) as errors:
-        source.write(text.encode())
+        source.write(text.encode("utf-8", "replace"))
         source.seek(0)
-        until = time.monotonic() + LIMIT
-        stopped = ""
+        why = ""
         process = None
         try:
             process = sp.Popen(args, cwd=cwd, env=environment(), stdin=source, stdout=output, stderr=errors, start_new_session=True)
-            while process.poll() is None and not stopped:
-                if stop.exists():
-                    stopped = "You stopped this run."
-                elif time.monotonic() > until:
-                    stopped = f"The run took more than {round(LIMIT / 60)} minutes."
-                else:
-                    time.sleep(0.1)
+            while process.poll() is None and not (why := stopped()):
+                time.sleep(0.1)
         finally:
             if process:
                 finish(process)
                 output.seek(0)
                 printed = output.read().decode(errors="replace")
-                forget(tool, session, printed, cwd)
-        if stopped:
-            raise Failure(stopped)
+                forget(tool, session, printed, cwd, profile)
+        if why:
+            raise Failure(why)
         errors.seek(0)
         try:
             reply, error = answer(tool, printed)
         except (KeyError, TypeError, AttributeError):
-            raise Failure(f"{NAMES[tool]} gave a reply that Sharpen cannot read.") from None
+            raise Failure(f"{NAMES[tool]} gave a reply that Workbench cannot read.") from None
         if error or process.returncode or not reply.strip():
-            raise Failure(reason(tool, error or errors.read().decode(errors="replace"), private=transcript is not None))
-        reply, title = titled(reply)
-        result, note = split(reply)
-        if not result.strip():
-            raise Failure(f"{NAMES[tool]} gave no result.")
-        return {"result": result, "note": note, "title": title}
+            raise Failure(reason(tool, error or errors.read().decode(errors="replace"), private))
+        return reply
+
+
+def sharpen(entry, stop, draft=False):
+    transcript = read_session(entry["session"]) if entry["session"] else None
+    repo = read_repo(entry["repo"]) if entry["repo"] and not transcript else None
+    text = rules(transcript, repo, draft) + entry["prompt"].strip() + "\n"
+    until = time.monotonic() + LIMIT
+
+    def stopped():
+        if stop.exists():
+            return "You stopped this run."
+        return f"The run took more than {round(LIMIT / 60)} minutes." if time.monotonic() > until else ""
+
+    reply = call(entry["tool"], text, stopped, entry["model"], entry["effort"], private=transcript is not None)
+    reply, title = titled(reply)
+    result, note = split(reply)
+    if not result.strip():
+        raise Failure(f"{NAMES[entry['tool']]} gave no result.")
+    return {"result": result, "note": note, "title": title}
 
 
 def check_session(session):
@@ -660,6 +908,13 @@ def run(path):
     if not entry or entry.get("state") != "queued":
         path.with_suffix(".lock").unlink(missing_ok=True)
         raise Failure("There is no new request with this ID.")
+    draft = entry.get("draft")
+    if draft is not None:
+        try:
+            entry["prompt"] = take(draft)
+        except BaseException:
+            remove(path)  # there is no prompt to keep
+            raise
     entry = {name: entry.get(name) for name in ("id", "at", "prompt", "tool", "model", "name", "effort", "session", "repo")}
     if isinstance(entry["session"], dict):
         entry["session"] = {name: entry["session"].get(name) for name in SESSION}
@@ -680,7 +935,10 @@ def run(path):
     try:
         try:
             valid(entry)
-            outcome = {"state": "done", **sharpen(entry, stop)}
+            outcome = {"state": "done", **sharpen(entry, stop, draft is not None)}
+            if draft is not None:
+                save(path, {**entry, **outcome, "state": "running"})  # A crash from here on keeps the result.
+                outcome["kept"] = place(draft, entry["prompt"], outcome["result"].strip())
         except Failure as failure:
             outcome = {"state": "failed", "error": str(failure)}
         except Exception as error:  # The panel must show each end of a run.
@@ -701,6 +959,11 @@ def main(args):
             run(path)
         elif busy(path):
             os.close(os.open(path.with_suffix(".stop"), os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600))
+    elif action == "state" and len(rest) == 1 and ID.fullmatch(rest[0]):
+        entry = shown(folder() / f"{rest[0]}.json") or {}
+        print(json.dumps({name: entry.get(name) or "" for name in ("state", "error", "kept")}, ensure_ascii=False))
+    elif action == "folder" and not rest:
+        print(folder())
     elif action in ("models", "list") and not rest:
         print(json.dumps(models() if action == "models" else history(), ensure_ascii=False))
     elif action == "session" and len(rest) == 2:
@@ -708,7 +971,7 @@ def main(args):
     elif action == "clear" and rest and all(ID.fullmatch(key) for key in rest):
         clear(rest)
     else:
-        raise Failure("Use models, list, run <id>, stop <id>, clear <ids> or session <account> <session>.")
+        raise Failure("Use models, folder, list, run <id>, state <id>, stop <id>, clear <ids> or session <account> <session>.")
 
 
 if __name__ == "__main__":

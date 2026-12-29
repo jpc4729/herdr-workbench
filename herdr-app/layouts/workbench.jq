@@ -69,4 +69,8 @@ else
   | (terminal | .content.pane.header.content.mod) = "workbench-pane"
   | (.. | objects | select(has("terminal_padding")) | .terminal_padding) = [4, 4]
   | .terminal_padding = [4, 4]
+  # The menu of a terminal asks before it stops a program. A menu of the user stays.
+  | .terminal_menu = (if (.terminal_menu // "menu") == "menu" then "workbench-tabs" else .terminal_menu end)
+  # Last, so that a handler for one kind of file goes first.
+  | .link_handlers = ((.link_handlers // []) - ["workbench-editor"] + ["workbench-editor"])
 end

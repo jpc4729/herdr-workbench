@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync, symlinkSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { join } from "node:path";
 import { parse, parts, form } from "../../herdr-app/mods/vitals/model.js";
+import { LIST, memoryText, processes, signalArgs, signalError, sorted } from "../../herdr-app/mods/vitals/processes.js";
+import { FAKE_INPUT } from "./support/fake-input.mjs";
+import { scratch } from "./support/scratch.mjs";
 
 // Shortened macOS output for a 12-core, 18 GB Mac.
 const SAMPLE = `12
@@ -74,18 +81,82 @@ test("the line is three bars in the rail below 200 px, short below 260 px and lo
   assert.equal(form(Infinity), "long");
 });
 
+/** One line of `ps`. */
+const ps = (pid, parent, comm, { uid = 501, state = "S", cpu = "1.5", kb = 2048, start = "Mon Dec 28 10:00:00 2026" } = {}) => `${pid} ${parent} ${uid} ${state} ${cpu} ${kb} ${start} ${comm}`;
+const PS = [
+  ps(1, 0, "/sbin/launchd", { uid: 0 }), ps(20, 1, "/Applications/Herdr.app/Contents/MacOS/herdr-app"), ps(21, 1, "/Users/me/.local/bin/herdr-core"), ps(22, 1, "/opt/my core"),
+  ps(30, 20, "login"), ps(31, 30, "/bin/sh"), ps(32, 31, "ps"), ps(40, 1, "/usr/sbin/loginwindow"), ps(41, 1, "/usr/bin/root-tool", { uid: 0 }), ps(42, 1, "gone", { state: "Z" }),
+  ps(50, 1, "/Apps/Slow Tool.app/Slow Tool", { cpu: "250.0", kb: 1024 }), ps(51, 1, "node", { cpu: "3.0", kb: 3 * 1024 * 1024, start: "Mon Dec  7 09:00:00 2026" }), "a line that ps never writes",
+];
+const listed = (lines) => ["501", "31", ...lines, ""].join("\n");
+
+test("the list blocks what the system, Herdr and other users need, and leaves out itself and zombies", () => {
+  const all = processes(listed(PS), "/opt/my core"), blocks = Object.fromEntries(all.map(({ pid, block }) => [pid, block]));
+  assert.deepEqual(Object.keys(blocks), ["1", "20", "21", "22", "30", "40", "41", "50", "51"]);
+  assert.match(blocks[1], /system/);
+  for (const pid of [20, 21, 22, 30]) assert.match(blocks[pid], /Herdr needs it/, `${pid}`);
+  assert.match(blocks[40], /signed in/);
+  assert.match(blocks[41], /another user/);
+  assert.deepEqual([blocks[50], blocks[51]], ["", ""]);
+  assert.deepEqual(sorted(all, "cpu").slice(0, 2).map(({ name }) => name), ["Slow Tool", "node"]);
+  assert.equal(sorted(all, "memory")[0].name, "node");
+  assert.deepEqual([memoryText(1024 * 1024), memoryText(300 * 2 ** 20), memoryText(3 * GiB)], ["1.0 MB", "300 MB", "3.0 GB"]);
+  assert.equal(processes("no\n"), null);
+  assert.equal(processes("501\n31\n"), null);
+});
+
+// Real signals, only to children of this test.
+{
+  const one = async (code, program = process.execPath) => {
+    const child = spawn(program, ["-e", `${code}; setInterval(() => {}, 1000); console.log("up")`], { stdio: ["ignore", "pipe", "ignore"] });
+    await once(child.stdout, "data");
+    const found = processes(execFileSync("/bin/sh", ["-c", LIST], { encoding: "utf8", maxBuffer: 2 ** 26 })).find(({ pid }) => pid === child.pid);
+    assert.ok(found, "the real ps has the new process");
+    return { child, found, ended: once(child, "exit") };
+  };
+  const signal = (found, name) => { const { status, stderr } = spawnSync("/bin/sh", signalArgs(found, name), { encoding: "utf8" }); return signalError({ code: status, stderr }, "it"); };
+  // Its letters show, also a hard space, which a shell does not split at.
+  const accent = join(scratch, "Caf\u00e9\u00a0au lait");
+  symlinkSync(process.execPath, accent);
+  const nice = await one("0", accent), stubborn = await one('process.on("SIGTERM", () => {})');
+  try {
+    if (process.platform === "darwin") assert.equal(nice.found.name, "Caf\u00e9\u00a0au lait");
+    assert.match(signal({ ...nice.found, start: "Mon Dec  7 09:00:00 2020" }, "TERM"), /Another program/);
+    assert.match(signal({ ...nice.found, uid: nice.found.uid + 1 }, "TERM"), /Another program/);
+    assert.equal(nice.child.exitCode ?? nice.child.signalCode, null, "a process with another start time gets no signal");
+    assert.equal(signal(nice.found, "TERM"), "");
+    assert.deepEqual(await nice.ended, [null, "SIGTERM"]);
+    assert.match(signal(nice.found, "TERM"), /already ended/);
+    assert.equal(signal(stubborn.found, "TERM"), "");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(stubborn.child.signalCode, null);
+    assert.equal(signal(stubborn.found, "KILL"), "");
+    assert.deepEqual(await stubborn.ended, [null, "SIGKILL"]);
+  } finally {
+    for (const { child } of [nice, stubborn]) child.kill("SIGKILL");
+  }
+  cases++;
+}
+
 // Draw the line in a fake Herdr that keeps each element's calls.
-const app = globalThis.vitalsApp = { width: 268, visible: true };
+const app = globalThis.vitalsApp = { width: 268, visible: true, props: null, overlays: [] };
+globalThis.window = { viewport_size: () => ({ width: 1200, height: 900 }) };
 const host = `
   const app = globalThis.vitalsApp;
   export class View {}
-  export const div = () => {
-    const calls = {}, el = new Proxy({}, { get: (_, key) => key === "calls" ? calls : (arg, fn) => {
-      if (key === "when") { if (arg) fn(el); } else calls[key] = arg;
+  const element = (id) => {
+    const calls = { id, kids: [] }, el = new Proxy({}, { get: (_, key) => key === "calls" ? calls : (arg, fn) => {
+      if (key === "when") { if (arg) fn(el); } else if (key !== "hover" && key !== "focus") calls[key] = arg ?? true;
+      if (key === "child") calls.kids.push(arg);
+      if (key === "children") calls.kids.push(...arg);
       return el;
     } });
     return el;
   };
+  export const div = () => element(), svg = () => element(), Button = { new: element };
+  ${FAKE_INPUT}
+  export const ScrollHandle = { new: () => ({ scroll_to_item() {}, viewport_size: () => ({ width: 580, height: 400 }), offset: () => ({ x: 0, y: 0 }), release() {} }) };
+  export const props = () => app.props, openOverlay = (options) => { app.overlays.push(options); }, closeOverlay = () => { app.closed = true; };
   export const h_flex = div, v_flex = div;
   export const theme = () => ({ dim: "dim", blocked: "blocked" }), settings = () => ({}), checking = () => false;
   export const window = () => ({ visible: app.visible }), layout = () => ({ id: "sidebar", size: { px: app.width } });
@@ -172,6 +243,100 @@ app.visible = false;
 reads = 0;
 await read();
 assert.equal(reads, 0, "a hidden window reads nothing");
+cases++;
+
+app.visible = true;
+
+// A click opens the dialog, which reads the processes only while it is open.
+row.on_click({}, cx);
+const { overlay: spec, palette: [{ command, args }] } = JSON.parse(readFileSync(new URL("../../herdr-app/mods/vitals/mod.json", import.meta.url), "utf8"));
+assert.deepEqual([command, args], ["mod.open", { name: "workbench-vitals" }]);
+assert.deepEqual(app.overlays[0], { mod: args.name, ...spec }, "the command of the palette opens the same dialog");
+{
+  let now = Date.now(), lines = PS, tick, answer = 0, keyboard = null;
+  const clock = Date.now, signals = [];
+  Date.now = () => now;
+  app.props = { overlay: "o" };
+  app.exec = async (command, args) => {
+    assert.equal(command, "/bin/sh");
+    if (args[1] === LIST) return { code: 0, stderr: "", stdout: listed(lines) };
+    signals.push([args[3], args.at(-1)]);
+    return { code: answer, stdout: "", stderr: "" };
+  };
+  const cx = {
+    notify() {}, stop_propagation() {}, spawn: (fn) => { fn(cx); }, sleep: async () => {}, timer: { every(ms, fn) { assert.equal(ms, 3000); tick = fn; }, after: () => ({ cancel() {} }) },
+    focus_handle: () => { const handle = { focus() { keyboard = handle; }, is_focused: () => keyboard === handle, release() {} }; return handle; },
+  };
+  const view = new Vitals();
+  view.init({}, cx);
+  const flat = (el) => el?.calls ? [el.calls, ...el.calls.kids.flatMap(flat)] : [];
+  const all = () => flat(view.render(cx)), find = (id) => all().find((calls) => calls.id === id), rows = () => all().map(({ id }) => id).filter((id) => /^process-/.test(id));
+  const words = (id) => flat({ calls: find(id) }).flatMap(({ kids }) => kids.filter((kid) => typeof kid === "string")).join(" ");
+  const click = async (id) => { assert.ok(find(id)?.on_click, id); find(id).on_click({}, cx); await settled(); };
+  const key = async (key, more) => { view.render(cx); find("processes").on_key_down({ key, ...more }, cx); await settled(); };
+  await settled();
+  assert.deepEqual(rows().slice(0, 2), ["process-50", "process-51"]);
+  for (const pid of [1, 20, 21, 30, 40, 41]) assert.equal(find(`end-${pid}`), undefined, `${pid} has no button`);
+  await click("sort-memory");
+  assert.equal(rows()[0], "process-51");
+  await click("sort-cpu");
+
+  // The question comes first, and Cancel, Escape and the Enter that asked end nothing.
+  await key("enter");
+  assert.match(words("processes-question"), /End Slow Tool \(50\)\?/);
+  await key("enter");
+  now += 1000;
+  await key("enter", { is_held: true });
+  await key("escape");
+  assert.equal(find("processes-question"), undefined);
+  await click("end-51");
+  await click("processes-cancel");
+  assert.deepEqual([signals, app.closed], [[], undefined]);
+
+  // One signal, then force only if the process is still there after some seconds.
+  await click("end-50");
+  now += 1000;
+  await key("enter");
+  assert.deepEqual(signals, [["50", "TERM"]]);
+  assert.ok(!find("end-50") && words("process-50").includes("Ending…"));
+  await key("enter");
+  assert.equal(find("processes-question"), undefined, "no second question while it ends");
+  now += 5000;
+  tick(cx);
+  await settled();
+  assert.match(words("end-50"), /Force end…/);
+  await click("end-50");
+  assert.match(words("processes-question"), /Force end Slow Tool.*no chance to save/);
+  await click("processes-end");
+  assert.deepEqual(signals[1], ["50", "KILL"]);
+
+  // An ID that another program has now is another process: it takes the normal signal first.
+  lines = PS.map((line) => line.startsWith("50 ") ? ps(50, 1, "other", { cpu: "250.0" }).replace("10:00:00", "11:00:00") : line);
+  tick(cx);
+  await settled();
+  assert.match(words("end-50"), /^End…$/);
+  answer = 4;
+  await click("end-50");
+  await click("processes-end");
+  assert.deepEqual(signals[2], ["50", "TERM"]);
+  assert.match(words("processes-said"), /Another program has this process ID now/);
+  assert.ok(find("end-50"), "a signal that did not go out changes nothing");
+  await click("end-51");
+  lines = lines.filter((line) => !line.startsWith("51 "));
+  tick(cx);
+  await settled();
+  assert.ok(!find("processes-question") && /node has already ended/.test(words("processes-said")));
+
+  await key("r", { key_char: "r" });
+  view.dialog.filter.input.type("tool root", cx);
+  assert.deepEqual(rows(), ["process-41"]);
+  await key("escape");
+  assert.ok(!find("filter") && !app.closed, "the first Escape is for the filter");
+  await key("escape");
+  assert.equal(app.closed, true);
+  view.close();
+  Date.now = clock;
+}
 cases++;
 
 console.log(`herdr-app vitals: ${cases} cases passed`);

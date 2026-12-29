@@ -13,7 +13,7 @@ import { aboutOf, filesOf, otherOf, titleOf } from "./sets.js";
 import { stepOf } from "./steps.js";
 import { Frames, iconButton, link, note, openLarge, segments } from "./ui.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Counted } from "../../shared/parts.js" */
 /** @import { Frame, Room } from "./diagram.js" */
 /** @import { Line } from "../../shared/lines.js" */
@@ -137,8 +137,8 @@ export class Pictures {
 
   // ---- In the panel --------------------------------------------------------
 
-  /** @param {string} key @param {boolean} focused whether the panel itself has the keyboard, and not a button in it @param {Context} cx */
-  panelKey(key, focused, cx) {
+  /** @param {KeyEvent} event @param {boolean} focused whether the panel itself has the keyboard, and not a button in it @param {Context} cx */
+  panelKey({ key }, focused, cx) {
     return this.stepped(key, cx) || this.lines.key(key, focused, cx);
   }
 

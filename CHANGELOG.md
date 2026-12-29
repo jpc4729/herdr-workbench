@@ -2,10 +2,24 @@
 
 ## Unreleased
 
-- The new Connections panel shows each MCP server once, with its real logo and a column for each account, and what needs you first. It also shows the servers of the repository and the services that it uses through a CLI. It can add, remove, switch and sign in where the tool has a command for it.
+- A new account can start with your own settings. Put them in `accounts/<tool>/` of your profile, and Workbench asks at each connection if the account gets them or the defaults of the tool. For Claude Code it also installs the plugins that they turn on.
+- The new Connections panel shows each MCP server once, with its real logo and a column for each account, and what needs you first. It also shows the servers of the repository and the services that it uses through a CLI. It can add, remove, switch and sign in where the tool has a command for it, and says what to try if a server does not connect.
 - Sharpen has three scopes. Session continues the Claude Code or Codex session of the terminal from its transcript, and never changes that session. Repo writes a prompt for a new session in the repo, from its instructions and file names. Global gives a prompt that stands alone. The list shows only the prompts of the chosen scope, and each space keeps its own unsent text.
+- “Sharpen what I typed” rewrites the text in the input box of Claude Code, Codex, Grok or Antigravity, and never presses Enter. Rest the pointer on the Sharpen icon, or use the command palette, which can also stop the run. Resume older sessions once from Workbench. Sessions now have `VISUAL`, or `EDITOR` for Antigravity, set to a program that still starts your own editor.
 - The Sharpen history shows each older prompt as one line with a short title. A click opens it.
 - The README shows how to open the spaces of Workbench in the Herdr phone app.
+- Tabs work more like in VS Code. The menu of a tab closes the others, those to the right, the saved files or all, and copies or reveals a path. You can pin tabs, mark several, reopen a closed one, go back and forward, and close with a middle-click.
+- Closing a tab or pane asks first if that stops an agent that works or a program. The shipped keys `Cmd W` and `Cmd Shift W` ask only after “Use VS Code keys…”.
+- “Go to file…” finds files, open tabs and agents by name. “Find text in files…” searches a repository.
+- Click a file for a preview tab, which the next preview replaces. The editor can go to a line, open a file beside the terminal, show Markdown as it reads, save all files and save by itself. `Cmd`-click a text file in a terminal to open it, with a line such as `src/main.ts:12` too.
+- Files has a menu for new files and folders, rename, Trash and paths. The tab of a renamed file follows it. You can drag a file into a terminal, type to find a row, and show the open file in the tree.
+- Changes stages, unstages and discards single files or single changes of a file, opens a diff in a tab, and shows the last commits with Undo and Amend. A commit message can have several lines, and Up brings back earlier ones.
+- A filter finds rows in Checks, Sources, Connections and the map of Visuals. Checks can run a failed test again.
+- A click on the line with CPU and RAM, or “Processes: Show or end…” in the command palette, shows the top processes and can end one.
+- Start a new session from the menu of a live or saved one or of a search result, in the same tool or another. “Fork session…” copies the conversation. Where the tool cannot copy it, as for another tool, the new session gets the newest part of the transcript. “New session from a summary…” gives it a short handoff that the first account writes. The original stays as it is. Live sessions also have “Copy session ID”.
+- Rows in Agents have a menu, and a checkout in Spaces can close its idle sessions.
+- Sharpen brings back earlier prompts. Connections keeps the result of the last check until you close the panel.
+- “Use VS Code keys…” in the command palette sets the keys of VS Code. `./install.sh --restore-text` shows the last screen of a terminal after a restart. Both are off until you ask.
 
 ## 0.1.0
 

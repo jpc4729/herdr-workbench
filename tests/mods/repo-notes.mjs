@@ -31,7 +31,9 @@ const host = `
   export class View {}
   export const div = () => new Proxy([], {
     get: (row, key, self) => key in row || key === "then" ? row[key] : (arg, fn) => {
-      if (key === "child" || key === "content") row.push(arg);
+      if (key === "child" || key === "content" || key === "trigger") row.push(arg);
+      if (key === "on_hover") row.hovered = arg;
+      if (key === "disabled") row.off = arg;
       if (key === "children") row.push(...arg);
       if (key === "id") row.name = arg;
       if (key === "tooltip") row.tip = arg;
@@ -45,7 +47,7 @@ const host = `
       if (key === "border_color") row.border = arg;
       if (key === "w") row.width = arg;
       if (key === "h") row.height = arg;
-      if (key === "line_height") row[0].lineHeight = arg;
+      if (key === "line_height" && Object(row[0]) === row[0]) row[0].lineHeight = arg;
       if (key === "max_h") row.bound = arg;
       if (key === "max_w") row.most = arg;
       if (key === "overflow_y_scroll" || key === "overflow_y_scrollbar") row.scrollMode = key;
@@ -57,7 +59,7 @@ const host = `
     },
   });
   export const h_flex = div, v_flex = div, svg = (path) => div().id(path), Button = { new: (id) => div().id(id) };
-  export const Popup = { new: (id, trigger) => div().id(id).child(trigger) };
+  export const Popup = { new: (id, trigger) => div().id(id).child(trigger) }, HoverCard = Button;
   function state(value) {
     if (app.rendering) throw Error("Cannot create native state during render");
     return value;
@@ -80,7 +82,8 @@ const host = `
   export const Input = Editor, InputState = EditorState, Textarea = Editor, TextareaState = EditorState;
   export const theme = () => ({ selected: "#sel", accent: "#acc" }), props = () => app.props, checking = () => app.checking;
   export const home = () => app.home, appHome = () => app.home + "/herdr-app";
-  export const readTextFile = (...args) => app.read(...args);
+  export const readTextFile = (...args) => app.read(...args), writeTextFile = (...args) => app.write(...args);
+  export const agents = () => [], terminals = () => app.terminals, machines = () => [{ name: null, layout: "ready" }];
   export const layout = () => ({ children: [app.sidebar, app.panel, app.tools, { id: "rail", size: { px: 36 } }] });
   export const settings = () => ({ zoom: app.zoom });
   export const shared = (key) => app.shared[key], setShared = (key, value) => { app.shared[key] = value; };
@@ -108,7 +111,7 @@ const command = (name, args) => new Promise((resolve) => {
 const tasks = [];
 const cx = {
   notify() { app.redraws++; }, stop_propagation() {}, spawn(fn) { tasks.push(fn(cx)); },
-  async sleep() {},
+  sleep: async () => app.sleep?.(),
   focus_handle: () => ({ focus() { app.focus = this; } }),
 };
 async function until(done) {
@@ -170,8 +173,8 @@ async function test(name, fn) {
     pane: { pane: "p", terminal: "t", tab: "a", focused: true, cwd: "/repo/main/src", branch: "main" }, others: [],
     tabs: [{ id: "a", name: "zsh", active: true }], width: 1720, height: 690, zoom: 1, focus: null, revealed: null, tools: { id: "repo-tools", size: { px: 208 } },
     sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: ["files", "changes", "sharpen"].map((id) => ({ id })) }] },
-    commands: [], notices: [], shared: {}, machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
-    missing: null, writes: [], redraws: 0, stackReads: 0,
+    terminals: [], commands: [], notices: [], shared: {}, machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
+    missing: null, writes: [], redraws: 0, stackReads: 0, sleep: null,
     exec: async (cmd, args, { cwd } = {}) => {
       if (cmd !== "env") return command(cmd, args);
       assert.deepEqual([cmd, args], ["env", ["LC_ALL=C", "git", "rev-parse", "--show-toplevel"]]);
@@ -217,7 +220,7 @@ await test("only the measured toolbar width is reserved, even after a zoom chang
 const bar = (view) => element(view.render(cx), "toolbar-buttons").map((el) => [el.name, label(el)]);
 const IDS = ["panel-files", "panel-changes", "workbench-finish"], NAMES = ["Files", "Changes", "main"];
 /** The buttons of the rail, and the gap between its two groups as null. */
-const railRow = (view) => element(view.render(cx), "rail").map((el) => el.name === "recent-popup" ? el[0] : "name" in el ? el : null);
+const railRow = (view) => element(view.render(cx), "rail").map((el) => el.name === "recent-popup" ? el[0] : el.name === "quick-sharpen-card" ? element(el, "panel-sharpen") : "name" in el ? el : null);
 const railButtons = (view) => railRow(view).filter(Boolean);
 /** What the rail shows as open: by its color, by the bar at the edge and to a screen reader. */
 function active(view) {
@@ -238,7 +241,7 @@ function hasIcon(el, icon) {
 
 await test("the rail has Visuals, Checks, Sharpen, Sources and Connections at the top, and Notes, Stickies and Insights at the bottom", () => {
   const rail = block("rail");
-  assert.deepEqual(railRow(rail).map((el) => el?.tip ?? null), ["Visuals", "Checks", "Sharpen", "Sources", "Connections", null, "Notes", "Stickies", "Insights"]);
+  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Visuals", "Checks", "Sharpen", "Sources", "Connections", null, "Notes", "Stickies", "Insights"]);
   const icons = ["workbench-visuals/visuals.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-sources/layers.svg", "workbench-connections/plug.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
   railButtons(rail).forEach((el, i) => hasIcon(el, icons[i]));
   app.shared["workspace.panels"] = [];
@@ -247,7 +250,7 @@ await test("the rail has Visuals, Checks, Sharpen, Sources and Connections at th
 
 await test("each icon of the rail has a tooltip, a name for a screen reader, 28 px and a ring for the keyboard", () => {
   for (const el of railButtons(block("rail"))) {
-    assert.deepEqual([el.label, label(el), el.width, el.height], [el.tip, "", 28, 28], el.name);
+    assert.deepEqual([el.label, label(el), el.width, el.height], [el.name === "panel-sharpen" ? "Sharpen" : el.tip, "", 28, 28], el.name);
     assert.deepEqual([el.border, el.ring], ["#00000000", "#acc"], "the ring is not the mark of an open panel");
   }
 });
@@ -376,7 +379,7 @@ await test("one active style marks a shown note and a shown Insights tab", () =>
 
 await test("the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
   const { palette } = JSON.parse(readFileSync(new URL("../../herdr-app/mods/repo-notes/mod.json", import.meta.url), "utf8"));
-  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["checks", "connections", "insights", "notes", "sharpen", "sources", "stickies", "visuals"].map((name) => `workbench-notes.${name}`));
+  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["checks", "connections", "insights", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies", "visuals"].map((name) => `workbench-notes.${name}`));
   const send = async (command) => { app.send(command); await Promise.resolve(); };
   const rail = block("rail");
   Object.assign(app.panel, { hidden: false, children: [{ id: "checks", hidden: true }, ...app.panel.children] });
@@ -985,6 +988,226 @@ await test("check mode writes nothing and never starts a command", async () => {
   for (const part of ["tools", "rail", undefined, "stickies"]) block(part).render(cx);
   await settle();
   assert.deepEqual([app.shared, app.writes, readdirSync(join(app.home, "herdr-app"))], [{}, [], []]);
+});
+
+/** A rail beside a terminal with a session, and a fake Sharpen helper. `states` are what a run says, one after the other.
+ * Each command and each sleep takes real time, so a run that does not wait for an answer does not get it. */
+function typed(tool = "claude", { program = {}, pane = {}, states = [{ state: "done" }], broken = {}, repo = true } = {}) {
+  const live = { profile: "claude-default", id: "aaaaaaaa-0000-4000-8000-000000000001" }, name = { claude: "Claude Code", grok: "Grok" }[tool] ?? tool;
+  Object.assign(app, {
+    pane: { ...app.pane, terminal: "t1", title: "Orders", name: null, status: "idle", program: { key: tool, name, shell: false, agent: true, ...program }, ...pane },
+    terminals: [{ address: "t1", foreground: { pid: 77 } }], calls: [], files: {}, live, repo, readable: true, hold: null,
+    sleep: () => new Promise((resolve) => setTimeout(resolve, 1)),
+    write: async (path, value, expected) => { assert.equal(expected, null); app.files[path] = JSON.parse(value); },
+    exec: async (cmd, args) => {
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      if (cmd === "git") return app.repo ? { code: 0, stdout: "/src/shop/main\n/src/shop/.git\n", stderr: "" } : { code: 128, stdout: "", stderr: "" };
+      if (cmd.endsWith("/workbench-search")) return { code: 0, stdout: JSON.stringify({ live: [{ terminal: "t1", ...app.live }] }), stderr: "" };
+      const action = args[2];
+      app.calls.push(action);
+      if (action === "run") await app.hold;
+      if (broken[action] === "once") { delete broken[action]; return { code: 1, stdout: "", stderr: "busy" }; }
+      if (broken[action]) return { code: 1, stdout: "", stderr: broken[action] };
+      const said = { session: app.readable ? { readable: true, reason: "", last: "fix it" } : { readable: false, reason: "This session has no reply to continue yet.", last: "" }, state: action === "state" && { error: "", kept: "", ...states.length > 1 ? states.shift() : states[0] } }[action];
+      return { code: 0, stdout: action === "folder" ? "/history\n" : said ? JSON.stringify(said) : "", stderr: "" };
+    },
+  });
+  const rail = block("rail");
+  const draw = () => rail.render(cx), card = () => label(element(draw(), "quick-sharpen-menu"));
+  const hover = async () => { element(draw(), "quick-sharpen-spot").hovered(true, cx); await looked(card); };
+  return { rail, draw, card, hover, press: () => element(draw(), "quick-sharpen").click({}, cx) };
+}
+async function looked(card) {
+  for (let i = 0; i < 100 && /Looking/.test(card()); i++) await new Promise((resolve) => setTimeout(resolve, 2));
+}
+
+await test("one Sharpen icon opens the panel, and its card sharpens the text in the terminal", async () => {
+  const { rail, draw, card, hover, press } = typed("claude", { states: [{ state: "running" }, { state: "done" }] });
+  assert.equal(railButtons(rail).filter((el) => /sharpen/i.test(el.label)).length, 1);
+  element(draw(), "panel-sharpen").click({}, cx);
+  assert.ok(app.commands.some(([name, args]) => name === "layout.select" && args.child === "sharpen"), "a click still opens the panel");
+  assert.deepEqual(app.calls, [], "nothing looks at the session before the pointer is there");
+  await hover();
+  assert.match(card(), /^Sharpen what I typed Sends the session “Orders” and your text to Anthropic\. .*Nothing presses Enter\.$/);
+  assert.deepEqual(app.calls, ["session"]);
+  press();
+  assert.ok(element(draw(), "sharpen-runs"), "the icon shows the run");
+  assert.equal(element(draw(), "panel-sharpen").label, "Sharpen, a run is active", "also to a screen reader");
+  assert.match(card(), /Reading your text…/);
+  await until(() => !rail.quick.running.size);
+  const [[path, request]] = Object.entries(app.files);
+  assert.match(path, /^\/history\/\d{13}-[0-9a-f]{8}\.json$/);
+  assert.deepEqual(request, {
+    state: "queued", prompt: "", tool: "claude", model: "opus", name: "Opus", effort: "low",
+    session: { ...app.live, name: "Orders" }, repo: { path: "/src/shop/.git", root: "/src/shop/main", name: "shop" }, draft: { terminal: "t1", tool: "claude", pid: 77 },
+  });
+  assert.deepEqual(app.calls, ["session", "folder", "run", "state", "state"]);
+  assert.deepEqual([app.notices, element(draw(), "sharpen-runs"), element(draw(), "panel-sharpen").label], [[], undefined, "Sharpen"], "the user sees the new text, so nothing more is said");
+  assert.match(app.shared["workbench-sharpen.changed"], /done$/, "an open panel reads the history again");
+});
+
+await test("the card says what goes where for a tool with no readable session, and why a click does nothing", async () => {
+  const grok = typed("grok");
+  await grok.hover();
+  assert.match(grok.card(), /Sends the instructions, README and file names of shop and your text to Anthropic/);
+  const outside = typed("antigravity", { repo: false });
+  await outside.hover();
+  assert.match(outside.card(), /Sends only your text to Anthropic/);
+  outside.press();
+  await until(() => !outside.rail.quick.running.size);
+  assert.equal(Object.values(app.files)[0].draft.tool, "agy");
+  for (const [tool, more, why] of [
+    ["zsh", { program: { shell: true } }, /has no Claude Code, Codex, Grok or Antigravity/], ["nvim", {}, /has no Claude Code/],
+    ["claude", { pane: { status: "blocked" } }, /Claude Code waits for your answer/], ["claude", { pane: { terminal: "box/t1" } }, /Sharpen works only on this Mac/],
+  ]) {
+    const { rail, draw, card } = typed(tool, more);
+    if (more.pane?.terminal) app.terminals[0].address = more.pane.terminal;
+    assert.match(card(), why);
+    const button = element(draw(), "quick-sharpen");
+    assert.ok(button.off && !("click" in button));
+    app.notices.length = 0;
+    app.send("sharpen-typed");
+    await until(() => app.notices.length);
+    assert.match(app.notices[0].body, why);
+    assert.deepEqual([app.calls, app.files, rail.quick.running.size], [[], {}, 0]);
+  }
+});
+
+await test("a run that did not replace the text says so, and Stop ends one", async () => {
+  /** @param {object} options */
+  const run = async (options, during = () => {}) => {
+    const quick = typed("claude", options);
+    await quick.hover();
+    app.notices.length = 0;
+    quick.press();
+    assert.equal(quick.rail.quick.running.size, 1);
+    await during(quick);
+    await until(() => !quick.rail.quick.running.size);
+    return app.notices.map(({ level, title, body, action }) => [level, title, body, action?.name]);
+  };
+  const open = "workbench-notes.sharpen";
+  assert.deepEqual(await run({ broken: { run: "Trace\nThe input box of this terminal is empty." } }), [["error", "Your text was not sharpened", "The input box of this terminal is empty.", undefined]]);
+  assert.deepEqual(await run({ states: [{ state: "done", kept: "The text is not the same." }] }), [["warning", "The sharpened prompt is in Sharpen", "The text is not the same.", open]]);
+  assert.deepEqual(await run({ states: [{ state: "failed", error: "No quota." }] }), [["error", "Your text was not sharpened", "No quota. Your text stays in “Orders”.", open]]);
+  assert.deepEqual(await run({ broken: { state: "once" } }), [], "a check that fails once does not end the run");
+  const [[, , lost]] = await run({ broken: { state: "Trace\nno answer" } });
+  assert.match(lost, /the run can still end\. Look in Sharpen\. no answer/);
+  // The user is in another terminal at the end.
+  const away = [{ state: "running" }];
+  assert.deepEqual(await run({ states: away }, async () => {
+    await until(() => app.calls.includes("state"));
+    app.pane = { ...app.pane, terminal: "t2" };
+    away[0] = { state: "done" };
+  }), [["success", "Your text is sharpened", "Read it in “Orders”, then press Enter.", undefined]]);
+  const states = [{ state: "running" }];
+  assert.deepEqual(await run({ states }, async ({ card, press }) => {
+    await until(() => /Sharpening… Stop/.test(card()));
+    press();
+    await until(() => app.calls.includes("stop"));
+    states[0] = { state: "failed", error: "You stopped this run." };
+  }), []);
+  // /clear between the look and the click.
+  const other = typed();
+  await other.hover();
+  app.live = { ...app.live, id: "bbbbbbbb-0000-4000-8000-000000000001" };
+  other.press();
+  await until(() => !other.rail.quick.running.size);
+  assert.match(app.notices.at(-1).body, /another session now, so nothing was sent/);
+  assert.deepEqual(app.files, {});
+});
+
+await test("the command looks again at each run, waits for the answer and says what the run sends", async () => {
+  const { rail } = typed("claude", { repo: false });
+  app.readable = false;
+  /** One use of the command: the request and the only notice. */
+  const use = async () => {
+    Object.assign(app, { files: {}, notices: [] });
+    app.send("sharpen-typed");
+    await until(() => Object.keys(app.files).length && !rail.quick.running.size);
+    const [{ session, repo }] = Object.values(app.files);
+    assert.equal(app.notices.length, 1);
+    assert.deepEqual([app.notices[0].level, app.notices[0].title], ["info", "Sharpening your text with Anthropic"]);
+    return [session?.name, repo?.name, app.notices[0].body];
+  };
+  const [none, outside, said] = await use();
+  assert.deepEqual([none, outside], [undefined, undefined]);
+  assert.match(said, /^Sends only your text to Anthropic\./);
+  app.repo = true; // git init, in the same folder
+  const [, repo, more] = await use();
+  assert.equal(repo, "shop");
+  assert.match(more, /^Sends the instructions, README and file names of shop and your text to Anthropic\./);
+  app.readable = true; // the agent answers
+  const [session, , all] = await use();
+  assert.equal(session, "Orders");
+  assert.match(all, /^Sends the session “Orders” and your text to Anthropic\./);
+});
+
+await test("the card sends nothing before it says what, also when the pointer comes back", async () => {
+  const { draw, card, hover, press, rail } = typed("claude", { repo: false });
+  app.readable = false;
+  await hover();
+  assert.match(card(), /Sends only your text to Anthropic/);
+  element(draw(), "quick-sharpen-spot").hovered(false, cx);
+  app.readable = app.repo = true;
+  element(draw(), "quick-sharpen-spot").hovered(true, cx);
+  assert.match(card(), /Looking at this terminal…$/);
+  const button = element(draw(), "quick-sharpen");
+  assert.ok(button.off && !("click" in button));
+  await looked(card);
+  assert.match(card(), /Sends the session “Orders”/);
+  press();
+  await until(() => !rail.quick.running.size);
+  assert.equal(Object.values(app.files)[0].session.name, "Orders");
+  assert.deepEqual(app.notices, [], "the card said it");
+});
+
+await test("a card from before a switch to another terminal sends nothing", async () => {
+  const { draw, card, hover, press, rail } = typed();
+  await hover();
+  element(draw(), "quick-sharpen-spot").hovered(false, cx); // the pointer is on the card now
+  app.pane = { ...app.pane, terminal: "t2", title: "Payroll" };
+  app.terminals[0] = { ...app.terminals[0], address: "t2", name: "Payroll" };
+  app.live = { ...app.live, id: "bbbbbbbb-0000-4000-8000-000000000001" };
+  assert.match(card(), /Sends the session “Orders”/);
+  press();
+  await until(() => !rail.quick.running.size);
+  assert.match(app.notices.at(-1).body, /nothing was sent/);
+  assert.deepEqual(app.files, {});
+  const now = /Sends the session “([^”]+)”/.exec(card())[1];
+  assert.notEqual(now, "Orders", "the card says the new one");
+  press();
+  await until(() => !rail.quick.running.size);
+  assert.equal(Object.values(app.files)[0].session.name, now);
+});
+
+await test("the command during a run says so and offers to stop it, also from another terminal", async () => {
+  const states = [{ state: "running" }], { rail } = typed("grok", { states }), { quick } = rail;
+  const send = async (command) => { app.notices.length = 0; app.send(command); await until(() => app.notices.length || app.calls.includes("stop")); return app.notices; };
+  assert.equal((await send("sharpen-stop"))[0].body, "Sharpen has no run in this terminal.");
+  const hold = Promise.withResolvers();
+  app.hold = hold.promise; // the helper reads the text
+  app.send("sharpen-typed");
+  await until(() => app.calls.includes("run"));
+  const [early] = await send("sharpen-typed");
+  assert.deepEqual([early.title, early.body, early.action], ["Sharpen already runs in “Orders”", "It reads your text now.", undefined]);
+  assert.match((await send("sharpen-stop"))[0].body, /still reads your text/);
+  hold.resolve();
+  await until(() => app.calls.includes("state"));
+  app.pane = { ...app.pane, status: "blocked" }; // the run is still there to stop
+  const [again] = await send("sharpen-typed");
+  assert.deepEqual([again.title, again.action], ["Sharpen already runs in “Orders”", { name: "workbench-notes.sharpen-stop:t1" }]);
+  assert.match(again.body, /Click to stop it, or choose “Stop sharpening” in the command palette/);
+  assert.equal(app.calls.filter((call) => call === "run").length, 1);
+  const terminal = app.pane;
+  app.pane = { ...terminal, terminal: "t2" };
+  assert.deepEqual(await send(again.action.name.split(".")[1]), []);
+  assert.ok(app.calls.includes("stop"));
+  app.pane = terminal;
+  app.calls.length = 0;
+  assert.deepEqual(await send("sharpen-stop"), [], "the palette stops the one of this terminal");
+  assert.ok(app.calls.includes("stop"));
+  states[0] = { state: "failed", error: "You stopped this run." };
+  await until(() => !quick.running.size);
 });
 
 console.log(`herdr-app workbench-notes: ${cases} cases passed`);

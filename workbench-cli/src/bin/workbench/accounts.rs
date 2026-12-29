@@ -1,7 +1,9 @@
+pub mod handoffs;
 pub mod imports;
 mod login;
 pub mod remove;
 mod setup;
+mod template;
 
 pub use setup::Session;
 
@@ -12,8 +14,26 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::{env, fs};
+use template::Template;
 
 const TOOLS: [&str; 4] = ["claude", "codex", "agy", "grok"];
+
+// Claude Code answers this itself and asks no model. The limits hold if that changes,
+// and no MCP server starts.
+const CLAUDE_USAGE: [&str; 12] = [
+    "-p",
+    "/usage",
+    "--output-format",
+    "json",
+    "--no-session-persistence",
+    "--model",
+    "haiku",
+    "--max-turns",
+    "1",
+    "--strict-mcp-config",
+    "--mcp-config",
+    r#"{"mcpServers":{}}"#,
+];
 
 // The record of a tool folder that Workbench uses in place, such as ~/.claude.
 const LINKED: &str = ".linked";
@@ -120,6 +140,7 @@ impl Accounts {
                 | cli::Mode::Removal(_)
                 | cli::Mode::Remove(..)
                 | cli::Mode::Start(_)
+                | cli::Mode::Handoff(..)
         ) {
             return Ok(accounts);
         }
@@ -140,6 +161,12 @@ impl Accounts {
                 if &id != chosen && !source {
                     continue;
                 }
+            }
+            if let cli::Mode::Fork(fork) = mode
+                && id != fork.from
+                && id != fork.to
+            {
+                continue;
             }
             let account = if matches!(mode, cli::Mode::Accounts { .. }) {
                 accounts.registered(&id)
@@ -204,6 +231,14 @@ impl Accounts {
     }
 }
 
+pub fn session_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 fn private_file(path: &Path) -> io::Result<fs::File> {
     fs::OpenOptions::new()
         .write(true)
@@ -257,11 +292,58 @@ impl Account {
         }
     }
 
-    fn setup(&self) -> Result<()> {
+    // The transcripts of the current folder, whose name has only letters and digits.
+    fn project_here(&self) -> Result<PathBuf> {
+        let name = env::current_dir()?
+            .to_string_lossy()
+            .replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+        Ok(self.config.join("projects").join(name))
+    }
+
+    // The transcript of a Claude session. A worktree move can leave an older copy.
+    // Claude Code resumes the one of the current folder.
+    pub fn transcript(&self, id: &str) -> Result<PathBuf> {
+        let here = self.project_here()?;
+        let mut found = Vec::new();
+        let projects = match fs::read_dir(self.config.join("projects")) {
+            // An account with no session yet has no such folder.
+            Err(err) if err.kind() == ErrorKind::NotFound => None,
+            projects => Some(projects.context("cannot read the saved sessions")?),
+        };
+        for project in projects.into_iter().flatten().flatten() {
+            let path = project.path().join(format!("{id}.jsonl"));
+            if project.file_type()?.is_dir()
+                && let Ok(info) = path.symlink_metadata()
+                && info.is_file()
+            {
+                found.push((project.path() == here, info.modified()?, path));
+            }
+        }
+        let (_, _, path) = found
+            .into_iter()
+            .max()
+            .context("this session has no saved transcript yet")?;
+        Ok(path)
+    }
+
+    // If this account has a copy that a resume here takes in place of this transcript: a
+    // longer one, which the transfer keeps, or one of the current folder.
+    pub fn has_other(&self, owner: &Account, transcript: &Path) -> Result<bool> {
+        let copy = self.config.join(transcript.strip_prefix(&owner.config)?);
+        let size = transcript.symlink_metadata()?.len();
+        let file = transcript.file_name().context("missing transcript name")?;
+        let here = self.project_here()?.join(file);
+        Ok((here != copy && here.symlink_metadata().is_ok())
+            || copy.symlink_metadata().is_ok_and(|info| info.len() > size))
+    }
+
+    fn setup(&self, template: Option<&Template>) -> Result<()> {
         paths::private_dir(&self.home)?;
         paths::create(&self.home.join("tmp"))?;
         paths::create(&self.config)?;
-        if self.tool == "codex" {
+        if let Some(template) = template {
+            template.copy_to(&self.config)?;
+        } else if self.tool == "codex" {
             private_file(&self.config.join("config.toml"))?
                 .write_all(b"cli_auth_credentials_store = \"file\"\n")?;
         }
@@ -422,7 +504,7 @@ impl Account {
 
     fn refresh(&self, dir: &Path) -> Result<ExitCode> {
         if self.tool == "claude" {
-            // Run outside any project, with no project hooks or MCP servers.
+            // Run outside any project, with no project hooks.
             let cache = self.home.join(".cache/workbench");
             fs::DirBuilder::new()
                 .mode(0o700)
@@ -433,22 +515,8 @@ impl Account {
                     .current_dir(cache)
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
-                    .args([
-                        "-p",
-                        "/usage",
-                        "--output-format",
-                        "json",
-                        "--no-session-persistence",
-                        "--model",
-                        "haiku",
-                        "--max-turns",
-                        "1",
-                        "--strict-mcp-config",
-                        "--mcp-config",
-                        r#"{"mcpServers":{}}"#,
-                        "--setting-sources",
-                        "project",
-                    ]),
+                    .args(CLAUDE_USAGE)
+                    .args(["--setting-sources", "project"]),
             );
         }
         let mut cmd = self.limits(dir, "refresh");
@@ -467,14 +535,7 @@ impl Account {
             {
                 // The saved session may have fallen off the picker's recent list.
                 // Accept only an exact UUID and use the normal launch policy.
-                ensure!(
-                    id.len() == 36
-                        && id.bytes().enumerate().all(|(i, b)| match i {
-                            8 | 13 | 18 | 23 => b == b'-',
-                            _ => b.is_ascii_hexdigit(),
-                        }),
-                    "invalid session ID"
-                );
+                ensure!(session_id(id), "invalid session ID");
                 if action == "export" {
                     return exec(
                         self.command("grok")

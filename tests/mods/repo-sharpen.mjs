@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { beforeEnter, choices, choose, label, otherChoice, pickerRows, preview, titleOf, when, withChoice } from "../../herdr-app/mods/repo-sharpen/model.js";
+import { choices, choose, label, otherChoice, pickerRows, preview, titleOf, when, withChoice } from "../../herdr-app/shared/sharpen-model.js";
 
 // Drive the panel through its composer, its buttons and a fake helper.
 const app = globalThis.sharpenApp = {};
@@ -16,6 +16,7 @@ const host = `
         if (key === "child" || key === "content") node.kids.push(arg);
         else if (key === "children") node.kids.push(...arg);
         else if (key === "when") { if (arg) fn(self); }
+        else if (key === "on_action") (node.actions ??= {})[arg] = fn;
         else if (key !== "hover" && key !== "focus") node["$" + key] = arg ?? true;
         return self;
       },
@@ -31,7 +32,7 @@ const host = `
     let value = "", cursor = 0;
     const on = {};
     return native({
-      on(event, fn) { on[event] = fn; }, emit(event, e = {}) { on[event]?.(e, app.cx); }, value: () => value, selected_range: () => ({ start: cursor, end: cursor }),
+      on(event, fn) { on[event] = fn; }, emit(event, e = {}) { on[event]?.(e, app.cx); }, value: () => value, selected_range: () => ({ start: cursor, end: cursor }), set_selected_range({ start }) { cursor = start; },
       set_value(text) { value = text; cursor = text.length; }, set_auto_grow() {}, release() { this.released = true; },
       type(text, at = text.length) { value = text; cursor = at; this.emit("change"); },
       focus() { app.focus = this; this.emit("focus"); }, blur() { app.focus = null; this.emit("blur"); },
@@ -53,6 +54,7 @@ registerHooks({
 const mod = "../../herdr-app/mods/repo-sharpen";
 const { default: Sharpen } = await import(`${mod}/main.js`);
 const { openPanel } = await import("../../herdr-app/shared/panels.js");
+const { beforeEnter } = await import("../../herdr-app/shared/message.js");
 
 const OPUS = { tool: "claude", model: "opus", name: "Opus 5.6", effort: "low" };
 const GROUPS = [
@@ -70,7 +72,7 @@ const until = async (check, what) => {
 };
 
 const cx = {
-  notify() { app.redraws++; }, stop_propagation() { app.stopped = true; }, focus_handle: () => ({}),
+  notify() { app.redraws++; }, bind_keys(keys) { app.keys = keys; }, propagate() { app.propagated++; }, stop_propagation() { app.stopped = true; }, focus_handle: () => ({}),
   sleep(ms) { app.sleeps.push(ms); return new Promise((resolve) => setTimeout(resolve, 1)); },
   timer: { after(_ms, fn) { setImmediate(() => fn(cx)); } },
   write_to_clipboard(value) { app.clipboard = value; },
@@ -173,6 +175,18 @@ const tests = {
     assert(!JSON.stringify(app.calls).includes("SECRET"));
     view.close();
   },
+  "Enter with selected text sends that text too": async () => {
+    const view = await panel();
+    view.input.type("fix the login bug");
+    // The native text area puts the line break in place of "login ".
+    view.input.type("fix the \nbug", 9);
+    view.input.emit("submit", {});
+    await until(() => requests().length, "the run starts");
+    assert.equal(requests()[0].prompt, "fix the login bug");
+    await until(() => app.entries.length, "the run is in the history");
+    app.entries[0].state = "failed";
+    await idle();
+  },
   "an empty prompt does nothing, and one that is too long stays in the composer": async () => {
     const view = await panel();
     view.input.type(" \n");
@@ -200,7 +214,7 @@ const tests = {
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(app.sleeps.length, polls, "the poll ends with the run");
     tree = view.render();
-    assert.match(text(tree), /Find the cause\. Now Global Opus 5\.6 · low fix it Find the cause\.\s+Assumed: this repo\. Paste into Sidebar speed Copy Run again/);
+    assert.match(text(tree), /Find the cause\. Now Global Opus 5\.6 · low fix it Find the cause\.\s+Assumed: this repo\. Paste into Sidebar speed Copy Use again Run again/);
   },
   "a new panel finds the run that a closed one started": async () => {
     const first = await panel();
@@ -657,7 +671,7 @@ const tests = {
   "a failed run keeps its prompt": async () => {
     const failed = entry(1, { state: "failed", error: "This Claude account is at its limit.", result: undefined });
     const view = await panel([failed]);
-    assert.match(text(view.render()), /rough 1 This Claude account is at its limit\. Your prompt is saved\. Use GPT-6\.2-Sol Try again/);
+    assert.match(text(view.render()), /rough 1 This Claude account is at its limit\. Your prompt is saved\. Use GPT-6\.2-Sol Use again Try again/);
     click(view, `sharpen-other-${failed.id}`);
     await until(() => actions().includes("run"), "the run starts");
     const [request] = Object.values(app.files).map((file) => JSON.parse(file));
@@ -794,6 +808,48 @@ const tests = {
     for (const node of controls) assert(node.$accessibility_label, `${node.$id} has a label`);
     await idle();
   },
+  "Up and Down bring the earlier prompts of the list, and never replace what the user wrote": async () => {
+    const view = await panel([entry(1), entry(2, { prompt: "twice\nlong" }), entry(3), entry(4, { prompt: "twice\nlong" }), entry(5, { repo: SHOP })], { repos: { "/repo": ["/src/shop/main", "/src/shop/.git"] } });
+    app.propagated = 0;
+    const composer = () => find(view.render(), "sharpen-composer"), go = (key) => { composer().actions[`workbench-sharpen.${key}`]({}, cx); return view.input.value(); };
+    assert.deepEqual(app.keys.map(({ keystroke, action, context }) => [keystroke, action, context]), [["up", "workbench-sharpen.up", "SharpenDraft > Input"], ["down", "workbench-sharpen.down", "SharpenDraft > Input"]]);
+    assert.deepEqual([go("up"), go("up"), app.propagated], ["rough 5", "rough 5", 0], "Repo has one prompt");
+    assert.deepEqual([go("down"), go("down"), app.propagated], ["", "", 1]);
+    click(view, "sharpen-mode-global");
+    assert.deepEqual([go("up"), go("up"), go("up"), go("up"), go("up"), go("down")], ["rough 5", "twice\nlong", "rough 3", "rough 1", "rough 1", "rough 3"], "each prompt once");
+    assert.equal(composer().$key_context, "SharpenDraft");
+    // A changed text is the user's own, and so is a cursor that the user moved.
+    view.input.set_selected_range({ start: 2 });
+    assert.deepEqual([go("up"), app.propagated], ["rough 3", 2]);
+    view.input.type("rough 3 and more", 0);
+    assert.deepEqual([go("up"), app.propagated, composer().$key_context], ["rough 3 and more", 3, undefined]);
+    assert.ok(!actions().includes("run"), "a recall sends nothing");
+    // Enter sends the recalled prompt, also with the line break of Enter at the cursor.
+    view.input.type("");
+    go("up");
+    view.input.type("\nrough 5", 1);
+    view.input.emit("submit", {});
+    await until(() => actions().includes("run"), "the run starts");
+    assert.deepEqual([requests()[0].prompt, view.input.value()], ["rough 5", ""]);
+    app.entries.at(-1).state = "failed";
+    await idle();
+  },
+  "Use again puts an old prompt in the text area, but not over other text": async () => {
+    const failed = entry(1, { state: "failed", error: "No.", result: undefined }), view = await panel([failed, entry(2)]), id = `sharpen-use-${entry(2).id}`;
+    view.input.type("my own");
+    const off = find(view.render(), id);
+    assert.ok(off.$disabled && !off.$on_click && /does not replace it/.test(off.$accessibility_label));
+    view.reuse(entry(2), cx);
+    assert.equal(view.input.value(), "my own");
+    view.input.type("");
+    app.focus = null;
+    click(view, id);
+    assert.deepEqual([view.input.value(), app.focus === view.input, actions().includes("run")], ["rough 2", true, false]);
+    view.input.type("");
+    click(view, `sharpen-line-${failed.id}`);
+    click(view, `sharpen-use-${failed.id}`);
+    assert.equal(view.input.value(), "rough 1");
+  },
   "a check starts no process": async () => {
     const view = await panel([], { checking: true });
     view.render();
@@ -806,6 +862,7 @@ assert.deepEqual([now - 5, now - 61 * minute, now - 13 * 60 * minute, now - 3 * 
 assert.deepEqual([preview("a\n\n b", 9), preview("abc def", 4)], ["a b", "abc…"]);
 assert.deepEqual([{ title: "Fix it", result: "x" }, { result: "## Fix the bug", title: "" }, { result: "a b c d e f g h" }, { prompt: "x".repeat(70) }].map((e) => titleOf({ ...entry(1), ...e, ...(e.prompt && { result: undefined }) })), ["Fix it", "Fix the bug", "a b c d e f g…", `${"x".repeat(60)}…`]);
 assert.deepEqual([beforeEnter("ab\ncd", 3, "abcd"), beforeEnter("ab\ncd", 3, "ab\ncd"), beforeEnter("a\nb", 3, "a\n")], ["abcd", "ab\ncd", "a\nb"]);
+assert.deepEqual([beforeEnter("a \n  d", 5, "a b c d"), beforeEnter("a \nd", 3, "x b c d")], ["a b c d", "a \nd"], "in place of a selection, but not of another text");
 for (const bad of [undefined, null, "x", [], [{ tool: "claude" }], [null]]) assert.equal(label(choices(bad)[0], GROUPS), "Opus 5.6 · low");
 assert.deepEqual(withChoice({ ...OPUS, effort: "high" }, [OPUS]).map((c) => c.effort), ["high"]);
 assert.deepEqual([["xhigh"], ["medium", "low"], ["high"], []].map((efforts) => choose("codex", { id: "a", name: "A", efforts }, "high").effort), ["xhigh", "low", "high", ""]);

@@ -4,12 +4,15 @@
 // repo-spaces. Each row is a tab stop (focus.js).
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, machines, hc, home, appHome, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
+import { agents, terminals, panes, focused, spaces, machines, hc, home, appHome, openOverlay, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
 import { agentTree, checkoutGroups, checkoutsOf, rowText } from "./model.js";
 import { readyRows, reports, stateDetail, stateWords, topStatus, urgency } from "../../shared/live.js";
 import { terminalTitle } from "../../shared/place.js";
 import { dot, logo, machineRows, number, stateIcon, symbol, total } from "../../shared/status.js";
 import { RowFocus, RING } from "../../shared/focus.js";
+import { MENU_WIDTH, menuHeight } from "../../shared/popup-menu.js";
+import { popupSize } from "../../shared/popup.js";
+import { agentItems } from "./menu.js";
 
 /** @import { ClickEvent, Context } from "gpui-kit" */
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
@@ -153,6 +156,12 @@ export class AgentList {
     this.writePin(agent.address, !(request?.visible ? request.pinned : agent.pinned), cx);
   }
 
+  /** Opens the menu of an agent or sub-agent. @param {string} address */
+  openMenu(address) {
+    this.focus.overlayOpening();
+    openOverlay({ mod: "workbench-agents", kind: "popup", ...popupSize(MENU_WIDTH, menuHeight(agentItems(address))), props: { agentMenu: address } });
+  }
+
   /** @param {string} address @param {boolean} over @param {Context} cx */
   hoverPin(address, over, cx) {
     if (over) this.hovered = address;
@@ -289,15 +298,15 @@ export class AgentList {
     const children = members.length ? `${total(members.length, "sub-agent")} · ${stateDetail(helperStatus)}` : null;
     const tip = [text.tip, machine(a.address), this.paths.get(a.address), children].filter(Boolean).join("\n");
     const id = rowId(a.address);
-    const show = () => run("pane.focus", { pane: a.pane });
+    const show = () => run("pane.focus", { pane: a.pane }), menu = () => this.openMenu(a.address);
     const row = h_flex().id(id).h(26).gap(5).rounded(7).flex_none().items_center().text_size(12)
       .role("button").accessibility_label(tip).tooltip(tip)
       .when(a.focused, el => el.bg(t.selected))
       .when(!a.focused, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
-      .on_click(show);
+      .on_click(show).on_mouse_down("right", menu);
     if (rail) {
       row.gap(2).child(stateIcon(state)).child(logo(a.program, t.muted, 12)).child(dot(state));
-      return h_flex().flex_none().justify_center().child(this.focus.focusable(row, id, { activate: show }, t, tip));
+      return h_flex().flex_none().justify_center().child(this.focus.focusable(row, id, { activate: show, menu }, t, tip));
     }
     row.pl(8 - RING).pr(2 - RING)
       .on_hover((over, cx) => this.hoverPin(a.address, over, cx))
@@ -316,7 +325,7 @@ export class AgentList {
         .child(stateIcon(helperStatus)).child(number(members.length)).child(chevron(!folded))))
       .child(dot(a.status))
       .child(this.hovered === a.address ? this.pinButton(t, a) : div().w(18).flex_none());
-    return this.focus.focusable(row, id, { activate: show }, t, tip);
+    return this.focus.focusable(row, id, { activate: show, menu }, t, tip);
   }
 
   /**
@@ -331,12 +340,12 @@ export class AgentList {
     const { app, ageText, reason } = this.report(k.address, status, !pane);
     const where = pane?.cwd || k.cwd || this.paths.get(parent) || this.places.get(parent)?.label;
     const tip = [name, workbench, pane?.program?.name || app, machine(k.address), where, pane?.branch, stateDetail(status, ageText, reason)].filter(Boolean).join(" · ");
-    const show = () => run(pane ? "pane.focus" : "terminal.peek", { terminal: k.address });
+    const show = () => run(pane ? "pane.focus" : "terminal.peek", { terminal: k.address }), menu = () => this.openMenu(k.address);
     // As in Spaces, limit the visible tree lines so the state and pin always fit.
     const row = h_flex().id(id).h(26).pl(11 - RING).pr(2 - RING).gap(5).rounded(7).flex_none().items_center().text_size(11.5)
       .role("button").tooltip(tip).accessibility_label(tip)
       .when(k.address === shown, el => el.bg(t.selected)).when(k.address !== shown, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
-      .on_click(show)
+      .on_click(show).on_mouse_down("right", menu)
       .children(lines.slice(-3).map((line, i, visible) => div().self_start().mt(-4).w(9).h(17).flex_none()
         .when(i < visible.length - 1, el => el.mr(3))
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
@@ -347,7 +356,7 @@ export class AgentList {
       .child(dot(status))
       .when(Boolean(pinned), el => el.on_hover((over, cx) => this.hoverPin(k.address, over, cx)))
       .child(pinned && this.hovered === k.address ? this.pinButton(t, pinned) : div().w(18).flex_none());
-    return this.focus.focusable(row, id, { activate: show }, t, tip);
+    return this.focus.focusable(row, id, { activate: show, menu }, t, tip);
   }
 
   /** @param {Palette} t @param {boolean} rail */

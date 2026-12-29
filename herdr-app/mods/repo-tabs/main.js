@@ -2,8 +2,10 @@
 // The tab row above the sheet: every open tab, files and terminals together. A
 // clone of Herdr 0.1.21's sheet-tabs mod, under the Apache License 2.0 in
 // LICENSE. What it adds for files is in files.js, the tab names are in label.js
-// and the panel buttons in workbench-notes. Keep the rest as shipped, so that a
-// later version is easy to compare. Its SVGs stay in sheet-tabs.
+// and the panel buttons in workbench-notes. actions.js closes, pins and moves
+// tabs, menu.js has their menu and history.js knows which were shown. Keep the
+// rest as shipped, so that a later version is easy to compare. Its SVGs stay in
+// sheet-tabs.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
@@ -12,6 +14,11 @@ import { findNode } from "../../shared/layout.js";
 import { PanelMemory, enablePanels } from "../../shared/panels.js";
 import { fileCommands, fileGlyph, unsaved, unsavedDot, unsavedMark } from "../../shared/files.js";
 import { label, leadOf as leadIn, tabFiles } from "../../shared/label.js";
+import { isPreview, keepOpen, replacedTabs } from "../../shared/open.js";
+import { TabActions, pinned, whatOf } from "./actions.js";
+import { TabHistory } from "./history.js";
+import { openItems, tabItems } from "./menu.js";
+import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 
 
 const TAB_HEIGHT = 35;
@@ -34,6 +41,11 @@ function mix(background, foreground, weight) {
 
 export default class Tabs extends View {
   init(_props, cx) {
+    // Opened as the menu of tabs, or by Herdr as the menu of a terminal.
+    if (props()?.menu || props()?.target) {
+      this.popup = new PopupMenu(cx, openItems);
+      return;
+    }
     // Opened as the popup listing tabs scrolled out of view.
     if (props()?.hidden) {
       this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
@@ -47,10 +59,16 @@ export default class Tabs extends View {
     this.widths = new Map();
     this.edges = { left: [], right: [] };
     this.overClose = null; // the tab whose × is under the pointer
+    this.over = null; // the tab under the pointer
+    this.closing = false; // the press began on a ×
+    this.marked = new Set(); // tabs chosen with Cmd or Shift
+    this.anchor = null; // where a Shift choice starts
+    this.history = new TabHistory();
+    this.actions = new TabActions(this.history);
     if (checking()) return;
     enablePanels();
     this.panels = new PanelMemory();
-    cx.spawn(fileCommands);
+    cx.spawn(cx => fileCommands(cx, (command, cx) => this.actions.handle(command, cx)));
   }
 
   // The scroll position only settles after layout: look once things have moved.
@@ -121,6 +139,54 @@ export default class Tabs extends View {
     run(e.delta.y > 0 ? "tab.prev" : "tab.next");
   }
 
+  // A plain click shows a tab. Cmd marks single tabs and Shift a range, for the menu and the × of a marked tab.
+  click(id, modifiers, cx) {
+    const order = this.shown.map(tab => tab.id), active = this.shown.find(tab => tab.active)?.id;
+    if (modifiers?.platform || modifiers?.shift) {
+      if (!this.marked.size && active) this.marked.add(active);
+      if (modifiers.shift) {
+        const [from, to] = [order.indexOf(this.anchor ?? active), order.indexOf(id)].sort((a, b) => a - b);
+        this.marked = new Set(order.slice(Math.max(0, from), to + 1));
+      } else {
+        if (!this.marked.delete(id)) this.marked.add(id);
+        this.anchor = id;
+      }
+      if (this.marked.size === 1 && this.marked.has(active)) this.marked.clear();
+      cx.notify();
+      return;
+    }
+    this.anchor = id;
+    if (this.marked.size) { this.marked.clear(); cx.notify(); }
+    run("tab.select", { id });
+  }
+
+  /** The marked tabs if this one is among them, else only this one. */
+  group(id) {
+    return this.marked.has(id) ? this.shown.filter(tab => this.marked.has(tab.id)).map(tab => tab.id) : [id];
+  }
+
+  // Each tab keeps the room of its ×, so that no tab moves under the pointer.
+  closeButton(c, { dirty, pin, ink, dim, stop }) {
+    const id = c.id, shows = c.active || this.over === id, over = this.overClose === id;
+    if (!shows) {
+      return div().size(12).flex_none().flex().items_center().justify_center().when(dirty, el => el.child(unsavedMark(id, ink))).when(pin && !dirty, el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).text_color(dim)));
+    }
+    const about = pin ? "Unpin tab" : dirty ? "Close tab, unsaved edits" : "Close tab";
+    return div().id(`close-${id}`).flex_none().text_color(dim).hover(s => s.text_color(ink))
+      .accessibility_label(about).tooltip(!pin && dirty ? "Close tab (unsaved edits)" : about)
+      .on_hover((over, cx) => { this.overClose = over ? id : null; if (dirty) cx.notify(); })
+      // The release also reaches the tab, which must not show itself then.
+      .on_mouse_down("left", (e, cx) => { this.closing = true; stop(e, cx); })
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.closing = false;
+        if (pin) this.actions.pin([id], false);
+        else this.actions.closeTabs(this.group(id));
+      })
+      .child(dirty && !over ? div().size(12).flex().items_center().justify_center().child(unsavedDot(ink))
+        : svg(pin ? "mods/workspace-chrome/pin.svg" : "mods/pane/close.svg").size(12));
+  }
+
   renderMenu(t) {
     const close = () => closeOverlay(props().overlay);
     const allPanes = panes();
@@ -158,12 +224,15 @@ export default class Tabs extends View {
 
   render(cx) {
     const t = theme();
+    if (this.popup) return this.popup.render();
     if (this.menu) return this.renderMenu(t);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     const allPanes = panes();
+    this.history?.see(spaces(), allPanes, whatOf, replacedTabs());
+    for (const id of this.marked) if (!shown.some(tab => tab.id === id)) this.marked.delete(id);
     const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
     rememberWidth(root, sidebar);
     this.syncSidebar(sidebar);
@@ -212,7 +281,10 @@ export default class Tabs extends View {
       const lead = leadOf(c), file = files.get(c.id);
       const program = lead?.program;
       const name = label(c, lead, file);
-      const dirty = unsaved(allPanes.filter(p => p.tab === c.id));
+      const onTab = allPanes.filter(p => p.tab === c.id);
+      const dirty = unsaved(onTab);
+      const pin = pinned(c.id), marked = this.marked.has(c.id);
+      const preview = allPanes.some(p => p.tab === c.id && p.name && isPreview(p.name));
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const squeeze = c.active && narrowTab;
@@ -220,30 +292,47 @@ export default class Tabs extends View {
         .when(c.active, el => el.bg(sheetColor ?? t.background).font_medium()
           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
         .when(Boolean(file), el => el.tooltip(file.place))
+        .when(marked && !programSheet, el => el.bg(t.selected))
         .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
         .text_color(ink)
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
-        .on_mouse_up("left", () => {
-          const from = this.pressed; this.pressed = null;
-          if (from && from !== c.id && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: i + 1 });
-          else run("tab.select", { id: c.id });
+        .on_hover((over, cx) => { this.over = over ? c.id : this.over === c.id ? null : this.over; if (!c.active) cx.notify(); })
+        .on_mouse_down("left", (e, cx) => {
+          cx.stop_propagation();
+          this.pressed = c.id;
+          this.closing = false; // a press on a × can end outside the row
+          if (e.click_count !== 2 || e.modifiers?.platform || e.modifiers?.shift) return;
+          // As in VS Code, a double click keeps a preview.
+          if (preview) for (const p of onTab) { if (p.name) keepOpen(p.name); }
+          else run("tab.rename", { id: c.id });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+        .on_mouse_up("left", (e, cx) => {
+          const from = this.pressed; this.pressed = null;
+          if (this.closing) { this.closing = false; return; }
+          if (from && from !== c.id && shown.some(tab => tab.id === from)) this.actions.move(from, i + 1);
+          else this.click(c.id, e?.modifiers, cx);
+        })
+        .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.middle = c.id; })
+        .on_mouse_up("middle", (_e, cx) => {
+          cx.stop_propagation();
+          if (this.middle === c.id) this.actions.closeTabs([c.id]);
+          this.middle = null;
+        })
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          const ids = this.group(c.id);
+          openOverlay({ mod: "workbench-tabs", kind: "popup", width: MENU_WIDTH, height: menuHeight(tabItems(ids)), props: { menu: ids } });
+        })
         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .when(Boolean(file), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6).child(fileGlyph(file.name))))
-        .child(div().min_w(0).max_w(170).truncate().child(name))
+        .child(div().min_w(0).max_w(170).truncate().when(preview, el => el.italic()).child(name))
         .when(Boolean(file?.folder) && !squeeze, el => el.child(div().min_w(0).max_w(110).truncate().text_size(11.5).text_color(sheetInk && c.active ? ink : t.dim).child(file.folder)))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        // VS Code's way: the dot has the place of the ×, which comes back under the pointer.
-        .when(dirty && (!c.active || squeeze), el => el.child(unsavedMark(c.id, ink)))
-        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
-          .accessibility_label(dirty ? "Close tab, unsaved edits" : "Close tab").tooltip(dirty ? "Close tab (unsaved edits)" : "Close tab")
-          .on_hover((over, cx) => { this.overClose = over ? c.id : null; if (dirty) cx.notify(); })
-          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); })
-          .child(dirty && this.overClose !== c.id ? div().size(12).flex().items_center().justify_center().child(unsavedDot(ink)) : svg("mods/pane/close.svg").size(12))));
+        // VS Code's way: the dot, or the pin, has the place of the ×, which comes back under the pointer.
+        .when(squeeze && dirty, el => el.child(unsavedMark(c.id, ink)))
+        .when(!squeeze, el => el.child(this.closeButton(c, { dirty, pin, ink, dim: closeInk ?? t.dim, stop })));
       return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
         .when(c.active && !compact, el => el.px(9))
         // A rename or status dot on this or an earlier tab can push the active one out.
@@ -288,7 +377,7 @@ export default class Tabs extends View {
         cx.notify();
       })
       .on_window_mouse_move(e => { if (e.pressed_button !== "left") this.pressed = null; })
-      .on_mouse_up("left", () => { this.pressed = null; })
+      .on_mouse_up("left", () => { this.pressed = null; this.closing = false; })
       .on_scroll_wheel((e, cx) => { this.wheel(e); this.measure(cx); })
       .when(Boolean(sidebar?.hidden), el => el.child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .child(Button.new("restore-sidebar").size(28).flex_none().flex().items_center().justify_center().rounded(6)

@@ -1,7 +1,7 @@
 // Start's lists belong to one popup. Only display hints survive a load.
 import { appHome, exec } from "herdr";
 import { workbenchPath } from "../../shared/paths.js";
-import { otherClaudeProfiles, profiles, repos, targetsBranch } from "./model.js";
+import { forkProfiles, otherClaudeProfiles, profiles, repos, targetsBranch } from "./model.js";
 import {
   actionFacts, branchesOf, cleanupFacts, errorMessage, failure, HINT_READS, primaryCheckout, readPrs, worktrees,
 } from "./git.js";
@@ -101,6 +101,7 @@ export function loadStep(view, cx) {
   if (step === "repos") return load(view, cx, step, () => workbench("repos").then(repos));
   if (step === "profiles") return load(view, cx, step, () => profilesOf(target, view));
   if (step === "continue") return load(view, cx, step, () => profilesOf(target, view).then((list) => otherClaudeProfiles(list, session.profile)));
+  if (step === "fork" || step === "summary") return load(view, cx, step, () => profilesOf(target, view).then((list) => forkProfiles(list, session.profile)));
 
   if (step === "checkouts") view.hints = newHints();
   load(view, cx, step, (cx) => {

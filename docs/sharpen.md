@@ -6,9 +6,39 @@ Each older prompt is one line: a title of a few words, and when you sent it. Cli
 
 - “Paste into …” puts the result in a terminal. It never presses Enter, so you can read it before you send it. The result of a session goes only to the terminal that has that session now. Another result goes to the space's last terminal.
 - Copy puts the result on the clipboard.
+- “Use again” puts the text of an earlier prompt in the empty field, to edit it. Up and Down in the empty field do the same for each prompt of the list.
 - “Run again” sharpens the same text with the same model and the same session or repo, as it is now.
 
 You can close the panel during a run. The result waits in the thread. A run ends after 9 minutes, or when you choose Stop. If a run fails, your text stays, and you can try again or use another model.
+
+## Sharpen what you typed
+
+You can also sharpen the text that is already in the input box of Claude Code, Codex, Grok or Antigravity.
+
+1. Type your rough prompt there, and do not press Enter.
+2. Rest the pointer on the Sharpen icon and choose “Sharpen what I typed”. From the keyboard, choose it in the command palette (`Cmd Shift P`).
+3. Read the result, which takes the place of your text. Then press Enter yourself.
+
+The card says what a click sends and to which provider. From the command palette, a message says this when the run starts. Sharpen uses your last model. The model also gets the session if Sharpen can read it, else the repo, else only your text.
+
+A dot on the icon shows a run. To stop it, use the same card, or “Stop sharpening” in the command palette for the run of the last terminal. If you choose “Sharpen what I typed” again during a run, a message says so. Click the message to stop the run. The run is also in the Sharpen list, with the text that you typed, if you want your own words back.
+
+If Sharpen cannot replace your text safely, your text stays, the result waits in Sharpen and a message says why. This happens for example if:
+
+- you changed the text during the run
+- the result lost the mark of an image or a paste, such as `[Image #1]`, an `@path`, also one in quotes, a `$skill` or the `/command` at the start
+- the result has a `!` or a `/command` at the start that your text did not have.
+
+If the run fails, your text stays too. In Claude Code and Codex, an attached image stays attached. The model that sharpens gets only its mark, not the picture. A long paste can go to that model as its full text.
+
+What it needs, and what it cannot do:
+
+- This works in sessions that you start or resume from Workbench. For an older session, exit it and resume it from Workbench once. A tool that you start by typing its name in a terminal does not have it.
+- Sharpen reads and replaces the text through the external editor command of the tool: `Ctrl G`, or in Grok the command palette. For this, Workbench sets `VISUAL` in its sessions, or `EDITOR` for Antigravity, to `<root>/bin/workbench-editor`. When you open the external editor yourself, that program starts your own editor. It starts `vi` if you have none.
+- Grok cannot open its editor for text with a paste or an image.
+- Claude Code can add its last response to the text for an editor. Turn off “Show last response in external editor” in `/config` to use this.
+- It does not work for a session on another machine, in shell mode (`!`), while the tool waits for your answer or while your own editor has the text open.
+- It is off if the path of `<root>` has a space, a quote, `\`, `$` or a backtick.
 
 ## Session, Repo or Global
 
@@ -26,7 +56,7 @@ Repo sends the branch name, the names of the files that Git tracks, and the text
 
 Session reads Claude Code and Codex on this Mac. For another tool, a session on another machine or one that Sharpen cannot identify, the panel says why and offers Global. Enter then sends nothing until you choose it.
 
-Sharpen only reads the transcript. It never resumes the session, forks it or types into it. Enter checks the session again: if the terminal has another one now, for example after `/clear`, it sends nothing and shows what the terminal has. Two sessions can have the same name, so the line also gives the last prompt of the session.
+Sharpen only reads the transcript. It never resumes or forks the session, and only “Paste into …” and “Sharpen what I typed” put text in its input box. Enter checks the session again: if the terminal has another one now, for example after `/clear`, it sends nothing and shows what the terminal has. Two sessions can have the same name, so the line also gives the last prompt of the session.
 
 A long transcript is cut to about 200,000 characters. The model then gets the newest turns, and before them only your own older prompts. It does not get thinking, the steps inside subagents or what you went back from. Tool output and pasted text are clipped, and edits show only the path.
 

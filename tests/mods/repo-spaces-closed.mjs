@@ -46,7 +46,7 @@ test("a closed Claude session is kept as the saved session workbench lists in it
   const record = closedRecord(row, snap, 1000);
   assert.deepEqual(record, {
     id: "s1", kind: "r", target: `${root}/accounts/claude-regular/.claude/projects/x/s1.jsonl`, tool: "claude", profile: "claude-regular",
-    title: "Fix login", folder: feat, path: feat, repo: "kit/aspen", checkout: "feat-x", at: 1000,
+    title: "Fix login", folder: feat, path: feat, repo: "kit/aspen", checkout: "feat-x", at: 1000, terminal: snap.terminal,
   }, "an untitled saved session keeps its live title");
   assert.deepEqual(resumeArgs(record, bin), [bin, "--here", "--session", `${root}/accounts/claude-regular/.claude/projects/x/s1.jsonl`, "--account", "claude-regular"]);
 });
@@ -363,6 +363,23 @@ await testAsync("a closed session reopens as a saved session does, from its menu
       await cx.settle();
     });
     assert.deepEqual(app.notes.at(-1), { title: "Couldn't reopen “Fix login”", body: "spawn zsh ENOENT", level: "error" }, "a folder check that fails says so");
+    // The session of one closed tab: not a newer one, and not one that had the same terminal ID long ago.
+    gone = "";
+    app.runs = [];
+    const time = Date.now(), mine = { ...record, terminal: "t9", at: time + 100 }, ask = JSON.stringify({ terminal: "t9", time });
+    const set = (...list) => localStorage.setItem("workbench-spaces.closed", JSON.stringify(list));
+    set({ ...older, terminal: "t9" }, { ...older, id: "s7", terminal: "t8", at: time + 200 });
+    later("c9").reopenTerminal(ask, cx);
+    await cx.settle();
+    assert.deepEqual([app.runs, app.notes.at(-1).title], [[], "This session cannot reopen from here"]);
+    const slow = later("c10");
+    slow.closing.set("t9", time);
+    slow.reopenTerminal(ask, cx);
+    for (let i = 0; i < 12; i++) await cx.sleep();
+    assert.deepEqual(app.runs, [], "its record is not there yet");
+    set(mine);
+    await cx.settle();
+    assert.deepEqual(app.runs, [resume(mine)]);
   });
 });
 

@@ -18,6 +18,11 @@ Pick or start without the picker
   --account ID                           start with this account (also with SEARCH or --here)
   --here --start ID                      start this account in this folder
   --here --session TARGET --account ID   resume a saved session of this folder
+  --here --fork SESSION --from ID --account ID
+                                         start a copy of a session, or its transcript where
+                                         the tool cannot copy it
+  --here --summary SESSION --from ID --account ID
+                                         start from a summary that the first account writes
 
 Accounts
   --connect TOOL [NAME]                  sign in to a new claude, codex, agy or grok account
@@ -25,6 +30,9 @@ Accounts
   --import ID                            copy the history of an existing folder to a new account
   --relogin ID                           sign in again
   --remove-account ID                    remove it (--show, --history keep|delete)
+
+  A new account starts with the settings in accounts/TOOL of your profile, or with
+  the defaults of the tool. --connect and --import ask, if the profile has them.
 
 Setup
   --setup                                build the rules, skills and roles again

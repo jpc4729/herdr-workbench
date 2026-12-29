@@ -4,6 +4,15 @@ use std::env;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+/// A new session from another one, which stays as it is.
+#[derive(Debug)]
+pub struct Fork {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub summary: bool,
+}
+
 #[derive(Debug)]
 pub enum Mode {
     Connect(String, Option<String>),
@@ -23,6 +32,8 @@ pub enum Mode {
     Toml(String),
     Start(String),
     Session(String, String),
+    Fork(Fork),
+    Handoff(String, String),
     Here(Option<String>),
     Browse(String, Option<String>),
 }
@@ -66,6 +77,27 @@ impl Mode {
             ["--here", "--start", id] => Mode::Start((*id).to_owned()),
             ["--here", "--session", target, "--account", id] => {
                 Mode::Session((*target).to_owned(), (*id).to_owned())
+            }
+            [
+                "--here",
+                how @ ("--fork" | "--summary"),
+                id,
+                "--from",
+                from,
+                "--account",
+                to,
+            ] => Mode::Fork(Fork {
+                id: (*id).to_owned(),
+                from: (*from).to_owned(),
+                to: (*to).to_owned(),
+                summary: *how == "--summary",
+            }),
+            ["--here", "--fork" | "--summary", ..] => {
+                bail!("{} needs a session ID, --from ID and --account ID", args[1])
+            }
+            // For workbench-handoff.py, which wrote the file of this key.
+            ["--here", "--handoff", key, "--account", id] => {
+                Mode::Handoff((*key).to_owned(), (*id).to_owned())
             }
             ["--here", "--session", ..] => bail!("--session needs a target and --account ID"),
             ["--here"] => Mode::Here(None),

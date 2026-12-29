@@ -254,6 +254,22 @@ def main(tmp):
     (root / "setup/mine").touch()
     assert "not a setup" in run("--setup", error=True) and (root / "setup/mine").exists()
 
+    # Sharpen reads the input box through the editor of the tool, so each session gets workbench-editor in the variable
+    # that the tool reads, and keeps the user's own editor. A tool splits the value at spaces, so this root gets none.
+    shutil.rmtree(root / "setup")
+    shutil.copy(REPO / "workbench-cli/helpers/workbench-editor", root / "bin")
+    choices.unlink()
+    env.update(VISUAL="code --wait", EDITOR="vim")
+    run("--setup")
+    names = ("VISUAL", "EDITOR", "WORKBENCH_USER_VISUAL", "WORKBENCH_USER_EDITOR")
+    assert [start("claude")[1].get(name) for name in names] == ["code --wait", "vim", None, None]
+    root = root.rename(tmp / "root")
+    run("--setup")
+    editor = str(root / "bin/workbench-editor")
+    for tool in TOOLS:
+        wanted = ["code --wait", editor, None, "vim"] if tool == "agy" else [editor, "vim", "code --wait", None]
+        assert [start(tool)[1].get(name) for name in names] == wanted, tool
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:

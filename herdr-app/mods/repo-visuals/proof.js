@@ -12,7 +12,7 @@ import { titleOf } from "./sets.js";
 import { stepOf } from "./steps.js";
 import { Frames, link, monospace, note, openLarge } from "./ui.js";
 
-/** @import { Color, Context } from "gpui-kit" */
+/** @import { Color, Context, KeyEvent } from "gpui-kit" */
 /** @import { Proof as Claim, Proofs } from "./claims.js" */
 /** @import { Go } from "./main.js" */
 /** @import { Model } from "./sets.js" */
@@ -36,8 +36,8 @@ export class Proof {
     this.lines.release();
   }
 
-  /** @param {string} key @param {boolean} focused @param {Context} cx */
-  panelKey(key, focused, cx) {
+  /** @param {KeyEvent} event @param {boolean} focused @param {Context} cx */
+  panelKey({ key }, focused, cx) {
     return this.lines.key(key, focused, cx);
   }
 

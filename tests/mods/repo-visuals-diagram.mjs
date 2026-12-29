@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { FAKE_INPUT } from "./support/fake-input.mjs";
 
 const mods = new URL("../../herdr-app/mods/", import.meta.url);
 const app = globalThis.diagramApp = { paths: 0, painted: [], scrolled: [], zoom: 1 };
@@ -24,6 +25,7 @@ const host = `
   const path = { move_to: () => path, line_to: () => path, build: () => ({ path: ++app.paths }) };
   export const PathBuilder = { stroke: () => path };
   globalThis.window = { viewport_size: () => ({ width: 1440, height: 900 }), paint_path: (path, color) => { app.painted.push(color); return element().path(path); } };
+  ${FAKE_INPUT}
   export const ScrollHandle = { new: () => ({ scroll_to_item: (at) => { app.scrolled.push(at); }, release() {} }) };
   export const settings = () => ({ zoom: app.zoom }), checking = () => false, props = () => ({}), agents = () => [], openOverlay = () => {}, closeOverlay = () => {};
   export const shared = () => null, setShared = () => {}, run = () => {}, hc = () => {}, exec = () => {}, panes = () => [], spaces = () => [], terminals = () => [], machines = () => [], layout = () => null, home = () => "/", appHome = () => "/";

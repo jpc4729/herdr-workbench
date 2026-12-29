@@ -1,11 +1,11 @@
-// The terminal that a file's tab or the Insights tab stands for, because these
+// The terminal that the tab of a file, a diff or Insights stands for, because these
 // tabs have no folder of their own. Files and Changes show the terminal's
 // folder, the branch button uses its branch, Sharpen pastes into it and Checks
 // shows its session. All mods share one memory of it.
 import { focused, panes, spaces } from "herdr";
 
 const EDITOR = "workbench-editor";
-const NO_TERMINAL = [EDITOR, "workbench-prompt-insights"];
+const NO_TERMINAL = [EDITOR, "workbench-prompt-insights", "workbench-changes"];
 
 /** @import { PaneInfo, SpaceInfo } from "herdr" */
 /** @typedef {{ cwd: string, on: string | null, space?: string }} Place */
@@ -42,7 +42,7 @@ export function location() {
   return { cwd: pane?.cwd || f?.cwd || lastTerminal(space)?.cwd || space?.folder, on, space: space?.id };
 }
 
-/** The active tab's terminal, or for a file's or the Insights tab the space's last one. @param {SpaceInfo | undefined} space */
+/** The active tab's terminal, or for the tab of a file, a diff or Insights the space's last one. @param {SpaceInfo | undefined} space */
 export function activeTerminal(space) {
   location(); // remember it, also while the panels are hidden
   const tab = space?.tabs.find((t) => t.active);

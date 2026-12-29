@@ -129,6 +129,34 @@ async function sessionsPanel(list, terminals, check) {
       check({ panel, cx, draw, tick, key, click })))));
 }
 
+await testAsync("a menu of the Sessions view closes with its row, and a popup from a search result gives the keyboard back to the search", async () => {
+  const list = [agent("Work", main, { status: "working" })];
+  await sessionsPanel(list, [], ({ panel, cx, draw, tick }) => {
+    panel.sessionsView = true;
+    panel.sessionFilter = "running";
+    const row = [...nodes(draw())].find((el) => String(el.id).startsWith("result-"));
+    panel.openMenu(row.id, cx);
+    assert.ok(getRow(draw(), `menu-${row.id}`));
+    list[0].ps[0].status = "done";
+    draw();
+    assert.equal(panel.menu, null, "it must not come back with the next turn");
+    list[0].ps[0].status = "working";
+    assert.equal(getRow(draw(), `menu-${row.id}`), undefined);
+
+    let asked = 0;
+    panel.query = { focus: () => asked++, value: () => "old" };
+    const step = { step: "fork", folder: "/w", session: { id: "a", title: "Old", profile: "claude-default" } };
+    for (const [active, count] of [[true, 1], [false, 1]]) {
+      Object.defineProperty(panel.results, "active", { configurable: true, value: active });
+      panel.filterFocus.focus();
+      panel.openStart(step);
+      panel.focusCommand();
+      assert.equal(asked, count);
+    }
+    tick(0);
+  });
+});
+
 const mac = () => ({ platform: "macos", visible: true });
 
 await testAsync("Search or run opens one combined popup in either window mode without advertising the palette shortcut", () => {

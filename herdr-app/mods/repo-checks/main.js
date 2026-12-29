@@ -5,18 +5,21 @@ import { View, div } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, theme } from "herdr";
 import { checks, isGap, lines } from "../../shared/checks.js";
+import { Filter } from "../../shared/filter.js";
+import { location } from "../../shared/last-terminal.js";
 import { Lines } from "../../shared/lines.js";
+import { openFile } from "../../shared/open.js";
 import { Opening } from "../../shared/panels.js";
 import { actionButton, alarm, fileRow, files } from "../../shared/parts.js";
 import { pullRow, pullUrl } from "../../shared/pr.js";
-import { everythingPrompt, recipePrompt, reviewPrompt } from "../../shared/prompts.js";
+import { everythingPrompt, recipePrompt, retestPrompt, reviewPrompt } from "../../shared/prompts.js";
 import { Recipe } from "./recipe.js";
 import { sendBlock, sendPrompt } from "../../shared/send.js";
 import { SessionData } from "../../shared/session.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Checks, Row, Source } from "../../shared/checks.js" */
-/** @import { Line } from "../../shared/lines.js" */
+/** `words` are what the filter looks at. A line without them shows only with no filter. @typedef {import("../../shared/lines.js").Line & { words?: string[] }} Line */
 /** @import { Action } from "../../shared/parts.js" */
 /** @import { Shown } from "../../shared/session.js" */
 
@@ -33,6 +36,9 @@ const GROUPS = [
 /** One line with one stop. `press` is what Enter does. @param {string} id @param {() => Element} draw @param {Record<string, Color>} t @param {(cx: Context) => void} [press] @returns {Line} */
 const line = (id, draw, t, press) => ({ stops: [{ id, press }], draw: (chosen) => draw().when(chosen === id, (el) => el.bg(t.selected)) });
 
+/** @param {Row} row */
+const wordsOf = ({ name, text, details }) => [name, text, ...details];
+
 /** @param {string} id @param {string} text @param {Record<string, Color>} t */
 const button = (id, text, t) => Button.new(id).flex().flex_none().items_center().h(28).px(11).rounded(7).cursor_pointer()
   .bg(t.raised).text_size(13).font_medium().accessibility_label(text).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).child(text);
@@ -44,6 +50,7 @@ export default class ChecksPanel extends View {
     this.session.follow(cx);
     this.handle = cx.focus_handle();
     this.lines = new Lines();
+    this.filter = new Filter({ name: "checks", lines: this.lines, back: (cx) => this.focus(cx) });
     /** The groups that the user folded or opened. @type {Map<Source, boolean>} */
     this.folds = new Map();
     /** @type {{ version: number, checks: Checks | null }} */
@@ -59,6 +66,7 @@ export default class ChecksPanel extends View {
   async close() {
     this.handle.release();
     this.lines.release();
+    this.filter.release();
     if (!this.recipe.input) return;
     this.recipe.shut();
     await localStorage.flush(); // the app can end right after this
@@ -83,14 +91,21 @@ export default class ChecksPanel extends View {
     cx.notify();
   }
 
-  /** @param {{ key: string }} event @param {Context} cx */
-  keyPressed({ key }, cx) {
+  /** @param {KeyEvent} event @param {Context} cx */
+  keyPressed(event, cx) {
+    const { key } = event;
     if (this.recipe.input) {
       if (key !== "escape") return; // the text has the keys
       this.closeRecipe(cx);
-    } else if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
-    // A button that has the keyboard itself, as after a click, presses itself.
-    else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
+    } else {
+      const used = this.filter.key(event, this.handle.is_focused(), cx);
+      if (used === "text") return;
+      if (!used) {
+        if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
+        // A button that has the keyboard itself, as after a click, presses itself.
+        else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
+      }
+    }
     cx.stop_propagation();
   }
 
@@ -110,6 +125,7 @@ export default class ChecksPanel extends View {
   actionRow(row, actions, t) {
     const id = `check-${row.id}`, buttons = actions.map((action) => ({ ...action, id: `${row.id}-${action.id ?? "action"}` }));
     return {
+      words: wordsOf(row),
       stops: [{ id }, ...buttons.map(({ id, press }) => ({ id, press }))],
       draw: (chosen) => this.row(row, t, buttons.map((action) => actionButton(action.id, action, chosen === action.id, t).on_click((_e, cx) => action.press(cx)))).when(chosen === id, (el) => el.bg(t.selected)),
     };
@@ -155,20 +171,28 @@ export default class ChecksPanel extends View {
   rows(shown, result, t) {
     const { target, tree, pull } = shown;
     /** @param {Row} row */
-    const plain = (row) => line(`check-${row.id}`, () => this.row(row, t), t);
+    const plain = (row) => ({ ...line(`check-${row.id}`, () => this.row(row, t), t), words: wordsOf(row) });
     if (!tree) return result.rows.map(plain);
     const block = sendBlock(target.terminal);
     /** @param {Row} row @param {Action} action @param {string} prompt */
     const send = (row, action, prompt) => this.actionRow(row, [{ ...action, block, press: (cx) => sendPrompt(shown, prompt, cx) }], t);
     const open = pull.state === "open" ? pull : null, pr = pullRow(pull, tree.head);
-    const one = "Starts one fresh reviewer.", all = "Runs only the missing or stale checks that the risks require.";
+    const one = "Starts one fresh reviewer.", test = "Runs only the test that failed.", all = "Runs only the missing or stale checks that the risks require.";
     return [
-      ...result.rows.map((row) => row.id !== "review" ? plain(row)
-        : send({ ...row, details: [...row.details, block || one] }, { button: row.ran ? "Review again" : "Review", about: one, primary: isGap(row.state) }, reviewPrompt(row.ran))),
+      ...result.rows.map((row) => row.id === "tests" && row.state === "failed" ? send({ ...row, details: [...row.details, block || test] }, { button: "Run again", about: test, primary: true }, retestPrompt(row.text))
+        : row.id !== "review" ? plain(row) : send({ ...row, details: [...row.details, block || one] }, { button: row.ran ? "Review again" : "Review", about: one, primary: isGap(row.state) }, reviewPrompt(row.ran))),
       send({ id: "everything", name: "All checks", state: "none", text: block || all, details: [] }, { button: "Check everything", about: all }, everythingPrompt(open)),
       open ? this.actionRow(pr, [{ button: "Open PR", about: "Opens the page on GitHub.", press: (cx) => cx.open_url(pullUrl(open)) }], t) : plain(pr),
       this.recipeRow(shown, block, plain, t),
     ];
+  }
+
+  /** A file of the checkout. A press opens it. @param {Shown} shown @param {Checks["files"][number]} file @param {Record<string, Color>} t @returns {Line} */
+  file({ target, tree }, file, t) {
+    const id = `file-${file.path}`;
+    /** @param {Context} cx */
+    const press = (cx) => { cx.spawn((cx) => openFile({ path: `${tree.root}/${file.path}`, on: target.machine || null, space: location().space, preview: true }, cx)); };
+    return line(id, () => fileRow(id, file, t).role("button").cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx)), t, press);
   }
 
   /** @param {typeof GROUPS[number]} group @param {number} count @param {boolean} folded @param {Record<string, Color>} t */
@@ -191,6 +215,7 @@ export default class ChecksPanel extends View {
     const { target, work } = shown;
     if (!target) return [this.note("no-agent", "The terminal of this space has no agent. Checks shows a Claude Code or Codex session.", t)];
     if (!result) return [this.note("reading", "Reading the session…", t)];
+    if (this.filter.query()) return this.found(shown, result, t);
     const items = this.rows(shown, result, t);
     if (work.status !== "ok") {
       /** @param {Context} cx */
@@ -204,10 +229,25 @@ export default class ChecksPanel extends View {
       const folded = this.folds.get(group.source) ?? group.folded;
       items.push(this.group(group, found.length, folded, t));
       if (folded) continue;
-      items.push(...found.slice(0, FILES).map((file) => line(`file-${file.path}`, () => fileRow(`file-${file.path}`, file, t), t)));
-      if (found.length > FILES) items.push(this.note(`more-${group.source}`, `And ${files(found.length - FILES)} more.`, t));
+      items.push(...this.files(shown, group, found, t));
     }
     return items;
+  }
+
+  /** @param {Shown} shown @param {typeof GROUPS[number]} group @param {Checks["files"]} found @param {Record<string, Color>} t @returns {Line[]} */
+  files(shown, group, found, t) {
+    return [...found.slice(0, FILES).map((file) => this.file(shown, file, t)), ...found.length > FILES ? [this.note(`more-${group.source}`, `And ${files(found.length - FILES)} more.`, t)] : []];
+  }
+
+  /** What the filter leaves, also in the groups that are folded. @param {Shown} shown @param {Checks} result @param {Record<string, Color>} t @returns {Line[]} */
+  found(shown, result, t) {
+    const rows = this.rows(shown, result, t).filter(({ words }) => words && this.filter.matches(...words));
+    const groups = GROUPS.flatMap((group) => {
+      const found = result.files.filter(({ source, path }) => source === group.source && this.filter.matches(path));
+      return found.length ? [{ ...this.note(`files-${group.source}`, `${group.name} · ${files(found.length)}`, t), stops: [] }, ...this.files(shown, group, found, t)] : [];
+    });
+    const all = [...rows, ...groups];
+    return all.length ? all : [this.note("nothing", this.filter.nothing(), t)];
   }
 
   /** @param {Context} cx */
@@ -221,8 +261,10 @@ export default class ChecksPanel extends View {
       .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
         .child(h_flex().gap(8)
           .child(div().flex_none().font_medium().child("Checks"))
-          .child(div().id("checks-about").flex_1().min_w(0).truncate().text_color(t.muted).child(about)))
+          .child(div().id("checks-about").flex_1().min_w(0).truncate().text_color(t.muted).child(about))
+          .when(!this.recipe.input, (el) => el.child(this.filter.button(t))))
         .when(Boolean(shown.target), (el) => el.child(div().id("checks-session").truncate().text_size(12).text_color(t.muted).tooltip(shown.target.name).child(shown.target.name))))
-      .child(this.recipe.input ? this.recipeEditor(t) : this.lines.draw("checks-list", this.list(shown, result, t), !checking() && this.handle.is_focused(), cx));
+      .when(this.filter.open && !this.recipe.input, (el) => el.child(this.filter.field(t)))
+      .child(this.recipe.input ? this.recipeEditor(t) : this.lines.draw("checks-list", this.list(shown, result, t), !checking() && (this.filter.typing || this.handle.is_focused()), cx));
   }
 }

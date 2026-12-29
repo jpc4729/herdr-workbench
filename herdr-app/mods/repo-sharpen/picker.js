@@ -2,10 +2,10 @@
 import { div, svg } from "gpui-kit";
 import { Button, Input, InputState, Popup, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { settings } from "herdr";
-import { effortName, findModel, label, pickerRows } from "./model.js";
+import { effortName, findModel, label, pickerRows } from "../../shared/sharpen-model.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
-/** @import { Choice, Group, Model } from "./model.js" */
+/** @import { Choice, Group, Model } from "../../shared/sharpen-model.js" */
 /** @typedef {{ recent: Choice[], groups: Group[], loading: boolean }} Models */
 /** @typedef {{ model(tool: string, model: Model, cx: Context): void, effort(effort: string, cx: Context): void, opened(cx: Context): void, closed(): void }} Actions */
 

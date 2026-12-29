@@ -43,7 +43,7 @@ export function review(p, action, message, branch) {
     if (p.partial) detail += "\nGit saves the previous staged versions in a stash backup.";
   }
   const error = pr && branch && finishBranchError(branch) || (pr && branch === p.branch ? "Choose a different branch name." : null)
-    || (/[\r\n\0]/.test(message) ? "Enter a one-line commit message." : null);
+    || (message.includes("\0") ? "The commit message has a character that Git does not take." : null);
   const ready = message.trim() && !error && (!pr || branch);
   const request = ready ? { action, message: message.trim(), ...(pr ? { branch } : {}) } : null;
   return { label, detail, error, request };

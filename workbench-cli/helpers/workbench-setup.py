@@ -10,6 +10,9 @@ the profile folder of the user:
   options.json        {"claude": ["--permission-mode", "auto"]}, start options for each tool
   skills/<name>/      more skills. One with the name of an installed skill replaces it.
 
+The settings in accounts/<tool>/ are not part of this build: workbench --connect and
+--import copy them into a new account.
+
 Skills are links, so an edit counts at once. Only Antigravity needs a copy of each
 SKILL.md. Run this again after any other edit.
 setup.json can also turn things off: {"off": {"skills": ["demo"], "rules": true}}.

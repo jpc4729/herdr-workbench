@@ -1,17 +1,18 @@
 // Edits one file in its own tab. The text on disk that the edits are based on
 // goes with each save, so a save cannot replace text the person has not seen.
 // Unsaved edits are also a draft in localStorage, which outlives the tab.
-// A note in the app's notes folder saves by itself.
+// A note in the app's notes folder saves by itself, and other files do if the person chose it.
 import { View, div } from "gpui-kit";
-import { Button, Editor, EditorState, h_flex, v_flex } from "gpui-base";
+import { Button, Editor, EditorState, Input, InputState, TextView, h_flex, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, notify, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, window as appWindow, writeTextFile } from "herdr";
 import { readDraft, removeDraft, writeDraft } from "./draft.js";
 import { NEW_NOTE, checkNote, makeFolder, noteTitle, notesFolder } from "../../shared/notes.js";
-import { DIRTY, EDITOR, baseName, errorMessage, fileKey, isKey, keyPlace } from "../../shared/open.js";
+import { AUTOSAVE, DIRTY, EDITOR, GOTO, SAVE_ALL, baseName, errorMessage, fileKey, isKey, keepOpen, keyPlace, saveAll } from "../../shared/open.js";
 import { indentOf, syntaxOf } from "./syntax.js";
 
-/** @import { AsyncContext, Color, Context } from "gpui-kit" */
+/** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { Draft } from "./draft.js" */
+/** @import { Goto } from "../../shared/open.js" */
 /** @typedef {{ id: string, text: string, tip: string, click: (cx: AsyncContext) => Promise<void> }} Action */
 /** @typedef {{ text: string, alert?: boolean, actions?: Action[] }} Notice */
 
@@ -21,12 +22,37 @@ const POLL = 2000;
 const REMOTE_POLL = 15_000; // each poll sends the whole file
 const PANE_POLL = 500;
 const NOTE_DELAY = 500;
+const FILE_DELAY = 1000; // without typing
+const BUSY_DELAY = 100;
 // Shared: file key to the tab name that its note gave, so that a restart does
 // not take the note's own name for one that the person chose.
 const TITLES = "workbench-editor.titles";
+// Shared: file key, start and end of the last selections, the newest last.
+// Not in localStorage, which has the draft and gets empty after each save.
+const CURSORS = "workbench-editor.cursors";
+const CURSOR_LIMIT = 200;
+/** @typedef {[string, number, number]} Cursor */
 
 /** Whether `at` is inside a CRLF or a surrogate pair. @param {string} text @param {number} at */
 const splitsPair = (text, at) => /^(\r\n|[\uD800-\uDBFF][\uDC00-\uDFFF])$/.test(text.slice(at - 1, at + 1));
+
+/** The nearest place in the text that is not inside a pair. @param {string} text @param {number} at */
+function nearest(text, at) {
+  const near = Math.min(Math.max(at, 0), text.length);
+  return splitsPair(text, near) ? near - 1 : near;
+}
+
+/** Where a line and column start, or the last place before them. Both count from 1. @param {string} text @param {number} line @param {number} column */
+function offsetOf(text, line, column) {
+  let start = 0;
+  for (let n = 1; n < line; n++) {
+    const end = text.indexOf("\n", start);
+    if (end < 0) break;
+    start = end + 1;
+  }
+  const end = text.indexOf("\n", start);
+  return nearest(text, Math.min(start + Math.max(column, 1) - 1, end < 0 ? text.length : end));
+}
 
 /** The range of `old` that differs from `text`, and what `text` has there. @param {string} old @param {string} text @returns {[number, number, string]} */
 function difference(old, text) {
@@ -81,11 +107,23 @@ export default class FileEditor extends View {
   focused = false; // this pane has the keyboard
   watched = false; // this pane is shown in an active window
   view = "";
+  touched = false; // the person typed since the last save
+  typedAt = 0;
+  /** The last request to save all files that this copy knows. @type {unknown} */
+  asked = null;
+  rendered = false; // Markdown shows as it reads, not as text
+  /** Holds the keyboard while there is no text field. @type {FocusHandle | null} */
+  handle = null;
+  /** The field of Go to Line. @type {InputState | null} */
+  jump = null;
+  jumpError = false;
 
   /** @param {unknown} _props @param {AsyncContext} cx */
   init(_props, cx) {
     /** @type {{ path?: string, on?: string | null } | null} */
     const p = props();
+    this.handle = cx.focus_handle();
+    this.asked = shared(SAVE_ALL);
     if (checking()) {
       // Let the check draw the native editor and the buttons.
       this.edit("");
@@ -104,6 +142,7 @@ export default class FileEditor extends View {
       if (this.shownPane() && appWindow()?.active) cx.spawn((cx) => this.refresh(cx));
     });
     cx.timer.every(PANE_POLL, (cx) => {
+      this.followSaveAll(cx); // a hidden tab does not draw
       // In an inactive window, poll until this pane is neither watched nor
       // focused: then its return reads the disk and takes the keyboard.
       if (!appWindow()?.active && !this.watched && !this.focused) return;
@@ -113,9 +152,14 @@ export default class FileEditor extends View {
     });
     cx.spawn(async () => {
       for (;;) {
-        if (await nextCommand() === "focus") this.editor?.focus();
+        if (await nextCommand() === "focus") this.focusText();
       }
     });
+  }
+
+  focusText() {
+    if (this.rendered) this.handle?.focus();
+    else this.editor?.focus();
   }
 
   // This file's pane in the shown tab. A new pane gets its name a moment
@@ -162,12 +206,91 @@ export default class FileEditor extends View {
   followPane(cx) {
     if (!this.editor) return;
     const pane = this.shownPane(true), focused = Boolean(pane?.focused), watched = Boolean(pane && appWindow()?.active);
-    if (focused && !this.focused) cx.spawn(async () => this.editor?.focus());
+    if (focused && !this.focused) cx.spawn(async () => this.focusText());
+    if (pane && /** @type {Goto | null} */ (shared(GOTO))?.key === this.key) cx.spawn((cx) => this.followGoto(cx));
     if (watched && !this.watched) {
       this.modeKnown = false;
       cx.spawn((cx) => this.refresh(cx));
     }
     Object.assign(this, { focused, watched });
+  }
+
+  // Another mod, or a link in a terminal, asks for a line of this file.
+  /** @param {AsyncContext} cx */
+  async followGoto(cx) {
+    await cx.sleep(0); // a task starts inside the draw, where the cursor cannot move
+    const goto = /** @type {Goto | null} */ (shared(GOTO));
+    if (goto?.key !== this.key || !this.editor || this.closed) return; // two draws can ask for one place
+    setShared(GOTO, null);
+    this.goTo(Number(goto.line) || 1, Number(goto.column) || 1, cx);
+  }
+
+  /** @param {number} line @param {number} column @param {Context} cx */
+  goTo(line, column, cx) {
+    const at = offsetOf(this.editor.value(), line, column);
+    this.rendered = false;
+    this.editor.set_selected_range({ start: at, end: at });
+    this.focusText();
+    cx.notify();
+  }
+
+  /** Shows the field of Go to Line. @param {Context} cx */
+  askLine(cx) {
+    if (!this.editor) return;
+    if (this.jump) return this.jump.focus();
+    const jump = this.jump = InputState.new({ placeholder: "Line, or line:column" });
+    this.jumpError = false;
+    jump.on("change", (_e, cx) => {
+      if (this.jump !== jump || !this.jumpError) return;
+      this.jumpError = false;
+      cx.notify();
+    });
+    jump.on("submit", (_e, cx) => {
+      if (this.jump !== jump) return;
+      const [, line, column = "1"] = /^\s*(\d+)\s*(?:[:,]\s*(\d+)\s*)?$/.exec(jump.value()) ?? [];
+      this.jumpError = !line;
+      if (!line) return cx.notify();
+      this.closeJump(cx);
+      this.goTo(Number(line), Number(column), cx);
+    });
+    jump.on("blur", (_e, cx) => { if (this.jump === jump) this.closeJump(cx); });
+    jump.focus();
+    cx.notify();
+  }
+
+  /** @param {Context} cx */
+  closeJump(cx) {
+    const { jump } = this;
+    this.jump = null;
+    cx.spawn(async () => { jump.release(); }); // not inside its own event
+    cx.notify();
+  }
+
+  /** @param {Context} cx */
+  toggleRendered(cx) {
+    if (!this.editor || !this.isMarkdown()) return;
+    this.rendered = !this.rendered;
+    this.focusText();
+    cx.notify();
+  }
+
+  isMarkdown() {
+    return Boolean(this.note) || /\.(md|markdown)$/i.test(this.path);
+  }
+
+  keepCursor() {
+    const { start, end } = this.editor.selected_range(), saved = shared(CURSORS);
+    const all = /** @type {Cursor[]} */ (Array.isArray(saved) ? saved : []), old = all.find(([key]) => key === this.key);
+    if (old ? old[1] === start && old[2] === end : !end) return;
+    setShared(CURSORS, [...all.filter((cursor) => cursor !== old), [this.key, start, end]].slice(-CURSOR_LIMIT));
+  }
+
+  // The file can be another one by now, so stay inside its text.
+  restoreCursor() {
+    const saved = shared(CURSORS), text = this.editor.value();
+    const [, start, end] = /** @type {Cursor[]} */ (Array.isArray(saved) ? saved : []).find(([key]) => key === this.key) ?? [];
+    if (!Number.isInteger(start) || !Number.isInteger(end) || !end) return;
+    this.editor.set_selected_range({ start: nearest(text, start), end: nearest(text, end) });
   }
 
   // The editor puts a plain line break in a CRLF file.
@@ -194,10 +317,16 @@ export default class FileEditor extends View {
     editor.on("change", (_e, cx) => {
       if (this.editor !== editor) return;
       this.update(cx);
-      if (this.gone) cx.spawn((cx) => this.saveNote(cx)); // the first character creates the note
+      this.touched = this.dirty;
+      this.typedAt = Date.now();
+      if (this.gone) cx.spawn((cx) => this.autoSave(cx)); // the first character creates the note
       else this.saveLater(cx);
     });
-    editor.on("blur", (_e, cx) => { if (this.editor === editor) cx.spawn((cx) => this.saveNote(cx)); });
+    editor.on("blur", (_e, cx) => {
+      if (this.editor !== editor) return;
+      this.keepCursor();
+      if (this.note) cx.spawn((cx) => this.autoSave(cx));
+    });
     this.editor = editor;
   }
 
@@ -217,6 +346,7 @@ export default class FileEditor extends View {
     this.conflict = !this.gone && this.disk !== text;
     this.crlf = isCrlf(this.disk);
     this.edit(draft?.text ?? text ?? "");
+    this.restoreCursor();
     this.opened = noteTitle(this.editor.value());
     this.watched = true; // the text is new
   }
@@ -286,27 +416,66 @@ export default class FileEditor extends View {
     return this.gone && (!this.note || this.disk !== "");
   }
 
+  // A note always does. Another file does after new typing, so that Revert can
+  // still drop edits that came back, and not when it was deleted on disk.
+  savesItself() {
+    return Boolean(this.note) || (Boolean(shared(AUTOSAVE)) && !this.on && !this.gone && this.touched);
+  }
+
+  // How long ago the person stopped typing counts only for a file.
+  quietIn() {
+    return this.note ? 0 : this.typedAt + FILE_DELAY - Date.now();
+  }
+
   /** @param {Context} cx */
   saveLater(cx) {
-    if (!this.note || !this.dirty || this.saveWaits) return;
+    if (!this.savesItself() || !this.dirty || this.saveWaits) return;
     this.saveWaits = true;
-    cx.timer.after(NOTE_DELAY, (cx) => {
+    cx.timer.after(this.note ? NOTE_DELAY : Math.max(this.quietIn(), BUSY_DELAY), (cx) => {
       this.saveWaits = false;
-      cx.spawn((cx) => this.saveNote(cx));
+      if (this.quietIn() > 0) this.saveLater(cx);
+      else cx.spawn((cx) => this.autoSave(cx));
     });
+  }
+
+  /** @param {AsyncContext} cx */
+  async autoSave(cx) {
+    if (!this.savesItself() || this.closed) return;
+    if (this.busy) return this.saveLater(cx);
+    await this.saveSafely(cx);
+    if (!this.saveError && !this.closed && !this.conflict && !this.locked) this.saveLater(cx); // typed during the save
   }
 
   // Not over newer disk text or a read-only file: the bar offers these choices.
   /** @param {AsyncContext} cx */
-  async saveNote(cx) {
-    if (!this.note || !this.dirty || this.conflict || this.locked || this.closed) return;
-    if (this.busy) return this.saveLater(cx);
+  async saveSafely(cx) {
+    if (!this.dirty || this.conflict || this.locked || this.closed) return;
     if (!this.modeKnown) {
       await this.checkMode(cx);
       if (this.locked || this.closed) return;
     }
     await this.save(cx);
-    if (!this.saveError && !this.closed) this.saveLater(cx); // typed during the save
+  }
+
+  // Someone chose Save All, here or in another tab.
+  /** @param {Context} cx */
+  followSaveAll(cx) {
+    const asked = shared(SAVE_ALL);
+    if (asked === this.asked) return;
+    this.asked = asked;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0); // not inside a draw
+      while (this.busy && !this.closed) await cx.sleep(BUSY_DELAY); // that save can have older text
+      await this.saveSafely(cx);
+    });
+  }
+
+  /** @param {Context} cx */
+  toggleAutoSave(cx) {
+    setShared(AUTOSAVE, !shared(AUTOSAVE));
+    this.touched = this.dirty;
+    this.saveLater(cx);
+    cx.notify();
   }
 
   /** @param {string} text @param {string | null} expected null creates the file */
@@ -430,7 +599,10 @@ export default class FileEditor extends View {
       const value = this.value(), edited = this.dirty;
       this.dirty = value !== this.disk;
       // A note turns dirty at each pause, so ask once for each visit.
-      if (this.dirty && !edited && !(this.note && this.modeKnown)) cx.spawn((cx) => this.checkMode(cx));
+      if (this.dirty && !edited && !(this.note && this.modeKnown)) {
+        this.modeKnown = false; // a save by itself waits for the answer
+        cx.spawn((cx) => this.checkMode(cx));
+      }
       if (this.note) this.title = noteTitle(value);
       else this.share(this.dirty);
       if (!this.dirty) {
@@ -444,6 +616,7 @@ export default class FileEditor extends View {
         cx.timer.after(DRAFT_DELAY, (cx) => { cx.spawn((cx) => this.saveDraft(cx)); });
       }
     }
+    if (this.dirty || this.deleted()) keepOpen(this.key); // the only copy of a text is no preview
     this.paint(cx);
   }
 
@@ -455,7 +628,7 @@ export default class FileEditor extends View {
     // A note shows unsaved edits only when they cannot save.
     const dirty = this.dirty && (!this.note || notices.length > 0);
     if (this.note) this.share(dirty);
-    const view = JSON.stringify([Boolean(this.editor), this.message, dirty, this.deleted(), notices.map((n) => n.text)]);
+    const view = JSON.stringify([Boolean(this.editor), this.message, dirty, this.deleted(), notices.map((n) => n.text), this.rendered && this.editor?.value()]);
     if (view === this.view) return;
     this.view = view;
     cx.notify();
@@ -468,8 +641,11 @@ export default class FileEditor extends View {
     this.closed = true;
     if (!editor) return;
     const text = this.value();
+    this.keepCursor();
     this.editor = null;
     editor.release();
+    this.jump?.release();
+    this.jump = null;
     if (this.on) return;
     let clean = text === this.disk && saving === null, error = "";
     if (!clean) {
@@ -487,7 +663,7 @@ export default class FileEditor extends View {
           this.gone = false;
         }
       }
-      if (this.note && text !== this.disk && !this.conflict && !this.locked && !(this.gone && !text)) {
+      if (this.savesItself() && text !== this.disk && !this.conflict && !this.locked && !(this.gone && !text)) {
         try {
           if (this.modeKnown || !await this.readOnly()) {
             await this.write(text, this.gone ? null : this.disk);
@@ -559,15 +735,49 @@ export default class FileEditor extends View {
       .when(!disabled, (el) => el.bg(t.raised).cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => {
         // The button can go or turn off. Give the keyboard back to the text.
-        this.editor?.focus();
+        this.focusText();
         cx.spawn(click);
       })
       .child(text);
   }
 
+  /** @param {KeyEvent} e @param {Context} cx */
+  keyPressed(e, cx) {
+    const { platform, shift, alt, control } = e.modifiers, key = e.key.toLowerCase();
+    if (key === "s" && platform && !shift && !control) {
+      if (alt) {
+        saveAll();
+        this.followSaveAll(cx);
+      } else cx.spawn((cx) => this.save(cx));
+    } else if (key === "v" && platform && shift && !alt && !control && this.isMarkdown()) this.toggleRendered(cx);
+    else if (key === "g" && control && !platform && !shift && !alt) this.askLine(cx);
+    else if (key === "escape" && this.jump) {
+      this.closeJump(cx);
+      this.focusText();
+    } else return;
+    cx.stop_propagation();
+  }
+
+  /** @param {Record<string, Color>} t */
+  renderedButton(t) {
+    const [text, tip] = this.rendered ? ["Edit", "Show the text (⇧⌘V)"] : ["Preview", "Show the Markdown as it reads (⇧⌘V)"];
+    return this.button({ id: "rendered", text, tip, click: async (cx) => this.toggleRendered(cx) }, t);
+  }
+
+  /** @param {Record<string, Color>} t */
+  jumpField(t) {
+    const error = "Type a line, such as 12 or 12:5";
+    return h_flex().absolute().top(8).left(0).right(0).justify_center()
+      .child(v_flex().id("go-to-line").w(220).p(6).gap(4).rounded(7).bg(t.popover).border_1().border_color(t.border).shadow_lg()
+        .child(h_flex().h(26).px(8).items_center().rounded(5).bg(t.background).border_1().border_color(this.jumpError ? t.blocked : t.accent)
+          .child(Input.new(this.jump).accessibility_label("Go to line, or line:column").w_full()))
+        .when(this.jumpError, (el) => el.child(div().role("alert").px(2).child(error))));
+  }
+
   /** @param {Context} cx */
   render(cx) {
     this.followPane(cx);
+    this.followSaveAll(cx);
     const t = /** @type {Record<string, Color>} */ (theme());
     const root = v_flex().id("workbench-editor").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(12);
     if (!this.editor) {
@@ -579,17 +789,21 @@ export default class FileEditor extends View {
         .when(Boolean(drafts?.[this.key]), (el) => el.child(div().text_color(t.muted).child("Your unsaved edits are kept.")));
     }
     const font = /** @type {{ font_family: string, font_size: number }} */ (settings());
-    const notices = this.notices(), place = keyPlace(this.key);
-    return root
-      .on_key_down((e, cx) => {
-        const { platform, shift, alt, control } = e.modifiers;
-        if (e.key !== "s" || !platform || shift || alt || control) return;
-        cx.stop_propagation();
-        cx.spawn((cx) => this.save(cx));
-      })
-      .child(Editor.new(this.editor).accessibility_label(`Text of ${baseName(this.path)}`)
-        .font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0))
-      .when(!this.note || notices.length > 0, (el) => el.child(h_flex().id("editor-bar").flex_none().items_end().gap(8).px(10).border_t_1().border_color(t.border)
+    const notices = this.notices(), place = keyPlace(this.key), bar = !this.note || notices.length > 0, autosave = Boolean(shared(AUTOSAVE));
+    return root.relative()
+      .on_key_down((e, cx) => this.keyPressed(e, cx))
+      .when(!this.rendered, (el) => el.child(Editor.new(this.editor).accessibility_label(`Text of ${baseName(this.path)}`)
+        .font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)))
+      .when(this.rendered, (el) => el.child(v_flex().id("markdown").role("document").accessibility_label(`Preview of ${baseName(this.path)}`)
+        .track_focus(this.handle).tab_index(0).flex_1().min_h(0).overflow_y_scroll().px(24).py(16).text_size(13)
+        // The files of a checkout are not all the person's own, so their HTML stays text.
+        .child(TextView.markdown("markdown-text", this.editor.value()).raw_html(false).selectable(true)
+          // Nor are their links: only a web page opens.
+          .on_link_click((url, cx) => { if (/^https?:/i.test(url)) cx.open_url(url); }))))
+      // A note without notices has no bar, so the button floats in the corner with the least text.
+      .when(!bar, (el) => el.child(div().absolute().right(16).bottom(8).child(this.renderedButton(t))))
+      .when(Boolean(this.jump), (el) => el.child(this.jumpField(t)))
+      .when(bar, (el) => el.child(h_flex().id("editor-bar").flex_none().items_end().gap(8).px(10).border_t_1().border_color(t.border)
         .child(v_flex().flex_1().min_w(0)
           .when(!notices.length, (el) => el.child(h_flex().h(30).items_center().text_color(t.muted)
             .child(div().id("place").min_w(0).truncate().tooltip(place).child(place))))
@@ -598,7 +812,12 @@ export default class FileEditor extends View {
               .when(Boolean(alert), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))
               .child(div().min_w(0).truncate().tooltip(text).child(text))
               .children(actions.map((action) => this.button(action, t))))))
-        .when(!this.on, (el) => el.child(h_flex().h(30).flex_none().items_center()
+        .when(this.isMarkdown(), (el) => el.child(h_flex().h(30).flex_none().items_center().child(this.renderedButton(t))))
+        .when(!this.on, (el) => el.child(h_flex().h(30).flex_none().items_center().gap(8)
+          .when(!this.note, (el) => el.child(this.button({
+            id: "autosave", text: `Auto save: ${autosave ? "on" : "off"}`, tip: "Save edits of all files 1 second after you stop typing",
+            click: async (cx) => this.toggleAutoSave(cx),
+          }, t)))
           .child(this.button({ id: "save", text: "Save", tip: "Save (⌘S)", click: (cx) => this.save(cx) }, t,
             this.conflict || !(this.dirty || this.gone)))))));
   }

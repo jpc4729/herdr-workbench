@@ -20,6 +20,12 @@ export function everythingPrompt(pr) {
   return `Check everything with the ship-check skill for this session${work}. Reuse valid tests and reviews. Run only missing or stale checks based on risk. Report findings without edits. Run any test ${TESTS}. ${QUIET}`;
 }
 
+/** Only the test that failed. `failure` is the text of its row, from which this takes the exit code and the time. The command itself is text of the user, so the session must find it. @param {string} failure */
+export function retestPrompt(failure) {
+  const [, code, time] = /exit code (\d+) at (\d{1,2}:\d{2}(?: on \d{1,2} [A-Z][a-z]{2})?)$/.exec(failure) ?? [];
+  return `Run again only the test that failed in this session${code ? ` with exit code ${code} at ${time}` : ""}. Use the same command in the same folder, ${TESTS}. Run no other test and no review. Report the result without edits. ${QUIET}`;
+}
+
 /** The session can be in another checkout than the one that the panel shows. @param {string} root */
 export const recipePrompt = (root) => `Write a verify recipe: use the verify-recipe skill, in the folder ${JSON.stringify(root)}, to write and save the recipe of that repository. Change no file in the repository. ${QUIET}`;
 

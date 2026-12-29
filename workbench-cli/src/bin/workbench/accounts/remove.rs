@@ -6,7 +6,7 @@
 // the email. No session starts while either exists, and a removal that stopped
 // goes on with the answer it has.
 
-use super::{Account, Accounts, parse, private_file, remove_marker};
+use super::{Account, Accounts, handoffs, parse, private_file, remove_marker};
 use crate::{child, cli, paths};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
@@ -750,6 +750,9 @@ impl Account {
             "{id} is open in its background server"
         );
         self.validate()?;
+        if let Err(err) = handoffs::forget(&accounts.root, id) {
+            warn(&format!("could not delete the handoffs of {id}: {err:#}"));
+        }
         say(&format!("Moving {} to the Trash…", self.home.display()));
         child("trash")
             .arg(&self.home)

@@ -1,0 +1,69 @@
+# Tabs, search and keys
+
+Most of these actions are also in the command palette (`Cmd Shift P`).
+
+## Tabs
+
+Right-click a tab for its menu.
+
+- Close the tab, the others, those to the right, the files without unsaved edits, or all tabs. A middle-click also closes a tab.
+- Pin a tab to keep it at the left. The actions that close many tabs skip it, and a pinned tab has no ×.
+- `Cmd`-click tabs to mark several, or `Shift`-click for a range. The menu then acts on all of them.
+- Copy the path, or show the file in Finder. For a terminal, this is its folder.
+- Split the tab, or join it with the tab beside it. “Move to its own tab” in the menu of a terminal takes a pane out of a split.
+
+Workbench asks before a close that stops a program in a shell, or an agent that works, waits or has not reported its state. The close of one tab with an idle agent does not ask. “Saved sessions” can [resume it](sessions.md#start-or-resume) if it is Claude Code, Codex or Antigravity. Unsaved edits of a file always [stay](files.md#edit-and-save).
+
+This holds for the menus, a click on × and a middle-click. As shipped, `Cmd W` and `Cmd Shift W` are Herdr’s own keys, which close without this question. To get it there too, [use the keys of VS Code](#use-the-keys-of-vs-code).
+
+After a close, the tab that you used before shows. “Reopen closed tab” brings back the last file, a terminal in the same folder, or the agent session. A session needs some seconds until it is saved, and one on another machine does not come back from here. A program that ran in the terminal does not start again.
+
+“Focus mode” hides the sidebar and the panels, and shows them again.
+
+## Find a file, a tab or text
+
+Choose “Go to file…” and type a part of the name. The list has the files of the repository of your terminal, and the open tabs and agents of all spaces. It leaves out what Git ignores.
+
+| Type            | To find                                  |
+| --------------- | ---------------------------------------- |
+| `tabs main`     | Names with both words, in any order      |
+| `main.ts:12:5`  | The file, at line 12 and column 5        |
+| `%connect(`     | This text in the files, not as a pattern |
+
+Text with only small letters also finds capitals. Enter opens the file as a [preview](files.md#open-a-file), and `Cmd Enter` opens it beside the terminal. A text search shows up to 500 lines, and up to 100 of one file.
+
+The list ends after 6 MB of names, which is about 100,000 files, and then says so. In a very long line, the cursor can stand a little after the text that you looked for.
+
+The search needs `rg`, on the machine of the terminal. It does not search your home folder or the folders above it.
+
+## Use the keys of VS Code
+
+Choose “Use VS Code keys…” in the command palette. Workbench asks, then adds these keys to `<root>/herdr-app/keys.json`. They hold while the layout of Workbench shows.
+
+| Key                                             | Action                                         |
+| ----------------------------------------------- | ---------------------------------------------- |
+| `Cmd P`, `Cmd Shift F`                          | Go to file, find text in files                 |
+| `Cmd W`, `Cmd Shift W`                          | Close the tab, close the pane                  |
+| `Cmd Option T`, `Cmd K` `U`, `Cmd K` `W`        | Close the others, the saved files, all tabs    |
+| `Cmd Shift T`                                   | Reopen the closed tab                          |
+| `Cmd K` `Enter`, `Cmd K` `Shift Enter`          | Keep the preview open, pin the tab             |
+| `Ctrl Tab`, `Ctrl Shift Tab`                    | Go through the tabs in the order of last use   |
+| `Cmd K` `←`, `Cmd K` `→`                        | Go back, go forward                            |
+| `Cmd K` `Cmd Shift ←`, `Cmd K` `Cmd Shift →`    | Move the tab                                   |
+| `Cmd \`, `Cmd K` `Z`                            | Split right, focus mode                        |
+| `Cmd Option S`                                  | Save all files                                 |
+| `Cmd Shift E`, `Ctrl Shift G`                   | Show Files, show Changes                       |
+
+Back and forward are not `Ctrl -` and `Ctrl Shift -`, because these undo in a shell and in agents.
+
+A key that you changed stays as it is, and the question names it. So does a key of two steps that a new key would hide. After this, `keys.json` is yours: a new version of Herdr does not add its new default keys to it. The earlier file stays in `keys.json.before-vscode`, with a number at the end if that name is taken. To go back, copy it over `keys.json`.
+
+## Show the text of a terminal after a restart
+
+If a restart of the Mac ends a session, Herdr can show its last screen above the new one. This is off. To turn it on, run
+
+```sh
+./install.sh --restore-text
+```
+
+It adds `restore_screen = true` to `<root>/config/herdr-core/config.toml`. Herdr then saves the screens on disk, and a screen can show a password or a key. An agent that reads the terminal also gets this text. Remove the line to turn it off.

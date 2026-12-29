@@ -106,6 +106,9 @@ export function openPanel(id) {
   setPanels(root, [id, ...openPanels(root)]);
 }
 
+/** Open exactly these panels, or none. @param {unknown[]} ids */
+export const showPanels = (ids) => setPanels(layout(), ids);
+
 /** @param {string} id */
 export function togglePanel(id) {
   const root = layout(), open = openPanels(root);

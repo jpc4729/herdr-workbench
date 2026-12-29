@@ -30,11 +30,14 @@ The Tests row looks for a test runner, or a task named test or check, that ran i
 
 To get a readable result, run the test with no pipe and no other command after it, or print its exit code on a line of its own, as in `npm test > log 2>&1; echo "exit=$?"`.
 
-The changed files are below the rows. “Source unknown” means that a file changed while a command ran, or that the record is not complete. “Changed outside this session” is folded.
+The changed files are below the rows. “Source unknown” means that a file changed while a command ran, or that the record is not complete. “Changed outside this session” is folded. Click a file to open it.
+
+Choose the search button, or start to type, to filter the rows and files. Escape clears the filter.
 
 ## Start checks
 
 - “Review” or “Review again” asks for one fresh reviewer.
+- “Run again” on a failed test asks the session to run only that test.
 - “Check everything” asks the session to use the `ship-check` skill. It reuses valid results and runs only the missing or old checks that the risks require. A change with clear evidence may need no independent review. If the branch has an open pull request, the prompt gives its number and commit.
 
 A click types a fixed prompt into the session and presses Enter. The session and the agents that it starts use your quota. The prompts tell the session to post nothing on GitHub.

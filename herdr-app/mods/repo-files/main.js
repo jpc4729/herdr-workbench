@@ -2,30 +2,40 @@
 // like VS Code's explorer. A clone of Herdr 0.1.21's files mod, under the
 // Apache License 2.0 in LICENSE. Its preview is gone: a file opens in its own tab.
 import { View, div, svg } from "gpui-kit";
-import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, exec, nextCommand, panes, props, settings, spaces, theme, window } from "herdr";
+import { Button, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
+import { checking, exec, nextCommand, notify, openOverlay, panes, props, run, setShared, settings, shared, spaces, theme, window } from "herdr";
+import { PINNED, ask } from "../../shared/close.js";
+import { Filter } from "../../shared/filter.js";
 import { RING, giveKeyboardBack } from "../../shared/focus.js";
 import { fileIcon } from "../../shared/icons.js";
 import { location } from "../../shared/last-terminal.js";
-import { EDITOR, baseName, errorMessage, fileKey, keyPath, openFile } from "../../shared/open.js";
+import { DIRTY, EDITOR, baseName, errorMessage, fileKey, keyPath, openFile, replaceTab } from "../../shared/open.js";
+import { popupSize } from "../../shared/popup.js";
+import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
+import { reveal } from "../../shared/reveal.js";
 import { compareEntries, sortKey, treeState } from "../../shared/tree.js";
+import { fileItems, folderOf } from "./menu.js";
+import { NameDialog, askName } from "./name.js";
+import { hasEdits, trash, under, within } from "./work.js";
 
-/** @import { Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { PaneInfo } from "herdr" */
 /** @import { Scan } from "../../shared/refresh.js" */
 /** @import { Letter } from "../../shared/tree.js" */
+/** @import { File } from "./menu.js" */
+/** @import { Made } from "./name.js" */
 /** What a folder has on disk. `target`: the real path of a link to a file. @typedef {{ name: string, key: string, dir: boolean, repo?: boolean, target?: string }} Entry */
-/** One row, ready to draw. `real`: its file's real path. @typedef {{ depth: number, dir: boolean, gone: boolean, path: string, real: string, label: string, state: State | "" }} Row */
+/** One row, ready to draw. `real`: its file's real path. A row can stand for a folder and the only folder in it, as in VS Code: `top` is the first one and `path` the last. @typedef {{ depth: number, dir: boolean, repo: boolean, gone: boolean, top: string, path: string, real: string, label: string, state: State | "" }} Row */
 /** A Git letter, or I for a name that Git ignores. @typedef {Letter | "I"} State */
 /** @typedef {import("../../shared/refresh.js").Visit & { key: string, cwd: string, space?: string, lastStatus?: number, changed?: Set<string> }} Visit */
 
-/** @param {string} root @param {string} path */
-const within = (root, path) => path === root || path.startsWith(under(root, ""));
-/** @param {string} root @param {string} path */
-const under = (root, path) => `${root.endsWith("/") ? root : root + "/"}${path}`;
+/** Whether the row stands for this path. @param {Row} row @param {string} path */
+const holds = (row, path) => within(row.top, path) && within(path, row.path);
 const PER_FOLDER = 500, TOTAL = 5000, REPOS = 20, SCANS = 4;
 const ROW = 22, INDENT = 8, BOX = 16, GAP = 6;
 const INSET = 4; // from the panel's edge to a row
+const CONTROL = /[\x00-\x1f\x7f]/; // Herdr refuses to drag such a path
 
 // VS Code's Dark 2026 and Light 2026 themes.
 /** @typedef {{ text: Color, hover: Color, selected: Color, selectedText: Color, guide: Color } & Record<State, Color>} Look */
@@ -125,13 +135,33 @@ export default class RepoFiles extends View {
     this.keyboard = false; // the keyboard moved last, not the pointer: only then its row has a ring
     /** @type {FocusHandle | null} */
     this.focus = null;
+    /** Whether the panel had the keyboard when its last popup opened, until the "focus" that Herdr sends after it. @type {boolean | null} */
+    this.overlayKeys = null;
+    /** What the last press of the pointer asks of a click. */
+    this.press = { beside: false, preview: true };
     this.clear();
+    if (props()?.menu) {
+      this.menu = new PopupMenu(cx, () => fileItems(props().menu));
+      return;
+    }
+    if (props()?.ask) {
+      this.dialog = new NameDialog();
+      return;
+    }
+    this.filter = new Filter({
+      name: "files", back: () => this.focus?.focus(),
+      lines: {
+        choose: () => this.chooseFound(),
+        /** @param {string} _key @param {boolean} _focused @param {Context} cx */
+        key: (_key, _focused, cx) => { const row = this.rows[this.cursorRow()]; if (row) this.activate(row, cx); return true; },
+      },
+    });
     if (checking()) return;
     this.focus = cx.focus_handle();
     this.refresh(cx);
     cx.spawn(async cx => {
       for (;;) {
-        if (await nextCommand() === "focus") this.takeKeyboard(cx);
+        this.command(await nextCommand(), cx);
       }
     });
     cx.timer.every(500, cx => this.refreshIfDue(cx));
@@ -155,6 +185,11 @@ export default class RepoFiles extends View {
     this.ignored = new Set();
     /** The rows of each folder, kept until its listing or Git changes. @type {Map<string, Row[]>} */
     this.children = new Map();
+  }
+
+  close() {
+    this.filter?.release();
+    this.dialog?.input.release();
   }
 
   key() {
@@ -332,47 +367,70 @@ export default class RepoFiles extends View {
 
   // Each redraw draws the whole window, and most refreshes find nothing new.
   changed() {
-    const rows = this.allRows();
+    const rows = this.visibleRows();
     return this.texts(rows).some((text, i) => text !== this.drawn[i]) || rows.length !== this.rows.length || rows.some((row, i) => {
       const old = this.rows[i];
-      return row.path !== old.path || row.state !== old.state || row.dir !== old.dir || row.gone !== old.gone || row.real !== old.real;
+      return row.path !== old.path || row.state !== old.state || row.dir !== old.dir || row.gone !== old.gone || row.real !== old.real || row.label !== old.label;
     });
   }
 
   /** @param {string} path @param {Context} cx */
   toggle(path, cx) {
-    if (this.folders.has(path)) {
-      for (const folder of [...this.folders]) if (folder === path || folder.startsWith(path + "/")) {
-        this.folders.delete(folder);
-        this.entries.delete(folder);
-        this.reals.delete(folder);
-        this.children.delete(folder);
-      }
-    } else {
-      this.folders.add(path);
-      if (!this.entries.has(path) && !this.pending.has(path)) {
-        const context = this.context;
-        this.pending.add(path);
-        cx.spawn(async cx => {
-          try {
-            await this.loadFolder(path, context);
-            cx.notify();
-            for (const real of await this.findIgnored(this.roots, [path], context.on)) this.ignored.add(real);
-            this.children.delete(path);
-            // Color the repositories in it now, not at the next poll. A refresh that runs now can miss this folder.
-            if (this.loading || this.entries.get(path)?.some(entry => entry.repo)) context.catchUp = true;
-          } catch (e) { if (this.current(context)) this.error = errorMessage(e); }
-          finally { if (this.context === context) this.pending.delete(path); cx.notify(); }
-        });
-      }
+    if (this.folders.has(path)) this.fold(path);
+    else {
+      const { context } = this;
+      cx.spawn(async cx => {
+        try { await this.unfold(path, context, cx); }
+        catch (e) { if (this.current(context)) this.error = errorMessage(e); }
+        finally { cx.notify(); }
+      });
     }
     cx.notify();
   }
 
-  /** The rows in one folder: what is on disk and what Git says was deleted. @param {string} path @param {string} real @param {boolean} gone @returns {Row[]} */
-  rowsIn(path, real, gone) {
+  /** Closes a folder and the ones in it, or all. @param {string} [path] */
+  fold(path) {
+    for (const folder of [...this.folders]) if (path === undefined || within(path, folder)) {
+      this.folders.delete(folder);
+      this.entries.delete(folder);
+      this.reals.delete(folder);
+      this.children.delete(folder);
+    }
+  }
+
+  /** Opens a folder. If it has only a folder, that one opens too. @param {string} path @param {Visit} context @param {AsyncContext} cx */
+  async unfold(path, context, cx) {
+    const { pending } = this;
+    this.folders.add(path);
+    while (pending.has(path)) await cx.sleep(20); // another task lists it
+    if (!this.current(context) || !this.folders.has(path) || this.entries.has(path)) return;
+    pending.add(path);
+    try {
+      /** @type {string[]} */
+      const opened = [], seen = new Set();
+      for (let next = path; next;) {
+        await this.loadFolder(next, context);
+        opened.push(next);
+        const real = this.reals.get(next), entries = this.entries.get(next), [only] = entries ?? [];
+        // A link can lead back to a folder above it.
+        if (!this.current(context) || !this.folders.has(next) || !real || seen.has(real)) break;
+        seen.add(real);
+        next = entries.length === 1 && only.dir && !only.repo && !this.cut.has(next) ? `${next}/${only.name}` : "";
+        if (next) this.folders.add(next);
+      }
+      if (!this.current(context)) return;
+      cx.notify();
+      for (const real of await this.findIgnored(this.roots, opened, context.on)) this.ignored.add(real);
+      for (const folder of opened) this.children.delete(folder);
+      // Color the repositories in it now, not at the next poll. A refresh that runs now can miss this folder.
+      if (this.loading || opened.some(folder => this.entries.get(folder)?.some(entry => entry.repo))) context.catchUp = true;
+    } finally { pending.delete(path); }
+  }
+
+  /** The rows in one folder: what is on disk and what Git says was deleted. @param {string} path @param {string} real @param {boolean} gone @param {number} depth @returns {Row[]} */
+  rowsIn(path, real, gone, depth) {
     const kept = this.children.get(path);
-    if (kept) return kept;
+    if (kept && (!kept.length || kept[0].depth === depth)) return kept;
     const entries = this.entries.get(path);
     if (!entries && !gone) return []; // still loading
     // Git's names have composed accents. The disk can have others.
@@ -381,10 +439,10 @@ export default class RepoFiles extends View {
     const deleted = this.cut.has(path) ? [] : [...this.git.gone.get(place) ?? []].filter(([name]) => !names.has(name));
     /** @type {(Entry & { gone: boolean })[]} */
     const all = [...(entries ?? []).map(entry => ({ ...entry, gone: false })), ...deleted.map(([name, dir]) => ({ name, key: sortKey(name), dir, gone: true }))];
-    const depth = path ? path.split("/").length : 0;
     if (deleted.length) all.sort(compareEntries);
-    const rows = all.map(/** @returns {Row} */ ({ name, dir, gone, target }) => ({
-      depth, dir, gone,
+    const rows = all.map(/** @returns {Row} */ ({ name, dir, repo = false, gone, target }) => ({
+      depth, dir, repo, gone,
+      top: path ? `${path}/${name}` : name,
       path: path ? `${path}/${name}` : name,
       real: target ?? under(real, name),
       label: name.replace(/[\r\n\t]/g, " "),
@@ -413,7 +471,7 @@ export default class RepoFiles extends View {
   // folder that held it, else the shown file, else the first row.
   cursorRow() {
     for (let path = this.cursor; path; path = path.slice(0, Math.max(0, path.lastIndexOf("/")))) {
-      const at = this.rows.findIndex(row => row.path === path);
+      const at = this.rows.findIndex(row => holds(row, path));
       if (at >= 0) return at;
     }
     return Math.max(0, this.shownRow());
@@ -437,7 +495,199 @@ export default class RepoFiles extends View {
     this.moveTo(shown >= 0 ? shown : this.cursorRow(), cx);
   }
 
+  /** @param {string} command a name, and for a row of the menu a colon and its JSON @param {AsyncContext} cx */
+  command(command, cx) {
+    const [, name, arg = "null"] = /^([a-z-]+)(?::(.*))?$/s.exec(command) ?? [];
+    /** @type {Record<string, (arg: any, cx: AsyncContext) => unknown>} */
+    const commands = {
+      "focus": (_arg, cx) => this.focusCommand(cx),
+      "reveal": (_arg, cx) => this.revealShown(cx),
+      "collapse-all": (_arg, cx) => this.foldAll(cx),
+      "new-file": (/** @type {File} */ file) => this.askName("file", file),
+      "new-folder": (/** @type {File} */ file) => this.askName("folder", file),
+      "rename": (/** @type {File} */ file) => this.askName("rename", file),
+      "made": (/** @type {Made} */ made, cx) => this.made(made, cx),
+      "copy-path": (/** @type {File} */ { path }, cx) => this.copy(path, cx),
+      "copy-relative-path": (/** @type {File} */ { relative }, cx) => this.copy(relative, cx),
+      "reveal-in-finder": (/** @type {File} */ file) => reveal(file.path, folderOf(file)),
+      "trash": (/** @type {File} */ file) => this.askTrash(file),
+      "trash-now": (/** @type {File} */ file) => trash(file),
+    };
+    if (!name || !Object.hasOwn(commands, name)) return;
+    // Each one in its own task: a slow one stops no later command.
+    cx.spawn(async cx => {
+      try { await commands[name](JSON.parse(arg), cx); }
+      catch (e) { notify({ level: "error", title: "That did not work", body: errorMessage(e) }); }
+    });
+  }
+
+  // Pane navigation gave this panel the keyboard, or its popup closed. After a
+  // popup that the pointer opened, the keyboard stays where it was.
+  /** @param {Context} cx */
+  focusCommand(cx) {
+    const had = this.overlayKeys;
+    this.overlayKeys = null;
+    if (had === false) return;
+    if (!had) return this.takeKeyboard(cx);
+    this.focus.focus();
+    this.moveTo(this.cursorRow(), cx);
+  }
+
+  /** @param {Row} row @returns {File} */
+  fileOf({ path, dir, gone, real }) {
+    const { cwd, on, space } = this.context, slash = path.lastIndexOf("/");
+    // `real` follows a link, and a rename or the Trash takes the link itself.
+    const parent = this.reals.get(path.slice(0, Math.max(0, slash))), place = parent ? under(parent, path.slice(slash + 1)) : real;
+    const root = this.roots.filter(root => within(root, place) && root !== place).sort((a, b) => b.length - a.length)[0];
+    return { path: under(cwd, path), place, relative: root ? place.slice(under(root, "").length) : path, dir, gone, on, space };
+  }
+
+  /** @param {Row} row @param {boolean} keys whether the keyboard asks for it */
+  openMenu(row, keys) {
+    const file = this.fileOf(row);
+    this.cursor = row.path;
+    this.overlayKeys = keys;
+    openOverlay({ mod: "workbench-files", kind: "popup", ...popupSize(MENU_WIDTH, menuHeight(fileItems(file))), props: { menu: file } });
+  }
+
+  /** @param {import("./work.js").Kind} kind @param {File} file */
+  askName(kind, file) {
+    // Unsaved edits belong to the path of their file.
+    if (kind === "rename" && hasEdits(file)) {
+      notify({ level: "warning", title: `“${baseName(file.path)}” has unsaved edits`, body: "Save them, then rename it.", timeout: 5000 });
+      return;
+    }
+    this.overlayKeys = this.focus.is_focused();
+    askName(kind, file);
+  }
+
+  /** @param {File} file */
+  askTrash(file) {
+    this.overlayKeys = this.focus.is_focused();
+    ask({
+      title: `Move “${baseName(file.path)}” to the Trash?`, verb: "Move to Trash",
+      detail: file.dir ? "This takes the folder and all that is in it. You can put it back from the Trash." : "You can put it back from the Trash.",
+      ends: hasEdits(file) ? [{ line: file.dir ? "A file in it has unsaved edits" : "It has unsaved edits", busy: true, terminal: "" }] : [],
+      command: { name: `workbench-files.trash-now:${JSON.stringify(file)}` },
+    });
+  }
+
+  /** @param {Made} made @param {AsyncContext} cx */
+  async made({ kind, file, to }, cx) {
+    const { on, space, place } = file;
+    const old = kind === "rename" && to !== file.path ? panes().filter(p => p.mod === EDITOR && p.name && within(place, keyPath(p.name)) && p.name === fileKey(keyPath(p.name), on)) : [];
+    if (this.context.cwd && !this.context.on && within(this.context.cwd, to)) await this.reveal(to.slice(under(this.context.cwd, "").length), cx, true);
+    if (kind === "file") await openFile({ path: to, on, space }, cx);
+    if (old.length) await this.follow(old, place, under(place.slice(0, place.lastIndexOf("/")), baseName(to)), cx);
+  }
+
+  /**
+   * Opens the files of a renamed file or folder under the new name. An old tab closes only when the new one
+   * is there and the person typed nothing in it since. The new one then takes its place and its pin,
+   * and shows only if the old one does: the person can be in another tab, and type there.
+   * @param {PaneInfo[]} old @param {string} from @param {string} to @param {AsyncContext} cx
+   */
+  async follow(old, from, to, cx) {
+    for (const { pane, name, tab } of old) {
+      const open = () => panes().some(p => p.pane === pane); // the person can close it at any time
+      if (!open()) continue;
+      const path = to + keyPath(name).slice(from.length), space = spaces().find(s => s.tabs.some(t => t.id === tab));
+      await openFile({ path, space: space?.id, quiet: true }, cx);
+      const next = panes().find(p => p.mod === EDITOR && p.name === fileKey(path))?.tab;
+      if (!next || !open() || /** @type {Record<string, boolean>} */ (shared(DIRTY))?.[name]) continue;
+      if (panes().every(p => p.tab !== tab || p.pane === pane)) {
+        const { [tab]: pin, ...pins } = /** @type {Record<string, boolean>} */ (shared(PINNED)) ?? {};
+        if (pin) setShared(PINNED, { ...pins, [next]: true });
+        replaceTab(tab);
+        run("tab.move", { id: next, index: spaces().flatMap(s => s.tabs).find(t => t.id === tab).index });
+        if (spaces().find(s => s.active)?.tabs.some(t => t.active && t.id === tab)) run("tab.select", { id: next });
+      }
+      run("pane.close", { pane });
+    }
+  }
+
+  /** @param {string} text @param {AsyncContext} cx */
+  copy(text, cx) {
+    cx.write_to_clipboard(text);
+    notify({ title: "Path copied", body: text, level: "success", timeout: 2500 });
+  }
+
+  /** @param {Context} cx */
+  foldAll(cx) {
+    this.fold();
+    this.scroll.scroll_to_item(0);
+    cx.notify();
+  }
+
+  /** Shows the file of the active tab in the tree. The keyboard stays where it is. @param {AsyncContext} cx @returns {Promise<void>} */
+  async revealShown(cx) {
+    const { context } = this, file = this.shownFile();
+    if (!file) return void notify({ title: "No open file to show in Files", body: "Go to the tab of a file first.", timeout: 4000 });
+    await this.listed(context, cx);
+    if (!this.current(context)) return;
+    this.rows = this.allRows();
+    const at = this.shownRow(file), top = this.reals.get("") ?? context.cwd;
+    // Below a link, only an open row says where the file is.
+    const path = at >= 0 ? this.rows[at].path : top && within(top, file) ? file.slice(under(top, "").length) : "";
+    if (!path) return void notify({ title: "This file is not in the folder of Files", body: context.cwd ?? "", timeout: 4000 });
+    if (!await this.reveal(path, cx) && this.current(context)) notify({ title: "Files does not list this file", body: "Its folder has too many entries, or it is no longer there.", timeout: 4000 });
+  }
+
+  /** Waits for the first list of a panel that just opened. @param {Visit} context @param {AsyncContext} cx */
+  async listed(context, cx) {
+    for (let i = 0; i < 250 && this.current(context) && !this.entries.has("") && !this.error; i++) await cx.sleep(20);
+  }
+
+  /** Opens the folders above a path and goes to its row. `fresh`: list them again. @param {string} path @param {AsyncContext} cx @param {boolean} [fresh] @returns {Promise<boolean>} whether it has a row */
+  async reveal(path, cx, fresh = false) {
+    const { context, filter } = this, names = path.split("/");
+    // The filter could hide the row.
+    if (filter.typing) filter.hide(cx);
+    else if (filter.open) {
+      filter.open = false;
+      filter.input.set_value("");
+    }
+    if (fresh) await this.loadFolder("", context);
+    for (let i = 1; i < names.length && this.current(context); i++) {
+      const folder = names.slice(0, i).join("/"), known = this.entries.has(folder);
+      await this.unfold(folder, context, cx);
+      if (fresh && known) await this.loadFolder(folder, context);
+    }
+    if (!this.current(context)) return false;
+    this.rows = this.visibleRows();
+    const at = this.rows.findIndex(row => holds(row, path));
+    if (at >= 0) {
+      this.cursor = this.rows[at].path;
+      this.scroll.scroll_to_item(at, "center");
+    }
+    cx.notify();
+    return at >= 0;
+  }
+
+  // The words of the filter changed: go to the first row that has them.
+  chooseFound() {
+    if (!this.filter.query()) return;
+    this.rows = this.visibleRows();
+    const at = this.rows.findIndex(row => this.filter.matches(row.label));
+    this.keyboard = true;
+    this.cursor = this.rows[at]?.path ?? "";
+    if (at >= 0) this.scroll.scroll_to_item(at);
+  }
+
+  hasKeyboard() {
+    return Boolean(this.focus?.is_focused() || this.filter.typing);
+  }
+
+  /** The keys of the list, and of the filter's field. @param {KeyEvent} e @param {Context} cx */
+  anyKey(e, cx) {
+    this.overlayKeys = null;
+    const used = this.filter.key(e, Boolean(this.focus?.is_focused()), cx);
+    if (used === "done") cx.stop_propagation();
+    else if (!used) this.keyPressed(e, cx);
+  }
+
   // As in VS Code: ← folds or goes to the folder above, → unfolds or goes in.
+  // Enter opens a file to stay, and Space opens a preview.
   /** @param {KeyEvent} e @param {Context} cx */
   keyPressed(e, cx) {
     const { rows } = this, at = this.cursorRow(), row = rows[at];
@@ -454,13 +704,16 @@ export default class RepoFiles extends View {
       case "end": next = rows.length - 1; break;
       case "left":
         if (open) this.toggle(row.path, cx);
-        else if (row.depth) next = rows.findIndex(({ path }) => path === row.path.slice(0, row.path.lastIndexOf("/")));
+        else if (row.depth) next = rows.findLastIndex(({ depth }, i) => i < at && depth < row.depth);
         break;
       case "right":
         if (row.dir && !open) this.toggle(row.path, cx);
         else if (rows[at + 1]?.depth > row.depth) next++;
         break;
       case "enter": if (!e.is_held) this.activate(row, cx); break;
+      case "space": if (!e.is_held) this.activate(row, cx, { preview: true }); break;
+      case "cmd-enter": case "ctrl-enter": if (!e.is_held && !row.dir) this.activate(row, cx, { beside: true }); break;
+      case "menu": case "shift-f10": this.keyboard = true; this.openMenu(row, true); break;
       default: return;
     }
     cx.stop_propagation(); // else the list scrolls too
@@ -482,16 +735,16 @@ export default class RepoFiles extends View {
     this.watching = true;
     cx.timer.after(80, cx => {
       this.watching = false;
-      if (this.keyboard && this.focus.is_focused()) this.watchRing(cx);
+      if (this.keyboard && this.hasKeyboard()) this.watchRing(cx);
       else cx.notify();
     });
   }
 
-  /** @param {Row} row @param {Context} cx */
-  activate({ dir, gone, path }, cx) {
+  /** @param {Row} row @param {Context} cx @param {{ preview?: boolean, beside?: boolean }} [look] */
+  activate({ dir, gone, path }, cx, look = {}) {
     const { cwd, on, space } = this.context;
     if (dir) this.toggle(path, cx);
-    else if (!gone) cx.spawn(cx => openFile({ path: under(cwd, path), on, space }, cx));
+    else if (!gone) cx.spawn(cx => openFile({ path: under(cwd, path), on, space, ...look }, cx));
   }
 
   // The list draws only the rows on screen, and takes the clicks for them.
@@ -499,6 +752,7 @@ export default class RepoFiles extends View {
   row({ depth, dir, gone, path, label, state }, look, selected, current, ring) {
     const text = selected ? look.selectedText : look.text, color = state ? look[state] : text;
     const open = this.folders.has(path), icon = dir ? null : fileIcon(baseName(path), look === DARK);
+    const full = under(this.context.cwd, path);
     const about = [path.replace(/[\r\n\t]/g, " "), state && (dir ? FOLDER_STATE : FILE_STATE)[state]].filter(Boolean).join(" · ");
     return div().relative().w_full().h(ROW).px(INSET)
       .child(h_flex().id(`file-${path}`).role("tree_item").aria_level(depth + 1).aria_selected(selected).accessibility_label(dir ? `${about}, ${open ? "open" : "closed"}` : about).tooltip(about)
@@ -507,6 +761,7 @@ export default class RepoFiles extends View {
         .when(selected, el => el.bg(look.selected))
         .when(!selected, el => el.hover(s => s.bg(look.hover)))
         .when(dir || !gone, el => el.cursor_pointer())
+        .when(!gone && !CONTROL.test(full), el => el.drag_paths([full], { on: this.context.on }))
         .child(dir
           ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(BOX).ml(3).mr(-3).flex_none().text_color(text)
           // The glyph is 1.5 times the text and hangs 1 px over each side of its box.
@@ -519,39 +774,59 @@ export default class RepoFiles extends View {
       .children(Array.from({ length: depth }, (_, i) => div().absolute().left(INSET + BOX + i * INDENT).top(0).w(1).h(ROW).bg(look.guide)));
   }
 
-  /** Adds the rows of a folder and of the open folders in it. @param {string} prefix @param {string} real @param {boolean} gone @param {Row[]} out */
-  tree(prefix, real, gone, out) {
-    for (const row of this.rowsIn(prefix, real, gone)) {
+  /** Adds the rows of a folder and of the open folders in it. @param {string} prefix @param {string} real @param {boolean} gone @param {number} depth @param {Row[]} out */
+  tree(prefix, real, gone, depth, out) {
+    for (let row of this.rowsIn(prefix, real, gone, depth)) {
       if (out.length >= TOTAL) break;
+      // As in VS Code, an open folder with only a folder in it shares its row.
+      while (row.dir && this.folders.has(row.path) && !this.cut.has(row.path)) {
+        const inside = this.rowsIn(row.path, this.reals.get(row.path) ?? row.real, row.gone, depth + 1), [only] = inside;
+        if (inside.length !== 1 || !only.dir || only.repo || only.gone !== row.gone) break;
+        row = { ...only, depth, top: row.top, label: `${row.label}/${only.label}` };
+      }
       out.push(row);
-      if (row.dir && row.depth < 40 && this.folders.has(row.path)) this.tree(row.path, this.reals.get(row.path) ?? row.real, row.gone, out);
+      if (row.dir && depth < 40 && this.folders.has(row.path)) this.tree(row.path, this.reals.get(row.path) ?? row.real, row.gone, depth + 1, out);
     }
     return out;
   }
 
   allRows() {
-    return this.tree("", this.reals.get("") ?? this.context.cwd, false, []);
+    return this.tree("", this.reals.get("") ?? this.context.cwd, false, 0, []);
+  }
+
+  /** The rows that the filter leaves: each match and the folders above it. */
+  visibleRows() {
+    const rows = this.allRows();
+    if (!this.filter.query()) return rows;
+    let above = 0;
+    return rows.reverse().filter(row => {
+      const keep = row.depth < above || this.filter.matches(row.label);
+      if (keep) above = row.depth;
+      return keep;
+    }).reverse();
   }
 
   /** The folder's name, the message below the rows and the note on the limit. @param {Row[]} rows */
   texts(rows) {
-    const root = this.context.cwd;
+    const root = this.context.cwd, nothing = this.filter.query() ? `${this.filter.nothing()} It looks only in open folders.` : "No files";
     return [
       root?.split(/[\\/]/).pop() ?? "",
-      this.error || (rows.length ? "" : this.loading ? "Loading files…" : root ? "No files" : "No folder"),
+      this.error || (rows.length ? "" : this.loading ? "Loading files…" : root ? nothing : "No folder"),
       this.limited || rows.length >= TOTAL ? "File list limited to 500 entries per folder and 5,000 total" : "",
     ];
   }
 
   /** @param {Context} cx */
   render(cx) {
+    if (this.menu) return this.menu.render();
+    if (this.dialog) return this.dialog.render();
     if (this.key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = /** @type {Record<string, Color>} */ (theme());
     const bare = props()?.bare === true;
-    const rows = this.rows = this.allRows(), [name, message, limit] = this.drawn = this.texts(rows);
+    const rows = this.rows = this.visibleRows(), [name, message, limit] = this.drawn = this.texts(rows);
     const look = settings().dark ? DARK : LIGHT, shown = this.shownFile(), current = this.cursorRow();
-    const ring = this.keyboard && this.focus?.is_focused() ? t.accent : null;
+    const ring = this.keyboard && this.hasKeyboard() ? t.accent : null;
     if (ring) this.watchRing(cx);
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
@@ -559,13 +834,24 @@ export default class RepoFiles extends View {
         .when(bare, el => el.text_size(12.5))
         .when(!bare, el => el.border_b(1).border_color(t.border))
         .child((bare ? div().font_medium() : div().font_semibold()).child("Files"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim).child(name)))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim).child(name))
+        .child(h_flex().flex_none().gap(2)
+          .child(Button.new("files-fold").flex().flex_none().items_center().justify_center().size(22).rounded(5).cursor_pointer().text_color(t.muted)
+            .tooltip("Close all folders").accessibility_label("Close all folders").hover(s => s.bg(t.hover)).focus(s => s.bg(t.selected))
+            .on_click((_e, cx) => this.foldAll(cx)).child(svg("mods/workspace-chrome/minus.svg").size(13).flex_none()))
+          .child(this.filter.button(t))))
+      .when(this.filter.open, el => el.child(div().id("files-filter").flex_none().pt(bare ? 0 : 8).on_key_down((e, cx) => this.anyKey(e, cx)).child(this.filter.field(t))))
       .when(rows.length > 0, el => el.child(div().id("files-tree").role("tree").accessibility_label("Files").relative().flex_1().min_h(0)
         .when(Boolean(this.focus), el => el.track_focus(this.focus)).tab_index(0)
-        .on_key_down((e, cx) => this.keyPressed(e, cx))
+        .on_key_down((e, cx) => this.anyKey(e, cx))
         // The key down for Tab into this panel went to the previous view.
         .on_key_up((e, cx) => { if (e.keystroke === "tab" || e.keystroke === "shift-tab") this.moveTo(this.cursorRow(), cx); })
-        .on_mouse_down("left", (_e, cx) => this.pointerPressed(cx))
+        .on_mouse_down("left", (e, cx) => {
+          this.overlayKeys = null;
+          // As in VS Code, a double-click keeps the file open and Option opens it to the side.
+          this.press = { beside: Boolean(e.modifiers?.alt), preview: !(e.click_count > 1) };
+          this.pointerPressed(cx);
+        })
         .on_mouse_down("right", (_e, cx) => this.pointerPressed(cx))
         .child(v_virtual_list("files-rows", rows.length, ROW, i => rows[i].path, ({ start, end }) =>
           rows.slice(start, end).map((row, i) => this.row(row, look, !row.dir && row.real === shown, start + i === current, ring)))
@@ -574,7 +860,11 @@ export default class RepoFiles extends View {
             const row = this.rows.find(row => row.path === path);
             if (!row) return;
             this.cursor = path;
-            this.activate(row, cx);
+            this.activate(row, cx, this.press);
+          })
+          .on_item_secondary_click(path => {
+            const row = this.rows.find(row => row.path === path);
+            if (row) this.openMenu(row, false);
           }))
         .child(Scrollbar.vertical("files-rows").viewport_from_layout().absolute().inset_0())))
       .when(Boolean(message), el => el.child(div().p(8).text_size(12).text_color(t.dim).child(message)))
