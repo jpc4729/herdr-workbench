@@ -331,8 +331,10 @@ class Bench:
         """Run herd.py. Return (exit code, stdout JSON, stderr JSON, hc calls)."""
         log = self.hc / "log"
         log.unlink(missing_ok=True)
+        # The app can start `view` with the old Python of macOS.
+        old = args[:1] == ("view",) and sys.platform == "darwin"
         done = sp.run(
-            [sys.executable, "-I", "-B", str(SCRIPT), *args],
+            ["/usr/bin/python3" if old else sys.executable, "-I", "-B", str(SCRIPT), *args],
             check=False,
             env=self.env(**env),
             capture_output=True,
