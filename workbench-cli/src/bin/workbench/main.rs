@@ -209,22 +209,23 @@ fn has_checkout(root: &Path, depth: u8) -> bool {
 }
 
 fn run() -> Result<ExitCode> {
-    let home = PathBuf::from(env::var_os("HOME").context("HOME is unset")?);
-    let root = paths::root(&home)?;
     let args = env::args_os()
         .skip(1)
         .map(|arg| arg.into_string().ok().context("arguments must be UTF-8"))
         .collect::<Result<Vec<_>>>()?;
     let mode = Mode::parse(&args)?;
+    // For a bug report, so it also works when the folders are wrong.
+    if matches!(mode, Mode::Version) {
+        // The installer gives the tag and commit of its checkout.
+        let version = option_env!("WORKBENCH_VERSION")
+            .filter(|version| !version.is_empty())
+            .unwrap_or(concat!("v", env!("CARGO_PKG_VERSION"), " (commit unknown)"));
+        println!("workbench {version}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let home = PathBuf::from(env::var_os("HOME").context("HOME is unset")?);
+    let root = paths::root(&home)?;
     match &mode {
-        Mode::Version => {
-            // The installer gives the tag and commit of its checkout. Another build has only the version of the package.
-            let version = option_env!("WORKBENCH_VERSION")
-                .filter(|version| !version.is_empty())
-                .unwrap_or(concat!("v", env!("CARGO_PKG_VERSION")));
-            println!("workbench {version}");
-            return Ok(ExitCode::SUCCESS);
-        }
         Mode::Root | Mode::InitRoot => {
             if matches!(mode, Mode::InitRoot) {
                 paths::initialize(&root)?;

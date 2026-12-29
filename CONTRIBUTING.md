@@ -79,7 +79,7 @@ The whole repo has one version. Its source is `workbench-cli/Cargo.toml`, and ea
 
 1. On a clean `main` that is equal to `origin/main`, run `scripts/release 0.2.0`. It writes the version in `Cargo.toml` and `Cargo.lock`, and gives the “Unreleased” section of the changelog the version and date. It commits nothing.
 2. Read the changes, then commit and push them as the script prints.
-3. When the checks of that commit pass, push the tag as the script prints. The [release workflow](.github/workflows/release.yml) checks the tag and publishes the changelog section as a GitHub release.
+3. When the checks of that commit pass, push the tag as the script prints. The [release workflow](.github/workflows/release.yml) checks the tag and publishes the changelog section as a GitHub release. If it stops because the checks did not pass yet, wait for them and run its job again.
 
 Never move or delete a published tag. Correct a bad release with a new version. For the next change after a release, start a new “Unreleased” section at the top of the changelog.
 

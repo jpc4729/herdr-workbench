@@ -79,7 +79,7 @@ def last_read(read):
 
 
 def codex_usage(server):
-    client = {"name": "workbench", "title": "workbench picker", "version": "0.1.0"}
+    client = {"name": "workbench", "title": "workbench picker", "version": "1"}
     request(server, 1, "initialize", {"clientInfo": client})
     request(server, None, "initialized", {})
     data = request(

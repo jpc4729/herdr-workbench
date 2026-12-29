@@ -26,7 +26,6 @@ def main(w):
         )
         / "herdr-workbench"
     )
-    assert re.fullmatch(r"workbench v\d+\.\d+\.\d+\n", run("--version").stdout)
     assert run("--root").stdout == f"{default}\n"
     env["XDG_DATA_HOME"] = "relative"
     assert run("--root").stdout == f"{default}\n"
@@ -52,6 +51,7 @@ def main(w):
     ):
         env["WORKBENCH_ROOT"] = bad
         run("--root", error=True)
+        assert re.fullmatch(r"workbench v\d+\.\d+\.\d+ \(commit unknown\)\n", run("--version").stdout)
         run("--init-root", error=True)
         run("--list", "profiles", error=True)
     env["WORKBENCH_ROOT"] = str(base)

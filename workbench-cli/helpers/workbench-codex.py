@@ -225,7 +225,7 @@ def recent_threads(folders, exact):
             client = {
                 "name": "workbench",
                 "title": "workbench picker",
-                "version": "0.1.0",
+                "version": "1",
             }
             request(server, 1, "initialize", {"clientInfo": client})
             send(server, {"method": "initialized", "params": {}})
