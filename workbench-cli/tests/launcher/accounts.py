@@ -301,7 +301,9 @@ def main(w):
     # Pause the first transfer after its conflict check. A second transfer
     # must not overwrite a different history with the same session ID.
     (root / "fail").write_text("")
-    run("--connect", "claude")
+    for name in ("claude-2", "claude-3"):  # the sign-in that failed goes on first
+        run("--connect", "claude")
+        assert (accounts / name / ".ready").exists(), name
     other = accounts / "claude-1" / transcript
     other.write_text(source.read_text().replace("First", "Other"))
     cp = tools / "cp"

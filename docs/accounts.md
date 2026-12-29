@@ -2,7 +2,7 @@
 
 [Connect an account](../README.md#connect-an-account) first. This page explains the names of the accounts, what is private, your own settings and options, and the removal.
 
-Repeat the same steps for another account. The first Claude account is `claude-default`, followed by `claude-1`, `claude-2` and so on. Codex, Antigravity (`agy`) and Grok each have their own sequence. Failed sign-ins stay out of the list. A retry can skip a number.
+Repeat the same steps for another account. The first Claude account is `claude-default`, followed by `claude-1`, `claude-2` and so on. Codex, Antigravity (`agy`) and Grok each have their own sequence. If a sign-in does not finish, Accounts shows the account with “Retry”, and `--list not-ready` lists it. Connecting the tool again without a name goes on with that account and keeps its ID and settings, unless it has imported sessions.
 
 For a named Claude or Codex account, click the people button in the sidebar header or choose “Accounts: Show usage…” in the command palette. Select the provider's connect row and enter a name such as `team`. Start with a lowercase letter or digit. Use up to 32 lowercase letters, digits, hyphens or underscores. Workbench reserves `default` for the first automatic login. The resulting account is `claude-team` or `codex-team`. If the first sign-in failed, choose “Retry” on the account in Accounts or use the `--relogin` command shown in the terminal.
 
@@ -17,7 +17,7 @@ Workbench keeps the settings, login and history of each account that you connect
 
 ## Start with your own settings
 
-A new account starts with the defaults of its tool. To offer your own settings too, put them in `accounts/<tool>/` of your [profile](../README.md#rules-skills-and-roles), with the names that they have in the folder of the tool:
+A new account starts with the defaults of its tool. A Claude Code account also gets a [status line](#the-status-line-of-claude-code). To offer your own settings too, put them in `accounts/<tool>/` of your [profile](../README.md#rules-skills-and-roles), with the names that they have in the folder of the tool:
 
 ```text
 ~/my-workbench/accounts/
@@ -27,7 +27,7 @@ A new account starts with the defaults of its tool. To offer your own settings t
   grok/      config.toml, AGENTS.md
 ```
 
-Workbench then asks at each `--connect` and `--import` which of the two the account gets. Your settings are copied before the sign-in. A later edit of the profile does not change an account that exists. To change one, edit the files in its tool folder, `<root>/accounts/<id>/.claude` for Claude Code. Put no links there, because Workbench refuses them.
+Workbench then asks at each `--connect` and `--import` which of the two the account gets. Your settings are copied before the sign-in. A later edit of the profile does not change an account that exists, also if its sign-in did not finish. To change one, edit the files in its tool folder, `<root>/accounts/<id>/.claude` for Claude Code. Put no links there, because Workbench refuses them.
 
 - A file can be a link, for example to your dotfiles. The account gets a copy of what it points at. A link to a folder is refused.
 - `@HOME@` in a file becomes the path of your home folder.
@@ -36,6 +36,24 @@ Workbench then asks at each `--connect` and `--import` which of the two the acco
 - For Codex, Workbench adds `cli_auth_credentials_store = "file"`. It refuses a file with another value.
 
 An account that you add with `--use` keeps the settings of its folder, so Workbench does not ask.
+
+### The status line of Claude Code
+
+Claude Code has no status line until its settings name one. So `--connect` and `--import` write a `settings.json` that starts `<root>/bin/workbench-statusline`. It shows the account, folder, branch, model and effort, running subagents, context tokens, usage limits with the time to their reset, prompt cache, changed lines and age of the session.
+
+If you start with your own settings and they have a `settings.json`, Workbench leaves that file as it is. An account that you connected before Workbench had this status line, or added with `--use`, does not change either. To add the status line there, put this in the `settings.json` of its tool folder, with the folder that `workbench --root` prints. The inner quotes are for a path with a space:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "'/Users/me/Library/Application Support/herdr-workbench/bin/workbench-statusline'",
+    "refreshInterval": 60
+  }
+}
+```
+
+To turn it off, take `statusLine` out of the `settings.json` of the account.
 
 ## Set start options
 

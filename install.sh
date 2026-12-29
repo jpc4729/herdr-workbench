@@ -16,6 +16,12 @@ folder_option() {
   [[ ${2-} == /* && $2 != *[[:cntrl:]]* && -d $2 ]] || fail "$1 takes the absolute path of an existing folder"
   (cd "$2" && pwd -P)
 }
+# macOS limits the path of a socket to 103 bytes, and Herdr cannot open its window with a longer one.
+# The core adds a socket such as hc.holder.9bc75e07.sock beside its own.
+check_socket() {
+  (($(printf %s "$1/run/hc.holder.00000000.sock" | wc -c) <= 103)) ||
+    fail "$1 is too long for the socket of Herdr. Set WORKBENCH_ROOT to a shorter path, such as ~/.herdr-workbench"
+}
 while (($#)); do
   case "$1" in
     -n) dry=true ;;
@@ -38,11 +44,27 @@ repo="$(cd "$(dirname "$0")" && pwd -P)"
 root='<workbench root>'
 host='<host>'
 if ! "$dry"; then
+  missing=()
   for tool in rustc cargo jq python3 zsh git rg fzf herdr-app hc; do
-    command -v "$tool" > /dev/null || fail "missing $tool. See the prerequisites in README.md."
+    command -v "$tool" > /dev/null || missing+=("$tool")
   done
+  # Without its developer tools, macOS has a cc that only offers to install them.
+  cc --version > /dev/null 2>&1 || missing+=(cc)
+  ((${#missing[@]} == 0)) || fail "missing ${missing[*]}. The README has the commands that install them."
   python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' || fail "Python 3.9 or later is required"
   fzf --version | awk -F. '$1 > 0 || $2 >= 71 {ok=1} END {exit !ok}' || fail 'fzf 0.71 or later is required'
+  # Before the build, which takes a minute, and before the root exists. paths.rs has the same choices.
+  if [[ -n ${WORKBENCH_ROOT+set} ]]; then
+    planned=$WORKBENCH_ROOT
+  elif [[ ${XDG_DATA_HOME-} == /* ]]; then
+    planned="${XDG_DATA_HOME%/}/herdr-workbench"
+  elif [[ $(uname) == Darwin ]]; then
+    planned="$HOME/Library/Application Support/herdr-workbench"
+  else
+    planned="$HOME/.local/share/herdr-workbench"
+  fi
+  [[ $planned == /* ]] || fail 'the Workbench root must be an absolute path. Check WORKBENCH_ROOT'
+  check_socket "${planned%/}"
   host=$(cd "$repo/workbench-cli" && rustc -vV | sed -n 's/^host: //p')
   [[ -n "$host" ]] || fail 'rustc did not report a host target'
   # For workbench --version, such as v0.2.0, or v0.2.0-3-gb430eee for a later commit. A copy without
@@ -57,10 +79,7 @@ if ! "$dry"; then
     cargo build --locked --release --target "$host" --target-dir target)
   root=$("$repo/workbench-cli/target/$host/release/workbench" --init-root)
   [[ "$root" == /* && "$root" != / && -d "$root" && ! -L "$root" ]] || fail 'expected a private Workbench root'
-  # macOS limits the path of a socket to 103 bytes, and Herdr cannot open its window with a longer one.
-  # The core adds a socket such as hc.holder.9bc75e07.sock beside its own.
-  socket="$root/run/hc.holder.00000000.sock"
-  (($(printf %s "$socket" | wc -c) <= 103)) || fail "$root is too long for the socket of Herdr. Set WORKBENCH_ROOT to a shorter path, such as ~/.herdr-workbench"
+  check_socket "$root"
 fi
 bin="$root/bin"
 setup="$root/setup.json"

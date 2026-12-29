@@ -169,7 +169,7 @@ In a new Zsh session, run `workbench` by name to use the shell function. Press `
 
 ## Set up another machine
 
-The installer is for a computer with Herdr Desktop. On a machine that you only reach from Spaces, install Git, zsh, jq, ripgrep, fzf and Python as in the [quick start](../README.md#quick-start-on-macos). Then clone this repo, build the [release](../README.md#checks) and run this in Bash from the checkout:
+The installer is for a computer with Herdr Desktop. On a machine that you only reach from Spaces, install Git, zsh, jq, ripgrep, fzf 0.71 or later, Python, Rust, Cargo and a C compiler, such as `build-essential` on Debian and Ubuntu. The [quick start](../README.md#quick-start-on-macos) has the versions. Then clone this repo, build the [release](../README.md#checks) and run this in Bash from the checkout:
 
 ```sh
 umask 077

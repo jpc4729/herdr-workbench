@@ -105,13 +105,10 @@ impl Accounts {
             let Ok(account) = self.validated(&id) else {
                 continue;
             };
-            // A first login without a name leaves no marker, and has no retry.
             let Ok(state) = account.state() else {
                 continue;
             };
-            if state == State::Ready
-                || state == State::Pending && !account.home.join(PENDING).try_exists()?
-            {
+            if state == State::Ready {
                 continue;
             }
             say(&format!(
@@ -384,6 +381,13 @@ impl Account {
         } else {
             State::Pending
         })
+    }
+
+    // Its first sign-in did not finish, and it has no session, as an import can have.
+    pub(super) fn never_used(&self) -> bool {
+        matches!(self.state(), Ok(State::Pending))
+            && self.home.join(REMOVED).symlink_metadata().is_err()
+            && self.sessions() == 0
     }
 
     pub(super) fn check_not_removed(&self, id: &str) -> Result<()> {

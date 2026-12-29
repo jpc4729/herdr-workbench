@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
-from accounts import THREAD, test  # noqa: E402
+from accounts import THREAD, TOOLS, test  # noqa: E402
 from install import CLI  # noqa: E402
 
 NODE = shutil.which("node")
@@ -292,5 +292,68 @@ esac""",
     assert not claude.exists() and not_ready() == []
 
 
+def first_login(w):
+    """A first sign-in that did not finish keeps its ID, shows in Accounts and can go on."""
+    run, calls, accounts = w.run, w.calls, w.base / "accounts"
+    w.workspace()
+    for tool in ("du", "lsof", "ps"):
+        (w.tools / tool).symlink_to(shutil.which(tool))
+    for command in (("--here", "--start"), ("--relogin",), ("--remove-account",)):
+        for name, connect in (("claude-default", "--connect claude"), ("claude-1", "--connect claude"), ("codex-work", "--connect codex work")):
+            lost = run(*command, name, error=True).stderr
+            assert lost == f"workbench: there is no account {name}. Connect one with workbench {connect}\n", lost
+
+    def not_ready():
+        return [line.split("\t")[:2] for line in run("--list", "not-ready").stdout.splitlines()]
+
+    for tool, (login, status, _) in TOOLS.items():
+        name, answer = f"{tool}-default", "yes\n" * 2
+        # The login command fails, and then the check after a login that worked.
+        for step in (login, status):
+            check = tool == "agy" and step == status  # it also runs before the login
+            (w.root / "fail").write_text("agy check" if check else " ".join([tool, *step]))
+            failed = run("--connect", tool, answer=answer, error=True)
+            assert f"retry with workbench --relogin {name}" in failed.stderr, failed
+            assert not_ready() == [[name, "pending"]] and name not in run("--list", "profiles").stdout
+            started = run("--here", "--start", name, error=True)
+            assert f"--relogin {name}" in started.stderr, started
+        (w.root / "fail").write_text("")
+        if tool == "agy":
+            assert (accounts / name / "signed-in").exists()
+            keyring = w.root / "keyring"
+            keyring.write_text("Signed in as guest@example.org (Google OAuth).")
+            shared = run("--connect", tool, answer=answer, error=True)
+            assert "Check your system keyring" in shared.stderr, shared
+            keyring.unlink()
+            (accounts / f".empty-{name}/.gemini").mkdir(parents=True)  # of a check that was killed
+        done = run("--connect", tool, answer=answer)
+        assert not list(accounts.glob(".empty-*"))
+        assert str(accounts / name) in done.stdout, "it says where the settings are"
+        assert f"Connected {name}." in done.stdout and not_ready() == [], done
+        assert not (accounts / f"{tool}-1").exists()
+        run("--here", "--start", name)
+        run("--connect", tool, answer=answer)
+        assert (accounts / f"{tool}-1/.ready").exists(), "a finished account is not used again"
+
+    # An older Workbench left no mark in the folder.
+    old = accounts / "claude-1"
+    (old / ".ready").unlink()
+    assert not_ready() == [["claude-1", "pending"]]
+    run("--relogin", "claude-1")
+    # An import has the history of another folder, so only its own sign-in uses it.
+    history = w.home / ".claude-2/projects/-dir/one.jsonl"
+    history.parent.mkdir(parents=True)
+    history.write_text("{}\n")
+    run("--import", "claude-2")
+    run("--connect", "claude")
+    assert not_ready() == [["claude-2", "pending"]] and (accounts / "claude-3/.ready").exists()
+    # The login of an account that did not finish goes away with a removal.
+    (w.root / "fail").write_text("claude auth status --json")
+    run("--connect", "claude", error=True)
+    (w.root / "fail").write_text("")
+    run("--remove-account", "claude-4", "--history", "keep")
+    assert ["auth", "logout"] in [call[1] for call in calls(accounts / "claude-4")]
+
+
 if __name__ == "__main__":
-    test(removal)
+    test(removal, first_login)

@@ -16,7 +16,14 @@ Spaces   Sessions                   +
 
 ## Quick start on macOS
 
-Install [Herdr Desktop and its core](https://herdr.dev/) first. The installer looks for `herdr-app`, `hc`, Git, zsh, jq, ripgrep (`rg`), [fzf 0.71 or later](https://github.com/junegunn/fzf), Python 3.9 or later, Rust 1.88 or later and Cargo. Run it with Bash. Only install the provider CLIs you plan to use.
+Install [Herdr Desktop and its core](https://herdr.dev/) first. The installer looks for `herdr-app`, `hc`, Git, zsh, jq, ripgrep (`rg`), [fzf 0.71 or later](https://github.com/junegunn/fzf), Python 3.9 or later, Rust 1.88 or later, Cargo and a C compiler (`cc`). Run it with Bash. Only install the provider CLIs you plan to use.
+
+On a new Mac, these commands install what is missing. The first one gives Git, Python and the C compiler, and macOS already has zsh. The second one needs [Homebrew](https://brew.sh). Then follow the [installer of Rust](https://rustup.rs). `herdr-app` and `hc` must be on your PATH too.
+
+```sh
+xcode-select --install
+brew install jq ripgrep fzf
+```
 
 For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Visuals uses macOS `sips` to prepare pictures.
 
@@ -48,7 +55,7 @@ You can [reopen Workbench at macOS login](docs/sessions.md#reopen-at-macos-login
 
 1. Click `+` in the sidebar header. Choose “Connect account” and select a provider.
 2. If your profile has [settings for this tool](docs/accounts.md#start-with-your-own-settings), type `1` in the terminal to start with them, or `2` for the defaults of the tool.
-3. Complete the provider's sign-in in the terminal or browser it opens. Enter credentials only with the provider.
+3. Complete the provider's sign-in in the terminal or browser it opens. Enter credentials only with the provider. If it stops halfway, do these steps again: Workbench goes on with the same account.
 4. Open `+` again. Enter an existing folder such as `~/code/my-app` or an absolute path. Press Enter and choose the new account.
 
 If you already use a tool, Workbench can use its folder where it is, with the login and history that it has:
@@ -178,7 +185,7 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
 ### Uninstall
 
 1. Copy what you want to keep out of the folder that `"$workbench" --root` prints, such as notes, plans, projects and the history of accounts that you connected.
-2. Run `"$workbench" --list accounts` to see the account IDs, then `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](docs/accounts.md#remove-an-account). For an account that you added with `--use`, this only removes the record and the link `plugins/cache/workbench` in a Codex folder.
+2. Run `"$workbench" --list accounts` to see the account IDs, and `"$workbench" --list not-ready` for those whose sign-in did not finish, because they can have a login too. Then run `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](docs/accounts.md#remove-an-account). For an account that you added with `--use`, this only removes the record and the link `plugins/cache/workbench` in a Codex folder.
 3. If you added them, remove the [login agent](docs/sessions.md#reopen-at-macos-login), the Zsh startup line and the [rule for the phone app](#use-the-herdr-phone-app) in `~/.zshenv`.
 4. Close the Workbench window. Stop its core, which ends the sessions in it:
 
@@ -206,6 +213,13 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 | `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](docs/accounts.md#set-start-options) for each tool |
 | `skills/<name>/`   | More skills. One with the name of a Workbench skill replaces it.                               |
 | `accounts/<tool>/` | [Settings that a new account can start with](docs/accounts.md#start-with-your-own-settings)                    |
+
+Without a profile, a main session has no rules from Workbench about what needs your approval. Only the worker and the reviewer have [such limits](roles/limits.md). The permission mode of the tool still applies, but it can allow more than you expect, such as a push to Git. For your own limits, start with a `rules.md` such as this one:
+
+```markdown
+- Get my approval before irreversible data loss, spending money, changing production or shared systems, publishing as me, or changing credentials or access.
+- Commit, push and open pull requests only when I ask for it.
+```
 
 Claude Code and Codex show these skills as `workbench:<name>`. An edit of a skill counts at once, except the `SKILL.md` for Antigravity, which needs a copy. After such an edit or any other one, run `"$workbench" --setup`. It builds `<root>/setup`, and a mistake in a file leaves the last good one. If a file is missing later, Workbench does not start the session and says which one.
 

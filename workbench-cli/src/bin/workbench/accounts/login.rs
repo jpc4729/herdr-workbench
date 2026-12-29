@@ -8,7 +8,7 @@ use crate::{cli, paths, wait_for_enter};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
 use std::io::{self, ErrorKind, Read, Seek, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -31,22 +31,23 @@ impl Accounts {
         if account.home.join(REMOVING).symlink_metadata().is_ok() {
             account.check_not_removed(id)?;
         }
-        // The account stays removed until its tool is logged in again.
-        if paths::private_record(&removed)?.is_some() {
-            if !pending.try_exists()? {
-                private_file(&pending)?;
-            }
-            remove_marker(&account.home.join(READY))?;
+        let ready = account.home.join(READY);
+        let was_removed = paths::private_record(&removed)?.is_some();
+        // An earlier Workbench left no marker after a first sign-in that did not finish.
+        if (was_removed || !ready.try_exists()?) && !pending.try_exists()? {
+            private_file(&pending)?;
         }
-        let retry = paths::private_record(&pending)?;
-        if let Some(info) = &retry {
+        // The account stays removed until its tool is logged in again.
+        if was_removed {
+            remove_marker(&ready)?;
+        }
+        if let Some(info) = paths::private_record(&pending)? {
             ensure!(info.len() == 0, "invalid pending login marker for {id}");
         }
-        let first = !account.home.join(READY).try_exists()?;
+        let first = !ready.try_exists()?;
         if !first {
             self.registered(id)?.relogin(dir, id)?;
         } else {
-            ensure!(retry.is_some(), "{id} is not connected");
             confirm_login(account.tool)?;
             account.first_login(dir)?;
         }
@@ -61,6 +62,23 @@ impl Accounts {
         Ok(ExitCode::SUCCESS)
     }
 
+    // The first account without a name whose sign-in did not finish. It keeps its ID, because
+    // workers need the default one. An import stays out: its history can be of another login.
+    fn unfinished(&self, tool: &str) -> Option<String> {
+        (0..=u32::MAX)
+            .map(|number| numbered(tool, number))
+            .take_while(|id| {
+                let home = self.root.join("accounts").join(id);
+                home.symlink_metadata().is_ok()
+            })
+            .find(|id| {
+                self.validated(id).is_ok_and(|account| {
+                    // The lock is taken while another sign-in is open.
+                    account.never_used() && account.lock_login().is_ok()
+                })
+            })
+    }
+
     pub fn connect(&self, dir: &Path, tool: &str, name: Option<&str>) -> Result<ExitCode> {
         let tool = TOOLS
             .into_iter()
@@ -68,6 +86,14 @@ impl Accounts {
             .context("--connect takes claude, codex, agy or grok")?;
         if let Some(name) = name {
             ensure!(valid_name(tool, name), "invalid {tool} account name");
+        } else if let Some(id) = self.unfinished(tool) {
+            println!(
+                "The sign-in of {id} did not finish, so this goes on with it. Its settings are in {}",
+                self.validated(&id)?.config.display()
+            );
+            return self
+                .relogin(dir, &id)
+                .with_context(|| format!("retry with workbench --relogin {id}"));
         }
         confirm_login(tool)?;
         let folder = self.root.join("accounts");
@@ -94,10 +120,8 @@ impl Accounts {
         for number in 0..=u32::MAX {
             let id = if let Some(name) = name {
                 format!("{tool}-{name}")
-            } else if number == 0 {
-                format!("{tool}-default")
             } else {
-                format!("{tool}-{number}")
+                numbered(tool, number)
             };
             let home = folder.join(&id);
             if let Err(err) = fs::DirBuilder::new().mode(0o700).create(&home) {
@@ -115,16 +139,12 @@ impl Accounts {
                 let _ = fs::remove_dir_all(&account.home);
                 return Err(err);
             }
-            if name.is_some() {
-                let pending = account.home.join(PENDING);
-                private_file(&pending)?;
-                account
-                    .first_login(dir)
-                    .with_context(|| format!("retry with workbench --relogin {id}"))?;
-                fs::remove_file(pending)?;
-            } else {
-                account.first_login(dir)?;
-            }
+            let pending = account.home.join(PENDING);
+            private_file(&pending)?;
+            account
+                .first_login(dir)
+                .with_context(|| format!("retry with workbench --relogin {id}"))?;
+            fs::remove_file(pending)?;
             let complete = account.install_plugins();
             println!("Connected {id}.");
             if !complete {
@@ -133,6 +153,14 @@ impl Accounts {
             return Ok(ExitCode::SUCCESS);
         }
         bail!("no account ID available")
+    }
+}
+
+fn numbered(tool: &str, number: u32) -> String {
+    if number == 0 {
+        format!("{tool}-default")
+    } else {
+        format!("{tool}-{number}")
     }
 }
 
@@ -167,9 +195,23 @@ impl Account {
     }
 
     fn first_login(&self, dir: &Path) -> Result<()> {
-        if self.tool == "agy" {
+        // A sign-in that stopped after the login leaves it here, and that one can go on. A login
+        // that an empty profile has too is the one of the system keyring.
+        if self.tool == "agy" && !matches!(self.agy_status(), Ok(None)) {
+            let folder = self.home.parent().context("no accounts folder")?;
+            let id = self.home.file_name().context("no account name")?;
+            // The lock of the login covers this name too, so a folder there is from a check that was killed.
+            let name = format!(".empty-{}", id.to_string_lossy());
+            let _ = fs::remove_dir_all(folder.join(&name));
+            let empty = tempfile::Builder::new()
+                .prefix(&name)
+                .rand_bytes(0)
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir_in(folder)?;
+            let profile = Self::at(self.tool, empty.path().to_owned())?;
+            profile.create_home(None)?;
             ensure!(
-                self.agy_status()?.is_none(),
+                profile.agy_status()?.is_none(),
                 "agy found an existing login in a new profile. Check your system keyring."
             );
         }

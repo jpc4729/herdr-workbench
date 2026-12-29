@@ -14,6 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
+NAME = "workbench-editor"  # the value for a root with a space, see launch.rs
 DRAFTS = Path(__file__).resolve().parents[1] / "state/workbench/drafts"
 TERMINAL = re.compile(r"t[a-z0-9]{1,20}")
 DRAFT = (".md", ".txt")  # the drafts of all four tools; the messages of Git have no suffix
@@ -60,7 +61,7 @@ def own_editor(args):
     mine, own, others = os.path.realpath(__file__), [], []
     for name in ("VISUAL", "EDITOR"):
         value, ours = os.environ.get(name, ""), False
-        if os.path.realpath(value) == mine:
+        if value == NAME or os.path.realpath(value) == mine:
             ours, value = True, os.environ.pop(f"WORKBENCH_USER_{name}", "")
             del os.environ[name]
             if value:

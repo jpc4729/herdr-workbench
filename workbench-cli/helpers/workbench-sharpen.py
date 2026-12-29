@@ -63,7 +63,6 @@ READ_SECONDS = 120
 SECTIONS = ("Read", "Write", "Report")
 DRAFTS = ROOT / "state/workbench/drafts"
 EDITOR = ROOT / "bin/workbench-editor"
-PLAIN = not re.search(r"""[\s'"\\$`]""", str(ROOT))  # else launch.rs sets no editor
 DRAFT = {"terminal": re.compile(r"t[a-z0-9]{1,20}"), "tool": re.compile(r"claude|codex|grok|agy")}
 # A row of Grok's palette is between two lines. The list of sessions beside it has the same sign.
 PALETTE_ROW = re.compile(r"│ +◆ ([^│\n]+?) {2,}[^│\n]*│")
@@ -627,6 +626,12 @@ def gives_draft(pid, tool):
         return False
     # A folder of the root can be a link.
     editors = [word.strip().removeprefix(variable) for word in shown if word.startswith(variable)]
+    if os.fsencode(EDITOR.name) in editors:
+        # launch.rs gives only the name if the root has a space, and another root has the same name.
+        # The output of ps has no quotes, so there the PATH ends before the next variable.
+        text = (b" " if sys.platform == "darwin" else b"\0").join(shown)
+        paths = re.findall(rb"(?:^|[ \0])PATH=([^\0]*?)(?= [A-Za-z_]\w*=|\0|\s*$)", text)
+        editors += [os.fsencode(shutil.which(EDITOR.name, path=os.fsdecode(path)) or "") for path in paths]
     return any(os.path.realpath(editor) == os.fsencode(EDITOR) for editor in editors)
 
 
@@ -737,8 +742,6 @@ def edit_alone(draft, **change):
     if (info.get("status") or {}).get("state") == "blocked":
         raise Failure(f"{name} waits for your answer in this terminal.")
     if not gives_draft(draft["pid"], tool):
-        if not PLAIN:
-            raise Failure("Sharpen cannot read the input box, because the path of the Workbench folder has a space or a special character.")
         raise Failure(f"This {name} session cannot give its text yet. Exit it and resume it from Workbench once.")
     if user_edits(draft["pid"]):
         raise Failure("The text of this session is open in your editor. Close it there first.")

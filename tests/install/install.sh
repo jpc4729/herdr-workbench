@@ -85,7 +85,21 @@ reject normal --unknown
 long="$tmp/$(printf 'x%.0s' {1..80})"
 WORKBENCH_ROOT=$long reject normal
 grep -Fq 'is too long for the socket' "$tmp/log" || fail 'accepted a root that is too long for a socket'
-rm -rf "$long" "$fixture/workbench-cli/target"
+for bad in '' relative; do
+  WORKBENCH_ROOT=$bad reject normal
+  grep -Fq 'must be an absolute path' "$tmp/log" || fail "accepted the root '$bad'"
+done
+if env -u WORKBENCH_ROOT XDG_DATA_HOME="$long" BUILD=normal "$fixture/install.sh" > "$tmp/log" 2>&1; then fail 'accepted a long data folder'; fi
+grep -Fq "$long/herdr-workbench is too long" "$tmp/log" || fail 'did not check the default root'
+[[ ! -e "$long" && ! -e "$fixture/workbench-cli/target" ]] || fail 'built or made a folder before it checked the root'
+mv "$tmp/bin/herdr-app" "$tmp/bin/hc" "$tmp/"
+PATH="$tmp/bin:/usr/bin:/bin" reject normal
+grep -Fq 'missing herdr-app hc.' "$tmp/log" || fail 'did not name all missing tools at once'
+mv "$tmp/herdr-app" "$tmp/hc" "$tmp/bin/"
+ln -s /usr/bin/false "$tmp/bin/cc"
+reject normal
+grep -Fq 'missing cc.' "$tmp/log" || fail 'accepted a compiler that does not run'
+rm "$tmp/bin/cc"
 for build in no-host build-fail incomplete missing-search nonexec-search; do reject "$build"; done
 [[ ! -e "$bin" && ! -e "$app" ]] || fail 'failed build installed files'
 mkdir -p "$fixture/workbench-cli/target/release"
@@ -108,7 +122,7 @@ mv "$app" "$tmp/unmanaged-mod"
 
 apply normal || fail 'initial install failed'
 [[ -z $(find "$root" ! -type l ! -perm 700 ! -perm 600) ]] || fail 'new Workbench files are not private'
-for exe in workbench workbench-{core,search,render,editor}; do [[ -x "$bin/$exe" ]] || fail "$exe is not executable"; done
+for exe in workbench workbench-{core,search,render,editor,statusline}; do [[ -x "$bin/$exe" ]] || fail "$exe is not executable"; done
 core="$root/config/herdr-core/config.toml"
 [[ -d "$root/run" && $(< "$core") == "socket = \"$root/run/hc.sock\"" ]] || fail 'the core has no short socket'
 for name in core search render; do

@@ -8,7 +8,7 @@ package_files() {
   local emit=$1 file
   for file in workbench scratch; do "$emit" "bin/$file" "bin/$file"; done
   for file in workbench-{accounts,data,discovery,keys,render,sessions,shell,usage}.zsh \
-    workbench-{agy,codex,handoff,insights,limits,mcp,recovery,setup,sharpen,sources}.py agent-stats.py workbench-editor; do
+    workbench-{agy,codex,handoff,insights,limits,mcp,recovery,setup,sharpen,sources}.py agent-stats.py workbench-editor workbench-statusline; do
     "$emit" "workbench-cli/helpers/$file" "bin/$file"
   done
   for file in {demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \

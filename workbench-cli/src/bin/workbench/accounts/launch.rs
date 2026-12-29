@@ -9,6 +9,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+const EDITOR: &str = "workbench-editor";
+
 impl Account {
     pub fn resume(&self, id: impl AsRef<OsStr>) -> Result<Command> {
         let flag = match self.tool {
@@ -82,21 +84,27 @@ fn draft_editor(
     root: &Path,
     var: impl Fn(&str) -> Option<OsString>,
 ) {
-    let editor = root.join("bin/workbench-editor");
-    // The tools split the value at spaces.
-    let plain = editor
-        .to_str()
-        .is_some_and(|path| !path.contains(|c: char| c.is_whitespace() || "'\"\\$`".contains(c)));
-    if !plain || !editor.is_file() {
+    let program = root.join("bin").join(EDITOR);
+    if !program.is_file() {
         return;
     }
+    // The tools split the value at spaces, and the default root on macOS has one. Then the name
+    // is enough, because load_setup puts this folder first on the PATH of the session.
+    let plain = program
+        .to_str()
+        .is_some_and(|path| !path.contains(|c: char| c.is_whitespace() || "'\"\\$`".contains(c)));
+    let editor = if plain {
+        program.as_os_str()
+    } else {
+        OsStr::new(EDITOR)
+    };
     let first = if tool == "agy" { "EDITOR" } else { "VISUAL" };
     for name in ["VISUAL", "EDITOR"] {
         let old = format!("WORKBENCH_USER_{name}");
         let own = match var(name) {
             // A session inside a session, maybe of another tool: `old` has the user's own
             // editor, and Account::command took it out.
-            Some(value) if Path::new(&value) == editor => var(&old),
+            Some(value) if value == program || value == EDITOR => var(&old),
             value if name == first => value,
             _ => continue,
         };
@@ -105,7 +113,7 @@ fn draft_editor(
             None => cmd.env_remove(old),
         };
     }
-    cmd.env(first, &editor);
+    cmd.env(first, editor);
 }
 
 fn codex_options(cmd: &mut Command, options: &[String]) {
@@ -199,6 +207,19 @@ mod tests {
                 ("WORKBENCH_USER_VISUAL", Some("vim"))
             ])
         );
-        assert!(editors("claude", &base.join("with space"), &[("VISUAL", "vim")]).is_empty());
+        // The tools split a path with a space, so there they get only the name.
+        let spaced = base.join("with space");
+        for had in [
+            &[("VISUAL", "vim")][..],
+            &[("VISUAL", EDITOR), ("WORKBENCH_USER_VISUAL", "vim")],
+        ] {
+            assert_eq!(
+                editors("claude", &spaced, had),
+                want(&[
+                    ("VISUAL", Some(EDITOR)),
+                    ("WORKBENCH_USER_VISUAL", Some("vim"))
+                ])
+            );
+        }
     }
 }

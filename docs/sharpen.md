@@ -34,11 +34,10 @@ If the run fails, your text stays too. In Claude Code and Codex, an attached ima
 What it needs, and what it cannot do:
 
 - This works in sessions that you start or resume from Workbench. For an older session, exit it and resume it from Workbench once. A tool that you start by typing its name in a terminal does not have it.
-- Sharpen reads and replaces the text through the external editor command of the tool: `Ctrl G`, or in Grok the command palette. For this, Workbench sets `VISUAL` in its sessions, or `EDITOR` for Antigravity, to `<root>/bin/workbench-editor`. When you open the external editor yourself, that program starts your own editor. It starts `vi` if you have none.
+- Sharpen reads and replaces the text through the external editor command of the tool: `Ctrl G`, or in Grok the command palette. For this, Workbench sets `VISUAL` in its sessions, or `EDITOR` for Antigravity, to `<root>/bin/workbench-editor`. If that path has a space or a special character, as the default one on macOS, it sets only the name `workbench-editor`, which is on the PATH of the session. When you open the external editor yourself, that program starts your own editor. It starts `vi` if you have none.
 - Grok cannot open its editor for text with a paste or an image.
 - Claude Code can add its last response to the text for an editor. Turn off “Show last response in external editor” in `/config` to use this.
 - It does not work for a session on another machine, in shell mode (`!`), while the tool waits for your answer or while your own editor has the text open.
-- It is off if the path of `<root>` has a space, a quote, `\`, `$` or a backtick.
 
 ## Session, Repo or Global
 

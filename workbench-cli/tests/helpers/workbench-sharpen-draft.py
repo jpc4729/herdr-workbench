@@ -50,7 +50,7 @@ def main(w):
     # “Sharpen what I typed”: the run takes the draft through the editor, and the result takes its place.
     shutil.copy(CLI / "helpers/workbench-editor", bin_ / "workbench-editor")
     program(bin_ / "hc", CORE)
-    # The launcher sets no editor with a space in its path, so use a link to this root.
+    # A session has the path of the editor, also through a link, or only its name if the path has a space.
     link, draft, keys, own = home.parent / "link", home / "draft.md", home / "keys", home / "own editor"
     link.symlink_to(home)
     waits = "import time; time.sleep(600)"
@@ -61,11 +61,11 @@ def main(w):
     editing = sp.Popen([sys.executable, "-c", "import subprocess, sys; subprocess.run(sys.argv[1:])", editor, str(draft)], start_new_session=True,
                        env={**env, "VISUAL": editor, "WORKBENCH_USER_VISUAL": "echo > '%s'; sleep 600; true" % (home / "opened")})
 
-    def typed(text, tool="claude", pid=ours.pid, check=True, **box):
+    def typed(text, tool="claude", pid=ours.pid, check=True, draft_pid=ours.pid, **box):
         draft.write_text(text)
         keys.unlink(missing_ok=True)
         (home / "box").write_text(json.dumps({"pid": pid, **box}))
-        key = request(prompt="", draft={"terminal": "t1", "tool": tool, "pid": ours.pid}, session=None, repo=None)
+        key = request(prompt="", draft={"terminal": "t1", "tool": tool, "pid": draft_pid}, session=None, repo=None)
         return key, helper("run", key, check=check, limit=None if check else {"DRAFT_SECONDS": 1, "PALETTE_SECONDS": 0.5})
 
     try:
@@ -126,10 +126,29 @@ def main(w):
         (home / "box").write_text(json.dumps({"pid": plain.pid}))
         key = request(prompt="", draft={"terminal": "t1", "tool": "claude", "pid": plain.pid})
         done = helper("run", key, check=False)
-        assert "path of the Workbench folder has a space" in done.stderr, done  # as this one has
-        key = request(prompt="", draft={"terminal": "t1", "tool": "claude", "pid": plain.pid})
-        done = helper("run", key, check=False, limit={"PLAIN": True})
         assert "resume it from Workbench once" in done.stderr and not keys.exists(), "its editor would open in front of the user"
+        named = sp.Popen([sys.executable, "-c", waits], env={**env, "VISUAL": "workbench-editor", "EDITOR": "vim"})
+        try:
+            plan(out=json_result("```\nFix it.\n```"))
+            key, _ = typed("fix it", pid=named.pid, draft_pid=named.pid)
+            entry = ended(key)
+            assert draft.read_text() == "Fix it.", entry  # a root with a space works too
+            helper("clear", key)
+            keys.unlink()
+        finally:
+            named.kill()
+            named.wait()
+        # Another root has an editor of the same name, which would open the user's own editor.
+        other = home.parent / "Other Workbench/bin"
+        other.mkdir(parents=True)
+        shutil.copy(bin_ / "workbench-editor", other)
+        named = sp.Popen([sys.executable, "-c", waits], env={**env, "VISUAL": "workbench-editor", "PATH": f"{other}:/usr/bin:/bin"})
+        try:
+            done = typed("fix it", pid=named.pid, draft_pid=named.pid, check=False)[1]
+            assert "resume it from Workbench once" in done.stderr and not keys.exists(), done
+        finally:
+            named.kill()
+            named.wait()
         until((home / "opened").exists, "the user's editor opens")
         (home / "box").write_text(json.dumps({"pid": editing.pid}))
         done = helper("run", request(prompt="", draft={"terminal": "t1", "tool": "claude", "pid": editing.pid}), check=False)
@@ -211,6 +230,7 @@ def main(w):
         (bin_ / "code").write_text('#!/bin/sh\necho "$1"\n')
         (bin_ / "code").chmod(0o700)
         assert opens(VISUAL=editor, WORKBENCH_USER_VISUAL="code").stdout == "--wait\n"
+        assert opens(VISUAL="workbench-editor", WORKBENCH_USER_VISUAL="code").stdout == "--wait\n", "it must not start itself"
         assert opens(EDITOR=editor, VISUAL="echo visual", WORKBENCH_USER_EDITOR="echo editor").stdout.startswith("editor ")
         assert opens(EDITOR=editor, VISUAL="echo visual").stdout.startswith("visual ")
         assert opens("COMMIT_EDITMSG", VISUAL=editor, EDITOR="echo own", TERM="dumb").stdout.startswith("own ")

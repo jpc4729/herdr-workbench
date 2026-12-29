@@ -268,7 +268,7 @@ def editor(w):
     """A session that starts inside a session still knows the user's own editor."""
     env, run, calls = w.env, w.run, w.calls
     before = dict(env)
-    # The launcher sets no editor for a root with a space, which this checkout can have in its path.
+    # A root with a space gets only the name of the editor, and this checkout can have one in its path.
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp).resolve() / "root"
         env["WORKBENCH_ROOT"] = str(base)

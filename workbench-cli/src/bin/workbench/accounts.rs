@@ -11,7 +11,7 @@ mod session_setup;
 mod template;
 
 use crate::{cli, paths};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -182,9 +182,20 @@ impl Accounts {
     }
 
     fn validated(&self, id: &str) -> Result<Account> {
-        let (index, _, _) = parse(id).context("invalid account ID")?;
+        let (index, number, suffix) = parse(id).context("invalid account ID")?;
+        let tool = TOOLS[index];
+        if matches!(self.root.join("accounts").join(id).symlink_metadata(), Err(err) if err.kind() == ErrorKind::NotFound)
+        {
+            // Only the names that the user chose come after all numbers.
+            let name = if number == u64::MAX {
+                format!(" {suffix}")
+            } else {
+                String::new()
+            };
+            bail!("there is no account {id}. Connect one with workbench --connect {tool}{name}");
+        }
         paths::private_dir(&self.root.join("accounts"))?;
-        let account = Account::at(TOOLS[index], self.root.join("accounts").join(id))
+        let account = Account::at(tool, self.root.join("accounts").join(id))
             .with_context(|| format!("unsafe or missing account {id}"))?;
         account
             .validate()
@@ -211,8 +222,9 @@ impl Accounts {
         let account = self.validated(id)?;
         account.check_not_removed(id)?;
         let marker = account.home.join(READY);
-        let ready =
-            paths::private_record(&marker)?.with_context(|| format!("{id} is not connected"))?;
+        let ready = paths::private_record(&marker)?.with_context(|| {
+            format!("the sign-in of {id} did not finish. Go on with workbench --relogin {id}")
+        })?;
         ensure!(
             if account.tool == "agy" {
                 ready.len() <= login::AGY_STATUS_LIMIT
@@ -342,6 +354,32 @@ impl Account {
             private_file(&self.config.join("config.toml"))?
                 .write_all(b"cli_auth_credentials_store = \"file\"\n")?;
         }
+        if self.tool == "claude" {
+            self.add_status_line()?;
+        }
+        Ok(())
+    }
+
+    // Claude Code has no status line of its own. The settings of the user stay as they are.
+    fn add_status_line(&self) -> Result<()> {
+        let settings = self.config.join("settings.json");
+        let program = self.root().join("bin/workbench-statusline");
+        // Only a build that is not installed has no such program.
+        if settings.try_exists()? || !program.is_file() {
+            return Ok(());
+        }
+        let program = program
+            .to_str()
+            .context("the Workbench root is not UTF-8")?;
+        // A shell runs the command, and the default root on macOS has a space.
+        let settings_text = serde_json::to_string_pretty(&serde_json::json!({
+            "statusLine": {
+                "type": "command",
+                "command": format!("'{}'", program.replace('\'', r"'\''")),
+                "refreshInterval": 60,
+            }
+        }))?;
+        writeln!(private_file(&settings)?, "{settings_text}")?;
         Ok(())
     }
 

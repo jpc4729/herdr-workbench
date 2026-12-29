@@ -75,6 +75,8 @@ def provider(root, tool, args):
         override = root / "keyring"
         if override.exists():
             print(override.read_text(), file=sys.stderr)
+        elif (home / "signed-in").exists() and (root / "fail").read_text() == "agy check":
+            sys.exit(2)  # only the check after the login fails
         elif not (home / "signed-in").exists():
             print("Not signed in.", file=sys.stderr)
             sys.exit(1)
