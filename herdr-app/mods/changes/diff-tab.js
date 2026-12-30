@@ -14,7 +14,7 @@ import { bodyOf } from "./patch.js";
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Commit, Group } from "./git.js" */
 /** @import { DiffRow, SideRow } from "./diff.js" */
-/** `cwd` is the folder of the terminal that it came from. @typedef {{ root: string, on: string | null, cwd?: string, file?: { group: Group, path: string, status: string, fresh: boolean }, commit?: Pick<Commit, "id" | "subject" | "author"> }} Target */
+/** `cwd` is the folder of the terminal that it came from. @typedef {{ root: string, on: string | null, cwd?: string, above?: string, file?: { group: Group, path: string, status: string, fresh: boolean }, commit?: Pick<Commit, "id" | "subject" | "author"> }} Target */
 /** @typedef {{ target: Target, name: string, at: number }} Shown */
 
 const LIMIT = 5000; // rows
@@ -250,7 +250,7 @@ export class DiffTab {
       this.show();
       return cx.notify();
     }
-    const { context, text, at, target: { root, on, cwd, file } } = this, { lines, next } = this.changes[at], more = lines.length - SHORT;
+    const { context, text, at, target: { root, on, cwd, above, file } } = this, { lines, next } = this.changes[at], more = lines.length - SHORT;
     /** @param {Context} cx */
     const act = (cx) => {
       this.busy = true;
@@ -278,7 +278,7 @@ export class DiffTab {
       title: "Discard this change?", detail: "Its lines go back to the staged version, or to the last commit if nothing is staged. You cannot undo this.",
       lines: [`${flat(file.path)}, line ${next}`, ...lines.slice(0, SHORT).map((line) => line.length > SHORT_LINE ? `${line.slice(0, SHORT_LINE)}…` : line), ...(more > 0 ? [`and ${more} more ${more === 1 ? "line" : "lines"}`] : [])],
       verb: "Discard", destructive: true,
-    }, agentsIn({ root, on, cwd }));
+    }, agentsIn({ root, on, cwd, above }));
     this.pending = { command, act, until: Date.now() + CONFIRM_TIME };
   }
 

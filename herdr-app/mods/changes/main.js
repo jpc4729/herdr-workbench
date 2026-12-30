@@ -27,12 +27,8 @@ import { CommitError, amend, commit, countArgs, discard, fileDiff, isMerging, me
 import { bodyOf } from "./patch.js";
 import { HEADER, History, MORE, commitStop } from "./history.js";
 import { fileItems } from "./menu.js";
+import { backRow, repoList, reposBelow } from "./repos.js";
 
-function location() {
-  const { cwd, on } = place();
-  return { cwd, on };
-}
-const key = () => JSON.stringify(location());
 const LIMIT = 1500; // lines of the preview in the panel
 const ROW = 28, PAD = 6;
 const NOTE = 10, NOTE_LINE = 160, NOTE_HEIGHT = 160; // the last lines of an error, and the characters of each
@@ -63,6 +59,9 @@ export default class Changes extends View {
     this.failures = new Map(); // why the last write failed, by checkout, until the user acts there: { note, message, context }
     this.history = new History();
     this.branch = null; // of the last good look
+    this.repos = null; // outside a repository, those below the folder: { repos, more }
+    this.opened = new Map(); // the one of them that the user opened, by folder: { path, name }
+    this.repoScroll = VirtualListScrollHandle.new();
     this.cursor = ""; // where the arrow keys are: the key of a file, or a place in the history
     this.cursorAt = 0; // its number, for when it goes away
     this.keyboard = false; // the keyboard moved last, not the pointer: only then the cursor has a ring
@@ -95,6 +94,37 @@ export default class Changes extends View {
 
   close() {
     this.diff?.close();
+  }
+
+  /** The folder that the panel works in: that of the last terminal, or the repository that the user opened below it.
+   * Then `above` is the terminal's folder. */
+  location() {
+    const { cwd, on } = place(), repo = this.opened.get(JSON.stringify([on, cwd]));
+    return repo ? { cwd: repo.path, on, above: cwd, name: repo.name } : { cwd, on };
+  }
+
+  key() {
+    return JSON.stringify(this.location());
+  }
+
+  openRepo(path, cx) {
+    const { cwd, on, above } = this.location(), repo = !above && this.repos?.repos.find((repo) => repo.path === path);
+    if (!repo) return;
+    this.opened.set(JSON.stringify([on, cwd]), { path, name: repo.name });
+    this.cursor = ""; this.cursorAt = 0;
+    this.refresh(cx);
+    cx.notify();
+  }
+
+  // Back to the list, with the cursor on the repository that was open. `note` says why, if the user did not ask.
+  closeRepo(cx, note = null) {
+    const { cwd, on, above } = this.location();
+    if (!above) return;
+    this.opened.delete(JSON.stringify([on, above]));
+    this.cursor = cwd; this.cursorAt = 0;
+    this.refresh(cx);
+    this.note = note;
+    cx.notify();
   }
 
   command(name, cx) {
@@ -155,15 +185,15 @@ export default class Changes extends View {
 
   // One visit to a folder: results from an earlier visit to the same folder are stale too.
   current(context) {
-    return this.context === context && key() === context.key;
+    return this.context === context && this.key() === context.key;
   }
 
   refresh(cx, force = false) {
-    const { cwd, on } = location(), next = key();
+    const { cwd, on, above } = this.location(), next = this.key();
     const visiting = next !== this.context?.key;
     if (visiting) {
       this.context?.watch?.pending?.cancel();
-      this.context = { key: next, on, dirtyAt: 0, taken: new Set() }; this.root = null; this.files = []; this.branch = null; this.open = null;
+      this.context = { key: next, on, dirtyAt: 0, taken: new Set() }; this.root = null; this.files = []; this.branch = null; this.repos = null; this.open = null;
       this.setLines([]); this.setMessage(""); this.recalled = null; this.pending = null; this.hovered = null; this.history.clear(); this.error = null; this.note = null; this.closed = false; this.limited = false;
       this.loading = false;
     }
@@ -189,11 +219,21 @@ export default class Changes extends View {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
+        // A repository that the user opened can go away. Then Git fails, or it finds one around it.
+        const top = await (above ? exec("git", ["-C", cwd, "rev-parse", "--show-toplevel", "--show-prefix"], { cwd: above, on }) : exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }));
         if (!this.current(context)) return;
         if (top.code !== 0 && top.code !== NO_REPO) throw Error(gitError(top, "rev-parse")); // such as a lost connection
-        if (top.code) { this.root = null; this.files = []; this.branch = null; this.setLines([]); this.open = null; this.error = NO_REPO_TEXT; return; }
-        const root = top.stdout.replace(/\n$/, "");
+        if (above && (top.code || !top.stdout.endsWith("\n\n"))) return this.closeRepo(cx, `Git cannot open ${flat(this.location().name)} any more.`);
+        if (top.code) {
+          this.root = null; this.files = []; this.branch = null; this.setLines([]); this.open = null;
+          const repos = await reposBelow(cwd, on, request, cx, () => this.context === context);
+          if (!this.current(context)) return;
+          this.repos = repos; this.error = repos ? null : NO_REPO_TEXT;
+          if (context.dirtyAt <= now + 1) context.dirtyAt = 0;
+          return;
+        }
+        this.repos = null;
+        const root = top.stdout.replace(above ? /\n\n$/ : /\n$/, "");
         this.watch(root, context, cx);
         const scan = await repoStatus(root, on, request, cx, () => this.context === context);
         if (!scan || !this.current(context)) return;
@@ -273,7 +313,7 @@ export default class Changes extends View {
     // The list of the last good look stays, but it can be old. Without a repository, there is nothing to try again.
     const failed = this.error && this.error !== NO_REPO_TEXT ? this.error : "";
     return {
-      files: this.files, rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), branch: JSON.stringify(this.branch), failed, retrying: Boolean(failed && this.loading),
+      files: this.files, repos: JSON.stringify(this.repos), rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), branch: JSON.stringify(this.branch), failed, retrying: Boolean(failed && this.loading),
       // A merge can need its commit without a change, such as one that kept all of this side.
       enabled: Boolean(this.message.trim() && this.root && (this.files.length || this.merging) && !this.busy && !this.loading && !this.error),
       text: this.files.length || failed ? "" : this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
@@ -327,7 +367,8 @@ export default class Changes extends View {
 
   openTab(target, name) {
     const { space } = place();
-    if (space && this.root) openDiff(space, { root: this.root, on: this.on, cwd: location().cwd, ...target }, name);
+    const { cwd, above } = this.location();
+    if (space && this.root) openDiff(space, { root: this.root, on: this.on, cwd, ...above ? { above } : {}, ...target }, name);
   }
 
   openFile({ group, path, status, fresh }) {
@@ -342,7 +383,7 @@ export default class Changes extends View {
   // `waits`: it can come after the current write. A visit to another folder drops what waits.
   // `message`: the one in the field, which comes back in a later visit if this fails.
   write(cx, what, fn, { waits = false, message = "" } = {}) {
-    if (!this.root || this.busy && !waits || this.context?.key !== key()) return;
+    if (!this.root || this.busy && !waits || this.context?.key !== this.key()) return;
     const checkout = this.checkout(), step = { what, fn, message, at: this.at(), context: this.context };
     if (this.busy) return void this.writes.get(checkout).waiting.push(step);
     const now = { what, waiting: [step] };
@@ -436,7 +477,8 @@ export default class Changes extends View {
 
   // The agents that work or wait in this checkout, also the ones without a pane.
   agents(all = true) {
-    return agentsIn({ root: this.root, on: this.on, cwd: location().cwd }, all);
+    const { cwd, above } = this.location();
+    return agentsIn({ root: this.root, on: this.on, cwd, above }, all);
   }
 
   ask(question, act, cx, agents = this.agents()) {
@@ -455,7 +497,8 @@ export default class Changes extends View {
     // Push goes away with its commits, and GPUI would drop the keyboard.
     if (!pressed && what === "push") { this.handle.focus(); this.keyboard = true; }
     const { root, branch } = this;
-    cx.spawn((cx) => askSidebar(what, root, branch, cx));
+    const { above } = this.location();
+    cx.spawn((cx) => askSidebar(what, root, branch, cx, above));
     cx.notify();
   }
 
@@ -479,7 +522,7 @@ export default class Changes extends View {
   }
 
   commit(cx) {
-    if (!this.message.trim() || !this.root || this.busy || this.loading || this.error || this.context?.key !== key()) return;
+    if (!this.message.trim() || !this.root || this.busy || this.loading || this.error || this.context?.key !== this.key()) return;
     const message = this.message.trim(), group = this.group(), agents = this.agents();
     const run = (cx) => this.write(cx, "Commit", async (at, context) => {
       if (this.error) throw Error("Git status failed. Nothing was committed."); // since the question
@@ -578,19 +621,24 @@ export default class Changes extends View {
   }
 
   stops() {
+    if (this.repos) return this.repos.repos.map((repo) => repo.path);
     return [...this.files.map((f) => f.key), ...this.history.stops()];
   }
 
   cursorIndex() {
     const stops = this.stops(), at = stops.indexOf(this.cursor);
     // What went away, such as the last file of a group, leaves its place to the next one.
-    return at >= 0 ? at : Math.min(this.cursorAt, Math.max(0, this.files.length - 1));
+    return at >= 0 ? at : Math.min(this.cursorAt, Math.max(0, (this.repos ? stops : this.files).length - 1));
   }
 
   moveTo(at, cx) {
     const stop = this.stops()[at];
     this.keyboard = true;
     this.cursor = stop; this.cursorAt = at;
+    if (this.repos) {
+      this.repoScroll.scroll_to_item(at);
+      return cx.notify();
+    }
     const item = this.items().findIndex((row) => row.key === stop);
     if (item >= 0) this.scroll.scroll_to_item(at ? item : 0); // the first file shows its title too
     else this.history.reveal(stop);
@@ -601,11 +649,20 @@ export default class Changes extends View {
     this.asked = null;
     if (!this.handle.is_focused()) return; // a button in the panel has the keyboard
     const at = this.cursorIndex(), stops = this.stops(), stop = stops[at], file = this.files[at];
-    const page = Math.max(1, Math.floor(this.scroll.viewport_size().height / ROW) - 1), last = stops.length - 1;
+    if (e.keystroke === "escape" && this.location().above) {
+      this.keyboard = true;
+      this.closeRepo(cx);
+      return cx.stop_propagation();
+    }
+    if (!stops.length) return;
+    const page = Math.max(1, Math.floor((this.repos ? this.repoScroll : this.scroll).viewport_size().height / ROW) - 1), last = stops.length - 1;
     const to = { up: at - 1, down: at + 1, pageup: at - page, pagedown: at + page, home: 0, end: last }[e.keystroke];
     const press = !e.is_held && ["enter", "space"].includes(e.keystroke);
     if (to !== undefined) this.moveTo(Math.max(0, Math.min(last, to)), cx);
-    else if (press && stop === HEADER || stop === HEADER && e.keystroke === (this.history.open ? "left" : "right")) this.toggleHistory(cx);
+    else if (this.repos) {
+      if (!press) return;
+      this.openRepo(stop, cx);
+    } else if (press && stop === HEADER || stop === HEADER && e.keystroke === (this.history.open ? "left" : "right")) this.toggleHistory(cx);
     else if (press && stop === MORE) this.showMore(cx);
     else if (press && !file) this.openCommit(this.history.commits.find((commit) => commitStop(commit) === stop));
     else if (file && press) {
@@ -713,7 +770,7 @@ export default class Changes extends View {
   render(cx) {
     if (this.diff) return this.diff.render(cx);
     if (this.menu) return this.menu.render();
-    if (key() !== this.context?.key) this.refresh(cx);
+    if (this.key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme(), size = settings().font_size, add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const { files, open, enabled, text, failed, retrying } = this.drawn = this.look();
@@ -721,6 +778,7 @@ export default class Changes extends View {
     const bare = props()?.bare === true, items = this.items(), staged = this.group() === "staged", count = new Set(files.map((f) => f.path)).size;
     const ring = this.keyboard && this.handle.is_focused() ? this.stops()[this.cursorIndex()] : "", actions = this.actions(items, t);
     if (ring) this.watchRing(cx);
+    const { above, name } = this.location(), list = this.repos;
     const verb = staged ? "Commit staged" : "Commit all", working = this.root ? this.agents(false) : [];
     return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
@@ -728,14 +786,24 @@ export default class Changes extends View {
         .when(bare, el => el.text_size(12.5))
         .when(!bare, el => el.border_b(1).border_color(t.border))
         .child((bare ? div().font_medium() : div().font_semibold()).child("Changes"))
-        .when(files.length > 0 || !failed, (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
+        .when(Boolean(list), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${list.repos.length + list.more} ${list.repos.length + list.more === 1 ? "repository" : "repositories"}`)))
+        .when(!list && (files.length > 0 || !failed), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
           .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`))))
+      .when(Boolean(above), (el) => el.child(backRow(name, above, t, {
+        press: () => { this.backPressed = true; },
+        back: (cx) => {
+          if (this.backPressed) giveKeyboardBack(); // as after Try again
+          else { this.handle.focus(); this.keyboard = true; } // the button goes away, and GPUI would drop the keyboard
+          this.backPressed = false;
+          this.closeRepo(cx);
+        },
+      }).on_key_down(() => { this.backPressed = false; }))) // that press ended outside the button
       .when(Boolean(this.branch), (el) => el.child(branchRow(this.branch, t, {
         local: !this.on, off: Boolean(this.busy), commit: files.length > 0 && Boolean(shownTerminal()), press: () => { this.branchPressed = true; }, ask: (what, cx) => this.askSidebar(what, cx),
       }).on_key_down(() => { this.branchPressed = false; }))) // that press ended outside the button
       .when(Boolean(failed), (el) => el.child(this.failure(failed, retrying, t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).track_focus(this.handle).tab_index(0)
-        .role("list").accessibility_label("Changed files. Space stages or unstages, Shift Space does it for the whole group, Enter opens the diff, Backspace discards, Shift F10 opens the menu")
+        .role("list").accessibility_label(list ? "Repositories in this folder. Enter opens the changes of one" : "Changed files. Space stages or unstages, Shift Space does it for the whole group, Enter opens the diff, Backspace discards, Shift F10 opens the menu")
         .on_key_down((e, cx) => this.keyPressed(e, cx))
         // The key down for Tab into this panel went to the previous view.
         .on_key_up((e, cx) => { if ((e.keystroke === "tab" || e.keystroke === "shift-tab") && this.handle.is_focused()) this.moveTo(this.cursorIndex(), cx); })
@@ -745,8 +813,9 @@ export default class Changes extends View {
           this.pointerPressed(cx);
           this.asked = asked;
         })
+        .when(Boolean(list), (el) => el.children(repoList(list, t, { ring, scroll: this.repoScroll, open: (path, cx) => this.openRepo(path, cx) })))
         // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
-        .child(div().id("changes-rows").flex_1().min_h(blank ? 0 : 44).max_h(blank ? 0 : items.length * ROW + 2 * PAD).relative().overflow_hidden().border_b(blank ? 0 : 1).border_color(t.border)
+        .when(!list, (el) => el.child(div().id("changes-rows").flex_1().min_h(blank ? 0 : 44).max_h(blank ? 0 : items.length * ROW + 2 * PAD).relative().overflow_hidden().border_b(blank ? 0 : 1).border_color(t.border)
           .on_window_mouse_move((e, cx) => this.pointerMoved(e, items, cx))
           .on_scroll_wheel((_e, cx) => { if (this.hovered) { this.hovered = null; cx.notify(); } })
           .when(files.length > 0, (e) => e.child(div().absolute().inset_0().child(v_virtual_list("changes-files", items.length, ROW, (i) => items[i].key, ({ start, end }) =>
@@ -770,11 +839,11 @@ export default class Changes extends View {
           ring, off: Boolean(this.busy), amendable: staged || this.message.trim() ? "" : "Stage files or write a message first",
           toggle: (cx) => this.toggleHistory(cx), more: (cx) => this.showMore(cx), open: (commit) => this.openCommit(commit),
           undo: (commit, cx) => this.askUndo(commit, cx), amend: (commit, cx) => this.askAmend(commit, cx),
-        }))))
+        })))))
       .when(Boolean(this.note), (e) => e.child(v_flex().id("changes-note").role("alert").flex_none().max_h(NOTE_HEIGHT).overflow_y_scrollbar().track_scroll(this.noteScroll).px(10).py(6).text_size(11).text_color(t.ansi1).tooltip(this.note)
         .children(shortNote(this.note).map((line) => div().flex_none().w_full().child(line)))))
-      .when(working.length > 0, (el) => el.child(div().id("changes-agents").role("status").flex_none().px(12).pt(6).truncate().text_size(11).text_color(t.muted).tooltip(working.join("\n")).child(`${agentCount(working.length)} in this checkout`)))
-      .child(h_flex().flex_none().p(10).gap(8).items_end().border_t(1).border_color(t.border)
+      .when(working.length > 0, (el) => el.child(div().id("changes-agents").role("status").flex_none().px(12).pt(6).truncate().text_size(11).text_color(t.muted).tooltip(working.join("\n")).child(`${agentCount(working.length)} ${above ? "here" : "in this checkout"}`)))
+      .when(!list, (el) => el.child(h_flex().flex_none().p(10).gap(8).items_end().border_t(1).border_color(t.border)
         .child(div().id("commit-message").flex_1().min_w(0).min_h(32).px(10).py(6).rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .when(this.recalls(), (el) => el.key_context(FIELD))
           .on_action(`${MOD}.up`, (_e, cx) => { if (!this.recall(1, cx)) cx.propagate(); })
@@ -786,6 +855,6 @@ export default class Changes extends View {
           })
           .child(Textarea.new(this.input).accessibility_label("Commit message. Cmd+Enter commits, Up in the empty field brings earlier messages").w_full().text_size(12).line_height("18px").text_color(t.foreground)))
         .child(Button.new("commit").disabled(!enabled).accessibility_label(verb).tooltip(failed ? "Git status failed. Try again before you commit." : staged ? "Commit only the staged files (⌘↵)" : "Stage and commit all files (⌘↵)")
-          .flex().flex_none().h(32).px(14).items_center().rounded(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb)));
+          .flex().flex_none().h(32).px(14).items_center().rounded(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb))));
   }
 }

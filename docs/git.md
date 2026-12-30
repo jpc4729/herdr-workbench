@@ -24,6 +24,16 @@ Changes shows the branch of the checkout at the top. Below it are the staged fil
 
 If an agent works in the checkout, the panel says so. A commit, a discard, Undo and Amend then name the agents in their question. Stage and unstage do not ask.
 
+### A folder with several repositories
+
+If the folder of the terminal is no repository but has some below it, Changes lists them with their number of changed files. So you can follow one task that changes several repositories. Click one, or press Enter on it, to stage, commit and push there as usual. The row with its name, or Escape in the list, goes back. Each repository gets its own commit.
+
+The list has the first 100 repositories, at most three folders deep. It leaves out hidden folders, `node_modules`, other disks and repositories inside another one. It refreshes when you return to the window and every 10 seconds. Workbench never searches your home folder or a folder above it.
+
+An agent that works in the parent folder can change each repository below it. So Changes asks before a commit, and “Commit and push…” waits until the agent is done.
+
+### Keyboard
+
 Use the arrow keys in the list. Space stages or unstages a file and goes to the next one of its group, `Shift Space` does it for its whole group, Enter opens its diff in a tab and Delete discards it. In the tab, Space and Delete act on one change.
 
 ## Review, push and open a pull request

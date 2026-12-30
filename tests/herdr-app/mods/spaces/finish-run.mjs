@@ -45,6 +45,48 @@ await test("an evicted Finish answer clears only its own message and cannot comm
   assert.deepEqual(app.notes, []);
 }));
 
+await test("Changes can commit in a repository below the folder of the terminal, but not while an agent works in that folder", () => engineRepos(async ({ dir, a, b, git, engine, cx, write }) => {
+  write(a, "2");
+  write(b, "3");
+  const here = space("p", [[{ cwd: dir, branch: null, focused: true }]], { active: true }), live = [];
+  await withSpaces([here], live, async () => {
+    const ask = async (request) => {
+      app.overlays = [];
+      app.notes = [];
+      app.requests["workbench-changes.finish"] = { path: a, branch: "main", above: dir, at: Date.now(), ...request };
+      finishCommand(engine, "finish", cx);
+      await cx.settle();
+      return app.overlays[0]?.props;
+    };
+    for (const stale of [{ branch: "other" }, { above: b }, { above: undefined }, { path: join(dir, "none") }, { at: Date.now() - 60_000 }]) {
+      assert.equal(await ask(stale), undefined, JSON.stringify(stale));
+      assert.equal(app.notes.length, 1);
+    }
+    const agent = (cwd) => { live.splice(0, live.length, { address: "t9", state: "live", status: "working", title: "helper", cwd }); };
+    for (const cwd of [dir, a, join(a, "src")]) {
+      agent(cwd);
+      assert.equal(await ask(), undefined, cwd);
+      assert.match(app.notes[0].body, /agent works/, cwd);
+    }
+    agent(b);
+    const review = await ask();
+    assert.deepEqual([review.branch, review.files, app.overlays[0].mod], ["main", 1, "workbench-finish"], "an agent beside it is no reason");
+
+    // One that starts after the review stops the commit too.
+    agent(dir);
+    confirmFinish(engine, cx, "push");
+    await cx.settle();
+    assert.match(app.notes.at(-1).body, /an agent works in the folder above it/);
+    assert.equal(git(a, ["show", "HEAD:f"]), "1\n");
+    live.length = 0;
+    await ask();
+    confirmFinish(engine, cx, "push");
+    await cx.settle();
+    assert.match(app.notes.at(-1).title, /Committed and pushed to origin\/main/);
+    assert.deepEqual([git(a, ["show", "origin/main:f"]), git(b, ["show", "HEAD:f"]), git(b, ["status", "--porcelain"])], ["2\n", "1\n", " M f\n"]);
+  });
+}));
+
 await test("the tab and palette use only the active local checkout, including a subfolder", () => engineRepos(async ({ a, b, git, engine, cx, write }) => {
   const cwd = join(a, "src");
   mkdirSync(cwd);

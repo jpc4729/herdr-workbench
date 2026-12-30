@@ -33,8 +33,8 @@ export async function readBranch({ exec, root, on }) {
   }
 }
 
-/** The sidebar takes the request once, and checks the checkout, the branch and for a push its upstream again. @param {"push" | "finish"} what @param {string} path @param {Branch} branch @param {AsyncContext} cx */
-export async function askSidebar(what, path, { name, upstream }, cx) {
+/** The sidebar takes the request once, and checks the checkout, the branch and for a push its upstream again. @param {"push" | "finish"} what @param {string} path @param {Branch} branch @param {AsyncContext} cx @param {string} [above] the folder of the terminal, if the checkout is only below it */
+export async function askSidebar(what, path, { name, upstream }, cx, above) {
   if (waiting) return; // a second click in the same moment
   waiting = true;
   try {
@@ -45,7 +45,7 @@ export async function askSidebar(what, path, { name, upstream }, cx) {
     }
     const key = `workbench-changes.${what}`, at = Date.now();
     const waits = () => /** @type {{ at: number } | null} */ (shared(key))?.at === at;
-    setShared(key, { path, branch: name, upstream, at });
+    setShared(key, { path, branch: name, upstream, at, ...above ? { above } : {} });
     // A sidebar that takes longer to start does not get the first command.
     for (let tries = 0; tries < TRIES && waits(); tries++) {
       run(`workbench-spaces.${what}`);

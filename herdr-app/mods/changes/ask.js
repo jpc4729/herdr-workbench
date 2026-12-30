@@ -10,14 +10,18 @@ export const flat = (text) => text.replace(/[\r\n\t]/g, " ");
 export const agentCount = (n) => n === 1 ? "1 agent works" : `${n} agents work`;
 
 /**
- * The agents that work or wait in a checkout. `cwd` is another way to its folder, such as through a link.
- * @param {{ root: string, on: string | null, cwd?: string }} checkout @param {boolean} [all] also the ones without a pane
+ * The agents that work or wait in a checkout. `cwd` is another way to its folder, such as through a link. `above` is
+ * the folder of the terminal, if the checkout is only one of the repositories below it. An agent there can edit them all.
+ * @param {{ root: string, on: string | null, cwd?: string, above?: string }} checkout @param {boolean} [all] also the ones without a pane
  */
-export function agentsIn({ root, on, cwd }, all = true) {
+export function agentsIn({ root, on, cwd, above }, all = true) {
   /** @type {Map<string, string>} */
   const found = new Map();
   /** @param {string} dir */
-  const inside = (dir) => Boolean(dir) && [root, cwd].some((top) => top && (dir === top || dir.startsWith(top.endsWith("/") ? top : `${top}/`)));
+  const slash = (dir) => dir.endsWith("/") ? dir : `${dir}/`;
+  /** @param {string} dir */
+  const inside = (dir) => Boolean(dir) && ([root, cwd].some((top) => top && slash(dir).startsWith(slash(top)))
+    || Boolean(above) && slash(dir).startsWith(slash(above)) && slash(cwd).startsWith(slash(dir)));
   /** @param {string} status */
   const busy = (status) => status === "working" || status === "blocked";
   /** @param {string} address */
@@ -34,7 +38,7 @@ export function agentsIn({ root, on, cwd }, all = true) {
  */
 export function ask({ lines = [], ...question }, agents) {
   const command = `yes-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  const all = [...lines, ...agents.length ? [`${agentCount(agents.length)} in this checkout:`, ...agents.slice(0, 5)] : []];
+  const all = [...lines, ...agents.length ? [`${agentCount(agents.length)} here:`, ...agents.slice(0, 5)] : []];
   openOverlay({ mod: "workbench-confirm", kind: "dialog", width: 460, height: 210 + 27 * all.length, props: { ...question, lines: all, command: { name: `${MOD}.${command}` } } });
   return command;
 }

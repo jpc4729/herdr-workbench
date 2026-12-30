@@ -455,7 +455,7 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   await settle();
   assert.equal(app.overlays.length, asks + 1);
   const { props: warned } = app.overlays.at(-1);
-  assert.deepEqual([warned.title, warned.lines, warned.verb], ["Commit while 1 agent works here?", ["1 agent works in this checkout:", "helper"], "Commit anyway"]);
+  assert.deepEqual([warned.title, warned.lines, warned.verb], ["Commit while 1 agent works here?", ["1 agent works here:", "helper"], "Commit anyway"]);
   assert.equal(git("log", "-1", "--format=%s").trim(), "second", "nothing before the answer");
   view.command("focus", cx);
   assert.equal(app.keyboard, "field", "the keyboard goes back to the message");

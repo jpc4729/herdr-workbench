@@ -50,7 +50,7 @@ package_app() {
     icons/{rescript,rollup,ruby,rust,salesforce,sass,sbt,scala,shell,slim,smarty,spring,stylelint,stylus}.svg \
     icons/{sublime,svelte,svg,swift,terraform,tex,todo,tsconfig,twig,typescript,vala,video,vite,vue,wasm}.svg \
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
-  package_mod "$emit" changes LICENSE {ask,branch,diff,diff-tab,git,history,menu,patch}.js \
+  package_mod "$emit" changes LICENSE {ask,branch,diff,diff-tab,git,history,menu,patch,repos}.js \
     shared/{focus,git-letters,git-state,last-terminal,layout,message,open,panels,paths,popup,popup-menu,refresh,shortcut}.js
   package_mod "$emit" sharpen {model,picker}.js pencil.svg \
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js

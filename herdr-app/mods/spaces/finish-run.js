@@ -7,13 +7,14 @@ import { activeTerminal } from "../../shared/last-terminal.js";
 import { reviewFinish, runFinish } from "./finish.js";
 import { capital, errorText } from "./toasts.js";
 import { gitOf, warnToast, worktreeRoot } from "./git-io.js";
+import { terminalList } from "./sessions.js";
 import { Refusal } from "./worktree-run.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { FinishRequest, Snapshot } from "./finish.js" */
 /** @import { GitEngine } from "./git.js" */
 /** @import { Git } from "./git-commands.js" */
-/** @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git}} Selection */
+/** `above`: the terminal's folder, if Changes opened the checkout from the repositories below it. @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git, above?: string}} Selection */
 /** @typedef {{command: string, op: "finish", expires: number, source: Snapshot, selected: Selection}} Review */
 /** @typedef {{path: string, repo: string, pr?: {repo: string, number: string}}} Receipt */
 
@@ -39,6 +40,17 @@ function checkFinishTarget({ folder, branch, root, active, git }, source) {
   }
 }
 
+// An agent whose folder is above the checkout can edit it, but the sidebar does not count it there.
+/** @param {GitEngine} engine @param {Pick<Selection, "above">} selected @param {string} path @param {string} gitDir */
+async function refuseWorking(engine, { above }, path, gitDir) {
+  await engine.refuseWorking(path, gitDir);
+  /** @param {string} dir */
+  const slash = (dir) => dir.endsWith("/") ? dir : `${dir}/`;
+  const agents = !above ? [] : terminalList().filter((t) => !t.machine && t.state === "live" && (t.status === "working" || t.status === "blocked")
+    && t.cwd && slash(t.cwd).startsWith(slash(above)) && slash(path).startsWith(slash(t.cwd)));
+  if (agents.length) throw new Refusal("an agent works in the folder above it", agents.map((t) => t.title || t.address).join("\n"));
+}
+
 /** @param {Snapshot} source @param {string} action @param {Awaited<ReturnType<typeof runFinish>>} result */
 function finishReceipt(source, action, result) {
   const { path, branch, url, backup } = result;
@@ -51,7 +63,7 @@ function finishReceipt(source, action, result) {
 /** What Changes asks for: the branch that it showed and the worktree root. Each request counts once, and only at once. @param {"finish" | "push"} command */
 function takeRequest(command) {
   const key = `workbench-changes.${command}`;
-  const req = /** @type {{at: number, path: string, branch: string, upstream?: string | null}} */ (shared(key));
+  const req = /** @type {{at: number, path: string, branch: string, upstream?: string | null, above?: string}} */ (shared(key));
   if (!req) return null;
   setShared(key, null);
   const age = Date.now() - req.at;
@@ -83,6 +95,14 @@ export function finishCommand(engine, command, cx) {
   if (command === "finish") {
     const req = takeRequest(command);
     if (!req) return;
+    if (req.path && req.above) {
+      cx.spawn(async () => {
+        const git = await gitOf(req.path).catch(/** @returns {null} */ () => null);
+        if (git?.branch !== req.branch || finishPane()?.cwd !== req.above) return warnToast(STALE);
+        await openFinish(engine, { folder: req.path, branch: req.branch, git, above: req.above });
+      });
+      return;
+    }
     if (!req.path || req.branch !== pane?.branch) return warnToast(STALE);
     root = req.path;
   }
@@ -105,7 +125,7 @@ export async function openFinish(engine, selected) {
   engine.openingFinish = true;
   try {
     const [source, rule] = await Promise.all([reviewFinish(exec, folder), branchRule()]);
-    await engine.refuseWorking(source.path, source.gitDir);
+    await refuseWorking(engine, selected, source.path, source.gitDir);
     checkFinishTarget(selected, source);
     checkFinishLocks(engine, source);
     const command = engine.confirmation("finish");
@@ -161,7 +181,7 @@ export async function performFinish(engine, { source, selected, command }, reque
   try {
     progress("Checking changes on " + source.branch + "…");
     const rule = request.action === "pr" ? await branchRule() : null;
-    const result = await runFinish(engine.execWrite, source, request, { appDir: appHome(), rule, guard: (path, dir) => engine.refuseWorking(path, dir), progress });
+    const result = await runFinish(engine.execWrite, source, request, { appDir: appHome(), rule, guard: (path, dir) => refuseWorking(engine, selected, path, dir), progress });
     if (result.url) engine.prs.delete(source.repo);
     const { title, body } = finishReceipt(source, request.action, result);
     engine.failed.delete(selected.folder);

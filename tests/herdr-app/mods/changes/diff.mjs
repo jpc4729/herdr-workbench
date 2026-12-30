@@ -69,7 +69,7 @@ test("the tab of a diff follows the shared value, and jumps between the changes"
   app.overlays = [];
   app.terminals = [{ address: "t9", state: "live", status: "working", cwd: root, title: "helper" }];
   await space("backspace");
-  assert.deepEqual([app.overlays[0].props.title, app.overlays[0].props.lines, files()[1]], ["Discard this change?", ["long, line 21", "- line 21", "1 agent works in this checkout:", "helper"], "1,2"]);
+  assert.deepEqual([app.overlays[0].props.title, app.overlays[0].props.lines, files()[1]], ["Discard this change?", ["long, line 21", "- line 21", "1 agent works here:", "helper"], "1,2"]);
   app.terminals = [];
   const yes = app.overlays[0].props.command.name.replace("workbench-changes.", "");
   tab.pending.until = 0;
