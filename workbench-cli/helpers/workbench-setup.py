@@ -123,9 +123,9 @@ def start_options(profile):
 def branch_rule(profile):
     """The rule for the name of a new branch. The dialogs of the app test the pattern, which JavaScript reads."""
     path = profile and profile / "branches.json"
-    if not path or not (path.is_file() or path.is_symlink()):  # a link that leads nowhere is a mistake, not a free choice
+    if not path or not os.path.lexists(path):
         return None
-    found = load(path)
+    found = {} if path.is_dir() else load(path)  # a folder and a link that leads nowhere are mistakes, not a free choice
     if set(found) != {"pattern", "help"} or not all(
             isinstance(value, str) and value.strip() and value.isprintable() and len(value) <= 500 for value in found.values()):
         raise Failure(f"{path} takes a pattern and a help text, each on one line of at most 500 characters")

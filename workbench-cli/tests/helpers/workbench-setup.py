@@ -185,6 +185,9 @@ def main(tmp):
     (profile / "branches.json").symlink_to(tmp / "nothing")
     assert "takes a pattern and a help text" in run("--setup", error=True)
     (profile / "branches.json").unlink()
+    (profile / "branches.json").mkdir()
+    assert "takes a pattern and a help text" in run("--setup", error=True)
+    (profile / "branches.json").rmdir()
     run("--setup")
     assert not (root / "setup/branches.json").exists()
 
