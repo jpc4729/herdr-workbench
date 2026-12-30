@@ -702,7 +702,7 @@ export default class RepoFiles extends View {
     });
     own.cursor_pointer().when(!CONTROL.test(full), el => el.drag_paths([full], { on: tree.on }))
       .child(svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(BOX).ml(3).mr(-3).flex_none().text_color(look.text))
-      .child(div().flex_1().min_w(0).ml(GAP).truncate().font_semibold().text_color(color).child(label))
+      .child(div().flex_1().min_w(0).ml(GAP).truncate().text_color(color).child(label))
       // The button over the list has this place while the pointer is here.
       .when(Boolean(branch), el => el.child(this.branchName(row).ml(GAP).when(choose, el => el.opacity(0))))
       .when(count > 0, el => el.child(this.changeCount(row, look)));

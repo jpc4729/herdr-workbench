@@ -764,7 +764,7 @@ export default class RepoSpaces extends View {
       .child(start ? svg(chromeIcon("pin")).size(11).flex_none().text_color(t.dim) : foldButton(id, folded, fold, t))
       .child(symbol(kind === "checkout" || branch || depth ? "git-branch" : "folder").text_color(depth || branch ? t.muted : t.foreground))
       .child(h_flex().flex_1().min_w(this.tight ? 16 : 30).overflow_hidden().items_center().gap(4)
-        .child(div().flex_initial().min_w(0).truncate().when(depth === 0, (el) => el.font_semibold()).text_color(t.foreground).child(label))
+        .child(div().flex_initial().min_w(0).truncate().text_color(t.foreground).child(label))
         .when(pinned && !start, (el) => el.child(svg(chromeIcon("pin")).size(11).flex_none().text_color(t.dim)))
         .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`#${pr.number}`)))
         .when(Boolean(branch && branch !== label), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(branch))))

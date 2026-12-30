@@ -470,7 +470,7 @@ export class AgentList {
         .on_click((_e, cx) => toggle(cx))
         .child(chevron(open).text_color(t.muted))
         .when(!state, el => el.child(symbol(isCheckout ? "git-branch" : "folder").text_color(t.muted)))
-        .child(div().flex_1().min_w(0).font_semibold().truncate().child(label))
+        .child(div().flex_1().min_w(0).truncate().child(label))
         .when(!open, el => el.child(stateIcon(top)).child(number(members.length)).child(dot(top)).child(div().w(18).flex_none()));
       this.focus.focusable(header, key, { activate: toggle, fold: (folded, cx) => { if (folded === open) toggle(cx); } }, t, tip);
       return [header, ...(open ? members.flatMap(item => {
