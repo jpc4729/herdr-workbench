@@ -14,7 +14,7 @@ const SLOW_STATUS = 1_000;
 const STATUS_BACKOFF = 120_000;
 
 // Only the tracked-files scan backs off. Ref counts and operation checks
-// stay live, and a refresh after an operation always checks the pencil.
+// stay live, and a refresh after an operation always checks the files.
 /** @param {string} path @param {Scan} scan @param {boolean} previous @param {boolean} explicit */
 export async function readStatus(path, scan, previous, explicit) {
   const start = Date.now();

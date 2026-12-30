@@ -3,6 +3,7 @@
 // locks. checkouts.js reads, operations.js writes, finish-run.js commits and worktree-run.js removes a worktree.
 import { appHome, exec, home, notify, setShared, shared, spaces } from "herdr";
 import { question } from "../../../shared/ask.js";
+import { repoConfig } from "../../../shared/git/config.js";
 import { logPath, repoLabel, tilde } from "../../../shared/paths.js";
 import { ago } from "../../../shared/time.js";
 import { DIALOG_SIZE } from "../../../shared/ui/popup.js";
@@ -11,7 +12,7 @@ import { errorText } from "../toasts.js";
 import { cannotTitle, confirmText, gitActions, offWarning } from "./actions.js";
 import { agentsAbove, agentsIn } from "./agents.js";
 import { Checkouts } from "./checkouts.js";
-import { logLine, repoConfig, stashMoved } from "./commands.js";
+import { logLine, stashMoved } from "./commands.js";
 import { performFinish } from "./finish-run.js";
 import { GIT_TIMEOUT, failedCommand, factsOf, gitOf, warnToast, writeLog } from "./io.js";
 import { locksOf } from "./locks.js";

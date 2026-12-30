@@ -1,26 +1,37 @@
 // The tab that shows the diff of one file or of one commit. Each space has at
 // most one, and a shared value says what it shows, so that the next diff
 // comes in the same tab.
-import { div, svg } from "gpui-kit";
-import { Button, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
+import { div } from "gpui-kit";
+import { ScrollHandle, Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, writeTextFile } from "herdr";
-import { lineColor } from "../../shared/git-letters.js";
-import { DIFFS, errorMessage, openFile } from "../../shared/open.js";
-import { pause, refreshDue, watchRepo } from "../../shared/refresh.js";
-import { CONFIRM_TIME, MOD, agentsIn, ask, flat } from "./ask.js";
-import { addedLines, changeEnd, changeStarts, changesOf, charWidth, cutLines, diffRows, drawRow, drawSides, gutterWidth, measure, rowHeight, sideRows } from "./diff.js";
-import { commitDiff, discardChange, fileDiff, isTracked, sidesOf, toggleChange } from "./git.js";
-import { bodyOf } from "./patch.js";
+import { pause, refreshDue, watchRepo } from "../../shared/git/refresh.js";
+import { PAD, SMALL, TEXT, font, textSize } from "../../shared/ui/look.js";
+import { stateNote, tryAgain } from "../../shared/ui/state.js";
+import { thousands } from "../../shared/ui/status.js";
+import { DIFFS, errorMessage } from "../../shared/window/open.js";
+import { Asked, MOD, agentsIn, flat } from "./ask.js";
+import { changeEnd, changeStarts, changesOf, cutLines, diffRows, drawRow, drawSides, gutterWidth, measure, rowHeight, rowsWidth, sideRows, withMarks } from "./diff.js";
+import { diffBar } from "./diff-bar.js";
+import { readCommit, readFile } from "./file-diff.js";
+import { discardChange, toggleChange } from "./git.js";
+import { actionNote } from "./notes.js";
+import { failureNote } from "./writes.js";
 
-/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Commit, Group } from "./git.js" */
+/** @import { Context, Element, KeyEvent } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { State } from "../../shared/ui/state.js" */
+/** @import { Commit } from "./git.js" */
+/** @import { File } from "./status.js" */
 /** @import { DiffRow, SideRow } from "./diff.js" */
-/** `cwd` is the folder of the terminal that it came from. @typedef {{ root: string, on: string | null, cwd?: string, above?: string, file?: { group: Group, path: string, status: string, fresh: boolean }, commit?: Pick<Commit, "id" | "subject" | "author"> }} Target */
+/** `cwd` is the folder of the terminal that it came from. @typedef {{ root: string, on: string | null, cwd?: string, above?: string, file?: Pick<File, "group" | "path" | "status" | "fresh">, commit?: Pick<Commit, "id" | "subject" | "author"> }} Target */
 /** @typedef {{ target: Target, name: string, at: number }} Shown */
 
 const LIMIT = 5000; // rows
 const WIDE = 900; // px for two sides
 const OPENING = 500; // ms until Herdr shows a new tab
+const STEP = 40; // px that a key moves the two sides
+/** @type {State} */
+const LOADING = { kind: "loading", title: "Loading the diff…" };
 const SHORT = 6, SHORT_LINE = 80; // lines and characters of a change in the question
 
 const shownDiffs = () => /** @type {Record<string, Shown>} */ (shared(DIFFS)) ?? {};
@@ -49,7 +60,7 @@ export class DiffTab {
     /** @type {Target | undefined} */
     this.target = undefined;
     this.key = "";
-    /** The visit, as shared/refresh.js wants it. @type {import("../../shared/refresh.js").Visit | null} */
+    /** The visit, as shared/refresh.js wants it. @type {import("../../shared/git/refresh.js").Visit | null} */
     this.context = null;
     this.loading = false;
     /** @type {DiffRow[]} */
@@ -65,17 +76,19 @@ export class DiffTab {
     this.text = ""; // the diff as Git gave it, to see if it changed
     /** The Git objects of its two sides, to see which one changed. @type {string[]} */
     this.objects = [];
-    this.message = "Loading…";
+    /** What stands in place of the lines. @type {State | null} */
+    this.said = LOADING;
     this.at = 0; // the change that the user is at
+    this.sideX = 0; // px that the text of two sides is to the left
     this.width = 0;
     this.inline = false; // the user wants one side, also when two fit
     this.cut = this.named = false;
     this.busy = false;
     this.error = ""; // of the last stage or discard
-    /** What a yes to the open question does. @type {{ command: string, act: (cx: Context) => void, until: number } | null} */
-    this.pending = null;
+    this.asked = new Asked();
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
+    this.errorScroll = ScrollHandle.new();
     if (checking()) return;
     this.handle.focus();
     cx.spawn(async (cx) => {
@@ -90,11 +103,7 @@ export class DiffTab {
   /** @param {string} name @param {Context} cx */
   command(name, cx) {
     if (name === "focus") this.handle.focus();
-    if (name !== this.pending?.command) return;
-    const { act, until } = this.pending;
-    this.pending = null;
-    if (Date.now() <= until) return act(cx);
-    this.error = "The question expired. Nothing changed.";
+    this.error = this.asked.answer(name, cx) || this.error;
     cx.notify();
   }
 
@@ -129,24 +138,14 @@ export class DiffTab {
     this.target = target;
     this.setText("", []);
     this.objects = [];
-    this.message = "Loading…";
-    this.at = 0;
+    this.said = LOADING;
+    this.at = this.sideX = 0;
     this.loading = false;
-    this.pending = null;
+    this.asked.pending = null;
     this.error = "";
     if (!target) return;
     this.context = { on: target.on, dirtyAt: 0 };
     this.load(cx, true);
-  }
-
-  /** @param {Target} target @returns {Promise<{ lines: string[], objects?: string[] }>} */
-  async read({ root, on, file, commit }) {
-    const at = { exec, root, on };
-    // A new file can get staged while its diff is open.
-    if (file?.fresh && !await isTracked(at, file.path)) return { lines: addedLines(await readTextFile(`${root}/${file.path}`, { on }).catch(/** @returns {null} */ () => null), LIMIT) };
-    const text = (await (file ? fileDiff(at, file) : commitDiff(at, commit.id))).replace(/\n$/, ""), body = file ? bodyOf(text) : text;
-    if (!text) return { lines: [] };
-    return { lines: body ? body.split("\n") : [/^Binary files /m.test(text) ? "Binary file changed" : "No text diff available"], objects: file && sidesOf(text).slice(1, 3) };
   }
 
   /** @param {Context} cx @param {boolean} [first] */
@@ -156,11 +155,12 @@ export class DiffTab {
     this.loading = true;
     cx.spawn(async (cx) => {
       if (target.file) watchRepo(this, target.root, context, cx);
-      let message = "", /** @type {string[]} */ lines = [], /** @type {string[]} */ objects = [];
+      let /** @type {State | null} */ said = null, /** @type {string[]} */ lines = [], /** @type {string[]} */ objects = [];
       try {
-        ({ lines, objects = [] } = await this.read(target));
-        if (!lines.length) message = target.file ? "This file has no more changes here." : "This commit changes no files.";
-      } catch (e) { message = `Cannot show this diff. ${errorMessage(e)}`; }
+        const { root, on, file, commit } = target, at = { exec, root, on }, diff = await (file ? readFile(at, file, LIMIT) : readCommit(at, commit.id));
+        ({ lines, objects = [] } = diff);
+        if (diff.note) said = { title: diff.note };
+      } catch (e) { said = { kind: "failed", title: "Cannot show this diff", text: errorMessage(e) }; }
       if (this.context !== context) return;
       this.loading = false;
       if (context.dirtyAt <= started) context.dirtyAt = 0;
@@ -171,9 +171,9 @@ export class DiffTab {
       // The lines of a side keep their numbers while its object is the same.
       const [oldStays, nextStays] = this.objects.map((object, i) => object === objects[i]);
       this.objects = objects;
-      if (!first && text === this.text && message === this.message) return;
+      if (!first && text === this.text && JSON.stringify(said) === JSON.stringify(this.said)) return;
       this.setText(text, lines);
-      this.message = message;
+      this.said = said;
       const same = last ? this.changes.findIndex((now) => (oldStays && now.old === last.old || nextStays && now.next === last.next) && now.lines.join("\n") === last.lines.join("\n")) : -1;
       if (same >= 0) this.at = same;
       else this.show(); // another one takes its place
@@ -185,7 +185,8 @@ export class DiffTab {
   setText(text, lines) {
     this.text = text;
     this.cut = lines.length > LIMIT;
-    this.lines = diffRows(cutLines(lines, LIMIT));
+    const rows = diffRows(cutLines(lines, LIMIT));
+    this.lines = this.target?.file?.status === "!" ? withMarks(rows) : rows;
     this.changes = changesOf(this.lines);
     this.added = this.lines.filter((row) => row.kind === "+").length;
     this.removed = this.lines.filter((row) => row.kind === "-").length;
@@ -193,12 +194,17 @@ export class DiffTab {
     this.arrange();
   }
 
+  fitsTwo() {
+    return this.width >= WIDE;
+  }
+
   sides() {
-    return this.width >= WIDE && !this.inline;
+    return this.fitsTwo() && !this.inline;
   }
 
   arrange() {
     this.two = this.sides();
+    this.sideX = Math.min(this.sideX, this.sideRoom());
     this.rows = this.two ? sideRows(this.lines) : this.lines;
     this.starts = changeStarts(this.rows);
     this.at = Math.max(0, Math.min(this.at, this.starts.length - 1));
@@ -262,7 +268,7 @@ export class DiffTab {
         try {
           if (discards) await discardChange({ exec, root, on, read: readTextFile, write: writeTextFile }, file, text, at);
           else await toggleChange({ exec, root, on }, file, text, at);
-        } catch (e) { error = errorMessage(e); }
+        } catch (e) { error = failureNote(`${discards ? "discard" : file.group === "staged" ? "unstage" : "stage"} this change`, e); }
         // A read that began before this can have the old diff.
         while (this.loading && this.context === context) await cx.sleep(25);
         this.busy = false;
@@ -275,12 +281,11 @@ export class DiffTab {
       });
     };
     if (!discards) return act(cx);
-    const command = ask({
+    this.asked.ask({
       title: "Discard this change?", detail: "Its lines go back to the staged version, or to the last commit if nothing is staged. You cannot undo this.",
-      lines: [`${flat(file.path)}, line ${next}`, ...lines.slice(0, SHORT).map((line) => line.length > SHORT_LINE ? `${line.slice(0, SHORT_LINE)}…` : line), ...(more > 0 ? [`and ${more} more ${more === 1 ? "line" : "lines"}`] : [])],
-      verb: "Discard", destructive: true,
-    }, agentsIn({ root, on, cwd, above }));
-    this.pending = { command, act, until: Date.now() + CONFIRM_TIME };
+      lines: [{ text: `${flat(file.path)}, line ${next}`, as: "M" }, ...lines.slice(0, SHORT).map((line) => ({ text: line.length > SHORT_LINE ? `${line.slice(0, SHORT_LINE)}…` : line, as: /** @type {const} */ ("code") })), ...(more > 0 ? [`and ${more} more ${more === 1 ? "line" : "lines"}`] : [])],
+      verb: "Discard change", destructive: true,
+    }, agentsIn({ root, on, cwd, above }), act, () => this.context === context);
   }
 
   /** The file and the line that Open file goes to: those of the change that the user is at. */
@@ -316,73 +321,75 @@ export class DiffTab {
     else if (to !== undefined && last >= 0) {
       this.scroll.scroll_to_item(Math.max(0, Math.min(last, to)), "top");
       cx.notify();
-    } else return;
+    } else if (this.two && (e.keystroke === "left" || e.keystroke === "right")) this.moveSides(e.keystroke === "left" ? -STEP : STEP, cx);
+    else return;
     cx.stop_propagation();
   }
 
   rowPx() {
-    return rowHeight(Number(settings().font_size) || 13);
+    return rowHeight(textSize());
   }
 
-  /** @param {string} id @param {string | Element} label @param {string} about @param {Record<string, Color>} t @param {(cx: Context) => void} click */
-  button(id, label, about, t, click, off = false) {
-    return Button.new(id).disabled(off).accessibility_label(about).tooltip(about).flex().flex_none().items_center().h(24).px(9).rounded(4).text_size(13)
-      .border_1().border_color(t.border).text_color(off ? t.dim : t.foreground).focus((s) => s.border_color(t.accent))
-      .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => click(cx))).child(label);
+  /** The px that a side can go to the left. */
+  sideRoom() {
+    return this.two ? Math.max(0, rowsWidth(this.size, textSize(), true) - (this.width - 1) / 2) : 0;
   }
 
-  /** @param {Record<string, Color>} t @returns {Element} */
-  bar(t) {
-    const { file, commit, root, on } = this.target, { path, gone, line } = this.place(), count = this.starts.length;
-    const slash = file ? file.path.lastIndexOf("/") + 1 : 0;
-    const title = file ? flat(file.path.slice(slash)) : commit.subject || "No message";
-    const about = file ? [flat(file.path.slice(0, slash)), file.group === "staged" ? "Staged" : "Not staged"].filter(Boolean).join(" · ") : `${commit.id.slice(0, 7)} · ${commit.author}`;
-    /** @param {string} name */
-    const icon = (name) => svg(name).size(13).text_color(off ? t.dim : t.foreground);
-    const staged = file?.group === "staged", off = !this.canTake();
-    return h_flex().id("diff-bar").h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(13)
-      .child(h_flex().id("diff-title").flex_1().min_w(0).gap(8).items_center().tooltip(`${title}\n${about}`)
-        .child(div().min_w(0).truncate().child(title)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(about)))
-      .child(div().flex_none().text_size(12).text_color(lineColor("A")).child(`+${this.added}`)).child(div().flex_none().text_size(12).text_color(lineColor("D")).child(`−${this.removed}`))
-      .child(div().id("diff-count").role("status").flex_none().text_size(12).text_color(t.muted).child(count ? `${this.at + 1} of ${count}` : "No changes"))
-      .child(this.button("diff-previous", "↑", "Previous change (⇧⌥F5)", t, (cx) => this.go(-1, cx), !count))
-      .child(this.button("diff-next", "↓", "Next change (⌥F5)", t, (cx) => this.go(1, cx), !count))
-      .when(file?.status === "M", (el) => el
-        .child(this.button("diff-stage", icon(`mods/workspace-chrome/${staged ? "minus" : "plus"}.svg`), `${staged ? "Unstage" : "Stage"} this change (Space)`, t, (cx) => this.take(cx), off))
-        .when(this.canDiscard(), (el) => el.child(this.button("diff-discard", icon("mods/workbench-spaces/icons/undo-2.svg"), "Discard this change… (Delete)", t, (cx) => this.take(cx, true), off))))
-      .when(this.width >= WIDE, (el) => el.child(this.button("diff-sides", this.inline ? "Side by side" : "One column", this.inline ? "Show the old and the new file side by side" : "Show the whole lines in one column", t, (cx) => {
-        this.inline = !this.inline;
-        this.rearrange(cx);
-      })))
-      .child(this.button("diff-open", "Open file", gone ? "This file was deleted" : path ? `Open ${flat(path)}` : "There is no file to open", t,
-        (cx) => { cx.spawn((cx) => openFile({ path: `${root}/${path}`, on, space: this.space, line }, cx)); }, gone || !path));
+  /** Both sides go together, so that a line stays beside its old one. @param {number} by px @param {Context} cx */
+  moveSides(by, cx) {
+    const to = Math.max(0, Math.min(this.sideRoom(), this.sideX + by));
+    if (to === this.sideX) return;
+    this.sideX = to;
+    cx.notify();
+  }
+
+  /** Where the two sides are, as a scroll bar shows it. @param {Theme} t @returns {Element[]} */
+  sideThumb(t) {
+    const { width } = this, room = this.sideRoom(), whole = width + room;
+    return room ? [div().id("diff-sides-x").absolute().bottom(2).left(this.sideX / whole * width).w(width * width / whole).h(4).rounded(2).bg(t.muted).opacity(0.5)] : [];
+  }
+
+  /** @param {Theme} t @returns {Element} */
+  note(t) {
+    /** @type {State} */
+    const state = !this.target ? { title: "No diff yet", text: "Choose a file or a commit in Git." } : this.said.kind === "failed"
+      ? { ...this.said, action: tryAgain("Reads the diff again", (cx) => { this.said = LOADING; this.handle.focus(); this.load(cx, true); cx.notify(); }, { id: "diff-retry" }) } : this.said;
+    return div().id("diff-note").flex_none().px(PAD).py(10).child(stateNote(state, t));
+  }
+
+  /** @param {Theme} t @returns {Element} */
+  drawRows(t) {
+    const { rows, two, scroll } = this, size = textSize(), look = { size, gutter: gutterWidth(this.size.gutterChars, size), shift: this.sideX };
+    const from = this.starts[this.at] ?? -1, to = from < 0 ? -1 : changeEnd(rows, from);
+    /** Whether this row is in the change that the user is at. @param {number} i */
+    const current = (i) => i >= from && i < to;
+    return div().flex_1().min_h(0).relative().font_family(font()).text_size(size)
+      .when(two, (el) => el.on_scroll_wheel(({ delta }, cx) => this.moveSides(-delta.x / (Number(settings().zoom) || 1), cx)))
+      .child(div().id("diff-tab-x").size_full().overflow_x_scrollbar()
+        .child(div().w_full().min_w(two ? 300 : Math.max(300, rowsWidth(this.size, size))).h_full().child(v_virtual_list("diff-tab-rows", rows.length, rowHeight(size), (i) => String(i), ({ start, end }) =>
+          rows.slice(start, end).map((row, i) => "kind" in row ? drawRow(row, t, look, current(start + i)) : drawSides(row, t, look, current(start + i))))
+          .size_full().track_scroll(scroll))))
+      .child(Scrollbar.vertical("diff-tab-rows").viewport_from_layout().absolute().inset_0())
+      .children(this.sideThumb(t));
   }
 
   /** @param {Context} cx @returns {Element} */
   render(cx) {
-    const t = /** @type {Record<string, Color>} */ (theme()), font = /** @type {{ font_family?: string, font_size?: number, zoom?: number }} */ (settings());
+    const t = /** @type {Theme} */ (theme());
     if (!checking()) this.follow(cx);
-    const size = font.font_size || 13, height = rowHeight(size), gutter = gutterWidth(this.size.gutterChars, size), { rows, two, target } = this;
-    const from = this.starts[this.at] ?? -1, to = from < 0 ? -1 : changeEnd(rows, from);
-    /** Whether this row is in the change that the user is at. @param {number} i */
-    const marked = (i) => i >= from && i < to;
-    const longest = two ? 0 : this.size.longest * charWidth(size) + gutter + 20;
-    return v_flex().id("changes-diff-tab").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
+    const { target, said, error } = this;
+    return v_flex().id("changes-diff-tab").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT)
       .accessibility_label("Diff").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .on_size_change(({ width }, cx) => {
         this.width = width / (Number(settings().zoom) || 1);
+        this.sideX = Math.min(this.sideX, this.sideRoom());
         this.rearrange(cx);
         cx.notify();
       })
-      .when(Boolean(target), (el) => el.child(this.bar(t)))
-      .when(Boolean(this.error), (el) => el.child(div().id("diff-error").role("alert").flex_none().px(12).py(6).text_size(13).text_color(t.blocked).child(this.error)))
-      .when(!target || Boolean(this.message), (el) => el.child(div().p(12).text_color(t.dim).child(target ? this.message : "Choose a file or a commit in Git.")))
-      .when(this.cut, (el) => el.child(div().flex_none().px(12).py(4).text_size(12).text_color(t.dim).child(`Showing the first ${LIMIT.toLocaleString("en")} lines`)))
-      .child(div().flex_1().min_h(0).relative().font_family(font.font_family ?? "JetBrains Mono").text_size(size)
-        .child(div().id("diff-tab-x").size_full().overflow_x_scrollbar()
-          .child(div().w_full().min_w(Math.max(300, longest)).h_full().child(v_virtual_list("diff-tab-rows", rows.length, height, (i) => String(i), ({ start, end }) =>
-            rows.slice(start, end).map((row, i) => "kind" in row ? drawRow(row, t, size, gutter, marked(start + i)) : drawSides(row, start + i, t, size, gutter, marked(start + i))))
-            .size_full().track_scroll(this.scroll))))
-        .child(Scrollbar.vertical("diff-tab-rows").viewport_from_layout().absolute().inset_0()));
+      .when(Boolean(target), (el) => el.child(diffBar(this, t)))
+      .when(Boolean(error), (el) => el.child(actionNote(error, { scroll: this.errorScroll, close: (cx) => { this.error = ""; this.handle.focus(); cx.notify(); } }, t)))
+      .when(!target || Boolean(said), (el) => el.child(this.note(t)))
+      .when(this.cut, (el) => el.child(div().flex_none().px(PAD).py(4).text_size(SMALL).text_color(t.muted).child(`Showing the first ${thousands(LIMIT)} lines`)))
+      .child(this.drawRows(t));
   }
 }

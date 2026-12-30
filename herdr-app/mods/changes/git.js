@@ -2,12 +2,15 @@
 // way to run a program there, so that the tests use real repositories. A path
 // from Git can have any character, and it can be a folder that hides other
 // files. So the index commands here take exact paths, and never a pattern.
-import { gitError } from "../../shared/git-state.js";
+import { HOOKS_TIMEOUT, commitError } from "../../shared/git/commit-error.js";
+import { gitError } from "../../shared/git/state.js";
+import { EDGE } from "./diff.js";
 import { bodyOf, changePatch, headOf, withoutChange } from "./patch.js";
 
 /** @typedef {{ exec: typeof import("herdr").exec, root: string, on: string | null }} At */
 /** The files of this Mac. `write` replaces only `expected`. @typedef {{ read: (path: string) => Promise<string | null>, write: (path: string, text: string, expected: string) => Promise<unknown> }} Disk */
-/** @typedef {"staged" | "changes"} Group */
+/** @import { Group } from "../../shared/ui/changed-files.js" */
+/** @import { Conflict } from "../../shared/git/menu.js" */
 /** @typedef {{ group: Group, path: string }} Row */
 /** One path in `git status`: the letters of the index and of the folder, "." for no change. @typedef {{ raw: string, index: string, work: string, untracked: boolean, conflict: boolean, submodule: string }} Entry */
 /** @typedef {{ id: string, parents: string[], author: string, at: number, subject: string, pushed: boolean }} Commit */
@@ -19,7 +22,6 @@ export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", 
 // The user's settings must not change what the reader of a diff expects.
 const DIFF = ["-U3", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
 const TIMEOUT = 60_000;
-const HOOKS_TIMEOUT = 600_000; // the longest that Herdr allows, because a hook can run the tests
 const PATCH_LIMIT = 40_000; // characters: Linux takes 128 KiB in one argument
 const CHANGED = "The file changed since you chose this. Nothing was discarded.", MOVED = "The file changed since you chose this, so nothing happened. Look at the diff again.";
 const WHOLE = "Use the row of the file in Git.", STALE = 9; // an exit code
@@ -35,23 +37,18 @@ async function git({ exec, root, on }, args, allowed = []) {
   return r.stdout;
 }
 
-// The codes for colors and links, which only a terminal needs.
-const CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;
-const PRINTED = 40, LONG = 400; // lines, and characters of one line
-
 /** The end of what a hook and Git printed. */
 export class CommitError extends Error {}
 
-/** Runs `git commit`. Its hooks print first, and why it failed comes last. @param {At} at @param {string[]} args */
-async function runCommit({ exec, root, on }, args) {
-  const r = await exec("git", ["commit", ...args], { cwd: root, on, timeout: HOOKS_TIMEOUT });
-  if (r.code === 0) return;
-  // Git gives the output of a hook to stderr, and says on stdout that there is nothing to commit.
-  const lines = `${r.stderr}\n${r.stdout}`.replace(CODES, "").split(/\r?\n/)
-    // A progress bar writes over its line, so only the last state counts.
-    .map((line) => line.slice(line.lastIndexOf("\r") + 1).replaceAll("\t", "    ").trimEnd()).filter(Boolean);
-  const end = lines.slice(-PRINTED).map((line) => line.length > LONG ? `${line.slice(0, LONG)}…` : line);
-  throw new CommitError([...(lines.length > PRINTED ? ["…"] : []), ...end].join("\n") || `git commit exited with ${r.code}`);
+/** Runs `git commit`. @param {At} at @param {string[]} args */
+async function runCommit(at, args) {
+  const { exec, root, on } = at, before = await objectOf(at, "HEAD");
+  const r = await exec("git", ["commit", ...args], { cwd: root, on, timeout: HOOKS_TIMEOUT }).catch(async (e) => {
+    // Too long, also for a hook that runs after the commit. Then the commit is there.
+    if (await objectOf(at, "HEAD").catch(() => before) === before) throw e;
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  if (r.code !== 0) throw new CommitError(commitError(r));
 }
 
 /** The object that a name stands for, or "". @param {At} at @param {string} name */
@@ -82,18 +79,27 @@ async function onDisk({ exec, root, on }, path) {
   return (await exec("sh", ["-c", `[ -e "$1" ] || [ -L "$1" ]`, "changes", `${root}/${path}`], { on })).code === 0;
 }
 
+/** A click on a row of an old list must not mark a conflict as resolved: only a row in Conflicts asks before that. @param {Entry | null} entry @param {Row} row */
+function checkRow(entry, { group }) {
+  if (entry?.conflict && group !== "conflicts") throw Error("This file has a conflict now, so nothing happened. Look at it in Conflicts.");
+}
+
 /** @param {At} at @param {Row} row */
-export async function stage(at, { path }) {
+export async function stage(at, row) {
+  const { path } = row;
   if (path.endsWith("/")) throw Error(NESTED);
   const entry = await entryOf(at, path);
   if (!entry) return;
+  checkRow(entry, row);
   // Git can stage only the commit that a submodule is on.
   if (entry.submodule[1] === "." && entry.work === "M") throw Error("This submodule has changes of its own. Commit them there first.");
   await git(at, ["update-index", "--add", "--remove", "--replace", "--", path]);
 }
 
 /** @param {At} at @param {Row} row */
-export async function unstage(at, { path }) {
+export async function unstage(at, row) {
+  const { path } = row;
+  checkRow(await entryOf(at, path), row);
   const head = await objectOf(at, "HEAD");
   const tree = head && await git(at, ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", head, "--", path]);
   const old = /^(\d+) (blob|commit) (\w+)\t/.exec(tree);
@@ -255,8 +261,30 @@ export async function commit(at, message, what) {
   }
 }
 
-/** Whether a merge waits for its commit. @param {At} at */
-export const isMerging = async (at) => Boolean(await objectOf(at, "MERGE_HEAD"));
+const STOPPED = `cd -- "$(git rev-parse --git-dir)" || exit
+if [ -e MERGE_HEAD ]; then printf merge; elif [ -e rebase-merge/head-name ] || [ -e rebase-apply/rebasing ]; then printf rebase; fi`;
+/** The merge or the rebase that waits here, or null. @param {At} at @returns {Promise<Conflict["op"] | null>} */
+export async function stoppedIn({ exec, root, on }) {
+  const op = (await exec("sh", ["-c", STOPPED, "changes"], { cwd: root, on })).stdout;
+  return op === "merge" || op === "rebase" ? op : null;
+}
+
+const SMALL = 512; // blocks of 512 bytes: the panel counts at each refresh, so a large file has no count
+// grep counts a last line without an end too, and nothing in a file that is not text.
+const COUNT = `export LC_ALL=C; find "$@" -prune -type f -size -${SMALL} -exec grep -IHc "" {} + 2>/dev/null; :`;
+/** How many lines each new file has. One that is large, a link, not text or with a line break in its name is not in it. @param {At} at @param {string[]} paths @returns {Promise<Map<string, number>>} */
+export async function newLines({ exec, root, on }, paths) {
+  if (!paths.length) return new Map();
+  // Without it, such as with too many long paths for one command, the list has no counts, but it still shows.
+  const { stdout } = await exec("sh", ["-c", COUNT, "changes", ...paths.map((path) => `./${path}`)], { cwd: root, on, timeout: TIMEOUT }).catch(() => ({ stdout: "" }));
+  return new Map([...stdout.matchAll(/^\.\/(.+):(\d+)$/gm)].map(([, path, lines]) => [path, Number(lines)]));
+}
+
+/** Where a file still has the marks of a conflict: the first line and the last one, or null. Only these count, because a line of “=” can also be below a title. @param {string} text */
+export function markedLines(text) {
+  const lines = text.split("\n"), first = lines.findIndex((line) => EDGE.test(line));
+  return first < 0 ? null : { first: first + 1, last: lines.findLastIndex((line) => EDGE.test(line)) + 1 };
+}
 
 /** Earlier messages of this repository, the newest first. @param {At} at @returns {Promise<string[]>} */
 export async function messages(at) {

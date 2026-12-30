@@ -4,8 +4,9 @@ import { appHome, notify, shared, window } from "herdr";
 import { repoLabel } from "../../../shared/paths.js";
 import { gitError } from "../../../shared/git/state.js";
 import { doneToast } from "./actions.js";
-import { GIT_READS, autoFetchDue, fetchArgs, followArgs, gitArgv, headsArgs, notFollowing, opArgs, publishArgs, remoteHeads } from "./commands.js";
+import { GIT_READS, autoFetchDue, fetchArgs, gitArgv, opArgs } from "./commands.js";
 import { NET_TIMEOUT, checkStash, commitsIn, failedCommand, gitOf, headOf, runGit } from "./io.js";
+import { checkNew, follow, headsArgs, publishArgs } from "./publish.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Config, Facts, Git } from "./commands.js" */
@@ -75,7 +76,7 @@ export async function fetchRepo(engine, common, path, cx, auto = false) {
 }
 
 /** @typedef {{ op: string, path: string, git: Git, config: Config, facts: Facts, label: string }} Job */
-/** `step` is what ran last, for the message about a failure. `published` is the remote of a new branch, and `warning` what did not work after it. @typedef {{ r: import("herdr").ExecResult, step: string, pulled: number, pushed: number, published: string, warning?: string }} Outcome */
+/** `step` is what ran last, for the message about a failure. `published` is what a branch without an upstream pushed, `known` if the remote had it, and `warning` what did not work after it. @typedef {{ r: import("herdr").ExecResult, step: string, pulled: number, pushed: number, published: { remote: string, branch: string, known: boolean } | null, warning?: string | null }} Outcome */
 
 /** @param {GitEngine} engine @param {Job} job @param {Outcome} done @param {Context} cx */
 async function pull(engine, { path, git, config }, done, cx) {
@@ -97,19 +98,20 @@ async function push(engine, job, done, cx) {
   if (done.r.code === 0) done.pushed = git.ahead;
 }
 
-/** The remote gets the branch as a new one, and the branch then follows it. @param {GitEngine} engine @param {Job} job @param {Outcome} done @param {Context} cx */
-async function publish(engine, { path, git: { common, branch, publish: { remote, commit } }, config }, done, cx) {
+/** The remote gets the branch as a new one, and the branch then follows it. One that is `known` only moves forward. @param {GitEngine} engine @param {Job} job @param {Outcome} done @param {Context} cx */
+async function publish(engine, { path, git: { common, branch, commit, publish: { remote, known } }, config }, done, cx) {
   /** @param {string[]} args */
   const run = (args) => engine.runLogged(path, common, gitArgv(args), NET_TIMEOUT, cx);
-  const ref = `refs/heads/${branch}`, target = { remote, branch, commit, isNew: true };
-  done.r = await run(headsArgs(config.ssh, remote, ref));
-  if (done.r.code !== 0) return;
-  // It can have other commits, or the same ones from somebody else.
-  if (remoteHeads(done.r.stdout).has(ref)) throw new Error(`${remote} already has a branch “${branch}”. Nothing was pushed. Fetch it and look at its commits first.`);
+  const target = { remote, branch, commit, isNew: !known };
+  if (!known) {
+    done.r = await run(headsArgs(config.ssh, remote, `refs/heads/${branch}`));
+    if (done.r.code !== 0) return;
+    checkNew(done.r.stdout, target);
+  }
   done.r = await run(publishArgs(config.ssh, target));
   if (done.r.code !== 0) return;
-  done.published = remote;
-  if ((await runGit(path, followArgs(target))).code !== 0) done.warning = notFollowing(`${remote}/${branch}`);
+  done.published = { remote, branch, known };
+  if (!known) done.warning = await follow((args) => runGit(path, args), target);
 }
 
 /** Pushes only after a pull that worked, and only if the branch is then ahead. @param {GitEngine} engine @param {Job} job @param {Outcome} done @param {Context} cx */
@@ -145,7 +147,7 @@ export async function perform(engine, job, cx) {
   else engine.busy.set(gitDir, op);
   if (stashes) engine.stashing.set(common, { op, path });
   /** @type {Outcome} */
-  const done = { r: null, step: op, pulled: 0, pushed: 0, published: "" };
+  const done = { r: null, step: op, pulled: 0, pushed: 0, published: null };
   try {
     cx.notify();
     await (NETWORK[op] ?? local)(engine, job, done, cx);

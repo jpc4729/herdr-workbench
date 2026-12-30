@@ -218,12 +218,6 @@ export class Host {
     if (command === "show-panels") enablePanels(PANELS.map((panel) => panel.id));
     if (command === "finish" || command === "finish-current") finishCommand(engine, command, cx);
     if (command === "git") panelCommand(engine, cx);
-    if (command === "push" && shared("workbench-changes.push")) {
-      // The Git panel still asks for a push with a command of its own.
-      setShared("workbench-changes.git", { .../** @type {object} */ (shared("workbench-changes.push")), op: "push" });
-      setShared("workbench-changes.push", null);
-      panelCommand(engine, cx);
-    }
     if (command.startsWith("git-") || command.endsWith("-confirmed")) engine.gitCommand(command, cx);
     if (command.startsWith("worktree-")) worktreeCommand(engine, command, cx);
   }

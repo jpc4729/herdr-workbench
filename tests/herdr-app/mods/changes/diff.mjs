@@ -5,10 +5,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { app, Changes, cx, disk, repo, reset } from "../../support/changes.mjs";
-import { find, texts, until } from "../../support/herdr.mjs";
+import { all, find, text, texts, until } from "../../support/herdr.mjs";
 
 const { commit } = await import("../../../../herdr-app/mods/changes/git.js");
-const { changeEnd, changeStarts, diffRows, sideRows } = await import("../../../../herdr-app/mods/changes/diff.js");
+const { changeEnd, changeStarts, diffRows, drawRow, drawSides, sideRows } = await import("../../../../herdr-app/mods/changes/diff.js");
 
 test("two sides have the same changes as one, also around the note on the last line", async () => {
   const rows = diffRows(["@@ -1,6 +1,6 @@", " a", "-b", "-c", "+B", " d", "+e", " f", "-g", "\\ No newline at end of file", "+g"]);
@@ -69,12 +69,12 @@ test("the tab of a diff follows the shared value, and jumps between the changes"
   app.overlays = [];
   app.terminals = [{ address: "t9", state: "live", status: "working", cwd: root, title: "helper" }];
   await space("backspace");
-  assert.deepEqual([app.overlays[0].props.title, app.overlays[0].props.lines, files()[1]], ["Discard this change?", ["long, line 21", "- line 21", "1 agent works here:", "helper"], "1,2"]);
+  assert.deepEqual([app.overlays[0].props.title, app.overlays[0].props.lines, files()[1]], ["Discard this change?", [{ text: "long, line 21", as: "M" }, { text: "- line 21", as: "code" }, "An agent, “helper”, is working"], "1,2"]);
   app.terminals = [];
   const yes = app.overlays[0].props.command.name.replace("workbench-changes.", "");
-  tab.pending.until = 0;
+  tab.asked.pending.until = 0;
   tab.command(yes, cx);
-  assert.deepEqual([find(render(), "diff-error").$role, files()[1]], ["alert", "1,2"], "an old answer does nothing");
+  assert.deepEqual([find(render(), "changes-note").$role, files()[1]], ["alert", "1,2"], "an old answer does nothing");
   find(render(), "diff-discard").$on_click({}, cx);
   tab.command(app.overlays[1].props.command.name.replace("workbench-changes.", ""), cx);
   await until(() => !tab.busy && !tab.loading, "the discard");
@@ -127,4 +127,70 @@ test("the tab of a diff follows the shared value, and jumps between the changes"
   view.close();
   assert.equal(tab.context, null);
   app.props = null;
+});
+
+/** The tab with the diff of one file. */
+async function openTab(at, file) {
+  reset({ exec: at.exec, ...disk, props: { part: "diff", space: "s1" } });
+  app.shared["workbench-changes.diff"] = { s1: { target: { root: at.root, on: null, file: { group: "changes", status: "M", fresh: false, ...file } }, name: "", at: 0 } };
+  const view = new Changes();
+  view.init({}, cx);
+  const tab = view.diff, get = (id) => find(view.render(cx), id), first = view.render(cx);
+  await until(() => !tab.loading, "the diff");
+  return { tab, get, first, key: (keystroke) => get("changes-diff-tab").$on_key_down({ key: keystroke, keystroke }, cx) };
+}
+
+test("a line says by a sign and not only by a color whether it is new, and two sides say it by their place", () => {
+  const [, old, next, same] = diffRows(["@@ -1,2 +1,2 @@", "-a", "+b", " c"]), look = { size: 13, gutter: 30 };
+  assert.deepEqual([old, next, same].map((row) => texts(drawRow(row, {}, look))), [["1", "−", "a"], ["1", "+", "b"], ["2", "", "c"]]);
+  assert.deepEqual(texts(drawSides({ left: old, right: next }, {}, look)), ["1", "a", "1", "b"]);
+});
+
+test("nothing is counted before the lines are here, nor in a file that is not text", async () => {
+  const { git, write, at } = repo();
+  write("picture", "a\0b");
+  git("add", "picture");
+  git("commit", "-qm", "picture");
+  write("picture", "a\0c");
+  const { get, first } = await openTab(at, { path: "picture" });
+  assert.deepEqual([texts(find(first, "diff-count") ?? first).includes("No changes"), text(find(first, "diff-note"))], [false, "Loading the diff…"]);
+  assert.deepEqual([get("diff-count"), text(get("diff-note")), get("diff-next").$disabled], [undefined, "Binary file. No preview.", true]);
+  assert.deepEqual(texts(get("diff-title")), ["picture", "", "Not staged"]);
+});
+
+test("a diff that Git cannot read says why and tries again", async () => {
+  const { write, at } = repo();
+  write("a", "x\n");
+  let broken = true;
+  const exec = (command, args, options) => broken && args.includes("diff") ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: bad index" }) : at.exec(command, args, options);
+  const { tab, get } = await openTab({ ...at, exec }, { path: "a" });
+  assert.match(text(get("diff-note")), /^Cannot show this diff .*bad index Try again$/);
+  broken = false;
+  app.keyboard = "button";
+  get("diff-retry").$on_click({}, cx);
+  assert.ok(tab.handle.is_focused(), "the button goes away");
+  await until(() => !tab.loading, "the diff");
+  assert.deepEqual([get("diff-note"), texts(get("diff-count"))], [undefined, ["1 of 1"]]);
+});
+
+test("both sides of a wide file scroll sideways together, by wheel and by key, and never past the longest line", async () => {
+  const { write, at } = repo();
+  write("a", `${"wide ".repeat(60)}\ntwo\nthree\n`);
+  const { tab, get, key } = await openTab(at, { path: "a" });
+  key("right");
+  assert.equal(tab.sideX, 0, "one column scrolls by itself");
+  get("changes-diff-tab").$on_size_change({ width: 1000, height: 600 }, cx);
+  const room = tab.sideRoom(), wheel = (x) => all(get("changes-diff-tab")).find((node) => node.$on_scroll_wheel).$on_scroll_wheel({ delta: { x, y: 0 } }, cx);
+  assert.ok(room > 1000);
+  assert.equal(get("diff-sides-x").$left, 0);
+  wheel(-100);
+  key("right");
+  assert.deepEqual([tab.sideX, all(get("diff-tab-rows")).filter((node) => node.$ml === -140).length > 2], [140, true], "the text moves, on both sides");
+  wheel(-9999);
+  assert.equal(tab.sideX, room);
+  key("left");
+  assert.equal(tab.sideX, room - 40);
+  // In a wider tab there is less to scroll.
+  get("changes-diff-tab").$on_size_change({ width: 9000, height: 600 }, cx);
+  assert.deepEqual([tab.sideX, get("diff-sides-x")], [0, undefined]);
 });

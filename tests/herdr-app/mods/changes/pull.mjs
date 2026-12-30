@@ -6,7 +6,7 @@ import { app, Changes, cx, focus, reset } from "../../support/changes.mjs";
 import { onClock, panel } from "../../support/clock.mjs";
 import { find, text } from "../../support/herdr.mjs";
 
-const { FIELDS, failedPull, openPull } = await import("../../../../herdr-app/shared/pr.js");
+const { FIELDS, failedPull, openPull } = await import("../../../../herdr-app/shared/git/pr.js");
 
 const COMMIT = "1234567".padEnd(40, "0"), OTHER = "89abcde".padEnd(40, "0"), PAGE = "https://github.com/kit/aspen/actions/runs/1";
 const run = (conclusion = "SUCCESS", name = "test", more = {}) => ({ name, workflowName: "CI", status: "COMPLETED", conclusion, detailsUrl: PAGE, ...more });
@@ -82,7 +82,7 @@ test("the CI is in words, and each failed check opens its own page", onTime(asyn
     const site = { context: "ci/site", state: "ERROR", targetUrl: "https://ci.example/7" };
     assert.deepEqual(await ci(run(), run("FAILURE", "e2e"), site, run("SUCCESS", "lint")), ["CI: 2 of 4 checks failed", "red"]);
     const row = (at) => get(`changes-pull-check-${at}`);
-    assert.deepEqual([text(row(0)), text(row(1)), row(2), get("changes-pull-more")], ["✗ CI / e2e", "✗ ci/site", undefined, undefined]);
+    assert.deepEqual([text(row(0)), text(row(1)), row(2), get("changes-pull-more")], ["CI / e2e", "ci/site", undefined, undefined]);
     row(0).$on_click({}, cx);
     row(1).$on_click({}, cx);
     assert.deepEqual(app.urls, [PAGE, "https://ci.example/7"]);
@@ -99,8 +99,8 @@ test("at most five failed checks have a line", onTime(async (pass) => {
     await pass(61000);
     return [text(get("changes-pull-check-4")), get("changes-pull-check-5"), text(get("changes-pull-more"))];
   };
-  assert.deepEqual(await lines(5), ["✗ CI / job 5", undefined, ""]);
-  assert.deepEqual(await lines(8), ["✗ CI / job 5", undefined, "And 3 more"]);
+  assert.deepEqual(await lines(5), ["CI / job 5", undefined, ""]);
+  assert.deepEqual(await lines(8), ["CI / job 5", undefined, "And 3 more"]);
 }));
 
 test("a text of GitHub is one line with no control characters", () => {

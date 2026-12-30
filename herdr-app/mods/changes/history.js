@@ -1,15 +1,22 @@
 // The last commits, in the lower part of the panel. The list folds, and it asks
 // Git only while it is open.
-import { div, svg } from "gpui-kit";
-import { Button, ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { ago } from "../../shared/git-state.js";
+import { div } from "gpui-kit";
+import { ScrollHandle, h_flex, v_flex } from "gpui-base";
+import { ago } from "../../shared/time.js";
+import { textButton } from "../../shared/ui/button.js";
+import { chevron } from "../../shared/ui/icon.js";
+import { CLEAR, GAP, PANEL_ROW, SMALL, TEXT } from "../../shared/ui/look.js";
+import { scrollList } from "../../shared/ui/menu.js";
+import { stateNote, tryAgain } from "../../shared/ui/state.js";
+import { errorMessage } from "../../shared/window/open.js";
 import { FIRST, history } from "./git.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Context, Element } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { At, Commit } from "./git.js" */
-/** What the panel does for a click. `amendable`: why Amend is off, or "". @typedef {{ ring: string, off: boolean, amendable: string, toggle: (cx: Context) => void, more: (cx: Context) => void, open: (commit: Commit, cx: Context) => void, undo: (commit: Commit, cx: Context) => void, amend: (commit: Commit, cx: Context) => void }} Actions */
+/** What the panel does for a click. `amendable`: why Amend is off, or "". `own` prepares a button for the panel. @typedef {{ ring: string, off: boolean, amendable: string, own: (button: Element) => Element, toggle: (cx: Context) => void, load: (cx: Context) => void, more: (cx: Context) => void, open: (commit: Commit, cx: Context) => void, undo: (commit: Commit, cx: Context) => void, amend: (commit: Commit, cx: Context) => void }} Actions */
 
-const PAGE = 10, ROW = 22, MAX_HEIGHT = 190;
+const PAGE = 10, MAX_HEIGHT = 190;
 export const HEADER = "history", MORE = "history-more";
 /** @param {Commit} commit */
 export const commitStop = (commit) => `commit-${commit.id}`;
@@ -36,7 +43,7 @@ export class History {
       const { commits, more } = await history(at, this.count);
       if (current()) [this.commits, this.hasMore, this.error] = [commits, more, ""];
     } catch (e) {
-      if (current()) this.error = e instanceof Error ? e.message : String(e);
+      if (current()) this.error = errorMessage(e);
     }
   }
 
@@ -56,39 +63,50 @@ export class History {
     if (at >= 0) this.scroll.scroll_to_item(at);
   }
 
-  /** @param {Record<string, Color>} t @param {Actions} actions @returns {Element} */
-  draw(t, { ring, off, amendable, toggle, more, open, undo, amend }) {
+  /** What stands in place of the commits. @param {Theme} t @param {Pick<Actions, "load" | "own">} actions @returns {Element} */
+  note(t, { load, own }) {
+    if (this.error) return stateNote({ kind: "failed", title: "Cannot read the history", text: this.error, action: tryAgain("Read the history again", load, { id: "history-retry" }), own }, t);
+    return stateNote(this.commits ? { title: "No commits yet" } : { kind: "loading", title: "Loading commits…" }, t);
+  }
+
+  /** @param {Theme} t @param {Actions} actions @returns {Element} */
+  draw(t, { ring, off, amendable, own, toggle, load, more, open, undo, amend }) {
     const last = this.open ? this.commits?.[0] : undefined;
-    /** @param {string} stop */
-    const border = (stop) => ring === stop ? t.accent : "#00000000";
-    /** @param {string} id @param {string} label @param {string} about @param {string} block @param {(commit: Commit, cx: Context) => void} click */
-    const button = (id, label, about, block, click) => Button.new(id).disabled(off || Boolean(block)).accessibility_label(`${about}. ${block}`).tooltip(block || about)
-      .flex().flex_none().items_center().h(20).px(7).rounded(4).text_size(12).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
-      .text_color(off || block ? t.dim : t.foreground).when(!off && !block, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => click(last, cx))).child(label);
+    /** A line that opens with a click and that the arrow keys go to. @param {Element} el @param {string} stop @param {(cx: Context) => void} press */
+    const place = (el, stop, press) => el.id(stop).px(5).items_center().rounded(4).border_1().border_color(ring === stop ? t.accent : CLEAR).when(ring === stop, (el) => el.aria_active_descendant())
+      .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx));
+    /** @param {string} id @param {string} text @param {string} about @param {string} block @param {(commit: Commit, cx: Context) => void} press */
+    const button = (id, text, about, block, press) => textButton({ id, text, about: block || about, off: off || Boolean(block), press: (cx) => press(last, cx) }, t);
     const pushed = last?.pushed ? "This commit is already on a remote" : "";
-    return v_flex().id("history").flex_none().border_t(1).border_color(t.border)
-      .child(h_flex().h(30).px(8).gap(6).items_center().text_size(13)
-        .child(h_flex().id(HEADER).role("button").accessibility_label(`History, ${this.open ? "open" : "closed"}`).flex_1().min_w(0).h(24).px(4).gap(5).items_center().rounded(4)
-          .border_1().border_color(border(HEADER)).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => toggle(cx))
-          .child(svg(`mods/workspace-chrome/chevron-${this.open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.muted)).child("History"))
+    const long = (this.stops().length - 1) * PANEL_ROW > MAX_HEIGHT;
+    return v_flex().id("history").flex_none().border_t(1).border_color(t.border).text_size(TEXT)
+      .child(h_flex().h(30).pl(8).pr(10).gap(GAP).items_center()
+        .child(place(h_flex().flex_1().min_w(0).h(24).gap(5), HEADER, toggle).role("button").accessibility_label(`History, ${this.open ? "open" : "closed"}`)
+          .child(chevron(this.open).text_color(t.muted)).child("History"))
         .when(Boolean(last), (el) => el
           .child(button("history-undo", "Undo", "Undo the last commit and keep its changes staged", pushed || (last.parents.length ? "" : FIRST), undo))
           .child(button("history-amend", "Amend", "Put the staged changes and the message in the last commit", pushed || amendable, amend))))
-      .when(this.open, (el) => el.child(v_flex().id("history-list").role("list").accessibility_label("Last commits").max_h(MAX_HEIGHT).overflow_y_scrollbar().track_scroll(this.scroll).px(8).pb(6)
-        .children((this.commits ?? []).map((commit) => {
-          const age = ago(commit.at, Date.now()), subject = commit.subject || "No message", where = commit.pushed ? "Pushed" : "Not pushed";
-          return h_flex().id(commitStop(commit)).role("list_item").accessibility_label(`${subject}, ${commit.author}, ${age}, ${where}`)
-            .tooltip(`${subject}\n${commit.author} · ${age} · ${where} · ${commit.id.slice(0, 7)}`)
-            .flex_none().h(ROW).px(5).gap(8).items_center().rounded(4).border_1().border_color(border(commitStop(commit))).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => open(commit, cx))
-            // The arrow is the one of Spaces for a commit to push.
-            .child(div().w(10).flex_none().text_size(12).text_color(t.accent).child(commit.pushed ? "" : "↑"))
-            .child(div().flex_1().min_w(0).truncate().text_size(13).child(subject))
-            .child(div().max_w(90).min_w(0).truncate().text_size(12).text_color(t.muted).child(commit.author))
-            .child(div().flex_none().text_size(12).text_color(t.dim).child(age));
-        }))
-        .when(this.hasMore, (el) => el.child(h_flex().id(MORE).role("button").accessibility_label("Show more commits").flex_none().h(ROW).px(23).items_center().rounded(4)
-          .border_1().border_color(border(MORE)).text_size(13).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => more(cx)).child("Show more")))
-        .when(!this.commits?.length || Boolean(this.error), (el) => el.child(div().p(5).text_size(13).text_color(t.dim).child(this.error || (this.commits ? "No commits yet" : "Loading commits…"))))));
+      .when(this.open, (el) => el.child(div().role("list").accessibility_label("Last commits").px(8).pb(6)
+        .child(scrollList("history-list", MAX_HEIGHT, this.scroll, this.rows(t, place, { load, own, more, open }, long), long))));
+  }
+
+  /** @param {Theme} t @param {(el: Element, stop: string, press: (cx: Context) => void) => Element} place makes a place for the arrow keys @param {Pick<Actions, "load" | "own" | "more" | "open">} actions @param {boolean} long whether a scroll bar is over the right end @returns {Element[]} */
+  rows(t, place, { load, own, more, open }, long) {
+    const now = Date.now();
+    return [
+      ...(this.commits ?? []).map((commit) => {
+        const age = ago(commit.at, now), subject = commit.subject || "No message", where = commit.pushed ? "Pushed" : "Not pushed";
+        return place(h_flex().flex_none().h(PANEL_ROW).gap(GAP), commitStop(commit), (cx) => open(commit, cx)).pr(long ? 14 : 5).role("list_item").accessibility_label(`${subject}, ${commit.author}, ${age}, ${where}`)
+          .tooltip(`${subject}\n${commit.author} · ${age} · ${where} · ${commit.id.slice(0, 7)}`)
+          // The arrow is the one of Spaces for a commit to push.
+          .child(div().w(10).flex_none().text_size(SMALL).text_color(t.accent).child(commit.pushed ? "" : "↑"))
+          .child(div().flex_1().min_w(0).truncate().child(subject))
+          .child(div().max_w(90).min_w(0).truncate().text_size(SMALL).text_color(t.muted).child(commit.author))
+          .child(div().flex_none().text_size(SMALL).text_color(t.muted).child(age));
+      }),
+      ...this.hasMore ? [place(h_flex().flex_none().h(PANEL_ROW), MORE, more).pl(23).role("button").accessibility_label("Show more commits").text_color(t.muted).child("Show more")] : [],
+      ...!this.commits?.length || this.error ? [div().flex_none().px(6).py(5).child(this.note(t, { load, own }))] : [],
+    ];
   }
 
   /** The user asks for more. */

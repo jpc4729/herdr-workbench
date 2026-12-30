@@ -18,10 +18,10 @@ test("the panel keeps its repository and message beside a file's tab, and commit
   };
   const { view, settle } = await openPanel({ root: "/worktree", exec });
   const refresh = async () => { view.refresh(cx); await settle(); };
-  view.message = "fix: my commit";
+  view.form.message = "fix: my commit";
   focus(app.panes[1]);
   await refresh();
-  assert.deepEqual([view.root, view.message], ["/worktree", "fix: my commit"], "a file's tab keeps the repository and the message");
+  assert.deepEqual([view.root, view.form.message], ["/worktree", "fix: my commit"], "a file's tab keeps the repository and the message");
   view.commit(cx);
   await settle();
   assert.deepEqual(commands.filter((args) => args.includes("commit")).map(([cwd]) => cwd), ["/worktree"], "the commit goes where the panel says");
@@ -31,18 +31,18 @@ test("the panel keeps its repository and message beside a file's tab, and commit
     focus(app.panes[0]);
     await refresh();
     assert.equal(view.root, folder);
-    view.message = "keep the exact checkout";
+    view.form.message = "keep the exact checkout";
     commands = [];
     view.commit(cx);
     await settle();
-    assert.deepEqual(commands.map((args) => args.filter((arg) => !READ.includes(arg))).slice(0, 6), [[folder, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"], [folder, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z"], [folder, "ls-files", "--unmerged", "-z"], [folder, "ls-files", "--others", "--exclude-standard", "-z"], [folder, "add.ignoreErrors=false", "add", "-A"], [folder, "commit", "-m", "keep the exact checkout"]]);
+    assert.deepEqual(commands.map((args) => args.filter((arg) => !READ.includes(arg))).slice(0, 7), [[folder, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"], [folder, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z"], [folder, "ls-files", "--unmerged", "-z"], [folder, "ls-files", "--others", "--exclude-standard", "-z"], [folder, "add.ignoreErrors=false", "add", "-A"], [folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], [folder, "commit", "-m", "keep the exact checkout"]]);
   }
 });
 
-test("what is staged comes first, a file can be in both groups, and the letters are those of Files", async () => {
+test("conflicts come first, then what is staged, a file can be in both groups, and the letters are those of Files", async () => {
   const exec = async (command, args, { cwd }) => ({ code: 0, stdout: args.includes("--show-toplevel") ? `${cwd}\n` : args.includes("status") ? "UU both\0?? new\0A  added\0AM staged\0 D gone\0 M edited\0" : "", stderr: "" });
   const { view } = await openPanel({ root: "/worktree", exec });
-  assert.deepEqual(view.files.map((f) => `${f.key} ${f.status}`), ["staged:added A", "staged:staged A", "changes:both !", "changes:new U", "changes:staged M", "changes:gone D", "changes:edited M"]);
+  assert.deepEqual(view.files.map((f) => `${f.key} ${f.status}`), ["conflicts:both !", "staged:added A", "staged:staged A", "changes:new U", "changes:staged M", "changes:gone D", "changes:edited M"]);
 });
 
 // ---- With a clock ------------------------------------------------------------
@@ -102,7 +102,7 @@ test("a commit, a return to the window and a visit do not wait", onTime(async (p
     return runs.length;
   };
   let before = await justRefreshed();
-  view.message = "fix: now";
+  view.form.message = "fix: now";
   view.commit(cx);
   await pass(250); // with the 100 ms of each diff, for staged files and for the intent to add
   assert.equal(runs.length, before + 1, "the commit");
@@ -158,7 +158,7 @@ test("a refresh redraws only for what it changes in the panel", onTime(async (pa
     ["a file", { status: "A  a\0?? b\0" }, "b"],
     ["no file", { status: "" }, "No uncommitted changes"],
     ["1,000 files", { status: names }, "f999"],
-    ["one more", { status: `${names}?? g\0` }, "Showing the first 1,000 changed files"],
+    ["one more", { status: `${names}?? g\0` }, "Showing 1,000 of 1,001 files"],
   ];
   for (const [name, git, text] of steps) {
     assert.ok(!texts(view.render(cx)).includes(text), name);
@@ -176,7 +176,7 @@ test("a refresh redraws only for what it changes in the panel", onTime(async (pa
   const { exec } = app;
   app.exec = async (...args) => args[1].includes("--show-toplevel") ? { code: 128, stdout: "", stderr: "" } : exec(...args);
   assert.equal(await redraws(view, () => pass(11000)), 1, "an error");
-  assert.ok(texts(view.render(cx)).includes("Not a git repository"));
+  assert.ok(texts(view.render(cx)).includes("Not a Git repository"));
   assert.equal(await redraws(view, () => pass(20000)), 0, "the same error");
   app.exec = async (...args) => args[1].includes("--show-toplevel") ? { code: 255, stdout: "", stderr: "Connection closed" } : exec(...args);
   await pass(11000);
@@ -192,15 +192,15 @@ test("after a failed status the old list stays and says so, and nothing is commi
     return broken && args[1].includes("status") ? { code: 128, stdout: "", stderr: "warning: x\nfatal: index file corrupt\n" } : exec(...args);
   };
   const get = (id) => find(view.render(cx), id), retry = () => get("changes-retry");
-  view.input.type("fix: a", cx);
+  view.form.input.type("fix: a", cx);
   assert.deepEqual([get("commit").$disabled, get("changes-failed")], [false, undefined]);
   assert.equal(await redraws(view, () => pass(11000)), 1, "the failure");
   assert.deepEqual(get("changes-files").$keys, ["#changes", "changes:a"]);
-  assert.deepEqual([texts(get("changes-failed")), get("changes-failed-why").$tooltip], [["Git status failed. This list can be out of date.", "fatal: index file corrupt", "Try again"], "fatal: index file corrupt"]);
-  assert.deepEqual([get("commit").$disabled, get("commit").$tooltip], [true, "Git status failed. Try again before you commit."]);
-  view.input.emit("submit", cx, { secondary: true });
+  assert.deepEqual([texts(get("changes-failed")), get("changes-failed").$tooltip], [["Cannot read the changes", "fatal: index file corrupt\nThis list can be out of date.", "Try again"], "fatal: index file corrupt"]);
+  assert.deepEqual([get("commit").$disabled, get("commit").$tooltip], [true, "Git cannot read the changes. Try again before you commit."]);
+  view.form.input.emit("submit", cx, { secondary: true });
   await pass(1000);
-  assert.deepEqual([commits, view.input.value()], [[], "fix: a"]);
+  assert.deepEqual([commits, view.form.input.value()], [[], "fix: a"]);
   assert.equal(await redraws(view, () => pass(20000)), 0, "the same failure");
   // The button does not wait for the next poll, and says that it works.
   retry().$on_click({}, cx);
@@ -230,7 +230,7 @@ test("after a failed status the old list stays and says so, and nothing is commi
   await pass(11000);
   app.runs.length = 0;
   retry().$on_mouse_down.left({}, cx);
-  get("changes-failed").$on_key_down({ keystroke: "enter" }, cx);
+  get("changes").$on_key_down({ keystroke: "enter" }, cx);
   broken = false;
   retry().$on_click({}, cx);
   assert.deepEqual(app.runs, []);
@@ -243,13 +243,13 @@ test("after a failed status the old list stays and says so, and nothing is commi
   await pass(11000);
   view.command(command.name.replace("workbench-changes.", ""), cx);
   await pass(1000);
-  assert.deepEqual([commits, view.note, view.input.value()], [[], "Commit failed: Git status failed. Nothing was committed.", "fix: a"]);
+  assert.deepEqual([commits, view.note, view.form.input.value()], [[], "Cannot commit changes: Git cannot read the changes any more. Nothing was committed.", "fix: a"]);
 }));
 
 test("the end of a load that was drawn midway redraws, also when it finds nothing new", onTime(async (pass) => {
   const { view, runs } = await startOnClock(pass);
   const enabled = () => Boolean(find(view.render(cx), "commit").$cursor_pointer);
-  view.input.type("fix: a", cx);
+  view.form.input.type("fix: a", cx);
   assert.equal(enabled(), true);
   const before = runs.length;
   assert.equal(await redraws(view, async () => {
@@ -260,23 +260,23 @@ test("the end of a load that was drawn midway redraws, also when it finds nothin
     await pass(1000);
   }), 1);
   assert.deepEqual([runs.length, enabled()], [before + 1, true]);
-  // The lines of a new file are counted after its row can be drawn.
-  view.input.type("", cx);
+  // The count of a new file comes with the list, so one that finds the same draws nothing.
+  view.form.input.type("", cx);
   app.git.status = "?? a\0";
-  app.read = () => app.wait(500).then(() => "one\ntwo\n");
+  const { exec } = app;
+  app.exec = async (...args) => args[0] === "sh" ? app.wait(500).then(() => ({ code: 0, stdout: "./a:2\n", stderr: "" })) : exec(...args);
   await pass(15000);
   assert.ok(texts(view.render(cx)).includes("+2"));
   assert.equal(await redraws(view, async () => {
     app.change(["/w/a"]);
-    await pass(400);
-    assert.ok(!texts(view.render(cx)).includes("+2"));
-    await pass(1000);
-  }), 1);
+    await pass(1400);
+  }), 0, "the same count");
   assert.ok(texts(view.render(cx)).includes("+2"));
 }));
 
 test("the list builds the rows on screen. A path that Git lists twice has two rows", onTime(async (pass) => {
   const { view } = await startOnClock(pass);
+  app.read = async () => "new\n";
   const list = () => find(view.render(cx), "changes-files");
   const show = async (status) => { app.git.status = status; app.change(["/w/a"]); await pass(5000); };
   await show("D  d/a\0 M z\0?? d/a\0");
@@ -288,7 +288,7 @@ test("the list builds the rows on screen. A path that Git lists twice has two ro
     app.commands = [];
     list().$on_item_click(key, cx);
     await pass(500);
-    assert.deepEqual([view.open, view.note, view.rows.length], [key, null, rows]);
+    assert.deepEqual([view.open, view.note, view.preview.rows.length], [key, null, rows]);
   }
   list().$on_item_click(title, cx);
   assert.equal(view.open, deleted, "a title is no file");
@@ -331,18 +331,18 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   const icon = (id) => find(view.render(cx), id);
   const counts = (key) => texts(icon(`change-${key}`)).slice(3);
   move(38);
-  assert.deepEqual([view.hovered, counts("changes:a")], ["changes:a", []], "the buttons take the place of the counts");
+  assert.deepEqual([view.list.hovered, counts("changes:a")], ["changes:a", []], "the buttons take the place of the counts");
   move(66);
-  assert.deepEqual([view.hovered, counts("changes:a")], ["changes:n", ["+1", "−1"]]);
-  app.scrolled = 28;
+  assert.deepEqual([view.list.hovered, counts("changes:a")], ["changes:n", ["+1", "−1"]]);
+  app.scrolled = 22;
   move(38);
-  assert.equal(view.hovered, "changes:n");
+  assert.equal(view.list.hovered, "changes:n");
   app.scrolled = 0;
   move(121);
-  assert.deepEqual([view.hovered, icon("change-stage")], [null, undefined]);
+  assert.deepEqual([view.list.hovered, icon("change-stage")], [null, undefined]);
   // The title of a group has a button for all of it, and so has the keyboard.
   move(10);
-  assert.deepEqual([view.hovered, icon("change-stage"), icon("change-all").$tooltip], ["#changes", undefined, "Stage all"]);
+  assert.deepEqual([view.list.hovered, icon("change-stage"), icon("change-all").$tooltip], ["#changes", undefined, "Stage all"]);
   icon("change-all").$on_click({}, cx);
   await settle();
   assert.deepEqual(status(), ["A  n", "M  a"]);
@@ -352,7 +352,7 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   assert.deepEqual(status(), [" M a", "?? n"]);
   move(38);
   icon("change-stage").$on_click({}, cx);
-  assert.equal(view.hovered, null, "a second click cannot take the next file");
+  assert.equal(view.list.hovered, null, "a second click cannot take the next file");
   await settle();
   assert.deepEqual(status(), ["?? n", "M  a"]);
   await press("home");
@@ -363,12 +363,12 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   view.refresh(cx, true);
   await settle();
   // The keyboard goes from the files to the history.
-  move(6 + 3 * 28 + 1);
-  assert.equal(view.hovered, "changes:n");
+  move(6 + 3 * 22 + 1);
+  assert.equal(view.list.hovered, "changes:n");
   icon("change-discard").$on_click({}, cx);
   await until(() => app.overlays.length, "a question");
   const [{ mod, props: asked }] = app.overlays;
-  assert.deepEqual([mod, asked.title, asked.lines, asked.verb, asked.destructive], ["workbench-confirm", "Move n to the Trash?", ["n"], "Move to Trash", true]);
+  assert.deepEqual([mod, asked.title, asked.lines, asked.verb, asked.destructive], ["workbench-confirm", "Move “n” to the Trash?", [{ text: "n", as: "U" }], "Move to Trash", true]);
   assert.deepEqual([trashed, status()], [[], ["?? n", "M  a"]], "nothing before the answer");
   await answer();
   assert.deepEqual([trashed, status()], [["n"], ["M  a"]]);
@@ -379,8 +379,8 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   await press("home");
   await press("backspace");
   await until(() => app.overlays.length === 2, "a question");
-  assert.deepEqual([app.overlays[1].props.title, app.overlays[1].props.verb], ["Discard the changes in a?", "Discard"]);
-  view.pending.until = Date.now() - 1;
+  assert.deepEqual([app.overlays[1].props.title, app.overlays[1].props.verb], ["Discard the changes in “a”?", "Discard changes"]);
+  view.questions.open.pending.until = Date.now() - 1;
   await answer();
   assert.deepEqual([status(), view.note], [["M  a"], "The question expired. Nothing changed."]);
 
@@ -413,10 +413,10 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   // The question counts what Git has now, not what the panel saw.
   write("late", "late");
   git("add", "late");
-  view.askAmend(view.history.commits[0], cx);
+  view.questions.amend(view.history.commits[0], cx);
   await until(() => app.overlays.length === 4, "a question");
   assert.match(app.overlays[3].props.detail, /^1 staged file goes into it/);
-  view.pending = null;
+  view.questions.open.pending = null;
   git("rm", "-qf", "late");
   view.refresh(cx, true);
   await settle();
@@ -427,45 +427,45 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   write("a", "x\n");
   git("commit", "-qam", "second\n\nbody");
   assert.deepEqual(app.bound.map(({ keystroke, context }) => [keystroke, context]), [["up", "WorkbenchCommit > Input"], ["down", "WorkbenchCommit > Input"]]);
-  const arrow = (name) => view.recall(name === "up" ? 1 : -1, cx);
+  const arrow = (name) => view.form.recall(name === "up" ? 1 : -1, cx);
   arrow("up");
-  await until(() => view.input.value(), "a message");
-  assert.deepEqual([view.input.value(), message().$key_context], ["second\n\nbody", "WorkbenchCommit"]);
+  await until(() => view.form.input.value(), "a message");
+  assert.deepEqual([view.form.input.value(), message().$key_context], ["second\n\nbody", "WorkbenchCommit"]);
   arrow("up");
-  assert.equal(view.input.value(), "first");
+  assert.equal(view.form.input.value(), "first");
   arrow("up");
-  assert.equal(view.input.value(), "first", "the oldest stays");
+  assert.equal(view.form.input.value(), "first", "the oldest stays");
   arrow("down");
   arrow("down");
-  assert.equal(view.input.value(), "");
-  const type = (text) => view.input.type(text, cx);
+  assert.equal(view.form.input.value(), "");
+  const type = (text) => view.form.input.type(text, cx);
   type("mine");
-  assert.deepEqual([view.recall(1, cx), message().$key_context], [false, undefined], "a text of the user stays");
+  assert.deepEqual([view.form.recall(1, cx), message().$key_context], [false, undefined], "a text of the user stays");
 
   // Cmd+Enter commits all lines. A working agent in the checkout, also one without a pane, asks first.
   write("a", "y\n");
   type("fix: y\n\nline two");
-  view.input.emit("submit", cx, { secondary: false });
+  view.form.input.emit("submit", cx, { secondary: false });
   await settle();
   assert.equal(git("log", "-1", "--format=%s").trim(), "second");
   app.terminals = [{ address: "t9", state: "live", status: "working", cwd: `${root}/dir`, title: "helper" }, { address: "t8", state: "live", status: "working", cwd: `${root}-other`, title: "elsewhere" }, { address: "vps/t7", machine: "vps", state: "live", status: "working", cwd: root, title: "remote" }];
   const asks = app.overlays.length;
-  view.typing = true;
-  view.input.emit("submit", cx, { secondary: true });
+  view.form.typing = true;
+  view.form.input.emit("submit", cx, { secondary: true });
   await settle();
   assert.equal(app.overlays.length, asks + 1);
   const { props: warned } = app.overlays.at(-1);
-  assert.deepEqual([warned.title, warned.lines, warned.verb], ["Commit while 1 agent works here?", ["1 agent works here:", "helper"], "Commit anyway"]);
+  assert.deepEqual([warned.title, warned.lines, warned.verb], ["Commit while 1 agent works here?", ["An agent, “helper”, is working"], "Commit anyway"]);
   assert.equal(git("log", "-1", "--format=%s").trim(), "second", "nothing before the answer");
   view.command("focus", cx);
   assert.equal(app.keyboard, "field", "the keyboard goes back to the message");
   await answer();
-  assert.deepEqual([git("log", "-1", "--format=%B").trim(), view.input.value(), status()], ["fix: y\n\nline two", "", []]);
+  assert.deepEqual([git("log", "-1", "--format=%B").trim(), view.form.input.value(), status()], ["fix: y\n\nline two", "", []]);
   app.terminals = [];
   // Undo brings the message back.
   history("history-undo").$on_click({}, cx);
   await answer();
-  assert.deepEqual([git("log", "-1", "--format=%s").trim(), view.input.value(), status()], ["second", "fix: y\n\nline two", ["M  a"]]);
+  assert.deepEqual([git("log", "-1", "--format=%s").trim(), view.form.input.value(), status()], ["second", "fix: y\n\nline two", ["M  a"]]);
   // A failed action says why.
   chmodSync(join(root, ".git"), 0o555);
   await press("home");
@@ -474,7 +474,7 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   await press("home");
   await press("space");
   chmodSync(join(root, ".git"), 0o755);
-  assert.match(view.note, /^Unstage failed: /);
+  assert.match(view.note, /^Cannot unstage “a”: /);
 });
 
 test("a first look that fails says so and can try again, without counts of nothing", onTime(async (pass) => {
@@ -484,9 +484,9 @@ test("a first look that fails says so and can try again, without counts of nothi
   view.render(cx);
   await pass(5000);
   const drawn = view.render(cx);
-  assert.deepEqual(texts(find(drawn, "changes-failed")), ["Git status failed.", "fatal: index file corrupt", "Try again"]);
+  assert.deepEqual(texts(find(drawn, "changes-failed")), ["Cannot read the changes", "fatal: index file corrupt", "Try again"]);
   assert.ok(!texts(drawn).some((text) => /^(0 files|\+0)$/.test(text)));
-  assert.equal(find(drawn, "changes-rows").$max_h, 0, "no empty band below the failure");
+  assert.deepEqual([find(drawn, "changes-rows"), find(drawn, "changes-list")], [undefined, undefined], "the failure says it all");
 }));
 
 test("the menu of a file has what Git allows, and does it in the panel", async () => {
@@ -504,16 +504,19 @@ test("the menu of a file has what Git allows, and does it in the panel", async (
     const items = all(popup.render(cx)).filter((node) => node.$role === "menu_item"), props = app.props;
     app.props = { bare: true };
     app.keyboard = null; // the popup had it
-    return { labels: items.map((item) => item.$accessibility_label), choose(label) {
+    const label = (item) => item.$accessibility_label.split(", ")[0];
+    return { labels: items.map(label), said: items.map((item) => item.$accessibility_label), choose(name) {
       app.props = props;
       app.runs = [];
-      items.find((item) => item.$accessibility_label === label).$on_click({}, cx);
+      items.find((item) => label(item) === name).$on_click({}, cx);
       app.props = { bare: true };
       return app.runs[0][0];
     } };
   };
   const labels = (...row) => { view.openMenu(letters(...row), false); return menu().labels; };
   assert.deepEqual(labels("a", "changes", "M"), ["Open file", "Open the diff in a tab", "Stage", "Copy path", "Discard changes…"]);
+  view.openMenu(letters("a", "changes", "M"), false);
+  assert.deepEqual(menu().said, ["Open file", "Open the diff in a tab, ↵", "Stage, Space", "Copy path", "Discard changes…, ⌫"], "with the keys that do the same");
   assert.deepEqual(labels("a", "staged", "M"), ["Open file", "Open the diff in a tab", "Unstage", "Copy path", "Discard changes…"]);
   assert.deepEqual(labels("a", "changes", "D"), ["Open the diff in a tab", "Stage", "Copy path", "Discard changes…"]);
   assert.deepEqual(labels("a", "changes", "!"), ["Open file", "Open the diff in a tab", "Mark as resolved…", "Copy path"]);
@@ -546,9 +549,9 @@ test("the menu of a file has what Git allows, and does it in the panel", async (
   assert.deepEqual([copied, app.runs.filter(([name]) => name === "tab.new").length], [[`${root}/a`], 1]);
   rightClick("changes:a");
   const late = menu().choose("Discard changes…");
-  view.writes.set(view.checkout(), { what: "Stage", waiting: [] });
+  view.writes.running.set(view.checkout(), { what: "stage “b”", waiting: [] });
   view.command(late.replace("workbench-changes.", ""), cx);
-  view.writes.clear();
+  view.writes.running.clear();
   assert.deepEqual([app.overlays, view.note], [[], "Git still works on another change. Try again after it."]);
   rightClick("changes:a");
   const stage = menu().choose("Stage");
@@ -564,7 +567,7 @@ test("the menu of a file has what Git allows, and does it in the panel", async (
   const discard = menu().choose("Discard changes…");
   await send(discard);
   await until(() => app.overlays.length, "a question");
-  assert.deepEqual([app.keyboard, cursor(), app.overlays.pop().props.title, status()], ["list", "staged:a", "Discard the changes in a?", ["M  a", "M  dir/b"]]);
+  assert.deepEqual([app.keyboard, cursor(), app.overlays.pop().props.title, status()], ["list", "staged:a", "Discard the changes in “a”?", ["M  a", "M  dir/b"]]);
   // Another checkout can have a row with the same key.
   const other = repo();
   other.write("a", "changed\n");
@@ -579,7 +582,7 @@ test("the menu of a file has what Git allows, and does it in the panel", async (
 });
 
 test("Cmd+Enter puts a line break in place of the selected text. The text from before it goes out", async () => {
-  const { MessageField } = await import("../../../../herdr-app/shared/message.js");
+  const { MessageField } = await import("../../../../herdr-app/shared/ui/message.js");
   const sent = [], field = new MessageField({ placeholder: "", rows: [1, 2], changed() {}, send: (text) => sent.push(text), focus() {} });
   for (const [text, from, to] of [["fix: typo in parser", 13, 19], ["fix: all", 0, 8], ["one\ntwo", 3, 4], ["end", 3, 3]]) {
     field.set(text);
@@ -595,7 +598,7 @@ test("a staged file shows, also after a thousand others", async () => {
   write("zz", "z");
   git("add", "zz");
   const { view } = await openPanel(at);
-  assert.deepEqual([view.limited, view.group(), view.files[0].path], [true, "staged", "zz"]);
+  assert.deepEqual([view.group(), view.files[0].path], ["staged", "zz"]);
 });
 
 test("Space goes on in the same group, so that a second one does not take the file back", async () => {
@@ -621,7 +624,7 @@ test("quick presses wait for each other, in order. Other actions do not wait", a
   key("down");
   for (let i = 0; i < 3; i++) key("space");
   assert.equal(cursor(), "changes:m", "past the ones that wait");
-  view.message = "no";
+  view.form.message = "no";
   view.commit(cx);
   key("backspace");
   key("shift-space");
@@ -631,10 +634,10 @@ test("quick presses wait for each other, in order. Other actions do not wait", a
   write(".git/hooks/pre-commit", "#!/bin/sh\necho Passed\necho bad >&2\nexit 1\n");
   chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
   view.commit(cx);
-  assert.equal(view.busy, "Commit");
+  assert.equal(view.doing, "commit changes");
   view.toggleStaged(view.files.find((f) => f.path === "m"), cx);
   await settle();
-  assert.deepEqual([status(), view.note], [["A  m", "A  n", "A  o", "A  p"], "Commit failed:\nPassed\nbad"]);
+  assert.deepEqual([status(), view.note], [["A  m", "A  n", "A  o", "A  p"], "Cannot commit changes\nPassed\nbad"]);
   // A visit to another checkout drops what waits, also before the panel sees the visit.
   for (const [seen, left] of [[true, ["?? m", "A  n", "A  o", "A  p"]], [false, ["?? m", "?? n", "A  o", "A  p"]]]) {
     key("home");
@@ -666,7 +669,7 @@ test("a slow commit holds only its own checkout, also when the user comes back t
   const { view, settle, key } = await openPanel(slow);
   const button = () => texts(find(view.render(cx), "commit"))[0], loaded = () => until(() => !view.loading, "the panel reads");
   const visit = async (cwd) => { app.panes[0].cwd = app.focused.cwd = cwd; view.refresh(cx); await loaded(); };
-  const start = async () => { view.message = "slow"; view.commit(cx); await until(() => end, "the commit"); };
+  const start = async () => { view.form.message = "slow"; view.commit(cx); await until(() => end, "the commit"); };
   await start();
   await visit(other.root);
   assert.deepEqual([view.root, button(), view.files.map((f) => f.key)], [other.root, "Commit all", ["changes:a"]]);
@@ -676,7 +679,7 @@ test("a slow commit holds only its own checkout, also when the user comes back t
   // Another folder of the same checkout is another visit.
   await visit(join(root, "dir"));
   assert.deepEqual([view.root, button()], [root, "Committing…"]);
-  view.message = "second";
+  view.form.message = "second";
   view.commit(cx);
   key("home");
   key("space");
@@ -697,7 +700,7 @@ test("a slow commit holds only its own checkout, also when the user comes back t
   assert.equal(git("diff", "--cached", "--name-only").trim(), "a", "from the commit that runs");
   end();
   await settle();
-  assert.deepEqual([view.note, status()], ["Commit failed: bad", ["M  a"]]);
+  assert.deepEqual([view.note, status()], ["Cannot commit changes\nbad", ["M  a"]]);
 });
 
 test("a commit or an amend that fails while the user is away says so at the next visit, and brings its message back", async () => {
@@ -713,12 +716,12 @@ test("a commit or an amend that fails while the user is away says so at the next
     if (hold && args.includes("--numstat")) await hold;
     return at.exec(command, args, options);
   } };
-  const { view, settle } = await openPanel(slow), shown = () => [view.note, view.input.value()], failed = ["Commit failed: bad", "fix: mine\n\nbody"];
+  const { view, settle } = await openPanel(slow), shown = () => [view.note, view.form.input.value()], failed = ["Cannot commit changes\nbad", "fix: mine\n\nbody"];
   const go = (cwd) => { app.panes[0].cwd = app.focused.cwd = cwd; view.refresh(cx); };
   const visit = async (cwd) => { go(cwd); await settle(); };
-  const type = (text) => { view.input.type(text, cx); };
+  const type = (text) => { view.form.input.type(text, cx); };
   const start = async () => { end = null; type(failed[1]); view.commit(cx); await until(() => end, "the commit"); };
-  const fail = async () => { end(); await until(() => !view.writes.size, "the commit fails"); };
+  const fail = async () => { end(); await until(() => !view.writes.running.size, "the commit fails"); };
   await start();
   await visit(other.root);
   await fail();
@@ -746,7 +749,7 @@ test("a commit or an amend that fails while the user is away says so at the next
     go(root);
     if (typed) type(typed);
     end();
-    await until(() => !view.writes.size, "the commit fails");
+    await until(() => !view.writes.running.size, "the commit fails");
     assert.deepEqual([view.root, view.note], [null, null]);
     hold = null;
     release();
@@ -765,7 +768,7 @@ test("a commit or an amend that fails while the user is away says so at the next
   view.refresh(cx, true);
   await settle();
   type("better");
-  view.askAmend(last, cx);
+  view.questions.amend(last, cx);
   await until(() => app.overlays.length, "a question");
   end = null;
   view.command(app.overlays[0].props.command.name.replace("workbench-changes.", ""), cx);
@@ -773,7 +776,7 @@ test("a commit or an amend that fails while the user is away says so at the next
   await visit(other.root);
   await fail();
   await visit(root);
-  assert.deepEqual(shown(), ["Amend failed: bad", "better"]);
+  assert.deepEqual(shown(), ["Cannot amend the last commit\nbad", "better"]);
   app.exec = at.exec;
   view.commit(cx);
   await settle();
@@ -790,19 +793,19 @@ test("a merge that keeps all of this side has no change, and needs its commit", 
   git("switch", "-q", "main");
   git("merge", "-q", "--no-commit", "-s", "ours", "side");
   const { view, settle } = await openPanel(at), button = () => find(view.render(cx), "commit");
-  view.input.type("merge", cx);
+  view.form.input.type("merge", cx);
   assert.deepEqual([view.files, button().$disabled], [[], false]);
   button().$on_click({}, cx);
   await settle();
   assert.deepEqual([git("log", "-1", "--format=%s %p").trim().split(" ").length, view.note], [3, null]);
-  view.input.type("more", cx);
+  view.form.input.type("more", cx);
   assert.equal(button().$disabled, true, "the merge is done");
 });
 
 test("without a change, the button is off. An error shows its last lines, and all of them in the tooltip", async () => {
   const { root, write, at } = repo();
-  const { view, settle } = await openPanel(at), button = () => find(view.render(cx), "commit"), note = () => find(view.render(cx), "changes-note");
-  view.input.type("fix: a", cx);
+  const { view, settle, get } = await openPanel(at), button = () => find(view.render(cx), "commit"), note = () => find(view.render(cx), "changes-note");
+  view.form.input.type("fix: a", cx);
   assert.equal(button().$disabled, true, "nothing to commit");
   write("a", "changed");
   view.refresh(cx, true);
@@ -813,26 +816,31 @@ test("without a change, the button is off. An error shows its last lines, and al
   button().$on_click({}, cx);
   await settle();
   const all = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).concat("x: Permission denied");
-  assert.equal(note().$tooltip, ["Commit failed:", ...all].join("\n"));
-  assert.deepEqual(texts(note()), ["Commit failed:", "…", ...all.slice(-10)]);
-  assert.deepEqual([note().$max_h, note().$track_scroll.at], [160, 11], "a small window keeps its message field, and the end shows");
+  assert.equal(note().$tooltip, ["Cannot commit changes", ...all].join("\n"));
+  const output = () => get("changes-note-output");
+  assert.deepEqual([texts(note())[0], texts(output())], ["Cannot commit changes", ["…", ...all.slice(-10)]]);
+  assert.equal(output().$track_scroll.at, 10, "the end shows");
+  // The button goes away with the note. After a press of the pointer the terminal has the keyboard, and else the list gets it.
+  app.keyboard = "button";
+  get("changes-note-close").$on_click({}, cx);
+  assert.deepEqual([note(), view.form.input.value(), app.keyboard], [undefined, "fix: a", "list"], "the message stays for the next try");
   // The question says what a new file with later edits loses.
   write("n", "staged");
   await stage(at, changes("n", "U"));
   write("n", "later");
-  view.askDiscard(staged("n", "A"), cx);
+  view.questions.discard(staged("n", "A"), cx);
   await until(() => app.overlays.length, "a question");
   assert.equal(app.overlays[0].props.detail, "No commit has this file. Only the version in the folder goes to the Trash, and the staged version is lost.");
 });
 
-test("the row of the branch pushes the commits, also with no changed file, and opens the dialog for the changed ones", async () => {
+test("the row of the branch pushes the commits, also with no changed file, and the form opens the dialog for the changed ones", async () => {
   const { root, git, write, at } = repo(), remote = `${root} remote.git`;
   git("clone", "-q", "--bare", root, remote);
   git("remote", "add", "origin", remote);
   git("fetch", "-q");
   const { view, settle, get } = await openPanel(at), look = async () => { view.refresh(cx, true); await settle(); };
-  const parts = () => ["changes-behind", "changes-ahead", "changes-push", "changes-finish"].filter((id) => get(id));
-  assert.deepEqual([texts(get("changes-branch-name")), parts()], [["main"], []]);
+  const parts = () => ["changes-pull", "changes-push", "changes-finish"].filter((id) => get(id));
+  assert.deepEqual([texts(get("changes-branch-name")), parts(), texts(get("changes-push")), get("changes-push").$tooltip], [["main"], ["changes-push"], ["Publish branch"], "Publish main to origin as a new branch"]);
   assert.match(get("changes-branch-name").$tooltip, /No upstream branch yet/);
   git("branch", "-qu", "origin/main");
   await look();
@@ -847,34 +855,35 @@ test("the row of the branch pushes the commits, also with no changed file, and o
   const waits = { ...cx, spawn: (fn) => { asks = fn(waits); }, sleep: () => new Promise((resolve) => { ready = resolve; }) };
   Object.assign(app, { deaf: true, keyboard: "push" });
   get("changes-push").$on_mouse_down.left({}, waits); // it ends outside the button
-  get("changes-branch").$on_key_down({}, waits);
+  get("changes").$on_key_down({}, waits);
   get("changes-push").$on_click({}, waits);
   const first = asks;
   app.layout = null;
   get("changes-push").$on_click({}, waits);
-  assert.deepEqual([app.runs, app.taken, app.keyboard], [[["workbench-spaces.push"]], null, "list"], "a second click does nothing, and the button goes away with the commits, so the list has the keyboard");
+  assert.deepEqual([app.runs, app.taken, app.keyboard], [[["workbench-spaces.git"]], null, "list"], "a second click does nothing, and the button goes away with the commits, so the list has the keyboard");
   app.deaf = false;
   ready();
   await until(() => app.runs.length > 1);
   ready();
   await first;
   const { at: asked, ...request } = app.taken;
-  assert.deepEqual([request, asked <= Date.now(), app.runs], [{ path: root, branch: "main", upstream: "origin/main" }, true, [["workbench-spaces.push"], ["workbench-spaces.push"]]]);
-  // The other button is for the files.
+  assert.deepEqual([request, asked <= Date.now(), app.runs], [{ path: root, branch: "main", upstream: "origin/main", op: "push" }, true, [["workbench-spaces.git"], ["workbench-spaces.git"]]]);
+  // The button for the files is in the form, beside the other one.
   app.layout = null;
   app.runs = [];
   write("a", "changed");
   await look();
-  assert.deepEqual(parts(), ["changes-push", "changes-finish"]);
+  assert.deepEqual([parts(), find(get("changes-branch"), "changes-finish"), texts(get("changes-finish"))], [["changes-push", "changes-finish"], undefined, ["Commit changes…"]]);
   get("changes-finish").$on_mouse_down.left({}, cx);
   get("changes-finish").$on_click({}, cx);
   assert.deepEqual([app.taken.path, app.runs], [root, [["pane.focus", { pane: "p1" }], ["workbench-spaces.finish"]]], "a click leaves the keyboard in the terminal");
+  assert.equal("message" in app.taken, false, "nothing was typed");
   await new Promise((resolve) => setTimeout(resolve, 20));
   // Without an answer, the request does not stay for later, and the user hears about it.
   Object.assign(app, { deaf: true, runs: [] });
   get("changes-push").$on_click({}, cx);
   await until(() => app.notices.length, "a message");
-  assert.deepEqual([app.notices[0].title, app.runs.length, app.shared["workbench-changes.push"]], ["The sidebar did not answer", 8, null]);
+  assert.deepEqual([app.notices[0].title, app.runs.length, app.shared["workbench-changes.git"]], ["The sidebar did not answer", 8, null]);
   app.deaf = false;
   // Another folder is on screen before the panel knows it: a click there does nothing.
   const finish = get("changes-finish");
@@ -882,6 +891,33 @@ test("the row of the branch pushes the commits, also with no changed file, and o
   app.runs = [];
   finish.$on_click({}, cx);
   assert.deepEqual(app.runs, []);
+});
+
+test("the dialog gets the message of the field, which stays until the dialog commits with it", async () => {
+  const { write, at } = repo();
+  write("a", "changed");
+  const { view, get, type } = await openPanel(at), field = () => view.form.input.value();
+  const ask = async () => {
+    get("changes-finish").$on_click({}, cx);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return app.taken;
+  };
+  const committed = (request) => { app.shared["workbench-changes.committed"] = request.at; view.command("refresh", cx); };
+  type("fix: a\n\nbody");
+  const first = await ask();
+  assert.deepEqual([first.message, field()], ["fix: a\n\nbody", "fix: a\n\nbody"]);
+  view.refresh(cx, true);
+  assert.equal(field(), "fix: a\n\nbody", "the dialog can be closed without a commit");
+  committed(await ask());
+  assert.equal(field(), "");
+  // The user can write the next message while the commit runs, and an old answer counts for no later request.
+  type("fix: b");
+  const second = await ask();
+  view.command("refresh", cx);
+  assert.equal(field(), "fix: b");
+  type("fix: c");
+  committed(second);
+  assert.equal(field(), "fix: c");
 });
 
 test("the row of the branch says why a push cannot go, and on another machine it has no buttons", async () => {
@@ -895,22 +931,22 @@ test("the row of the branch says why a push cannot go, and on another machine it
   git("commit", "-qm", "ours", "--allow-empty");
   write("a", "changed");
   const { view, settle, get } = await openPanel(at);
-  assert.deepEqual([texts(get("changes-behind")), texts(get("changes-push")), get("changes-push").$disabled, get("changes-push").$tooltip], [["↓1"], ["Push ↑1"], true, "Pull first: 1 commit to pull, as of the last fetch"]);
+  assert.deepEqual([texts(get("changes-pull")), texts(get("changes-push")), get("changes-push").$disabled, get("changes-push").$tooltip], [["Pull ↓1"], ["Push ↑1"], true, "Pull first: origin/main has 1 commit this branch lacks"]);
   assert.equal(get("changes-push").$on_click, undefined);
   view.on = "vps";
-  assert.deepEqual([texts(get("changes-ahead")), get("changes-push"), get("changes-finish")], [["↑1"], undefined, undefined]);
+  assert.deepEqual([texts(get("changes-behind")), texts(get("changes-ahead")), ...["pull", "push", "actions", "finish"].map((id) => get(`changes-${id}`))], [["↓1"], ["↑1"], undefined, undefined, undefined, undefined]);
   // A local branch as the upstream has no remote to push to.
   git("branch", "-q", "base", "HEAD~1");
   git("branch", "-qu", "base");
   view.refresh(cx, true);
   await settle();
-  assert.deepEqual([get("changes-push").$disabled, get("changes-push").$tooltip], [true, "The upstream is not a branch of a remote"]);
+  assert.deepEqual([get("changes-push").$disabled, get("changes-push").$tooltip], [true, "The upstream is not a remote branch."]);
   // A new branch from origin/main follows it. One click must not change main.
   git("switch", "-qc", "feat", "--track", "origin/main");
   git("commit", "-qm", "mine", "--allow-empty");
   view.refresh(cx, true);
   await settle();
-  assert.deepEqual([get("changes-push").$disabled, get("changes-push").$tooltip], [true, "The upstream, origin/main, has a different branch name"]);
+  assert.deepEqual([get("changes-push").$disabled, get("changes-push").$tooltip], [true, "The upstream, origin/main, has a different branch name. Push it in a terminal."]);
   git("switch", "-q", "--detach");
   view.refresh(cx, true);
   await settle();

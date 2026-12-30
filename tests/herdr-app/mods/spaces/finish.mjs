@@ -250,11 +250,22 @@ describe("the commit flow", { concurrency: 4 }, () => {
     write("file", "reviewed");
     git("add", "file");
     const late = async (cmd, args, options) => {
+      if (args.includes("commit")) assert.equal(options.timeout, 600_000, "a hook can run the tests");
       const result = await exec(cmd, args, options);
-      return args.includes("commit") ? { ...result, code: -1 } : result;
+      if (args.includes("commit")) throw new Error("git took too long"); // as Herdr does
+      return result;
     };
-    await assert.rejects(runFinish(late, await review(), staged), (e) => e.committed && e.message.includes("Check the local commit in " + path));
+    await assert.rejects(runFinish(late, await review(), staged), (e) => e.committed && /^git took too long\n/.test(e.message) && e.message.includes("Check the local commit in " + path));
     assert.notEqual(git("rev-parse", "HEAD"), base);
+    // Without an answer about HEAD, the message must stay for the next dialog.
+    write("file", "again");
+    git("add", "file");
+    const seen = await review();
+    const silent = async (cmd, args, options) => {
+      if (args.includes("commit")) args = ["false"];
+      return args.at(-1) === "HEAD" && args.at(-2) === "rev-parse" && silent.done ? Promise.reject(new Error("gone")) : (silent.done ||= args[0] === "false", exec(cmd, args, options));
+    };
+    await assert.rejects(runFinish(silent, seen, staged), (e) => e.committed === null && e.message.includes("Check the local commit"));
   });
 
   test("An unpublished branch pushes only its own name and sets its upstream", async (t) => {
@@ -268,6 +279,51 @@ describe("the commit flow", { concurrency: 4 }, () => {
     await runFinish(exec, seen, push);
     assert.equal(gitAt(linked, "rev-parse", "@{upstream}"), remote("rev-parse", branch));
     assert.equal(remote("rev-parse", "main"), base);
+  });
+
+  test("Commit all and push never moves a branch that the remote has and this one does not follow", async (t) => {
+    const { base, path, write, git, gitAt, remote, exec, review, run } = fixture(t);
+    git("branch", "topic");
+    git("push", "-q", "origin", "topic");
+    git("switch", "-q", "topic");
+    git("branch", "-dr", "origin/topic");
+    write("file", "mine");
+    assert.equal((await review()).pushBlock, null, "nothing here knows of it");
+    await assert.rejects(run(push), (e) => !e.committed && /^origin already has a branch “topic”\. Nothing was pushed/.test(e.message));
+    assert.deepEqual([git("rev-parse", "HEAD"), remote("rev-parse", "topic"), git("diff", "--cached", "--name-only")], [base, base, ""], "nothing was staged");
+    // One that comes after the check stays as it is too.
+    git("push", "-q", "origin", ":topic");
+    writeFileSync(join(path, ".git/hooks/post-commit"), "#!/bin/sh\ngit push -q origin HEAD~1:refs/heads/topic\n", { mode: 0o755 });
+    await assert.rejects(runFinish(exec, await review(), push), (e) => e.committed);
+    assert.deepEqual([remote("rev-parse", "topic"), gitAt(path, "show", "HEAD:file")], [base, "mine"]);
+  });
+
+  test("A clone that does not fetch the branch can commit and push more than once", async (t) => {
+    const { write, git, remote, review, run } = fixture(t);
+    git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
+    git("switch", "-qc", "feat/one", "--no-track");
+    for (const text of ["one", "two", "three"]) {
+      write("file", text);
+      assert.equal((await run(push)).warning, null);
+      assert.equal(remote("show", "feat/one:file"), text);
+    }
+    // A branch of a fork, as `gh pr checkout` sets it, must not become a new one here.
+    git("config", "branch.feat/one.remote", "https://example.com/fork.git");
+    write("file", "four");
+    assert.match((await review()).pushBlock, /does not fetch/);
+  });
+
+  test("Files that change while the remote answers are not staged", async (t) => {
+    const { write, git, exec, review } = fixture(t);
+    git("switch", "-qc", "topic", "--no-track");
+    write("file", "mine");
+    git("add", "file");
+    const slow = (cmd, args, options) => {
+      if (args.includes("ls-remote")) write("other", "of an agent");
+      return exec(cmd, args, options);
+    };
+    await assert.rejects(runFinish(slow, await review(), push), /no longer match/);
+    assert.equal(git("diff", "--cached", "--name-only"), "file");
   });
 
   test("A rejected first push tells the user how to retry without an upstream", async (t) => {
@@ -387,7 +443,7 @@ describe("the commit flow", { concurrency: 4 }, () => {
     const result = await run(pr);
     assert.equal(remote("show", pr.branch + ":file"), "single");
     assert.equal(result.url, url);
-    assert.match(result.warning, /upstream/i);
+    assert.equal(result.warning, null);
   });
 
   test("An existing remote PR branch stops the move before Worktrunk", async (t) => {

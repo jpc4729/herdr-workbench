@@ -42,7 +42,7 @@ test("a folder with repositories below it lists them with their changed files, a
   key("end");
   key("enter");
   await settle();
-  assert.deepEqual([view.root, view.files.map((f) => f.path), view.branch.name, view.repos], [web.root, ["a"], "main", null]);
+  assert.deepEqual([view.root, view.files.map((f) => f.path), view.branch.branch, view.repos], [web.root, ["a"], "main", null]);
   assert.match(get("changes-back").$tooltip, /Back to the repositories in parent \d+ \(Esc\)/);
   assert.deepEqual(texts(get("changes-back")), ["web"]);
   key("escape");
@@ -73,7 +73,7 @@ test("a folder with repositories below it lists them with their changed files, a
 
   // The button leaves the keyboard where it was before a click, and in the list after Enter on it.
   app.keyboard = "back";
-  get("changes-back").$on_key_down({}, cx);
+  get("changes").$on_key_down({}, cx);
   get("changes-back").$on_click({}, cx);
   await settle();
   assert.deepEqual([names(view), app.keyboard], [[["api", 0], ["libs/ui", 0], ["web", 1]], "list"]);
@@ -86,16 +86,16 @@ test("the list leaves out hidden folders, packages, links and repositories insid
   assert.deepEqual(names(view).map(([name]) => name), ["a/b/c", "app"], "three folders deep at most");
 });
 
-test("without a repository below it, a folder says so as before, and a home folder is never searched", async () => {
+test("without a repository below it, a folder says so and offers no commit, and a home folder is never searched", async () => {
   const empty = parent();
   mkdirSync(join(empty.root, "docs"));
   const { view, get } = await openPanel(empty.at);
-  assert.deepEqual([view.repos, view.error, texts(get("changes-list"))], [null, "Not a git repository", ["Not a git repository"]]);
-  assert.ok(get("commit").$disabled);
+  assert.deepEqual([view.repos, view.outside, texts(get("changes-list"))[0]], [null, true, "Not a Git repository"]);
+  assert.deepEqual([get("commit"), get("commit-message"), get("changes-branch")], [undefined, undefined, undefined], "there is nothing to commit");
   const { root, at } = parent("api");
   for (const home of [root, join(root, "api")]) {
     const exec = (command, args, options) => command === "sh" ? at.exec("env", [`HOME=${home}`, command, ...args], options) : at.exec(command, args, options);
-    assert.equal((await openPanel({ ...at, exec })).view.error, "Not a git repository", home);
+    assert.equal((await openPanel({ ...at, exec })).view.outside, true, home);
   }
 });
 
@@ -140,12 +140,12 @@ test("a write that still runs when the user goes back ends in its own repository
   await settle();
   type("feat: slow");
   view.commit(cx);
-  assert.equal(view.busy, "Commit");
+  assert.equal(view.doing, "commit changes");
   view.closeRepo(cx);
   await settle();
   view.openRepo(web.root, cx);
   await settle();
-  assert.deepEqual([view.busy, view.root, view.message], [false, web.root, ""]);
+  assert.deepEqual([view.busy, view.root, view.form.message], [false, web.root, ""]);
   release();
   for (let i = 0; api.head() === "first" && i < 200; i++) await cx.sleep(5);
   assert.deepEqual([api.head(), web.head(), web.git("status", "--porcelain")], ["feat: slow", "first", " M a\n"]);
@@ -155,12 +155,12 @@ test("an agent in the folder above counts for each repository below it, but not 
   const { root, repos: { api, "libs/ui": ui }, at } = parent("api", "libs/ui");
   const { view, settle, get, type } = await openPanel(at);
   api.write("a", "edit\n");
-  const agent = (cwd) => { app.terminals = [{ address: "a9", state: "live", status: "working", title: "helper", cwd }]; };
+  const helper = "An agent, “helper”, is working", agent = (cwd) => { app.terminals = [{ address: "a9", state: "live", status: "working", title: "helper", cwd }]; };
   view.openRepo(api.root, cx);
   await settle();
   view.refresh(cx, true);
   await settle();
-  for (const [cwd, there] of [[root, ["helper"]], [api.root, ["helper"]], [ui.root, []], [join(root, "libs"), []], [join(root, ".."), []], [`${root}x`, []]]) {
+  for (const [cwd, there] of [[root, [helper]], [api.root, [helper]], [ui.root, []], [join(root, "libs"), []], [join(root, ".."), []], [`${root}x`, []]]) {
     agent(cwd);
     assert.deepEqual(view.agents(), there, cwd);
   }
@@ -171,7 +171,7 @@ test("an agent in the folder above counts for each repository below it, but not 
   assert.equal(api.head(), "first");
   // The sidebar gets the folder too, for the same check.
   app.terminals = [];
-  view.pending = null;
+  view.questions.open.pending = null;
   get("changes-finish").$on_click({}, cx);
   for (let i = 0; !app.taken && i < 100; i++) await cx.sleep(5);
   assert.deepEqual([app.taken.path, app.taken.branch, app.taken.above, app.taken.cwd], [api.root, "main", root, api.root]);

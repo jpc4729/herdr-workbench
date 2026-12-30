@@ -1,6 +1,8 @@
-// Why a commit failed, for the Git panel and for the Commit dialog.
+// How long a commit can take and why one failed, for the Git panel and for the Commit dialog.
 
 /** @import { ExecResult } from "herdr" */
+
+export const HOOKS_TIMEOUT = 600_000; // ms, the longest that Herdr allows, because a hook can run the tests
 
 // The codes for colors and links, which only a terminal needs.
 const CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;

@@ -55,7 +55,7 @@ export async function openPanel(at, more) {
   return {
     view, settle, get, cursor: () => view.stops()[view.cursorIndex()],
     key: (keystroke, more) => get("changes-body").$on_key_down({ key: keystroke, keystroke, ...more }, cx),
-    type: (text) => view.input.type(text, cx),
+    type: (text) => view.form.input.type(text, cx),
   };
 }
 

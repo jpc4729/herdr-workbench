@@ -40,8 +40,6 @@ export function panelCommand(engine, cx) {
     /** @param {string} body */
     const warn = (body) => warnToast(cannotTitle(op, engine.labelOf(path), "", git?.conflict?.op), body);
     if (!git || git.branch !== branch || ((publishes || op === "pull") && git.upstream !== upstream)) return warn("The checkout, branch or upstream changed. Look at Git again.");
-    // As in the Commit dialog: a branch from origin/main can still follow it, and one click must not change main.
-    if (publishes && git.pushTarget && git.pushTarget.remoteRef !== `refs/heads/${git.branch}`) return warn(`The upstream, ${git.upstream}, has a different branch name.`);
     await engine.request(op, path, cx, { git, above, cwd });
   });
 }

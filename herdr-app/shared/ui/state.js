@@ -5,26 +5,26 @@ import { textButton } from "./button.js";
 import { spinner } from "./icon.js";
 import { PAD, TEXT, spoken } from "./look.js";
 
-/** @import { Context } from "gpui-kit" */
+/** @import { Context, Element } from "gpui-kit" */
 /** @import { TextButton } from "./button.js" */
 /** @import { Line } from "./lines.js" */
 /** @import { Theme } from "./look.js" */
 /**
- * `title` is a label with no full stop, such as “No sessions yet” or “Cannot read the files”, and `text` a sentence.
- * @typedef {{ title: string, text?: string, action?: TextButton, kind?: "empty" | "loading" | "failed" }} State
+ * `title` is a label with no full stop, such as “No sessions yet” or “Cannot read the files”, and `text` a sentence. `own` prepares the button of the action for its view.
+ * @typedef {{ title: string, text?: string, action?: TextButton, own?: (button: Element) => Element, kind?: "empty" | "loading" | "failed" }} State
  */
 
 /** The action after a failure. `about` names what it does again. @param {string} about @param {(cx: Context) => void} press @param {Partial<TextButton>} [more] @returns {TextButton} */
 export const tryAgain = (about, press, more = {}) => ({ id: "try-again", text: "Try again", about, press, ...more });
 
 /** At the top left of the view, which gives the space around it. @param {State} state @param {Theme} t */
-export function stateNote({ title, text = "", action, kind = "empty" }, t) {
+export function stateNote({ title, text = "", action, own = (button) => button, kind = "empty" }, t) {
   const failed = kind === "failed";
   return v_flex().flex_none().items_start().gap(4).text_size(TEXT).line_height("18px").role(failed ? "alert" : "status").accessibility_label(text ? spoken(title, text) : title)
     .child(h_flex().w_full().gap(6).items_center().text_color(failed ? t.blocked : text || action ? t.foreground : t.muted)
       .when(kind === "loading", (el) => el.child(spinner(t.muted))).child(div().min_w(0).child(title)))
     .when(Boolean(text), (el) => el.child(div().w_full().text_color(t.muted).child(text)))
-    .when(Boolean(action), (el) => el.child(div().pt(4).child(textButton(action, t))));
+    .when(Boolean(action), (el) => el.child(div().pt(4).child(own(textButton(action, t)))));
 }
 
 /** The same as a line of a list, where the keys reach its action. @param {State} state @param {Theme} t @param {number} [left] in px, for a part that has its rows further to the right @returns {Line} */

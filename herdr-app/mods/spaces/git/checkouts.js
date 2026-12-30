@@ -1,9 +1,10 @@
 // What the sidebar knows of each checkout that it shows, and when it reads it again: its Git state, its open pull request
 // and its config. reads.js has the queue, and engine.js the commands.
 import { checking, shared, watchFolder, window } from "herdr";
+import { CONFIG_ARGS, repoConfig } from "../../../shared/git/config.js";
 import { duePrs, openPr, prTarget, refreshPrs } from "../../../shared/git/prs.js";
 import { panelShown } from "../../../shared/window/panels.js";
-import { CONFIG_ARGS, configDue, failureAfterRead, fsmonitorOnly, repoConfig } from "./commands.js";
+import { configDue, failureAfterRead, fsmonitorOnly } from "./commands.js";
 import { gitOf, runGit, settled } from "./io.js";
 import { GitReads, readStatus } from "./reads.js";
 

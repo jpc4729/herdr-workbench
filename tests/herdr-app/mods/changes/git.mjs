@@ -10,7 +10,7 @@ import { changes, disk, drop, env, repo, staged } from "../../support/changes.mj
 const { CommitError, amend, commit, commitDiff, discard, fileDiff, history, messages, planDiscard, stage, stageAll, stagedNow, toggleChange, discardChange, undo, unstage, unstageAll } = await import("../../../../herdr-app/mods/changes/git.js");
 const { changeStarts, diffRows } = await import("../../../../herdr-app/mods/changes/diff.js");
 const { bodyOf } = await import("../../../../herdr-app/mods/changes/patch.js");
-const { splitStatus } = await import("../../../../herdr-app/shared/git-letters.js");
+const { splitStatus } = await import("../../../../herdr-app/shared/git/letters.js");
 
 const take = async (at, row, number, discards = false) => (discards ? discardChange : toggleChange)({ ...at, ...disk }, row, bodyOf(await fileDiff(at, row)), number);
 
@@ -363,8 +363,11 @@ describe("Changes in Git", { concurrency: 8 }, () => {
     assert.ok(rows.some((row) => row.kind === "+" && row.text.startsWith("<<<<<<<")));
     const [{ id }] = (await history(at, 1)).commits;
     await assert.rejects(undo(at, id), /MERGE_HEAD/);
+    // A row from before the merge asks nothing, so it must change nothing.
+    for (const [act, row] of [[stage, changes("a")], [unstage, staged("a")]]) await assert.rejects(act(at, row), /has a conflict now/);
+    assert.deepEqual(status(), ["UU a"]);
     write("a", "both\n");
-    await stage(at, changes("a", "!"));
+    await stage(at, { group: "conflicts", path: "a" });
     assert.deepEqual(status(), ["M  a"]);
     await commit(at, "merge", "staged");
     const [merge] = (await history(at, 1)).commits;
@@ -484,6 +487,20 @@ describe("Changes in Git", { concurrency: 8 }, () => {
     git("reset", "-q", "--hard");
     assert.match((await fails(commit(at, "none", "changes"))).at(-1), /^nothing to commit/);
   });
+  test("a commit counts as made if only the hook after it took too long", async () => {
+    const { git, write, at } = repo(), late = { ...at, exec: (command, args, options) => at.exec(command, args, options).then((r) => args.includes("commit") ? Promise.reject(Error("too long")) : r) };
+    write("a", "mine\n");
+    await commit(late, "fix: mine", "changes");
+    assert.deepEqual([git("log", "-1", "--format=%s").trim(), git("status", "--porcelain")], ["fix: mine", ""]);
+    const [{ id }] = (await history(at, 1)).commits;
+    await amend(late, id, "fix: better", "");
+    assert.equal(git("log", "-1", "--format=%s").trim(), "fix: better");
+    write(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n");
+    chmodSync(join(at.root, ".git/hooks/pre-commit"), 0o755);
+    write("a", "more\n");
+    await assert.rejects(commit(late, "fix: more", "changes"), /too long/);
+  });
+
   test("“Commit all” that fails leaves nothing staged, so that the next one takes the repaired files", async () => {
     for (const empty of [false, true]) {
       const { root, git, write, status, at } = repo({ empty }), { exec } = at;

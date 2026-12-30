@@ -44,7 +44,7 @@ package_app() {
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
   package_mod "$emit" changes LICENSE
   package_mod "$emit" sharpen pencil.svg
-  package_mod "$emit" sources layers.svg
+  package_mod "$emit" sources
   package_mod "$emit" connections plug.svg logos/LICENSES.md \
     logos/{airtable,antigravity,asana,atlassian,aws,azure,brave,canva,chrome,claude,claude-code,clerk,clickup}.svg \
     logos/{cloudflare,codex,context7,convex,cursor,datadog,digitalocean,docker,dropbox,elasticsearch,elevenlabs,exa}.svg \

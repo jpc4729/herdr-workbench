@@ -1,7 +1,7 @@
 // Reads the pull request of a checkout. All panels share one answer for each
 // branch, and GitHub gets no more reads than from the sidebar.
 import { exec } from "herdr";
-import { gitState, trackArgs } from "./git-state.js";
+import { gitState, trackArgs } from "./state.js";
 import { FIELDS, NONE, READING, failedPull, openPull } from "./pr.js";
 import { REFRESH, TIMEOUT, prTarget } from "./prs.js";
 

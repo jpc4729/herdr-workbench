@@ -1,9 +1,9 @@
 // The Git arguments of the sidebar, its commit flow and its worktree commands, and what their output says.
 // It runs nothing: io.js does.
 /** @import { Target } from "../../../shared/git/prs.js" */
-/** For a branch without an upstream: the remote that Push publishes its commit to, or `block`, why it cannot. @typedef {{remote: string | null, block: string, commit?: string}} Publish */
+/** For a branch without an upstream: the remote that Push publishes it to, or `block`, why it cannot. @typedef {ReturnType<typeof import("../../../shared/git/state.js").publishTarget>} Publish */
 /** @typedef {ReturnType<typeof import("../../../shared/git/state.js").gitState> & {common: string, gitDir: string, conflict: {op: string, files: number}, publish?: Publish | null, dirty?: boolean, prTarget?: Target}} Git */
-/** @typedef {ReturnType<typeof repoConfig>} Config */
+/** @typedef {import("../../../shared/git/config.js").Config} Config */
 /** @typedef {{dirty: boolean, stash: string, stashSha: string}} Facts */
 /** @typedef {{op: string, path: string, gitDir?: string, progress?: string}} Operation */
 /** @typedef {{op: string, error: string, at: number, stamp?: string}} Failure */
@@ -30,30 +30,6 @@ export const fetchArgs = (sshSet) => [...sshArgs(sshSet), "fetch", "--all"];
 /** @param {boolean} sshSet */
 export const sshArgs = (sshSet) => (sshSet ? [] : ["-c", "core.sshCommand=ssh -o BatchMode=yes"]);
 
-/** Git asks the remote for the branches `refs`. @param {boolean} sshSet @param {string} remote @param {string[]} refs with refs/heads/ */
-export const headsArgs = (sshSet, remote, ...refs) => [...sshArgs(sshSet), "ls-remote", "--heads", "--", remote, ...refs];
-/** The commit of each branch in the output of headsArgs. @param {string} out @returns {Map<string, string>} */
-export const remoteHeads = (out) => new Map(out.split("\n").filter(Boolean).map((row) => {
-  const [id, ref] = row.split("\t");
-  return [ref, id];
-}));
-
-/**
- * Git publishes exactly this commit as `branch`, with no tags. `isNew`: the remote refuses if it has a branch of this name, also one that came a moment ago.
- * @param {boolean} sshSet @param {{ remote: string, branch: string, commit: string, isNew: boolean }} target
- */
-export function publishArgs(sshSet, { remote, branch, commit, isNew }) {
-  const ref = `refs/heads/${branch}`;
-  // An empty lease needs the branch to be absent at the server.
-  return [...sshArgs(sshSet), "-c", `remote.${remote}.mirror=false`, "push", ...(isNew ? [`--force-with-lease=${ref}:`] : []),
-    "--no-follow-tags", "--recurse-submodules=check", "--", remote, `${commit}:${ref}`];
-}
-/** The branch follows what was published. @param {{ remote: string, branch: string }} target */
-export const followArgs = ({ remote, branch }) => ["branch", `--set-upstream-to=refs/remotes/${remote}/${branch}`, "--", branch];
-
-/** After a push whose followArgs failed, such as in a clone that fetches only one branch. @param {string} target such as origin/main */
-export const notFollowing = (target) => `Pushed, but Git could not set the upstream to ${target}.`;
-
 // The arguments of git for each operation on a checkout: the network ones
 // take sshArgs as fetchArgs does.
 /** @param {string} op @param {boolean} sshSet @param {Git["pushTarget"]} [pushTarget] */
@@ -71,36 +47,7 @@ export function opArgs(op, sshSet, pushTarget) {
   throw new Error(`no git operation ${op}`);
 }
 
-// The arguments of git that print a repo's ssh command and pull
-// keys, each "name\nvalue\0" (git lowers the names), or "name\0" for a bare
-// boolean. It exits 1 when none is set.
-export const CONFIG_ARGS = ["config", "-z", "--get-regexp", "^(core\\.sshcommand|pull\\.rebase|pull\\.ff)$"];
-
 const AUTOFETCH_MINUTES = 10;
-
-/** @param {string} value */
-const gitFalse = (value) => value != null && ["false", "no", "off", "0", ""].includes(value.trim().toLowerCase());
-
-// The output of CONFIG_ARGS: `ssh` whether core.sshCommand is set, `rebase`
-// whether pull rebases (pull.rebase set to anything but false), and `ffOnly`
-// whether pull only fast-forwards (pull.ff=only without rebase). The last value
-// of a key wins, as in git.
-/** @param {string} out */
-export function repoConfig(out) {
-  /** @type {Record<string, string>} */
-  const values = {};
-  for (const item of (out ?? "").split("\0")) {
-    if (!item) continue;
-    const nl = item.indexOf("\n");
-    values[nl < 0 ? item : item.slice(0, nl)] = nl < 0 ? null : item.slice(nl + 1);
-  }
-  const rebase = "pull.rebase" in values && !gitFalse(values["pull.rebase"]);
-  return {
-    ssh: "core.sshcommand" in values,
-    rebase,
-    ffOnly: !rebase && values["pull.ff"]?.trim().toLowerCase() === "only",
-  };
-}
 
 // Whether a git read that started at `since` reads its checkout's config again:
 // `entry` is the checkout's last config read, { at } when it started, or null.

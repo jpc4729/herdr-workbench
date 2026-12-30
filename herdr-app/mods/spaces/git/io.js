@@ -1,6 +1,6 @@
 // Shared process and file operations for Git, worktrees and submodules.
 import { exec, notify, readTextFile, writeTextFile } from "herdr";
-import { gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
+import { followed, followedArgs, gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
 import {
   appendLog, CONFLICT_ARGS, GIT_DIRS_ARGS, GIT_READS, gitArgv, gitDirs, incomingArgs, newestStash, STASH_ARGS,
   stashMoved, STATUS_ARGS,
@@ -51,15 +51,13 @@ export async function gitOf(path) {
   const track = ref ? await runGit(path, trackArgs(ref)) : null;
   if (track && track.code !== 0) return undefined;
   const conflict = await conflictIn(path, dirs.gitDir), state = gitState(ref, track?.stdout ?? "");
-  return { ...state, ...dirs, conflict, publish: ref && !state.upstream ? await publishOf(path, track.stdout) : null };
+  return { ...state, ...dirs, conflict, publish: ref && !state.upstream ? await publishOf(path, state) : null };
 }
 
-/** @param {string} path @param {string} track the output of trackArgs @returns {Promise<Publish>} */
-async function publishOf(path, track) {
-  const commit = track.split("\n")[0].split("\t")[4];
-  if (!commit) return { remote: null, block: "The branch has no commit yet." };
-  const r = await runGit(path, ["remote"]);
-  return r.code === 0 ? { ...publishTarget(r.stdout.split("\n").filter(Boolean)), commit } : { remote: null, block: "Git cannot read the remotes." };
+/** @param {string} path @param {ReturnType<typeof gitState>} state @returns {Promise<Publish>} */
+async function publishOf(path, { branch, commit }) {
+  const [r, own] = await settled([runGit(path, ["remote"]), runGit(path, followedArgs(branch))]);
+  return r.code === 0 && own.code <= 1 && own.code >= 0 ? publishTarget({ branch, commit, remotes: r.stdout.split("\n").filter(Boolean), follows: followed(own.stdout) }) : { remote: null, known: false, block: "Git cannot read the remotes." };
 }
 
 // Whether the tracked files of the checkout `path` changed. The status read

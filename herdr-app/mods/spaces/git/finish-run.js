@@ -29,7 +29,7 @@ const branchRule = () => readBranchRule(readTextFile, workbenchRoot(appHome()));
 
 const REVIEW_TTL = 10 * 60_000; // time to review paths and compose a message
 // The end of the work closes its notice. This is for a sidebar that closes before.
-const NOTICE_TTL = 10 * 60_000;
+const NOTICE_TTL = 15 * 60_000; // hooks can take ten
 
 const KEPT = "workbench-spaces.messages", MAX_KEPT = 20;
 /** A message whose commit did not happen. `given` is as in Selection, and `head` was the last commit then. @typedef {{message: string, given?: string, head?: string}} Kept */
@@ -213,7 +213,7 @@ export async function performFinish(engine, { source, selected, command }, reque
     const stopped = e instanceof FinishError ? e : null;
     if (stopped?.committed) used();
     else keep(stopped?.path);
-    const title = `${stopped?.committed ? "Stopped" : "Nothing was committed"} on ${source.branch}`;
+    const title = stopped?.committed === null ? `Look if the commit is on ${source.branch}` : `${stopped?.committed ? "Stopped" : "Nothing was committed"} on ${source.branch}`;
     const body = errorText(e).replace(/(?:https?|ssh|git):\/\/\S+/gi, "[remote]");
     engine.noteFailure(path, common);
     log(1, [lock.progress, stopped?.recovery].filter(Boolean).join("\n"));

@@ -1,14 +1,16 @@
 // The repositories below a folder that is not one itself, such as the parent folder of a task in several repos.
 // The panel lists them with their number of changed files, and works in the one that the user opens.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { Button, Scrollbar, h_flex, v_virtual_list } from "gpui-base";
 import { exec } from "herdr";
-import { baseName } from "../../shared/open.js";
-import { spacesIcon } from "../../shared/paths.js";
-import { repoStatus } from "../../shared/refresh.js";
+import { baseName } from "../../shared/window/open.js";
+import { chromeIcon, icon } from "../../shared/ui/icon.js";
+import { CLEAR, GAP, PAD, PANEL_ROW, SMALL, TEXT, focusRing } from "../../shared/ui/look.js";
+import { repoStatus } from "../../shared/git/refresh.js";
 import { flat } from "./ask.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
+/** @import { Context, Element } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
 /** `name` is the path below the folder. `files` is null if Git cannot tell. @typedef {{ path: string, name: string, files: number | null }} Repo */
 /** @typedef {Parameters<typeof repoStatus>[2]} Request */
 
@@ -16,7 +18,6 @@ const DEPTH = 4; // with .git itself, so <owner>/<repo>/<checkout> is in reach
 const MAX = 100;
 const AT_ONCE = 8;
 const TIMEOUT = 10_000;
-const ROW = 30;
 
 // A home folder and what is above it are too large to search, and macOS would ask for access to its private folders.
 // Hidden folders and other disks are left out.
@@ -56,41 +57,40 @@ export async function reposBelow(folder, on, request, cx, current) {
 }
 
 /** @param {number | null} n */
-const changed = (n) => n === null ? "Git status failed" : n === 0 ? "No changes" : `${n} changed ${n === 1 ? "file" : "files"}`;
+const changed = (n) => n === null ? "Cannot read the changes" : n === 0 ? "No changes" : `${n} changed ${n === 1 ? "file" : "files"}`;
 
-/** @param {Repo} repo @param {Record<string, Color>} t @param {boolean} ring */
+/** @param {Repo} repo @param {Theme} t @param {boolean} ring */
 function repoRow({ path, name, files }, t, ring) {
   const about = `${flat(name)}, ${changed(files)}`, at = name.lastIndexOf("/") + 1;
   return h_flex().id(`repo-${path}`).role("list_item").accessibility_label(about).tooltip(`${flat(path)}\n${changed(files)}`)
-    .w_full().h(ROW).flex_none().px(7).gap(8).items_center().rounded(4).border_1().border_color(ring ? t.accent : "#00000000").cursor_pointer().hover((s) => s.bg(t.hover))
+    .w_full().h(PANEL_ROW).flex_none().px(7).gap(GAP).items_center().rounded(4).border_1().border_color(ring ? t.accent : CLEAR).cursor_pointer().hover((s) => s.bg(t.hover))
     .when(ring, (el) => el.aria_active_descendant())
-    .child(svg(spacesIcon("folder")).size(13).flex_none().text_color(t.muted))
-    .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.dim).truncate().child(flat(name.slice(0, at)))).child(div().flex_none().min_w(0).max_w(at ? "75%" : "100%").truncate().child(flat(name.slice(at)))))
-    .child(div().flex_none().text_size(12).text_color(files ? t.foreground : t.dim).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
+    .child(icon(chromeIcon("folder"), 13).text_color(t.muted))
+    .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.muted).truncate().child(flat(name.slice(0, at)))).child(div().flex_none().min_w(0).max_w(at ? "75%" : "100%").truncate().child(flat(name.slice(at)))))
+    .child(div().flex_none().text_size(SMALL).text_color(files ? t.foreground : t.muted).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
 }
 
 /**
- * @param {{ repos: Repo[], more: number }} list @param {Record<string, Color>} t
+ * @param {{ repos: Repo[], more: number }} list @param {Theme} t
  * @param {{ ring: string, scroll: any, open: (path: string, cx: Context) => void }} state `ring`: the path of the row with the keyboard, or ""
  * @returns {Element[]}
  */
 export function repoList({ repos, more }, t, { ring, scroll, open }) {
   return [
     div().id("changes-repos").flex_1().min_h(0).relative().overflow_hidden()
-      .child(div().absolute().inset_0().child(v_virtual_list("changes-repos-list", repos.length, ROW, (i) => repos[i].path,
+      .child(div().absolute().inset_0().child(v_virtual_list("changes-repos-list", repos.length, PANEL_ROW, (i) => repos[i].path,
         ({ start, end }) => repos.slice(start, end).map((repo) => repoRow(repo, t, ring === repo.path)))
         .size_full().p(6).track_scroll(scroll).on_item_click((path, cx) => open(path, cx))))
       .child(Scrollbar.vertical("changes-repos-list").viewport_from_layout().absolute().inset_0()),
-    ...more > 0 ? [div().px(12).py(4).text_size(12).text_color(t.dim).child(`Showing the first ${MAX} repositories. ${more} more`)] : [],
+    ...more > 0 ? [div().px(PAD).py(4).text_size(SMALL).text_color(t.muted).child(`Showing the first ${MAX} repositories. ${more} more`)] : [],
   ];
 }
 
-/** The row above an open repository, which goes back to the list. @param {string} name @param {string} folder @param {Record<string, Color>} t @param {{ press: () => void, release: () => void, back: (cx: Context) => void }} act */
-export function backRow(name, folder, t, { press, release, back }) {
+/** The row above an open repository, which goes back to the list. @param {string} name @param {string} folder @param {Theme} t @param {(button: Element) => Element} own prepares the button for the panel @param {(cx: Context) => void} back @returns {Element} */
+export function backRow(name, folder, t, own, back) {
   const tip = `Back to the repositories in ${flat(baseName(folder) || folder)}`;
-  return h_flex().flex_none().border_b(1).border_color(t.border).child(Button.new("changes-back").accessibility_label(`${flat(name)}. ${tip}`).tooltip(`${tip} (Esc)`)
-    .flex().flex_1().min_w(0).items_center().h(32).px(13).gap(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).text_size(13)
-    .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_key_down(release).on_click((_e, cx) => back(cx))
-    .child(svg("mods/workspace-chrome/chevron-left.svg").size(13).flex_none().text_color(t.muted))
-    .child(div().flex_1().min_w(0).truncate().font_semibold().child(flat(name))));
+  return h_flex().flex_none().border_b(1).border_color(t.border).child(own(focusRing(Button.new("changes-back"), t).accessibility_label(`${flat(name)}. ${tip}`).tooltip(`${tip} (Esc)`)
+    .flex().flex_1().min_w(0).items_center().h(32).px(PAD - 1).gap(GAP).text_size(TEXT).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => back(cx))
+    .child(icon(chromeIcon("chevron-left")).text_color(t.muted))
+    .child(div().flex_1().min_w(0).truncate().font_semibold().child(flat(name)))));
 }

@@ -94,11 +94,17 @@ await test("Push publishes a branch without an upstream as a new one, and never 
   git(a, ["tag", "v1"]);
   git(a, ["switch", "-qc", "feat", "--no-track"]);
   commit(a, "2");
-  assert.deepEqual(await push(), [["Published a to origin", undefined, "success"]]);
+  assert.deepEqual(await push(), [["Published feat to origin", undefined, "success"]]);
   assert.equal(git(a, ["rev-parse", "origin/feat", "feat@{upstream}"]), git(a, ["rev-parse", "HEAD", "HEAD"]));
   assert.doesNotMatch(heads(), /v1/, "no tags go out");
-  // Somebody else has a branch of this name by now, with the same commit or with others.
+  // The branch is out, also if Git does not answer after that.
   git(a, ["branch", "--unset-upstream"]);
+  git(a, ["push", "-q", "origin", ":feat"]);
+  const { exec } = globalThis.herdrStandIn;
+  await withStandIn("exec", (cmd, args, options) => args.some((arg) => arg.startsWith("--set-upstream-to") || arg === "branch.feat.remote") ? Promise.reject(new Error("no answer")) : exec(cmd, args, options), async () => {
+    assert.deepEqual(await push(), [["Published feat to origin", "Pushed, but Git could not set the upstream to origin/feat.", "warning"]]);
+  });
+  // Somebody else has a branch of this name by now, with the same commit or with others.
   for (const text of [null, "3"]) {
     if (text) {
       git(b, ["fetch", "-q"]);
@@ -119,6 +125,27 @@ await test("Push publishes a branch without an upstream as a new one, and never 
   assert.match((await push())[0][1], /has no remote/);
   git(a, ["switch", "-q", "--detach"]);
   assert.match((await send("push", { branch: null, upstream: null }))[0][1], /not on a branch/);
+}));
+
+await test("a clone that does not fetch a branch can push it more than once", () => engineRepos(async ({ a, b, git, commit, engine, cx }) => {
+  const send = sender(engine, cx, a), feat = { branch: "feat/x.y", upstream: null }, push = () => { refreshSidebar(engine, [a], cx); return send("push", feat); };
+  const at = () => git(a, ["ls-remote", "origin", "refs/heads/feat/x.y"]).split("\t")[0];
+  git(a, ["config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main"]);
+  git(a, ["switch", "-qc", "feat/x.y", "--no-track"]);
+  for (const [text, title] of [["2", "Published feat/x.y to origin"], ["3", "Pushed feat/x.y to origin"]]) {
+    commit(a, text);
+    assert.deepEqual(await push(), [[title, undefined, "success"]]);
+    assert.equal(at(), git(a, ["rev-parse", "HEAD"]).trim());
+  }
+  // The commits of somebody else stay.
+  git(b, ["fetch", "-q"]);
+  git(b, ["switch", "-q", "feat/x.y"]);
+  commit(b, "theirs");
+  git(b, ["push", "-q"]);
+  commit(a, "4");
+  const theirs = at();
+  assert.equal((await push())[0][0], "Cannot push in a");
+  assert.equal(at(), theirs);
 }));
 
 await test("the Git panel runs nothing for a request that is old, damaged or no longer matches the checkout", () => engineRepos(async ({ a, git, write, commit, engine, cx }) => {

@@ -1,19 +1,23 @@
-// The row with the branch of the checkout: its commits to push and to pull, Push,
-// and the dialog that commits and pushes or opens a pull request. The sidebar
-// runs both under its locks, and only on this Mac.
-import { div, svg } from "gpui-kit";
-import { Button, h_flex } from "gpui-base";
-import { notify, run, setShared, shared } from "herdr";
-import { gitState, trackArgs } from "../../shared/git-state.js";
-import { spacesIcon } from "../../shared/paths.js";
+// The row with the branch of the checkout: its commits to pull and to push, and the menu with all Git actions. The sidebar
+// runs them under its locks, and only on this Mac.
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { CONFIG_ARGS, repoConfig } from "../../shared/git/config.js";
+import { followed, followedArgs, gitState, publishTarget, trackArgs } from "../../shared/git/state.js";
+import { branchProblem, can, cannot, commits, transfers } from "../../shared/git/transfers.js";
+import { textButton } from "../../shared/ui/button.js";
+import { ICON, icon } from "../../shared/ui/icon.js";
+import { PAD, SMALL, TEXT } from "../../shared/ui/look.js";
 import { READ } from "./git.js";
 
-/** @import { AsyncContext, Color, Context, Element } from "gpui-kit" */
+/** @import { Context, Element } from "gpui-kit" */
+/** @import { Action, Conflict, GitOp } from "../../shared/git/menu.js" */
+/** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { At } from "./git.js" */
-/** @typedef {{ name: string | null, upstream: string | null, gone: boolean, ahead: number, behind: number, target: string, commit: string | null }} Branch `name`: null on no branch. `target`: the branch of the remote that a push changes, or "". */
-
-const RETRY = 250, TRIES = 8;
-let waiting = false;
+/**
+ * `publish`: where a branch without an upstream goes. `hasRemote`: the repository has a remote for that. `ffOnly`: a pull only moves the branch forward.
+ * @typedef {ReturnType<typeof gitState> & { publish: ReturnType<typeof publishTarget> | null, hasRemote: boolean, ffOnly: boolean }} Branch
+ */
 
 /** The branch of the checkout, or null if Git does not answer. @param {At} at @returns {Promise<Branch | null>} */
 export async function readBranch({ exec, root, on }) {
@@ -24,67 +28,45 @@ export async function readBranch({ exec, root, on }) {
     if (head.code > 1 || (head.code === 0 && !ref)) return null; // 1 is a detached HEAD
     const track = ref ? await git(trackArgs(ref)) : null;
     if (track && track.code !== 0) return null;
-    const { branch, upstream, gone, ahead, behind, pushTarget } = gitState(ref, track?.stdout ?? "");
-    const commit = track?.stdout.split("\n")[0].split("\t")[4] || null;
-    return { name: branch, upstream, gone, ahead, behind, target: pushTarget?.remoteRef.slice("refs/heads/".length) ?? "", commit };
+    const state = gitState(ref, track?.stdout ?? ""), { branch, commit, upstream, ahead, behind } = state, alone = branch && !upstream;
+    const remotes = alone ? (await git(["remote"])).stdout.split("\n").filter(Boolean) : [];
+    return {
+      ...state, publish: alone ? publishTarget({ branch, commit, remotes, follows: followed((await git(followedArgs(branch))).stdout) }) : null, hasRemote: remotes.length > 0,
+      ffOnly: ahead > 0 && behind > 0 && repoConfig((await git(CONFIG_ARGS)).stdout).ffOnly, // only then it matters
+    };
   } catch {
     return null;
   }
 }
 
-/** The sidebar takes the request once, and checks the checkout, the branch and for a push its upstream again. @param {"push" | "finish"} what @param {string} path @param {Branch} branch @param {AsyncContext} cx @param {{ above: string, cwd: string }} [below] the folder of the terminal and its own path to the checkout, if that is only below it */
-export async function askSidebar(what, path, { name, upstream }, cx, below) {
-  if (waiting) return; // a second click in the same moment
-  waiting = true;
-  try {
-    const key = `workbench-changes.${what}`, at = Date.now();
-    const waits = () => /** @type {{ at: number } | null} */ (shared(key))?.at === at;
-    setShared(key, { path, branch: name, upstream, at, ...below });
-    // At the start of the app the sidebar can miss the first command.
-    for (let tries = 0; tries < TRIES && waits(); tries++) {
-      run(`workbench-spaces.${what}`);
-      await cx.sleep(RETRY);
-    }
-    if (!waits()) return;
-    setShared(key, null);
-    notify({ level: "warning", title: "The sidebar did not answer", body: "Nothing was committed or pushed. Try again." });
-  } finally {
-    waiting = false;
-  }
+/** What the network actions would do, or why they cannot. The sidebar checks the checkout again. @param {Branch} branch @param {Conflict | null} conflict */
+const networkActs = (branch, conflict) => transfers({ ...branch, conflict }, { ffOnly: branch.ffOnly });
+
+/** The Git actions as the menu of the panel shows them. The ones without a state can always run. @param {Branch} branch @param {{ files: number, conflict: Conflict | null, terminal: boolean }} state @returns {Partial<Record<GitOp, Action>>} */
+export function actsOf(branch, { files, conflict, terminal }) {
+  const finish = branchProblem({ ...branch, conflict }) ?? (!files ? cannot("No changes to commit", "no changes") : !terminal ? cannot("Show a terminal of this checkout first", "no terminal") : can("Review the files, then commit, push or open a pull request"));
+  return { ...networkActs(branch, conflict), finish };
 }
 
-/** @param {number} n */
-const commits = (n) => `${n} ${n === 1 ? "commit" : "commits"}`;
-
-/** Why Push is off, or "". @param {Branch} branch */
-const block = ({ name, upstream, behind, target }) => !target ? "The upstream is not a branch of a remote"
-  // Such as a new branch from origin/main. One click must not change main.
-  : target !== name ? `The upstream, ${upstream}, has a different branch name`
-  : behind ? `Pull first: ${commits(behind)} to pull, as of the last fetch` : "";
-
-/** A button in the rows at the top of the panel. `press` hears the pointer before the click. @param {string} id @param {string} label @param {string} tip @param {Record<string, Color>} t @param {{ dim?: boolean, press: () => void, click: (cx: Context) => void }} state */
-export const rowButton = (id, label, tip, t, { dim = false, press, click }) => Button.new(id).disabled(dim).accessibility_label(tip).tooltip(tip)
-  .flex().flex_none().items_center().h(22).px(8).rounded(4).text_size(12).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
-  .text_color(dim ? t.dim : t.foreground).when(!dim, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_click((_e, cx) => click(cx))).child(label);
-
 /**
- * @param {Branch} branch @param {Record<string, Color>} t
- * @param {{ local: boolean, off: boolean, commit: boolean, press: () => void, ask: (what: "push" | "finish", cx: Context) => void }} state `commit`: the dialog has something to commit
+ * @param {Branch} branch @param {Theme} t
+ * @param {{ conflict: Conflict | null, local: boolean, off: boolean, menu: Element, press: (op: "pull" | "push", cx: Context) => void, own: (button: Element) => Element }} state `off`: Git works now. `own` prepares a button for the panel
  * @returns {Element}
  */
-export function branchRow(branch, t, { local, off, commit, press, ask }) {
-  const { name, upstream, gone, ahead, behind } = branch, shown = name ?? "No branch";
-  const about = !name ? "A detached HEAD: a new commit belongs to no branch" : !upstream ? "No upstream branch yet" : gone ? `${upstream} was deleted` : `Follows ${upstream}`;
-  /** @param {string} id @param {string} label @param {string} tip @param {boolean} dim @param {(cx: Context) => void} click */
-  const button = (id, label, tip, dim, click) => rowButton(id, label, tip, t, { dim, press, click });
+export function branchRow(branch, t, { conflict, local, off, menu, press, own }) {
+  const { branch: name, upstream, gone, ahead, behind, publish, hasRemote } = branch, shown = name ?? "No branch", { pull, push } = networkActs(branch, conflict);
+  const about = !name ? "A detached HEAD: a new commit belongs to no branch" : !upstream ? publish.known ? `Follows a branch of ${publish.remote} that this checkout does not fetch` : "No upstream branch yet" : gone ? `${upstream} was deleted` : `Follows ${upstream}`;
   /** @param {string} id @param {string} text @param {string} tip */
-  const count = (id, text, tip) => div().id(id).flex_none().text_size(12).text_color(t.muted).tooltip(tip).child(text);
-  const why = block(branch);
-  return h_flex().id("changes-branch").role("group").accessibility_label(`Branch ${shown}. ${about}`).flex_none().h(36).pl(14).pr(10).gap(8).items_center().border_b(1).border_color(t.border).text_size(13)
-    .child(svg(spacesIcon("git-branch")).size(13).flex_none().text_color(t.muted))
+  const count = (id, text, tip) => div().id(id).flex_none().text_size(SMALL).text_color(t.muted).tooltip(tip).child(text);
+  /** @param {"pull" | "push"} op @param {string} text @param {Action} act */
+  const button = (op, text, act) => own(textButton({ id: `changes-${op}`, text, about: act.tip, off: off || !act.enabled, press: (cx) => press(op, cx) }, t));
+  return h_flex().id("changes-branch").role("group").accessibility_label(`Branch ${shown}. ${about}`).flex_none().h(36).pl(PAD).pr(10).gap(8).items_center().border_b(1).border_color(t.border).text_size(TEXT)
+    .child(icon(ICON.checkout, 13).text_color(t.muted))
     .child(div().id("changes-branch-name").flex_1().min_w(0).truncate().text_color(name ? t.foreground : t.muted).tooltip(`${shown}\n${about}`).child(shown))
-    .when(behind > 0, (el) => el.child(count("changes-behind", `↓${behind}`, `${commits(behind)} to pull, as of the last fetch`)))
-    .when(ahead > 0 && !local, (el) => el.child(count("changes-ahead", `↑${ahead}`, `${commits(ahead)} to push`)))
-    .when(ahead > 0 && local, (el) => el.child(button("changes-push", `Push ↑${ahead}`, why || `Push ${commits(ahead)} to ${upstream}`, off || Boolean(why), (cx) => ask("push", cx))))
-    .when(local && Boolean(name) && commit, (el) => el.child(button("changes-finish", "Commit and push…", "Commit and push, or move the changes to a new worktree and open a pull request", off, (cx) => ask("finish", cx))));
+    .when(!local && behind > 0, (el) => el.child(count("changes-behind", `↓${behind}`, `${commits(behind)} to pull, as of the last fetch`)))
+    .when(!local && ahead > 0, (el) => el.child(count("changes-ahead", `↑${ahead}`, `${commits(ahead)} to push`)))
+    .when(local && behind > 0, (el) => el.child(button("pull", `Pull ↓${behind}`, pull)))
+    .when(local && ahead > 0, (el) => el.child(button("push", `Push ↑${ahead}`, push)))
+    .when(local && Boolean(name) && !upstream && hasRemote, (el) => el.child(button("push", publish.known ? "Push" : "Publish branch", push)))
+    .when(local, (el) => el.child(menu));
 }

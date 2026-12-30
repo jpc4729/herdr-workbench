@@ -3,17 +3,19 @@
 import { div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, window } from "herdr";
-import { giveKeyboardBack } from "../../shared/focus.js";
-import { panelShown } from "../../shared/panels.js";
-import { MAX_FAILED, pullUrl } from "../../shared/pr.js";
-import { checkoutKey, pullDue, pullOf, refreshPull, refreshSoon } from "../../shared/read-pr.js";
-import { rowButton } from "./branch.js";
+import { textButton } from "../../shared/ui/button.js";
+import { chromeIcon, icon } from "../../shared/ui/icon.js";
+import { GAP, PAD, TEXT, focusRing } from "../../shared/ui/look.js";
+import { panelShown } from "../../shared/window/panels.js";
+import { MAX_FAILED, pullUrl } from "../../shared/git/pr.js";
+import { checkoutKey, pullDue, pullOf, refreshPull, refreshSoon } from "../../shared/git/read-pr.js";
 
-/** @import { Color, Context, Element, FocusHandle } from "gpui-kit" */
-/** @import { FailedCheck, Open, Unknown } from "../../shared/pr.js" */
-/** @import { Checkout } from "../../shared/read-pr.js" */
+/** @import { Context, Element, FocusHandle } from "gpui-kit" */
+/** @import { FailedCheck, Open, Unknown } from "../../shared/git/pr.js" */
+/** @import { Checkout } from "../../shared/git/read-pr.js" */
+/** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Branch } from "./branch.js" */
-/** @typedef {Record<string, Color>} Theme */
+/** @import Changes from "./main.js" */
 
 const PACE = 2000; // between two looks at the layout
 const LINE = 20;
@@ -28,14 +30,14 @@ function otherCommit(pull, { commit, ahead }) {
 }
 
 export class PullRequest {
-  /** @param {Pick<Context, "focus_handle">} cx */
-  constructor(cx) {
+  /** @param {Changes} panel @param {Pick<Context, "focus_handle">} cx */
+  constructor(panel, cx) {
+    this.panel = panel;
     /** Of “Open PR”, then of each failed check. @type {FocusHandle[]} */
     this.handles = Array.from({ length: 1 + MAX_FAILED }, () => cx.focus_handle());
     /** The checkout that a push was asked for, and what its remote had. @type {{ key: string, commit: string | null } | null} */
     this.asked = null;
     this.hiddenUntil = 0;
-    this.pressed = false; // the pointer pressed a button, not the keyboard
   }
 
   /** What the panel draws, or null for nothing. @param {Checkout | null} checkout @returns {Open | Unknown | null} */
@@ -74,35 +76,31 @@ export class PullRequest {
     return pull?.state !== "open" || at > 0 && !pull.ci.failed[at - 1]?.url;
   }
 
-  /** @param {(cx: Context) => void} act */
-  click(act) {
-    return (/** @type {Context} */ cx) => {
-      if (this.pressed) giveKeyboardBack(); // at the press, that could cancel the click
-      this.pressed = false;
-      act(cx);
-    };
+  /** @param {string} url @param {Context} cx */
+  open(url, cx) {
+    this.panel.endPress();
+    cx.open_url(url);
   }
 
   /** @param {FailedCheck} check @param {number} at @param {Theme} t @returns {Element} */
   failedRow({ name, url }, at, t) {
-    const id = `changes-pull-check-${at}`, mark = div().flex_none().w(12).text_color(t.blocked).child("✗"), label = div().flex_1().min_w(0).truncate().child(name);
-    if (!url) return h_flex().id(id).role("group").accessibility_label(`Failed check: ${name}`).tooltip(name).h(LINE).gap(8).items_center().child(mark).child(label);
-    const open = this.click((cx) => cx.open_url(url));
+    const id = `changes-pull-check-${at}`, mark = icon(chromeIcon("x")).text_color(t.blocked), label = div().flex_1().min_w(0).truncate().child(name);
+    if (!url) return h_flex().id(id).role("group").accessibility_label(`Failed check: ${name}`).tooltip(name).h(LINE).gap(GAP).items_center().child(mark).child(label);
     // The border takes its pixel off the padding of the section, so the names stay in one line.
-    return Button.new(id).track_focus(this.handles[at + 1]).accessibility_label(`Open the page of the failed check ${name}`).tooltip(`${name}\nOpen the page of this check`)
-      .flex().items_center().h(LINE).gap(8).mx(-5).px(4).rounded(4).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-      .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", () => { this.pressed = true; }).on_click((_e, cx) => open(cx)).child(mark).child(label);
+    const button = focusRing(Button.new(id), t).track_focus(this.handles[at + 1]).accessibility_label(`Open the page of the failed check ${name}`).tooltip(`${name}\nOpen the page of this check`)
+      .flex().items_center().h(LINE).gap(GAP).mx(-5).px(4).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(url, cx)).child(mark).child(label);
+    return this.panel.fromPointer(button);
   }
 
   /** @param {Open | Unknown} pull @param {Branch} branch @param {Theme} t @returns {Element} */
   draw(pull, branch, t) {
-    const box = v_flex().id("changes-pull").role("group").flex_none().py(6).pl(14).pr(10).gap(1).border_b(1).border_color(t.border).text_size(13);
+    const box = v_flex().id("changes-pull").role("group").flex_none().py(6).pl(PAD).pr(10).gap(1).border_b(1).border_color(t.border).text_size(TEXT);
     if (pull.state === "unknown") return box.accessibility_label(`Pull request: ${pull.text}`).child(div().id("changes-pull-unknown").truncate().text_color(t.muted).tooltip(pull.text).child(pull.text));
     const { ci } = pull, title = `#${pull.number} ${pull.title}`, other = otherCommit(pull, branch);
-    return box.accessibility_label(`Pull request ${title}`).on_key_down(() => { this.pressed = false; }) // that press ended outside the button
-      .child(h_flex().h(22).gap(8).items_center()
+    return box.accessibility_label(`Pull request ${title}`)
+      .child(h_flex().h(22).gap(GAP).items_center()
         .child(div().id("changes-pull-title").flex_1().min_w(0).truncate().tooltip(title).child(title))
-        .child(rowButton("changes-pull-open", "Open PR", `Open pull request #${pull.number} on GitHub`, t, { press: () => { this.pressed = true; }, click: this.click((cx) => cx.open_url(pullUrl(pull))) }).track_focus(this.handles[0])))
+        .child(this.panel.fromPointer(textButton({ id: "changes-pull-open", text: "Open PR", about: `Open pull request #${pull.number} on GitHub`, press: (cx) => this.open(pullUrl(pull), cx) }, t).track_focus(this.handles[0]))))
       .child(div().id("changes-pull-ci").text_color(ci.failed.length ? t.blocked : t.muted).child(ci.text))
       .children(ci.failed.map((check, at) => this.failedRow(check, at, t)))
       .when(ci.more > 0, (el) => el.child(div().id("changes-pull-more").text_color(t.muted).child(`And ${ci.more} more`)))

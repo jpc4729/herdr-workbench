@@ -120,11 +120,11 @@ function standard(app) {
   };
 }
 
-/** `herdr.exec` that starts the program, in the environment `app.env`. One that cannot start rejects,
- * and one that fails or takes too long gives its code. */
+/** `herdr.exec` that starts the program, in the environment `app.env`. One that cannot start or takes too long
+ * rejects, and one that fails gives its code. */
 export const realExec = (app) => (command, args = [], { cwd, timeout } = {}) => new Promise((resolve, reject) => {
   execFile(command, args, { cwd, env: app.env, timeout, encoding: "utf8", maxBuffer: 1 << 24 }, (e, stdout, stderr) => {
-    if (typeof e?.code === "string") reject(e);
+    if (typeof e?.code === "string" || e?.killed) reject(e);
     else resolve({ code: e ? e.code ?? -1 : 0, stdout, stderr });
   });
 });

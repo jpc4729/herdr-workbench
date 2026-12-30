@@ -1,11 +1,14 @@
 // The sidebar keeps this review in memory and owns the repo lock. Only the
 // selected action can write. The dialog supplies the message and new branch.
-import { commitError } from "../../../shared/git/commit-error.js";
-import { gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
-import { CONFIG_ARGS, GIT_READS, STASH_ARGS, followArgs, gitArgv, headsArgs, newestStash, notFollowing, publishArgs, remoteHeads, repoConfig } from "./commands.js";
+import { HOOKS_TIMEOUT, commitError } from "../../../shared/git/commit-error.js";
+import { CONFIG_ARGS, repoConfig } from "../../../shared/git/config.js";
+import { followed, followedArgs, gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
+import { GIT_READS, STASH_ARGS, gitArgv, newestStash } from "./commands.js";
+import { checkNew, follow, headsArgs, publishArgs, remoteHeads } from "./publish.js";
 import { projects, srcRepo, worktreeFolder } from "../../../shared/paths.js";
 import { branchError } from "../../../shared/git/branch-name.js";
 import { githubRepo } from "../../../shared/git/github.js";
+import { errorText } from "../toasts.js";
 import { needsApproval, wtArgv, wtError } from "./worktree.js";
 
 /** @import { Letter } from "../../../shared/git/letters.js" */
@@ -17,15 +20,16 @@ import { needsApproval, wtArgv, wtError } from "./worktree.js";
 const READ = { timeout: 10_000, optionalLocks: false };
 const LOCAL = { timeout: 60_000, optionalLocks: true };
 const NETWORK = { timeout: 120_000, optionalLocks: true };
+const HOOKS = { timeout: HOOKS_TIMEOUT, optionalLocks: true };
 const CHANGED = "The checkout or its changes no longer match. Review the branch again.";
 const HOOK_LINES = 10; // of a failed commit, because a toast has little room
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 /** @param {string} s */
 const line = (s) => s.replace(/\n$/, "");
 
-/** Where `runFinish` stopped. `committed`: whether there is a new commit. `path`: the checkout that has the changes. */
+/** Where `runFinish` stopped. `committed`: whether there is a new commit, or null if Git did not say. `path`: the checkout that has the changes. */
 export class FinishError extends Error {
-  /** @param {string} message @param {{ committed: boolean, path: string, recovery: string }} state */
+  /** @param {string} message @param {{ committed: boolean | null, path: string, recovery: string }} state */
   constructor(message, { committed, path, recovery }) {
     super(message);
     this.committed = committed;
@@ -129,9 +133,10 @@ async function changes(exec, path, gitDir) {
 
 /** `remembered` is the remote of an earlier review, for a branch without an upstream. @param {Exec} exec @param {string} path @param {ReturnType<typeof gitState>} state @param {string | null} remembered */
 async function destination(exec, path, state, remembered) {
-  const { branch, upstream, pushTarget, gone, behind } = state;
-  const { remote, block } = upstream ? { remote: pushTarget?.remote, block: "" } : remembered ? { remote: remembered, block: "" }
-    : publishTarget((await git(exec, path, ["remote"])).split("\n").filter(Boolean));
+  const { branch, commit, upstream, pushTarget, gone, behind } = state;
+  const follows = upstream ? null : followed(await git(exec, path, followedArgs(branch), READ, [1]));
+  const { remote, known, block } = upstream ? { remote: pushTarget?.remote, known: true, block: "" } : remembered && !follows ? { remote: remembered, known: false, block: "" }
+    : publishTarget({ branch, commit, remotes: (await git(exec, path, ["remote"])).split("\n").filter(Boolean), follows });
   const target = remote ? remote + "/" + branch : null;
   const config = repoConfig(await git(exec, path, CONFIG_ARGS, READ, [1]));
   let pushBlock = null;
@@ -149,7 +154,7 @@ async function destination(exec, path, state, remembered) {
   }
   const repo = githubRepo(address);
   const prBlock = pushBlock ?? (!repo ? "A pull request needs a GitHub remote." : !upstream ? "Publish the base branch first." : null);
-  return { remote, target, repo, ssh: config.ssh, address, pushBlock, prBlock };
+  return { remote, known, target, repo, ssh: config.ssh, address, pushBlock, prBlock };
 }
 
 // Read only local state. Keep the private snapshot (including the effective
@@ -173,7 +178,7 @@ export async function reviewFinish(exec, folder, remembered = null) {
 
 /** @param {Snapshot} seen @param {Snapshot} now */
 function sameCheckout(seen, now) {
-  const fields = /** @type {const} */ (["path", "gitDir", "common", "branch", "upstream", "tip", "remote", "address", "repo", "pushBlock"]);
+  const fields = /** @type {const} */ (["path", "gitDir", "common", "branch", "upstream", "tip", "remote", "known", "address", "repo", "pushBlock"]);
   return fields.every((key) => seen[key] === now[key]);
 }
 
@@ -205,11 +210,14 @@ async function fresh(exec, seen, guard, moving) {
     || now.all !== seen.all || now.index !== seen.index || JSON.stringify(now.entries) !== JSON.stringify(seen.entries)) throw new Error(CHANGED);
 }
 
+/** @param {Exec} exec @param {Snapshot} source @param {string[]} refs */
+const headsAt = (exec, { path, ssh, remote }, ...refs) => git(exec, path, headsArgs(ssh, remote, ...refs), NETWORK);
+
 /** @param {Exec} exec @param {Snapshot} source @param {string} branch */
 async function checkRemote(exec, source, branch) {
   const base = "refs/heads/" + source.branch;
   const name = "refs/heads/" + branch;
-  const heads = remoteHeads(await git(exec, source.path, headsArgs(source.ssh, source.remote, base, name), NETWORK));
+  const heads = remoteHeads(await headsAt(exec, source, base, name));
   if (heads.has(name)) throw new Error("The new branch already exists on the remote.");
   if (!heads.has(base)) throw new Error("Publish the base branch first.");
   if (source.tip !== heads.get(base)) throw new Error("The remote branch changed. Fetch it and review again.");
@@ -285,21 +293,13 @@ async function committedHead(exec, target, tree) {
   return commit;
 }
 
-/** @param {Exec} exec @param {Snapshot} target @param {string} commit @param {boolean} createOnly @param {Guard} [guard] */
-async function publish(exec, target, commit, createOnly, guard) {
+/** @param {Exec} exec @param {Snapshot} target @param {string} commit @param {Guard} [guard] */
+async function publish(exec, target, commit, guard) {
   await guard?.(target.path, target.gitDir);
   const now = await reviewFinish(exec, target.path, target.remote);
   if (!sameCheckout(target, now) || now.head !== commit || now.files) throw new Error(CHANGED);
-  await git(exec, now.path, publishArgs(now.ssh, { remote: now.remote, branch: now.branch, commit, isNew: createOnly }), NETWORK);
-  if (!now.upstream) {
-    // A single-branch clone may not fetch this branch. Publication succeeded.
-    try {
-      await git(exec, now.path, followArgs(now), LOCAL);
-    } catch {
-      return notFollowing(now.target);
-    }
-  }
-  return null;
+  await git(exec, now.path, publishArgs(now.ssh, { remote: now.remote, branch: now.branch, commit, isNew: !now.known }), NETWORK);
+  return now.known ? null : follow((args) => runGit(exec, now.path, args, LOCAL), now);
 }
 
 // The first line is the commit subject and the PR title. The rest is the body
@@ -336,6 +336,7 @@ export async function runFinish(exec, source, request, { appDir, rule, guard, pr
   let target = source;
   let backup = null;
   let recovery = "";
+  /** @type {boolean | null} */
   let committed = false;
   try {
     if (action === "pr") {
@@ -354,6 +355,11 @@ export async function runFinish(exec, source, request, { appDir, rule, guard, pr
       target = { ...target, entries: source.entries, index: source.index, all: source.all };
     }
     await fresh(exec, target, guard);
+    if (action === "push" && !source.known) {
+      progress?.("Checking " + source.remote + "…");
+      checkNew(await headsAt(exec, source, "refs/heads/" + source.branch), source);
+      await fresh(exec, target, guard); // the remote can take long
+    }
     if (action !== "staged") {
       // Adding all can replace a separately staged version. Keep its index.
       if (action === "push" && source.partial) {
@@ -368,10 +374,10 @@ export async function runFinish(exec, source, request, { appDir, rule, guard, pr
     }
     progress?.("Committing on " + target.branch + "…");
     const tree = await reviewedTree(exec, target, guard);
-    const made = await runGit(exec, target.path, ["commit", "-m", message], LOCAL);
-    // A hook that runs after the commit can take too long, so the exit code alone does not say that there is none.
-    committed = made.code === 0 || await git(exec, target.path, ["rev-parse", "HEAD"]).catch(() => "") !== target.head;
-    if (committed) recovery = "Check the local commit in " + target.path + ".";
+    // Herdr rejects a command that takes too long. Its hook after the commit can be the slow one, so only HEAD says if there is a commit.
+    const made = await runGit(exec, target.path, ["commit", "-m", message], HOOKS).catch((e) => ({ code: -1, stdout: "", stderr: errorText(e) }));
+    committed = made.code === 0 || await git(exec, target.path, ["rev-parse", "HEAD"]).then((head) => head !== target.head, /** @returns {null} */ () => null);
+    if (committed !== false) recovery = "Check the local commit in " + target.path + ".";
     if (made.code !== 0) throw new Error(commitError(made, HOOK_LINES));
     const commit = await committedHead(exec, target, tree);
     let url = null, warning = null;
@@ -382,7 +388,7 @@ export async function runFinish(exec, source, request, { appDir, rule, guard, pr
       if (action === "push" && !target.upstream) {
         recovery += "\nAfter resolving the error, retry on " + target.branch + " with git push -u " + target.remote + " HEAD.";
       }
-      warning = await publish(exec, target, commit, action === "pr", guard);
+      warning = await publish(exec, target, commit, guard);
       if (action === "pr") {
         progress?.("Creating the pull request…");
         recovery = target.branch + " was pushed. Check GitHub before trying the pull request again.";

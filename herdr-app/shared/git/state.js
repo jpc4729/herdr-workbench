@@ -9,7 +9,7 @@ export const trackArgs = (ref) =>
 
 // A checkout's git state from the output of `git symbolic-ref -q HEAD` (`head`) and of
 // trackArgs (`track`): `upstream` null for none, `gone` when its remote branch
-// was deleted, `behind` and `ahead` its commit counts.
+// was deleted, `behind` and `ahead` its commit counts, `commit` the last one or null.
 /** @param {string} head @param {string} track */
 export function gitState(head, track) {
   const branch = head.trim().replace(/^refs\/heads\//, "") || null;
@@ -17,13 +17,34 @@ export function gitState(head, track) {
   const pushTarget = remote && remote !== "." && remoteRef?.startsWith("refs/heads/") && commit ? { remote, remoteRef, commit } : null;
   /** @param {string} word */
   const count = (word) => Number(state.match(new RegExp(`\\b${word} (\\d+)`))?.[1] ?? 0);
-  return { branch, detached: !branch, upstream: upstream || null, gone: state === "gone", behind: count("behind"), ahead: count("ahead"), pushTarget };
+  return { branch, detached: !branch, upstream: upstream || null, gone: state === "gone", behind: count("behind"), ahead: count("ahead"), pushTarget, commit: commit || null };
 }
 
-/** The remote that a branch without an upstream goes to, or `block`, why there is none. @param {string[]} remotes @returns {{ remote: string | null, block: string }} */
-export function publishTarget(remotes) {
+/** Git reads what a branch follows. @param {string} branch */
+export const followedArgs = (branch) => ["config", "-z", "--get-regexp", `^branch\\.${branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(remote|merge)$`];
+
+/** The remote and the ref that a branch follows, from the output of followedArgs, or null. @param {string} out @returns {{ remote: string, ref: string } | null} */
+export function followed(out) {
+  const [remote, ref] = ["remote", "merge"].map((key) => out.split("\0").findLast((item) => item.split("\n")[0].endsWith(`.${key}`))?.split("\n")[1]);
+  return remote && ref ? { remote, ref } : null;
+}
+
+/**
+ * Where a branch without an upstream goes, or `block`, why nowhere. `commit` is its last one, and `follows` what `followed` gave: a clone that does not fetch the
+ * branch has no upstream for it, but still those settings. `known`: that is the same branch at the remote, so a push goes on with it, and is not the first one.
+ * @param {{ branch: string, commit: string | null, remotes: string[], follows: ReturnType<typeof followed> }} from @returns {{ remote: string | null, known: boolean, block: string }}
+ */
+export function publishTarget({ branch, commit, remotes, follows }) {
+  /** @param {string} block */
+  const nowhere = (block) => ({ remote: /** @type {null} */ (null), known: false, block });
+  if (!commit) return nowhere("The branch has no commit yet.");
+  if (follows) {
+    // Such as the branch of a fork, which can be a URL here. The same name at another remote would be a new branch.
+    const known = remotes.includes(follows.remote) && follows.ref === `refs/heads/${branch}`;
+    return known ? { remote: follows.remote, known, block: "" } : nowhere("The branch follows one that this checkout does not fetch. Push it in a terminal.");
+  }
   const remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : null;
-  return { remote, block: remote ? "" : remotes.length ? "The repository has several remotes, and none is “origin”. Push the branch once in a terminal." : "The repository has no remote." };
+  return remote ? { remote, known: false, block: "" } : nowhere(remotes.length ? "The repository has several remotes, and none is “origin”. Push the branch once in a terminal." : "The repository has no remote.");
 }
 
 // The lines that say why git failed, best first: a conflict, a fatal error, a
