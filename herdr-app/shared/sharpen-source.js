@@ -196,6 +196,11 @@ export function chooseMode(mode) {
   modes.set(modePlace(), mode);
 }
 
+/** The scope of the next run: the chosen one, else Session if Sharpen can read it, else Repo, or Global outside a repo. @param {Found} session @param {FoundRepo} repo @returns {Mode} */
+export function modeOf({ state }, repo) {
+  return chosenMode() ?? (state === "ready" || state === "looking" ? "session" : repo.state === "none" ? "global" : "repo");
+}
+
 /** Why a run cannot read what this scope needs, or "". @param {Mode} mode @param {Found} session @param {FoundRepo} repo */
 export function blockedMode(mode, { state, reason }, repo) {
   if (mode === "global") return "";

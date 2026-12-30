@@ -1171,6 +1171,21 @@ test("the card, a hold and the command use the scope that the user chose in the 
       assert.match(await run(quick, () => app.send("sharpen-typed")), why);
       assert.deepEqual(app.files, {});
     }
+    // Without a choice, both have the same scope, also for a tool whose sessions Sharpen cannot read.
+    for (const [tool, more, readable, mode, reads] of [
+      ["claude", {}, true, "session", ["Orders", "shop"]], ["claude", {}, false, "repo", [undefined, "shop"]], ["claude", { repo: false }, false, "global", [undefined, undefined]],
+      ["grok", {}, true, "repo", [undefined, "shop"]], ["grok", { repo: false }, true, "global", [undefined, undefined]],
+    ]) {
+      modes.clear();
+      const quick = typed(tool, more), panel = new Sharpen(), at = `${tool} ${mode}`;
+      app.readable = readable;
+      panel.init({}, { ...cx, bind_keys() {}, spawn() {} });
+      await quick.hover();
+      for (const source of ["source", "repo"]) panel[source].now(cx);
+      await until(() => panel.source.found.state !== "looking" && panel.repo.found.state !== "looking", "the panel found both");
+      assert.deepEqual([panel.mode(), quick.rail.quick.mode()], [mode, mode], at);
+      assert.deepEqual(await run(quick, quick.press), reads, at);
+    }
     // The choice is for one terminal.
     const other = typed();
     modes.clear();

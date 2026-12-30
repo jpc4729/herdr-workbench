@@ -19,7 +19,7 @@ You can also sharpen the text that is already in the input box of Claude Code, C
 2. Hold the Sharpen icon for about a second. Or rest the pointer on it and choose “Sharpen what I typed”. From the keyboard, choose it in the command palette (`Cmd Shift P`).
 3. Read the result, which takes the place of your text. Then press Enter yourself.
 
-The card says which tool a click uses and what that tool gets. If you hold the icon or use the command palette, a message says this when the run starts. A hold does not open the panel. If you release the icon or move off it earlier, nothing is sharpened. Sharpen uses your last model, and the scope that you chose in the panel for this terminal: Session, Repo or Global. If Sharpen cannot read that scope, it sends nothing and says why. Without a choice, the model also gets the session if Sharpen can read it, else the repo, else only your text.
+The card says which tool a click uses and what that tool gets. If you hold the icon or use the command palette, a message says this when the run starts. A hold does not open the panel. If you release the icon or move off it earlier, nothing is sharpened. Sharpen uses your last model, and the [scope](#session-repo-or-global) that the panel shows for this terminal. If you chose a scope that Sharpen cannot read, it sends nothing and says why.
 
 A dot on the icon shows a run. To stop it, use the same card, or “Stop sharpening” in the command palette for the run of the last terminal. If you choose “Sharpen what I typed” again during a run, a message says so. Click the message to stop the run. The run is also in the Sharpen list, with the text that you typed, if you want your own words back.
 
@@ -51,11 +51,11 @@ The three buttons at the top choose what the model gets and which prompts the li
 | **Repo** | The instructions and the file names of the repo | A new session in that repo | All prompts from that repo, also those for its sessions |
 | **Global** | Only your text | A new session anywhere | All prompts on this Mac, with the name of the repo |
 
-Session is the default when the terminal has a session that Sharpen can read. With no session, or one with no reply yet, the default is Repo. Outside a Git repo, it is Global. All worktrees of a repo share one list.
+Session is the default when the terminal has a session that Sharpen can read. Else, the default is Repo, and the line under your text says why if the terminal has a session. Outside a Git repo, it is Global. All worktrees of a repo share one list.
 
 Repo sends the branch name, the names of the files that Git tracks, and the text of `AGENTS.md`, `CLAUDE.md` and `README.md` in the top folder. It sends no other file, and none that Git does not track or that links to a place outside the repo. Each text is cut at 20,000 characters. A long list of files shows folders with a count.
 
-Session reads Claude Code and Codex on this Mac. For another tool, a session on another machine or one that Sharpen cannot identify, the panel says why and offers Global. Enter then sends nothing until you choose it.
+Session reads Claude Code and Codex on this Mac. For another tool, a session on another machine or one that Sharpen cannot identify, the panel says why, and Session sends nothing if you choose it.
 
 Sharpen only reads the transcript. It never resumes or forks the session, and only “Paste into …” and “Sharpen what I typed” put text in its input box. Enter checks the session again: if the terminal has another one now, for example after `/clear`, it sends nothing and shows what the terminal has. Two sessions can have the same name, so the line also gives the last prompt of the session.
 

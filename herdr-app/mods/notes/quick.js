@@ -9,7 +9,7 @@ import { giveKeyboardBack } from "../../shared/focus.js";
 import { TOOLS } from "../../shared/fork.js";
 import { errorMessage } from "../../shared/open.js";
 import { CHANGED, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
-import { RepoSource, SessionSource, blockedMode, checkSession, chosenMode, helper } from "../../shared/sharpen-source.js";
+import { RepoSource, SessionSource, blockedMode, checkSession, helper, modeOf } from "../../shared/sharpen-source.js";
 import { shownTarget } from "../../shared/target.js";
 
 /** @import { Color, Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
@@ -87,20 +87,24 @@ export class QuickSharpen {
     return held;
   }
 
-  /** What a run gets beside the text: the scope that the user chose in the panel. Without a choice, the session, else the repo, else nothing. */
+  /** The scope that the panel shows for this terminal. */
+  mode() {
+    return modeOf(this.session.found, this.repo.found);
+  }
+
+  /** What a run gets beside the text. */
   reads() {
-    const mode = chosenMode(), session = this.session.found.state === "ready" ? this.session.found.session : null;
-    if (mode === "global") return { session: null, repo: null };
-    return { session: mode === "repo" ? null : session, repo: this.repo.found.repo };
+    const mode = this.mode();
+    return { session: mode === "session" ? this.session.found.session : null, repo: mode === "global" ? null : this.repo.found.repo };
   }
 
   looking() {
-    return chosenMode() !== "global" && (this.session.found.state === "looking" || this.repo.found.state === "looking");
+    return this.mode() !== "global" && (this.session.found.state === "looking" || this.repo.found.state === "looking");
   }
 
-  /** Why the chosen scope cannot be read, or "". It never sends another scope in its place. */
+  /** Why the scope cannot be read, or "". It never sends another scope in its place. */
   blocked() {
-    const mode = chosenMode(), why = mode ? blockedMode(mode, this.session.found, this.repo.found) : "";
+    const why = blockedMode(this.mode(), this.session.found, this.repo.found);
     return why && `${why} Choose another scope in Sharpen.`;
   }
 

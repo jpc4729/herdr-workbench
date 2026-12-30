@@ -347,15 +347,16 @@ test("Global sends no session, and stays chosen for its terminal", async () => {
   await idle();
 });
 
-test("a session that Sharpen cannot read gives the reason and offers Global", async () => {
+test("a session that Sharpen cannot read gives the reason, and is not the default", async () => {
   for (const [args, reason] of [
-    [["grok"], /^Sharpen cannot read Grok sessions, only those of Claude Code and Codex\.$/],
-    [["claude", { terminal: "box/t1" }], /^This session is on box\. Sharpen reads only sessions on this Mac\.$/],
-    [["claude", {}, {}], /^Sharpen cannot tell which session this terminal has\.$/],
+    [["grok"], "Sharpen cannot read Grok sessions, only those of Claude Code and Codex."],
+    [["claude", { terminal: "box/t1" }], "This session is on box. Sharpen reads only sessions on this Mac."],
+    [["claude", {}, {}], "Sharpen cannot tell which session this terminal has."],
   ]) {
     const view = await withSession(...args);
-    assert.equal(chosen(view), "session");
-    assert.match(sends(view), reason);
+    assert.deepEqual([chosen(view), sends(view)], ["global", `${reason} Enter sends only your text to Claude. The result stands alone.`]);
+    click(view, "sharpen-mode-session");
+    assert.deepEqual([chosen(view), sends(view)], ["session", reason]);
     enter(view, "next step");
     await idle();
     assert.deepEqual([app.files, view.input.value()], [{}, "next step"]);

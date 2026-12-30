@@ -16,7 +16,7 @@ import {
 import { beforeEnter } from "../../shared/message.js";
 import { Opening } from "../../shared/panels.js";
 import { ModelPicker } from "./picker.js";
-import { RepoSource, SessionSource, blockedMode, checkSession, chooseMode, chosenMode, helper, paneOf } from "../../shared/sharpen-source.js";
+import { RepoSource, SessionSource, blockedMode, checkSession, chooseMode, chosenMode, helper, modeOf, paneOf } from "../../shared/sharpen-source.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 /** @import { Choice, Entry, Group, Mode, Repo, Session } from "../../shared/sharpen-model.js" */
@@ -199,10 +199,9 @@ export default class Sharpen extends View {
     });
   }
 
-  /** The mode of the shown terminal: the chosen one, else Session, unless there is nothing to read in it. Then Repo, or Global outside a repo. @returns {Mode} */
+  /** The mode of the shown terminal. */
   mode() {
-    const { state } = this.source.found;
-    return chosenMode() ?? (state !== "none" && state !== "new" ? "session" : this.repo.found.state === "none" ? "global" : "repo");
+    return modeOf(this.source.found, this.repo.found);
   }
 
   /** Each space keeps its own text. @param {string} space */
@@ -536,7 +535,8 @@ export default class Sharpen extends View {
   sends(mode, t) {
     const { state, session, reason, last } = this.source.found, { repo } = this.repo.found, to = toolName(this.recent()[0]), blocked = this.blocked(mode);
     this.drawn = this.sending();
-    const first = state === "new" && mode !== "session" ? `${reason} ` : "";
+    // Why the default is not Session. A user who chose the scope knows.
+    const first = mode !== "session" && (state === "new" || state === "closed" && !chosenMode()) ? `${reason} ` : "";
     const said = blocked || {
       session: `Enter sends the session “${session?.name}” and your text to ${to}.${last ? ` Its last prompt: “${last}”` : ""}`,
       repo: `${first}Enter sends the instructions, README and file names of ${repo?.name} and your text to ${to}. The result is for a new session there.`,
