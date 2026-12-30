@@ -180,7 +180,10 @@ def skills(profile):
                 raise Failure(f"the skill {path.name} is in both skills and ui of {profile}")
             found[path.name] = {"folder": path.resolve(), "origin": origin, "replaces": replaces}
     for skill in found.values():
-        skill["description"] = described(skill["folder"] / "SKILL.md")
+        path = skill["folder"] / "SKILL.md"
+        skill["description"] = described(path)
+        head = text(path).split("\n---", 1)[0]
+        skill["user_only"] = bool(re.search(r"^disable-model-invocation:[ \t]*true[ \t]*$", head, re.MULTILINE))
     return found
 
 
@@ -363,7 +366,9 @@ def build(new, choices):
     # Grok takes only rules at a start. They name the skills and roles by path.
     folder = new / "grok"
     listing = ["Workbench skills. When a task matches one, or the user names it, read its file first and follow it.", ""]
-    listing += [f"- `{name}`: {skill['description']} File: `{skill['folder']}/SKILL.md`" for name, skill in active.items()]
+    # Grok does not read the start settings of a skill that it gets in this list.
+    listing += [f"- `{name}`: {'Only when the user names it. ' if skill['user_only'] else ''}{skill['description']}"
+                f" File: `{skill['folder']}/SKILL.md`" for name, skill in active.items()]
     listing += ["", "Workbench roles. To start one as a subagent, give it the text of its file as its instructions.", ""]
     listing += [f"- `{role}`: {bodies[role][0]} File: `{SETUP}/grok/{role}.md`" for role in ROLES]
     for role in ROLES:

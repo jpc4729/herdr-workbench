@@ -96,6 +96,8 @@ def main(tmp):
     for name in ("own", "artifact"):
         (profile / "skills" / name).mkdir(parents=True)
         (profile / f"skills/{name}/SKILL.md").write_text(f"---\nname: {name}\ndescription: >\n  My {name}\n  skill.\n---\nBody\n")
+    (profile / "skills/asked").mkdir()
+    (profile / "skills/asked/SKILL.md").write_text("---\nname: asked\ndescription: Asked.\ndisable-model-invocation: true\n---\nBody\n")
     choices = root / "setup.json"
     choices.touch(mode=0o600)
     choices.write_text(json.dumps({"profile": str(profile), "off": {"skills": ["triage"]}}))
@@ -139,7 +141,8 @@ def main(tmp):
     assert script.resolve() == (root / "skills/plan-work/scripts/plan.py").resolve()
     assert "send_message" in (folder / ".agents/agents/worker.md").read_text()
     (words,) = options(start("grok")[0], "--rules")
-    assert words.startswith(secret) and f"{profile}/skills/own/SKILL.md" in words and "My own skill." in words
+    assert words.startswith(secret) and f"{profile}/skills/own/SKILL.md" in words and "- `own`: My own skill." in words
+    assert "- `asked`: Only when the user names it. Asked." in words
     for path in re.findall(r"File: `(.*?)`", words):
         assert Path(path).is_file(), path
 
