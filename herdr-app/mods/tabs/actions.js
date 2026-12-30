@@ -7,10 +7,11 @@ import { label, leadOf, tabFiles } from "../../shared/label.js";
 import { findNode } from "../../shared/layout.js";
 import { rowName } from "../../shared/live.js";
 import { AUTOSAVE, DIFFS, DIRTY, EDITOR, TITLES, baseName, errorMessage, isKey, keepOpen, keyPath, openFile, saveAll } from "../../shared/open.js";
-import { openPanel, openPanels, panelShown, showPanels } from "../../shared/panels.js";
+import { openPanels, panelShown, showPanels } from "../../shared/panels.js";
 import { FIND_SIZE, popupSize } from "../../shared/popup.js";
 import { reveal } from "../../shared/reveal.js";
 import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/sidebar.js";
+import { openView } from "../../shared/views.js";
 import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
@@ -278,11 +279,6 @@ export class TabActions {
     if (entry.kind === "file") return openFile({ path: entry.path, on: entry.on, space: old?.id ?? null }, cx);
     if (entry.kind === "agent") {
       if (entry.machine) return void notify({ title: "Resume this agent on its machine", body: `${entry.machine} keeps its saved sessions. Choose “New or saved session…” on its folder.` });
-      // Only a shown sidebar answers, and it can take a moment to listen.
-      if (findNode(layout(), SIDEBAR.id)?.hidden) {
-        showSidebar();
-        await cx.sleep(500);
-      }
       return void run(`workbench-spaces.reopen-closed:${JSON.stringify({ terminal: entry.terminal, time: entry.time })}`);
     }
     // Its space can be gone, but a folder is only right on its own machine.
@@ -334,12 +330,12 @@ export class TabActions {
     if (panels.length) showPanels([]);
   }
 
-  // Files answers only while it shows.
+  // The Explorer answers only while it shows.
   /** @param {string} id @param {AsyncContext} cx */
   async showInFiles(id, cx) {
     if (!find(id).tab.active) run("tab.select", { id });
     if (!panelShown("files")) {
-      openPanel("files");
+      openView("files");
       for (let i = 0; i < 50 && !panelShown("files"); i++) await cx.sleep(20);
       await cx.sleep(200); // until its mod listens
     }

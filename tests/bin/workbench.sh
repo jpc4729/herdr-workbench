@@ -44,11 +44,13 @@ case "${1:-start}" in
   start)
     mkdir -p layouts
     cat > layouts/main.json << 'JSON'
-{"children":[
-  {"id":"sidebar-top","type":"block","content":{"mod":"sheet-side","props":{"part":"top"}}},
-  {"id":"spaces","content":{"mod":"sheet-side","props":{"part":"spaces"}}},
-  {"id":"agents","content":{"mod":"sheet-side","props":{"part":"agents"}}},
-  {"id":"sidebar-footer"},
+{"type":"row","children":[
+  {"id":"sidebar","type":"column","children":[
+    {"id":"sidebar-top","type":"block","content":{"mod":"sheet-side","props":{"part":"top"}}},
+    {"id":"spaces","content":{"mod":"sheet-side","props":{"part":"spaces"}}},
+    {"id":"agents","content":{"mod":"sheet-side","props":{"part":"agents"}}},
+    {"id":"sidebar-footer"}
+  ]},
   {"id":"tabs","type":"block","size":{"px":32},"content":{"mod":"sheet-tabs"}},
   {"id":"main","type":"block","content":{"tab":"active","pane":{"header":{"content":{"mod":"sheet-pane"}}}}},
   {"id":"panel","children":[{"id":"panel-body","type":"stack","children":[
@@ -61,13 +63,14 @@ JSON
   status) test -f layouts/main.json ;;
   do)
     [[ $2 == layout.switch && $3 == '{"name":"workbench"}' ]] || exit 1
-    jq -e '.children[0].content == {"mod":"workbench-spaces","props":{"part":"top"}}
-      and .children[1].content.mod == "workbench-spaces" and .children[2].content.mod == "workbench-agents"
-      and .children[5].children[0].content.mod == "workbench-tabs"
-      and .children[6].content.pane.header.content.mod == "workbench-pane"
-      and .children[6].floating[0].content.mod == "workbench-notes"
-      and .children[7].children[0].content.mod == "workbench-checks"
-      and .children[8].id == "rail"' layouts/workbench.json > /dev/null
+    jq -e '.children[0].children[1].content == {"mod":"workbench-spaces","props":{"part":"bar"}} and (.children[1].children
+      | .[0].children[0].content == {"mod":"workbench-spaces","props":{"part":"top"}}
+      and .[0].children[1].children[0].content.mod == "workbench-spaces" and .[0].children[2].content.mod == "workbench-agents"
+      and .[1].children[0].content.mod == "workbench-tabs"
+      and .[2].content.pane.header.content.mod == "workbench-pane"
+      and .[2].floating[0].content.mod == "workbench-notes"
+      and .[3].children[0].content.mod == "workbench-checks"
+      and .[4].id == "rail")' layouts/workbench.json > /dev/null
     touch switched
     ;;
   *) exit 2 ;;

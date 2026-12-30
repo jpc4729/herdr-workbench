@@ -13,6 +13,8 @@ import { notesFolder } from "../../shared/notes.js";
 import { EDITOR, errorMessage, keyPath } from "../../shared/open.js";
 import { PANELS, enabledPanels, openPanel, openPanels, togglePanel } from "../../shared/panels.js";
 import { shortcut } from "../../shared/shortcut.js";
+import { barWidth } from "../../shared/sidebar.js";
+import { openView } from "../../shared/views.js";
 import { listening, press } from "../../shared/voice.js";
 import { QuickSharpen, STOP } from "./quick.js";
 import { RecentNotes, TRASH } from "./recent.js";
@@ -26,7 +28,7 @@ const FRESH = 5000; // an older request is from before a restart
 const BEHIND = 200;
 
 const ICON = 28;
-const ICONS = 2 * ICON + 2 + 10; // Files and Git, with their gap and the end
+const ICONS = ICON + 10; // Git and the end
 const RAIL_EDGE = 4; // beside the buttons of the rail, which is 36 px wide
 const RING = 1; // the border that shows which button has the keyboard
 const ACTIVE_TAB = 145; // below this, workbench-tabs leaves parts of the active tab out
@@ -62,7 +64,7 @@ function floatingSize() {
   const root = layout(), sidebar = findLayoutNode(root, "sidebar"), panel = findLayoutNode(root, "panel");
   const { width, height } = window.viewport_size(), zoom = Number(settings().zoom) || 1;
   const rail = findLayoutNode(root, "rail");
-  const room = width / zoom - visibleWidth(sidebar) - visibleWidth(panel) - visibleWidth(rail);
+  const room = width / zoom - barWidth(root) - visibleWidth(sidebar) - visibleWidth(panel) - visibleWidth(rail);
   const outerWidth = Math.min(302, room - 26); // cards of 288 px
   const outerHeight = Math.min(440, Math.max(124, height / zoom - 196));
   return { width: Math.max(0, outerWidth - 2), height: outerHeight - 12 };
@@ -71,10 +73,10 @@ function floatingSize() {
 /** The room for the buttons that leaves the tabs their own. @param {number} zoom @param {number} tabs */
 function toolbarRoom(zoom, tabs) {
   if (checking()) return 1000;
-  const sidebar = visibleWidth(findLayoutNode(layout(), "sidebar"));
+  const root = layout(), sidebar = visibleWidth(findLayoutNode(root, "sidebar")), left = barWidth(root) + sidebar;
   // As in workbench-tabs: the window's buttons, "Show sidebar" and "+".
-  const around = Math.max(11, 76 / zoom - sidebar) + (sidebar ? 0 : 28) + 28;
-  return Math.max(ICONS, Math.floor(window.viewport_size().width / zoom - sidebar - around - tabs));
+  const around = Math.max(11, 76 / zoom - left) + (sidebar ? 0 : 28) + 28;
+  return Math.max(ICONS, Math.floor(window.viewport_size().width / zoom - left - around - tabs));
 }
 
 /** `hint`: whether the name shows below the pointer. `down` runs at the press, before the click. @param {string} id @param {string} tip @param {Record<string, Color>} t @param {(cx: Context) => void} [down] */
@@ -119,7 +121,8 @@ export default class Notes extends View {
         else if (command === "voice" || command === "talk") this.talk(command === "voice", cx);
         else if (command === "sharpen-typed") this.quick.start(cx);
         else if (command === STOP || command.startsWith(`${STOP}:`)) this.quick.stop(cx, command.slice(STOP.length + 1) || undefined);
-        // The rail always shows, and a hidden panel gets no command.
+        // The rail always shows, and a hidden panel gets no command. An older version had the files in a panel, so its key stays.
+        else if (command === "files") openView("files");
         else if (PANELS.some((panel) => panel.id === command)) openPanel(command);
       }
     });
@@ -168,9 +171,8 @@ export default class Notes extends View {
     const open = openPanels();
     /** @param {string} id @param {string} name @param {string} icon @param {boolean} on @param {(cx: Context) => void} click @param {(cx: Context) => void} [down] */
     const tool = (id, name, icon, on, click, down) => button(id, name, t, on, id !== "panel-sharpen", down).w(ICON).relative()
-      .on_click((_e, cx) => click(cx)).child(svg(icon).size(16).flex_none())
-      // The bar at the edge says "open" also without the color.
-      .when(on, (el) => el.child(div().id(`${id}-open`).absolute().right(-(RAIL_EDGE + RING)).top(5).w(2).h(16).rounded(1).bg(t.foreground)));
+      // The filled icon says "open" also without the color.
+      .on_click((_e, cx) => click(cx)).child(svg(on ? `mods/workbench-notes/filled/${id}.svg` : icon).size(16).flex_none());
     const notes = tool("notes", "Notes", "mods/workspace-chrome/file-text.svg", Boolean(this.recent?.menu) || noteShown(notesFolder()), (cx) => this.recent.toggle(cx));
     /** @param {boolean} setup */
     const buttons = (setup) => PANELS.filter((panel) => !panel.top && Boolean(panel.setup) === setup).map(({ id, name, icon }) => {

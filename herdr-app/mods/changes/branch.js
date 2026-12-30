@@ -3,9 +3,8 @@
 // runs both under its locks, and only on this Mac.
 import { div, svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { layout, notify, run, setShared, shared } from "herdr";
+import { notify, run, setShared, shared } from "herdr";
 import { gitState, trackArgs } from "../../shared/git-state.js";
-import { findNode } from "../../shared/layout.js";
 import { spacesIcon } from "../../shared/paths.js";
 import { READ } from "./git.js";
 
@@ -13,7 +12,6 @@ import { READ } from "./git.js";
 /** @import { At } from "./git.js" */
 /** @typedef {{ name: string | null, upstream: string | null, gone: boolean, ahead: number, behind: number, target: string, commit: string | null }} Branch `name`: null on no branch. `target`: the branch of the remote that a push changes, or "". */
 
-const START = 500; // for a sidebar that was hidden since the app started
 const RETRY = 250, TRIES = 8;
 let waiting = false;
 
@@ -39,15 +37,10 @@ export async function askSidebar(what, path, { name, upstream }, cx, below) {
   if (waiting) return; // a second click in the same moment
   waiting = true;
   try {
-    // Commands reach only visible mods, and a mod starts when it first shows.
-    if (findNode(layout(), "sidebar")?.hidden) {
-      run("layout.show", { id: "sidebar" });
-      await cx.sleep(START);
-    }
     const key = `workbench-changes.${what}`, at = Date.now();
     const waits = () => /** @type {{ at: number } | null} */ (shared(key))?.at === at;
     setShared(key, { path, branch: name, upstream, at, ...below });
-    // A sidebar that takes longer to start does not get the first command.
+    // At the start of the app the sidebar can miss the first command.
     for (let tries = 0; tries < TRIES && waits(); tries++) {
       run(`workbench-spaces.${what}`);
       await cx.sleep(RETRY);

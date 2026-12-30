@@ -1,6 +1,5 @@
 // The data of the vitals sidebar line, with no UI and no herdr import, so that
 // node can test it.
-import { railed } from "../../shared/layout.js";
 
 // One cheap command for all three: the cores and RAM size, the page counts,
 // each process's recent CPU share, and the Data volume's space, in sections
@@ -63,23 +62,20 @@ const diskGB = (bytes) => (bytes < 10 * GB ? (bytes / GB).toFixed(1) : String(Ma
 
 /** @typedef {NonNullable<ReturnType<typeof parse>>} Reading */
 
-// The line's three parts: each with its long and short text, its use from 0 to
-// 1 for the rail's bar, and `warn` at high use: CPU or RAM at 90% and up, disk
-// with less than 10% or 20 GB free.
-/** @param {Reading} v */
-export function parts(v) {
-  const used = Math.round(v.ram.used / GiB);
-  const total = Math.round(v.ram.total / GiB);
-  const free = diskGB(v.disk.free);
-  return [
-    { key: "cpu", long: `CPU ${Math.round(v.cpu)}%`, short: `CPU ${Math.round(v.cpu)}%`, use: v.cpu / 100, warn: v.cpu >= 90 },
-    { key: "ram", long: `RAM ${used}/${total} GB`, short: `RAM ${used}/${total}G`, use: v.ram.used / v.ram.total, warn: v.ram.used / v.ram.total >= 0.9 },
-    { key: "disk", long: `Disk ${free} GB free`, short: `Disk ${free}G`, use: 1 - v.disk.free / v.disk.total, warn: v.disk.free / v.disk.total < 0.1 || v.disk.free < 20 * GB },
-  ];
-}
-
 /** @param {number} x */
 const pct = (x) => `${Math.round(x * 100)}%`;
+
+// What the bar shows: the use of CPU and RAM, and the free disk space. `warn` at high use: CPU or
+// RAM at 90% and up, disk with less than 10% or 20 GB free.
+/** @param {Reading} v */
+export function parts(v) {
+  const ram = v.ram.used / v.ram.total;
+  return [
+    { key: "cpu", label: "CPU", value: `${Math.round(v.cpu)}%`, warn: v.cpu >= 90 },
+    { key: "ram", label: "RAM", value: pct(ram), warn: ram >= 0.9 },
+    { key: "disk", label: "Disk", value: `${diskGB(v.disk.free)}G`, warn: v.disk.free / v.disk.total < 0.1 || v.disk.free < 20 * GB },
+  ];
+}
 
 // The tooltip: the exact numbers, one line each.
 /** @param {Reading} v */
@@ -88,9 +84,3 @@ export const tip = (v) => [
   `RAM ${(v.ram.used / GiB).toFixed(2)} of ${(v.ram.total / GiB).toFixed(2)} GB used (${pct(v.ram.used / v.ram.total)}): app, wired and compressed`,
   `Disk ${(v.disk.free / GB).toFixed(2)} of ${(v.disk.total / GB).toFixed(2)} GB free (${pct(v.disk.free / v.disk.total)})`,
 ].join("\n");
-
-// The line's form for the sidebar's width in px: the long one in the default
-// 268 px sidebar, the short one below 260 px, and in the rail, which the
-// sidebar becomes below 200 px as that of the Spaces mod does, three bars.
-/** @param {number} width */
-export const form = (width) => (railed(width) ? "bars" : width < 260 ? "short" : "long");

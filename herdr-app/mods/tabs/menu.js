@@ -52,7 +52,7 @@ export function tabItems(ids) {
   ], [
     ...(file || lead?.cwd ? [item("Copy path", spacesIcon("copy"), "copy-path"), item("Copy relative path", spacesIcon("copy"), "copy-relative-path")] : []),
     ...((file ? !file.on : lead?.cwd && !space.machine) ? [item(revealLabel(), "folder", "reveal")] : []),
-    ...(file ? [item("Show in Files", "mods/files/file.svg", "show-in-files")] : []),
+    ...(file ? [item("Show in Explorer", "mods/files/file.svg", "show-in-files")] : []),
   ]].filter((group) => group.length);
 }
 

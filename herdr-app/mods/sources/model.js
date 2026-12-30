@@ -6,7 +6,7 @@
 /** `stale`: a file of the setup changed after the build. @typedef {{ tool: string, account: string, state: State, stale: boolean, groups: Group[] }} Sources */
 /** `build`: the button that repairs it. @typedef {{ text: string, build?: string }} Banner */
 
-export const POLL = 10_000; // for changes of the files, as Files and Git do
+export const POLL = 10_000; // for changes of the files, as the Explorer and Git do
 
 /** @param {unknown} error */
 export const message = (error) => (error instanceof Error ? error.message : String(error)).replace(/^workbench: /, "");

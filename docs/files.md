@@ -1,16 +1,18 @@
-# Files
+# Explorer
 
-Choose Files at the right of the tab bar. The panel shows the folder of the focused terminal. It shares its place with Git and [Sharpen](sharpen.md), so only one of them shows at a time. [Checks](checks.md) can show above it.
+Choose the Explorer in the [bar at the left edge](sessions.md#use-the-bar), or “Sidebar: Show Explorer” in the command palette (`Cmd Shift P`). It lists all projects of Spaces in the same order, each with its branch and its number of changed files. Click a project to open its files.
 
-In a small window, the sidebar and an open panel leave little room for the terminal. Hide the sidebar, or choose “Focus mode” in the command palette to hide both.
+The project of the focused terminal opens by itself. When you go to another project, it closes again, unless you opened or closed something in it. A project shows the checkout of that terminal. To see another one, click the branch in its row, or choose it in the `…` menu of the row.
 
-While the window is active, Files and Git refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. They stop while the panel is closed. A panel that you open again can take about two seconds to catch up. A new folder, a commit in Git and a return to the window can refresh sooner.
+In a small window, the sidebar and an open panel leave little room for the terminal. Click the icon of the Explorer again to close the sidebar, or choose “Focus mode” in the command palette to hide both.
 
-A file tab has no folder of its own. While you are in one, or in an Insights tab, Files, Git, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
+While the window is active, open projects and Git refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. The color and the number of a closed project on this computer refresh every minute. All of this stops while the Explorer or the panel is closed. One that you open again can take about two seconds to catch up. A new folder, a commit in Git and a return to the window can refresh sooner.
+
+A file tab has no folder of its own. While you are in one, or in an Insights tab, the Explorer, Git, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
 
 ## Open a file
 
-Click a file in the panel to see it in a preview tab. The tab says “preview” after the name. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file…”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
+Click a file in the Explorer to see it in a preview tab. The tab says “preview” after the name. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file…”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
 
 The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. Tabs of files with the same name also show the folder.
 
@@ -18,7 +20,7 @@ In a terminal, `Cmd`-click the path of a file, such as `src/main.ts` or `src/mai
 
 ## Work with the list
 
-Point at a row and click `…`, right-click it, or press `Shift F10`, for its menu. The `…` button at the top has the menu of the panel’s own folder, such as to make a file in it. An empty folder on this Mac shows a “New file…” button too.
+Point at a row and click `…`, right-click it, or press `Shift F10`, for its menu. The row of a project has it too, such as to make a file in its folder. An empty project on this Mac also shows “New file…”.
 
 - Create a file or folder, or rename one. The name of a new one can have folders, such as `api/users.ts`. Workbench never replaces a file that is there. After a rename, the open files show under their new name, each in a tab of its own with the place and the pin of the old one. If you type in the old tab during the rename, it stays open.
 - Move to Trash asks first.
@@ -26,9 +28,17 @@ Point at a row and click `…`, right-click it, or press `Shift F10`, for its me
 
 Files on another machine offer only the actions that change nothing.
 
-Drag a file or folder into a terminal to type its path. Start to type to filter the rows of the open folders. “Close all folders” is at the top of the panel. A folder that has only one folder shares its row with it, as in `src/main/java`.
+Drag a file or folder into a terminal to type its path. Start to type, or click “Filter files” at the top, to filter the rows of the open projects and folders. “Close all folders” is at the top too, and also closes the projects. A folder that has only one folder shares its row with it, as in `src/main/java`.
 
-“Show open file in Files” in the command palette, or “Show in Files” in the menu of a tab, goes to the row of the shown file.
+“Show the open file” at the top, “Show open file in the Explorer” in the command palette, or “Show in Explorer” in the menu of a tab goes to the row of the shown file.
+
+## See which agent changes a file
+
+“Changing now” is at the top of the Explorer while an agent changes files. It has the files that a working Claude Code or Codex session on this computer edited in the last five minutes, each with its project and its age. Point at a row to see the session, and click it for a preview. In the tree, such a file has the logo of the tool.
+
+If two sessions edit the same file, it comes first and says “2 sessions”. Stop one of them, or give it a worktree of its own, before one writes over the work of the other.
+
+The list has the edits that the record of a session names. It does not have a file that only a command changed, such as a formatter. Workbench reads these records every 10 seconds, and only while the Explorer is on screen. It reads them as Checks does and [saves the same](checks.md#saved-data-and-privacy).
 
 ## Edit and save
 
@@ -68,21 +78,21 @@ In an open file, as in VS Code, the file's name picks the language, such as Type
 | D      | Deleted. The name is struck through and does not open |
 | !      | Conflicted, in the same red as Deleted                |
 
-The Git panel uses the same letters and colors. If `git status` fails, both panels say so. A folder whose repository Git cannot open at all, for example because of a broken `.git/config`, looks like one without a repository. In Files, names that Git ignores are gray.
+The Git panel uses the same letters and colors. If `git status` fails, both say so. A folder whose repository Git cannot open at all, for example because of a broken `.git/config`, looks like one without a repository. In the Explorer, names that Git ignores are gray.
 
-A folder shows a dot in the color of its most important change. Conflicts take priority over modifications, then added or untracked files. As in VS Code, a deleted file does not color its folder.
+A folder shows the letter of its most important change, and the name of a project has its color. Conflicts take priority over modifications, then added or untracked files. As in VS Code, a deleted file does not color its folder.
 
-A folder shows up to 500 entries, and the panel up to 5,000. A folder with more than 500 does not show its deleted files.
+A folder shows up to 500 entries, and a project up to 5,000. A folder with more than 500 does not show its deleted files.
 
 ## Use the keyboard
 
-Press `Cmd Option →` in the pane beside the panel to go to the list, and `Cmd Option ←` to go back. In the list, use these keys.
+Press `Cmd Option ←` in the pane beside the sidebar to go to the list, and `Cmd Option →` to go back. In the list, use these keys.
 
 | Key                                       | Action                                                   |
 | ----------------------------------------- | -------------------------------------------------------- |
 | `↑`, `↓`, Page Up, Page Down, Home or End | Move in the list                                         |
-| `→`                                       | Open the folder, then go to its first row                |
-| `←`                                       | Close the folder, or go to the folder that holds the row |
+| `→`                                       | Open the project or folder, then go to its first row     |
+| `←`                                       | Close it, or go to the folder or project that holds the row |
 | Enter                                     | Open the file and keep its tab, or open or close the folder |
 | Space                                     | Open the file as a preview, or open or close the folder  |
 | `Cmd Enter`                               | Open the file beside the terminal                        |

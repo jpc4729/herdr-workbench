@@ -6,7 +6,7 @@ import { closeOverlay, props, theme } from "herdr";
 import { shortcut } from "./shortcut.js";
 
 /** @import { Color, Context } from "gpui-kit" */
-/** `icon` is one of workspace-chrome or a path. `keys` names the command whose key shows. @typedef {{ label: string, icon: string, run: () => void, keys?: string }} Item */
+/** `icon` is one of workspace-chrome or a path. `keys` names the command whose key shows, and `chosen` is for a choice that holds now. @typedef {{ label: string, icon: string, run: () => void, keys?: string, chosen?: boolean }} Item */
 
 const ROW = 29, LINE = 9, PADDING = 10;
 export const MENU_WIDTH = 260;
@@ -50,7 +50,7 @@ export class PopupMenu {
         ...(g ? [div().flex_none().mx(7).my(4).h(1).bg(t.border)] : []),
         ...group.map((item) => {
           const mine = ++i;
-          return h_flex().id(`item-${mine}`).role("menu_item").accessibility_label(item.label).h(ROW).px(8).gap(9).rounded(7).items_center().flex_none()
+          return h_flex().id(`item-${mine}`).role("menu_item").accessibility_label(item.chosen ? `${item.label}, chosen` : item.label).h(ROW).px(8).gap(9).rounded(7).items_center().flex_none()
             .text_color(t.foreground).cursor_pointer().when(mine === this.at, (el) => el.bg(t.selected).aria_active_descendant()).hover((s) => s.bg(t.hover))
             .on_click(() => this.choose(item))
             .child(svg(item.icon.includes("/") ? item.icon : `mods/workspace-chrome/${item.icon}.svg`).size(14).flex_none().text_color(t.muted))

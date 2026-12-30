@@ -125,7 +125,7 @@ function spacesToClose(path) {
 // git folder; `target`, the worktree at req.path, if any, and its `gitDir`;
 // and `closing`, the spaces that a remove closes (see spacesIn).
 /** @param {GitEngine} engine @param {WorktreeRequest} req @returns {Promise<Plan>} */
-export async function worktreePlan(engine, req) {
+async function worktreePlan(engine, req) {
   const { primary } = req;
   const target = await selectedTarget(req);
   const main = await defaultBranch(primary);
@@ -170,7 +170,7 @@ async function checkedState(engine, req, { primary, common, target, gitDir }) {
 }
 
 /** @param {GitEngine} engine @param {WorktreeRequest} req @param {Plan} plan @param {string} label */
-export async function checkApproval(engine, req, plan, label) {
+async function checkApproval(engine, req, plan, label) {
   const now = await checkedState(engine, req, plan);
   if (!seenChanged(req, now)) return now;
   const lost = now.submodules?.length && req.accept?.submodules !== true ? `${capital(submoduleLoss(now.submodules))}.` : undefined;
@@ -213,7 +213,7 @@ function requireIdle({ target }) {
 // works or waits, checked again before and after the closes. `now` is the
 // fresh read: -f only for changes it found and the request accepts.
 /** @param {GitEngine} engine @param {WorktreeRequest} req @param {Plan} plan @param {Seen} now @param {string} label @param {Context} cx */
-export async function removeWorktree(engine, req, plan, now, label, cx) {
+async function removeWorktree(engine, req, plan, now, label, cx) {
   const { primary, common, target, gitDir, main, closing } = plan;
   if (target && closing.length) {
     if (!(await closeSpaces(engine, req, plan, cx))) throw new Refusal("its sessions haven't stopped yet", "Nothing was removed.");
@@ -293,7 +293,7 @@ async function cleanOne(engine, req, reserve, cx) {
 // from it is open, else only when its commit is in the default branch or a
 // PR from it that was merged or closed ended at that commit.
 /** @param {GitEngine} engine @param {WorktreeRequest} req @param {Plan} plan @param {string} label @param {Context} cx */
-export async function deleteRemote(engine, req, { primary, common, main }, label, cx) {
+async function deleteRemote(engine, req, { primary, common, main }, label, cx) {
   const repo = await githubRemote(exec, primary, req.remote);
   if (!repo) throw new Refusal("fetch and push must name one GitHub repository");
   if (repo !== req.seen.repo) throw new Refusal("the remote changed since review");

@@ -9,7 +9,7 @@ const app = {};
 globalThis.localStorage = { getItem: (key) => app.storage[key] ?? null, setItem(key, value) { app.writes++; app.storage[key] = value; } };
 fakeHerdr(app, { run: (...args) => { app.commands.push(args); } });
 const mods = new URL("../../../herdr-app/mods/", import.meta.url);
-const { Opening, PANELS, PanelMemory, enablePanels, enabledPanels, openPanel, openPanels, togglePanel } = await import(new URL("../shared/panels.js", mods));
+const { Opening, PANELS, PanelMemory, enablePanels, enabledPanels, openPanel, openPanels, panelShown, togglePanel } = await import(new URL("../shared/panels.js", mods));
 
 const node = (id) => {
   const search = (at) => at.id === id ? at : at.children?.map(search).find(Boolean);
@@ -40,7 +40,7 @@ beforeEach(() => {
   Object.assign(app, { storage: {}, writes: 0, shared: {}, commands: [], timers: [], redraws: 0, checking: false });
   app.layout = { id: "root", children: [{ id: "main" }, { id: "panel", hidden: true, children: [
     { id: "checks", hidden: true },
-    { id: "panel-body", active: "files", children: ["files", "changes", "sharpen"].map((id) => ({ id })) },
+    { id: "panel-body", active: "changes", children: ["changes", "sharpen", "sources"].map((id) => ({ id })) },
   ] }] };
 });
 /** The tab row of one window, which keeps the memory. */
@@ -53,20 +53,20 @@ function window(space = "s1") {
 const stored = () => JSON.parse(app.storage.panels);
 
 test("a panel of the stack takes the place of the open one, and a block beside it does not", () => {
-  assert.deepEqual(act(togglePanel, "files"), ["show panel"]);
-  assert.deepEqual(act(togglePanel, "changes"), ["select changes"]);
+  assert.deepEqual(act(togglePanel, "changes"), ["show panel"]);
+  assert.deepEqual(act(togglePanel, "sources"), ["select sources"]);
   assert.deepEqual(act(togglePanel, "checks"), ["show checks"]);
-  assert.deepEqual([seen(), openPanels()], [["checks", "changes"], ["checks", "changes"]]);
+  assert.deepEqual([seen(), openPanels()], [["checks", "sources"], ["checks", "sources"]]);
   assert.deepEqual(act(togglePanel, "sharpen"), ["select sharpen"]);
   assert.deepEqual(seen(), ["checks", "sharpen"]);
   assert.deepEqual(act(openPanel, "sharpen"), [], "an open panel stays as it is");
 });
 
 test("a click on the button of an open panel hides only that panel, and the last one hides the column", () => {
-  for (const [first, last] of [["checks", "files"], ["files", "checks"]]) {
-    act(togglePanel, "files");
+  for (const [first, last] of [["checks", "changes"], ["changes", "checks"]]) {
+    act(togglePanel, "changes");
     act(togglePanel, "checks");
-    assert.deepEqual(act(togglePanel, first), [`hide ${first === "files" ? "panel-body" : first}`]);
+    assert.deepEqual(act(togglePanel, first), [`hide ${first === "changes" ? "panel-body" : first}`]);
     assert.deepEqual([seen(), node("panel").hidden], [[last], false]);
     assert.deepEqual(act(togglePanel, last), ["hide panel"]);
     assert.deepEqual(seen(), []);
@@ -117,12 +117,12 @@ test("the choices of an older version still count, and only a change writes", ()
     assert.deepEqual(seen(), panels, space);
   }
   assert.equal(app.writes, 0);
-  for (app.storage.panels of ["{", "[1]", "null", '"files"']) {
+  for (app.storage.panels of ["{", "[1]", "null", '"changes"']) {
     const { go } = window();
-    act(openPanel, "files");
+    act(openPanel, "changes");
     go("s1");
-    assert.deepEqual(stored(), { s1: ["files"] });
-    act(togglePanel, "files");
+    assert.deepEqual(stored(), { s1: ["changes"] });
+    act(togglePanel, "changes");
   }
 });
 
@@ -150,14 +150,26 @@ test("only an opening by the user gives the keyboard, once and after the frame",
   assert.deepEqual(render(new Opening("sharpen")), [false, 0]);
 });
 
-test("the shared list hides only Files and Git, and the command brings both back", () => {
+test("the shared list hides only Git, and the command brings it back", () => {
   const list = () => app.shared["workspace.panels"];
-  assert.deepEqual(enabledPanels(), ["files", "changes", "checks", "sharpen", "sources", "connections"]);
-  app.shared["workspace.panels"] = ["changes", "notes", "visuals"];
+  assert.deepEqual(enabledPanels(), ["changes", "checks", "sharpen", "sources", "connections"]);
+  app.shared["workspace.panels"] = ["files", "notes", "visuals"];
+  assert.deepEqual(enabledPanels(), ["checks", "sharpen", "sources", "connections"], "what an older version saved is no panel now");
   enablePanels();
-  assert.deepEqual(list(), ["changes", "checks", "sharpen", "sources", "connections"]);
+  assert.deepEqual(list(), ["checks", "sharpen", "sources", "connections"]);
   enablePanels(PANELS.map((panel) => panel.id));
-  assert.deepEqual(list().toSorted(), ["changes", "checks", "connections", "files", "sharpen", "sources"]);
+  assert.deepEqual(list().toSorted(), ["changes", "checks", "connections", "sharpen", "sources"]);
+});
+
+test("a block outside the column counts as shown only while all around it shows", () => {
+  const explorer = { id: "sidebar", children: [{ id: "sidebar-view", active: "spaces", children: [{ id: "spaces" }, { id: "files" }] }] };
+  assert.equal(panelShown("files"), true, "a layout without the block hides nothing");
+  app.layout.children.push(explorer);
+  assert.deepEqual([panelShown("files"), panelShown("spaces")], [false, true]);
+  explorer.children[0].active = "files";
+  assert.deepEqual([panelShown("files"), panelShown("spaces")], [true, false]);
+  explorer.hidden = true;
+  assert.equal(panelShown("files"), false);
 });
 
 test("each panel has its icon", () => {

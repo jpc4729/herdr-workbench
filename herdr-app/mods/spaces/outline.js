@@ -1,14 +1,11 @@
 // One record per direct child of the scroll area. Folding, saved-session
 // refreshes and reveal indices are independent of what fits on screen.
 import { herdOpen } from "./model.js";
-import { urgency } from "../../shared/live.js";
 
-/** @import { SpaceInfo } from "herdr" */
 /** @import { Entry, Group, Item, Kid, Place, Row, Saved, SavedState, SessionItem } from "./model.js" */
 /** @import { Hit, SessionSearch } from "../../shared/search.js" */
 /** @typedef {{kind: "repo", group: Group} | {kind: "place", place: Place, repo: string} | {kind: "session", entry: Entry, place: Place, open: boolean} | {kind: "kid", kid: Kid} | {kind: "note", text: string} | {kind: "saved", saved: Saved, place: Place, state: SavedState}} Content */
 /** @typedef {Content & {id: string, depth: number, last?: number}} Line */
-/** @typedef {{kind: "rail", id: string, space: SpaceInfo, number: number, entries: Row[], top: Row}} Rail */
 /** @typedef {{kind: "result", id: string, item: SessionItem}} LiveResult */
 /** @typedef {LiveResult | {kind: "hit", id: string, hit: Hit}} Result */
 
@@ -85,34 +82,4 @@ export function orderedRows(items, { folded, herds, eyes, keepShut }, target, lo
     out[start].last = out.length - 1;
   }
   return { out, activeAt: peekAt < 0 ? activeAt : peekAt };
-}
-
-// A kept child contributes to both its own space and its parent's. Space
-// numbers include offline spaces, while scroll positions count only rows.
-/** @param {string[]} order @param {Map<string,SpaceInfo>} byId @param {Row[]} rows @param {string} target */
-export function railRows(order, byId, rows, target) {
-  /** @type {Map<string, Row[]>} */
-  const members = new Map();
-  for (const id of order) members.set(id, []);
-  /** @type {string[]} */
-  const path = [];
-  let peek;
-  for (const row of rows) {
-    path.length = "depth" in row ? row.depth + 1 : 0;
-    path.push(row.space);
-    if (target && row.terminal === target) peek = row.space ?? path[0];
-    for (const id of new Set(path)) if (id) members.get(id)?.push(row);
-  }
-  /** @type {Rail[]} */
-  const out = [];
-  let activeAt = -1;
-  for (const [n, id] of order.entries()) {
-    const space = byId.get(id);
-    if (!space) continue;
-    if (peek ? id === peek : space.active) activeAt = out.length;
-    const entries = members.get(id);
-    const top = entries.reduce((a, b) => !a || urgency(b.status) > urgency(a.status) ? b : a, null);
-    out.push({ kind: "rail", id: `space-${space.id}`, space, number: n + 1, entries, top });
-  }
-  return { out, activeAt };
 }

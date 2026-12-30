@@ -166,7 +166,7 @@ test("the toolbar reserves the size that each tab draws, with all its marks", ()
 
 // The layout as Herdr changes it, with the panel that the toolbar opened.
 function panels(active, hidden) {
-  const body = { id: "panel-body", type: "stack", active, children: ["files", "changes", "sharpen"].map((id) => ({ id, type: "block" })) };
+  const body = { id: "panel-body", type: "stack", active, children: ["changes", "sharpen"].map((id) => ({ id, type: "block" })) };
   const panel = { id: "panel", hidden, children: [body] };
   app.layout = { id: "root", children: [panel] };
   const commands = () => app.log.splice(0).filter(([name, args]) => name === "layout.select" || args?.id === "panel");
@@ -187,19 +187,19 @@ const select = (id) => { for (const space of app.spaces) space.active = space.id
 const saved = () => JSON.parse(app.storage.panels ?? "{}");
 
 test("a saved Notes panel opens nothing, from the layout or from a space's choice", () => {
-  app.shared["workspace.panels"] = ["files", "changes", "notes"];
+  app.shared["workspace.panels"] = ["changes", "notes"];
   app.storage.panels = JSON.stringify({ s1: "notes", s2: "notes" });
   const bar = panels("notes", false), ui = start({ workbench: true });
   ui.draw();
   assert.deepEqual(bar.apply(), [["layout.hide", { id: "panel" }]]);
   ui.draw();
   assert.deepEqual(bar.apply(), []);
-  bar.open("files");
+  bar.open("changes");
   ui.draw();
   select("s2");
   ui.draw();
   assert.deepEqual(bar.apply(), [["layout.hide", { id: "panel" }]]);
-  assert.deepEqual(saved().s1, ["files"]);
+  assert.deepEqual(saved().s1, ["changes"]);
 });
 
 test("each tab and its row in the hidden list tell the whole name, the place and the state", () => {
@@ -795,7 +795,7 @@ test("Cmd and Shift mark tabs, and the menu closes the marked ones", () => {
 test("the menu of a tab has what fits it", () => {
   const labels = (props) => all(start({ ...props, overlay: "o" }).draw()).map((el) => el.$accessibility_label).filter(Boolean);
   const file = labels({ menu: ["a"] });
-  for (const label of ["Close", "Close others", "Close to the right", "Close saved files", "Close all", "Pin", "Rename…", "Reopen closed tab", "Split right", "Copy path", "Copy relative path", "Reveal in Finder", "Show in Files"]) assert.ok(file.includes(label), label);
+  for (const label of ["Close", "Close others", "Close to the right", "Close saved files", "Close all", "Pin", "Rename…", "Reopen closed tab", "Split right", "Copy path", "Copy relative path", "Reveal in Finder", "Show in Explorer"]) assert.ok(file.includes(label), label);
   assert.ok(!file.some((label) => label.startsWith("Join")), "a file has no terminal to move");
   all(start({ menu: ["a"], overlay: "o" }).draw()).find((el) => el.$accessibility_label === "Reopen closed tab").$on_click();
   assert.deepEqual(app.log.at(-1), ["workbench-tabs.reopen-closed"]);
@@ -862,25 +862,28 @@ test("paths go to the clipboard and Finder shows the file", async () => {
   assert.deepEqual(app.execs.at(-1), ["open", "-R", TS]);
 });
 
-test("Show in Files opens the panel first", async () => {
-  const bar = panels("files", true);
+test("Show in Explorer opens that view first, also in a closed sidebar", async () => {
+  const stack = { id: "sidebar-view", type: "stack", active: "spaces", children: [{ id: "spaces" }, { id: "files" }] };
+  const sidebar = { id: "sidebar", hidden: true, size: { px: 268 }, children: [stack] };
+  app.layout = { id: "root", children: [sidebar] };
   start({ workbench: true }).draw();
-  bar.commands();
-  app.onRun = () => {}; // let the wait go on
-  const sent = [];
+  app.log = [];
+  app.onRun = (name, args) => { // and the wait goes on
+    if (name === "layout.select") stack.active = args.child;
+    if (name === "layout.show") sidebar.hidden = false;
+  };
   await send("show-in-files:a");
-  for (let i = 0; i < 10; i++) {
-    sent.push(...bar.apply());
-    await turn();
-  }
-  assert.deepEqual(sent, [["layout.show", { id: "panel" }]]);
+  for (let i = 0; i < 10; i++) await turn();
+  assert.deepEqual(app.log.filter(([name]) => name !== "tab.select"), [["layout.select", { stack: "sidebar-view", child: "files" }], ["layout.show", { id: "sidebar" }], ["workbench-files.reveal"]]);
+  app.log = [];
   await send("show-in-files:a");
-  assert.deepEqual(app.log.at(-1), ["workbench-files.reveal"], "an open panel needs no wait");
+  assert.deepEqual(app.log.at(-1), ["workbench-files.reveal"], "a view that shows needs no wait");
+  assert.ok(!app.log.some(([name]) => name.startsWith("layout.")));
   app.onRun = null;
 });
 
 test("focus mode hides the sidebar and the panel, then brings both back", async () => {
-  const bar = panels("files"), ui = start({ workbench: true });
+  const bar = panels("changes"), ui = start({ workbench: true });
   app.layout.children.push({ id: "sidebar", size: { px: 268 } });
   ui.draw();
   app.log = [];

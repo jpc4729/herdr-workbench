@@ -336,7 +336,8 @@ test("a hovered or focused row shows its + at each width, and a second button fr
 test("a row keeps its buttons while one of them has the keyboard, and an overlay that one opened gives the keyboard back to the row", () => {
   const { group } = run([agent("Fix", main)])[0], [checkout] = group.places, [e] = checkout.entries;
   const panel = panelOf();
-  Object.assign(panel, { folded: new Set(), agents: [], engine: { git: new Map() } });
+  Object.assign(panel, { folded: new Set(), agents: [] });
+  panel.host.engine = { git: new Map() };
   let keys = null;
   const handle = (id) => ({ is_focused: () => keys === id, focus() { keys = id; } });
   for (const [id, names, draw] of [
@@ -367,7 +368,8 @@ test("← folds and → unfolds a focused row, and a repo, remote, session or sa
   const [checkout] = group.places;
   const remote = { id: "remote-w", key: "remote-w", label: "w", path: "/w", machine: "studio", branch: null, entries: [] };
   const panel = panelOf();
-  Object.assign(panel, { folded: new Set(), agents: [], engine: { git: new Map() } });
+  Object.assign(panel, { folded: new Set(), agents: [] });
+  panel.host.engine = { git: new Map() };
   const cx = { notify() {}, stop_propagation() {} };
   const rows = [["repo", group, () => panel.repoRow(group, false, {})], ["checkout", checkout, () => panel.placeRow(checkout, 1, group.key, false, {})], ["remote", remote, () => panel.placeRow(remote, 0, null, false, {})]];
   for (const [name, x, draw] of rows) {
@@ -555,7 +557,7 @@ await test("a session that starts to work, or gets a pin, between the question a
   list[1].ps[0].status = "working";
   list.push(agent("Later", main, { status: "idle" })); // the question did not name it
   // A sub-agent that works keeps its session, and an idle one does not.
-  await withSpaces(list, [below("h1", "Rests", "idle"), below("h2", "Leads", "working")], () => panel.closeIdle(command.name.slice("workbench-spaces.close-idle:".length)));
+  await withSpaces(list, [below("h1", "Rests", "idle"), below("h2", "Leads", "working")], () => panel.host.closeIdle(command.name.slice("workbench-spaces.close-idle:".length)));
   assert.deepEqual(app.runs, [["space.close", { id: "Idle", confirmed: true }], ["space.close", { id: "Rests", confirmed: true }]]);
   assert.equal(app.notes[0].title, "Closed 2 of 5 sessions");
   app.requests = {};

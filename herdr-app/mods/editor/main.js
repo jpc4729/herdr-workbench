@@ -128,7 +128,7 @@ export default class FileEditor extends View {
       return;
     }
     if (!p?.path) {
-      this.message = { title: "No file", detail: "Open a file from the Files panel." };
+      this.message = { title: "No file", detail: "Open a file from the Explorer." };
       return;
     }
     this.path = p.path;

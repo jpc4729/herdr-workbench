@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Lucide "sticky-note", filled, ISC License, Copyright (c) Lucide Contributors: https://lucide.dev/license -->
+  <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+    <rect width="24" height="24" fill="#fff" stroke="none"/>
+    <path d="M14.2 21.5V17a2.8 2.8 0 0 1 2.8-2.8h4.5" stroke="#000" stroke-width="2"/>
+  </mask>
+  <path mask="url(#cut)" fill="currentColor" d="M16 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11Z"/>
+</svg>

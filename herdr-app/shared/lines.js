@@ -8,7 +8,7 @@ import { RowViewport } from "./viewport.js";
 /** A place for the arrow keys. `press` is what Enter does there. @typedef {{ id: string, press?: (cx: Context) => void }} Stop */
 /** One line of a list. `draw` gets the ID of the stop that the keys chose, and `height` is in px, if it is known. @typedef {{ draw: (chosen: string) => Element, stops?: Stop[], height?: number }} Line */
 
-export const UNIT = 20; // the px of one row of a RowViewport, for lines of different heights
+const UNIT = 20; // the px of one row of a RowViewport, for lines of different heights
 const PAGE = 10; // the stops of a screen, if no height is known
 const GUESS = 40; // the px of a line that no frame has measured
 

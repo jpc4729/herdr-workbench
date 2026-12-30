@@ -1,7 +1,7 @@
 // Coordinate Git operations and confirmation dialogs across copies of the sidebar.
 // All mutations, including worktree removal (worktree-run.js) and finish (finish-run.js), share these locks.
-import { spaces, exec, notify, home, appHome, checking, window, layout, shared, setShared, watchFolder } from "herdr";
-import { findNode } from "../../shared/layout.js";
+import { spaces, exec, notify, home, appHome, checking, window, shared, setShared, watchFolder } from "herdr";
+import { panelShown } from "../../shared/panels.js";
 import { logPath, repoLabel, tilde } from "../../shared/paths.js";
 import { performFinish } from "./finish-run.js";
 import { duePrs, openPr, prTarget, refreshPrs } from "../../shared/prs.js";
@@ -164,7 +164,7 @@ export class GitEngine {
     this.running = new Set();
     /** @type {typeof exec} */
     this.execWrite = async (cmd, args, options) => {
-      if (this.owner.expires !== Infinity) throw new Error("The sidebar closed.");
+      this.checkOpen();
       const command = { timeout: options?.timeout ?? 30_000 };
       this.running.add(command);
       try {
@@ -196,6 +196,11 @@ export class GitEngine {
     // Every shown copy of the sidebar gets each answer, so a confirm's command
     // names the copy that opened it.
     this.copyId = Math.random().toString(36).slice(2, 8);
+  }
+
+  // A closed engine writes nothing and asks nothing: the one after it goes on with the same IDs.
+  checkOpen() {
+    if (this.owner.expires !== Infinity) throw new Error("The sidebar closed.");
   }
 
   // Herdr can cancel our tasks while their commands keep running. Only a
@@ -249,9 +254,9 @@ export class GitEngine {
     this.reads.flush(cx);
     const reads = this.reads.due(this.shown, active), prs = duePrs(this.prs, this.git, active);
     if (!reads.length && !this.reads.waiting() && !prs.length && !this.configChanged()) return;
-    // A hidden column keeps its timers but no longer renders fresh paths.
+    // A hidden list keeps its timers but no longer renders fresh paths.
     // layout() copies the whole tree, so ask only before work would start.
-    if (this.shown.size && findNode(layout(), "sidebar")?.hidden) return;
+    if (this.shown.size && !panelShown("spaces")) return;
     this.reads.queue(reads, "scan", cx); // Also resume pending reads when visible again.
     refreshPrs(this.prs, this.git, prs, cx);
     this.followConfigChange(cx);
@@ -556,7 +561,7 @@ export class GitEngine {
     }, cx);
   }
 
-  // The palette still works in the rail, where no sidebar Git reads run.
+  // The palette also works while the sidebar is closed, where no sidebar Git reads run.
   /** @param {string} path */
   async checkoutDir(path) {
     if (this.git.has(path)) return this.git.get(path)?.gitDir;
@@ -614,6 +619,7 @@ export class GitEngine {
       if (name === "stash" || name === "pop") facts = await factsOf(path);
       const items = this.sidebar(spaces()).items;
       if (ASKS.has(name) && !selected.command) agents = await this.agentsIn(items, path, git.gitDir);
+      this.checkOpen();
     } catch (e) {
       return warn(errorText(e));
     }
@@ -716,6 +722,7 @@ export class GitEngine {
   // Remember only issued, unanswered IDs. Forgetting one cannot let it run again.
   /** @param {string} name */
   confirmation(name) {
+    this.checkOpen();
     const command = `${name}-${this.copyId}${++this.confirmId}-confirmed`;
     this.confirmations.add(command);
     if (this.confirmations.size > MAX_COMMANDS) this.confirmations.delete(this.confirmations.keys().next().value);

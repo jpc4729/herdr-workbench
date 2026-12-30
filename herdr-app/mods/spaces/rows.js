@@ -1,10 +1,11 @@
-// Stateless controls for the full sidebar and compact rail.
+// Stateless controls for the sidebar.
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Button, Input, Popup, Scrollbar, Tabs, Tab } from "gpui-base";
-import { layout, run, settings } from "herdr";
+import { layout, run, settings, window } from "herdr";
 import { popupSize } from "../../shared/popup.js";
-import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT, findNode } from "../../shared/layout.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, rememberWidth, sidebarMode, toggleSidebar } from "../../shared/sidebar.js";
+import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT } from "../../shared/layout.js";
+import { barWidth, toggleSidebar } from "../../shared/sidebar.js";
+import { VIEW_NAMES, currentView } from "../../shared/views.js";
 import { SORTS, nextSort, searchCheckout } from "../../shared/search.js";
 import { hiddenTitle, placeName } from "./model.js";
 import { chromeIcon } from "./menus.js";
@@ -25,9 +26,6 @@ import { dot, logo, number, stateIcon, symbol, total } from "../../shared/status
 /** @typedef {(cx: Context) => void} RowAction */
 /** @typedef {{icon: string, tip: string, start: RowAction, on?: boolean, spin?: boolean, size?: number}} RowButton */
 
-// The sheet fits search before the Workbench lists leave the numbered rail.
-export const SEARCH_WIDTH = 160;
-
 /** @param {Palette} t @param {() => void} open */
 export function search(t, open) {
   return Button.new("repo-search").flex().h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
@@ -38,22 +36,31 @@ export function search(t, open) {
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"));
 }
 
-/** @param {Palette} t @param {boolean} hasLights @param {boolean} noTitlebar @param {() => void} open */
-export function sidebarTop(t, hasLights, noTitlebar, open) {
-  const root = layout(), node = findNode(root, SIDEBAR.id);
-  rememberWidth(root, node);
-  const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
-  const row = h_flex().size_full();
-  // The Agents section also has an expand button, clear of the window controls.
-  if (width < SEARCH_WIDTH && hasLights && noTitlebar) return row;
-  const tip = !expanded(width) ? "Expand sidebar" : sidebarMode() === "hide" ? "Hide sidebar" : "Fold sidebar";
-  const toggle = rowButton("sheet-sidebar-toggle", {
-    icon: chromeIcon("sidebar"), size: 15, tip, start: () => toggleSidebar(),
-  }, t).size(26).rounded(7);
-  row.pt(11).items_center();
-  if (width < SEARCH_WIDTH) return row.justify_center().child(toggle);
-  if (hasLights) return row.pr(8).justify_end().child(toggle);
-  return row.pl(10).pr(8).gap(3).child(search(t, open)).child(toggle);
+/** @typedef {{ id: string, icon: string, tip: string, command: string }} TitleButton */
+/** @type {TitleButton} */
+const NEW = { id: "space-new", icon: chromeIcon("plus"), tip: "Start a session in a repo, or an empty space", command: "workbench-spaces.new" };
+/** The buttons of each view, at the right of its name. @type {Record<import("../../shared/views.js").View, TitleButton[]>} */
+const TITLE_BUTTONS = {
+  spaces: [NEW],
+  sessions: [NEW],
+  files: [
+    { id: "files-reveal", icon: spacesIcon("crosshair"), tip: "Show the open file", command: "workbench-files.reveal" },
+    { id: "files-collapse-all", icon: spacesIcon("copy-minus"), tip: "Close all folders", command: "workbench-files.collapse-all" },
+    { id: "files-filter", icon: spacesIcon("list-filter"), tip: "Filter files", command: "workbench-files.filter" },
+  ],
+};
+
+/** The title row: the name of the view, right of the window buttons, and what the view offers. @param {Palette} t */
+export function sidebarTop(t) {
+  const root = /** @type {{ traffic_lights?: number[] } | null} */ (layout()), win = window(), view = currentView(root);
+  const lights = win?.platform === "macos" && win.titlebar === "none" && !win.fullscreen ? root?.traffic_lights : null;
+  const left = lights ? Math.max(0, (lights[0] + 64) / (Number(settings().zoom) || 1) - barWidth(root)) : 0;
+  /** @param {TitleButton} button */
+  const button = ({ id, icon, tip, command }) => rowButton(id, { icon, size: 15, tip, start: () => run(command) }, t).size(26).rounded(7).text_color(t.muted);
+  return h_flex().size_full().pt(11).pl(Math.max(16, left + 10)).pr(8).gap(2).items_center()
+    .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(VIEW_NAMES[view]))
+    .children(TITLE_BUTTONS[view].map(button))
+    .child(rowButton("sheet-sidebar-toggle", { icon: chromeIcon("sidebar"), size: 15, tip: "Hide sidebar", start: toggleSidebar }, t).size(26).rounded(7));
 }
 
 // Native lazy lists forbid handlers. Leave one cheap keyboard target per
@@ -62,32 +69,6 @@ export function sidebarTop(t, hasLights, noTitlebar, open) {
 export function offscreen(focus, id, label, keys, height = ROW_HEIGHT) {
   const row = div().id(id).h(height).flex_none().role("button").accessibility_label(label);
   return focus.tabStop(row, focus.handle(id), keys);
-}
-
-// A native Tab handles clicks. The surrounding list holds the keyboard for arrows.
-/** @param {() => boolean} inSessions @param {boolean} icons @param {FocusHandle} handle @param {Palette} t
- * @param {(sessions: boolean, cx: Context) => void} choose */
-export function viewSwitch(inSessions, icons, handle, t, choose) {
-  const tabs = Tabs.new("sidebar-views").accessibility_label("Sidebar view").flex().flex_row().gap(2)
-    .children(["Spaces", "Sessions"].map((name, i) => {
-      const active = inSessions() === (i === 1);
-      return Tab.new(`view-${name.toLowerCase()}`).selected(active).set_position(i + 1, 2)
-        .h(26).px(icons ? 8 : 5).flex().items_center().gap(5).rounded(6).text_size(12).cursor_pointer()
-        .text_color(active ? t.foreground : t.muted)
-        .when(active, (el) => el.bg(t.selected).font_medium())
-        .when(!active, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => choose(i === 1, cx))
-        .when(icons, (el) => el.child(i ? symbol("list", 14) : svg(chromeIcon("layers")).size(14)))
-        .child(name);
-    }));
-  return h_flex().id("view-switch").track_focus(handle).tab_index(0).flex_none().rounded(7)
-    .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-    .on_key_down((e, cx) => {
-      if (e.keystroke !== "left" && e.keystroke !== "right") return;
-      choose(!inSessions(), cx);
-      cx.stop_propagation();
-    }).child(tabs);
 }
 
 /** @typedef {ReturnType<typeof sessionCounts>} SessionCounts */
@@ -101,29 +82,32 @@ const filterWords = (key) => (key === "all" ? "All" : stateWords(HIT_STATES[key]
 /** @param {SessionFilter} key @param {SessionCounts} counts */
 const filterLabel = (key, counts) => `${filterWords(key)} · ${total(counts[key], "session")}`;
 
-/** @param {() => SessionFilter} current @param {SessionCounts} counts @param {FocusHandle} handle @param {Palette} t @param {ChooseFilter} choose */
-export function filterTabs(current, counts, handle, t, choose) {
-  const tabs = Tabs.new("session-tabs").accessibility_label("Session status").flex().flex_row().flex_1().justify_between()
+// A native Tab handles clicks. The surrounding list holds the keyboard for arrows. The chosen filter has a quiet tile.
+/** @param {() => SessionFilter} current @param {SessionCounts} counts @param {FocusHandle} handle @param {Palette} t @param {ChooseFilter} choose @param {Element[]} next */
+export function filterTabs(current, counts, handle, t, choose, next) {
+  const tabs = Tabs.new("session-tabs").accessibility_label("Session status").flex().flex_row().gap(2)
     .children(FILTERS.map((key, i) => {
       const active = key === current();
       const label = filterLabel(key, counts);
       return Tab.new(`filter-${key}`).selected(active).set_position(i + 1, FILTERS.length).accessibility_label(label)
-        .h(31).px(3).flex().items_center().gap(5).text_size(12).cursor_pointer()
-        .border_b(2).border_color(active ? t.accent : "#00000000").text_color(active ? t.foreground : t.muted)
-        .when(active, (el) => el.font_medium())
+        .h(26).px(7).flex().items_center().gap(5).rounded(6).text_size(12).cursor_pointer()
+        .text_color(active ? t.foreground : t.muted)
+        .when(active, (el) => el.bg(t.selected).font_medium())
         .when(!active, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => choose(key, cx))
-        .child(filterWords(key)).child(number(counts[key]).id(`filter-count-${key}`).tooltip(label).text_color(active ? t.accent : t.muted));
+        .child(filterWords(key)).child(number(counts[key]).id(`filter-count-${key}`).tooltip(label).text_color(active ? t.foreground : t.muted));
     }));
-  return h_flex().id("session-filters").track_focus(handle).tab_index(0).flex_none().mx(8).mb(6)
-    .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-    .on_key_down((e, cx) => {
-      if (e.keystroke !== "left" && e.keystroke !== "right") return;
-      const at = FILTERS.indexOf(current()) + (e.keystroke === "right" ? 1 : -1);
-      choose(FILTERS[(at + FILTERS.length) % FILTERS.length], cx);
-      cx.stop_propagation();
-    }).child(tabs);
+  return h_flex().flex_none().mx(8).mb(6).items_center().justify_between()
+    .child(h_flex().id("session-filters").track_focus(handle).tab_index(0).flex_none().rounded(7)
+      .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
+      .on_key_down((e, cx) => {
+        if (e.keystroke !== "left" && e.keystroke !== "right") return;
+        const at = FILTERS.indexOf(current()) + (e.keystroke === "right" ? 1 : -1);
+        choose(FILTERS[(at + FILTERS.length) % FILTERS.length], cx);
+        cx.stop_propagation();
+      }).child(tabs))
+    .children(next);
 }
 
 // Popup content is outside the sidebar's focus tree. Keep the keys on the trigger.
@@ -505,10 +489,9 @@ export const treeLines = (lines, t) => lines.slice(-3).map((l, i, visible) =>
     .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6)));
 
 // The waiting line: how many sessions and sub-agents need the user or have an
-// unread result; a click shows the next one. The rail shows the most urgent state and
-// the total. None while nothing waits.
-/** @param {[string, number][]} n @param {boolean} collapsed @param {Palette} t @param {RowAction} next @param {"icon" | "label" | null} sessions */
-export function waitingLine(n, collapsed, t, next, sessions) {
+// unread result; a click shows the next one. None while nothing waits.
+/** @param {[string, number][]} n @param {Palette} t @param {RowAction} next @param {"icon" | "label" | null} sessions */
+export function waitingLine(n, t, next, sessions) {
   if (n.length === 0) return [];
   /** @param {string} s @param {number} c */
   const words = (s, c) => (s === "done" ? "unread" : countWords("blocked", c));
@@ -521,27 +504,7 @@ export function waitingLine(n, collapsed, t, next, sessions) {
     .when(sessions === "icon", (el) => el.w(26))
     .when(sessions === "label", (el) => el.px(5).gap(5).text_size(11.5).child("Next waiting"))
     .child(symbol("arrow-right", 14))];
-  if (collapsed) {
-    const total = n.reduce((sum, [, c]) => sum + c, 0);
-    return [h_flex().flex_none().justify_center().child(line.gap(3).justify_center().child(stateIcon(n[0][0] === "blocked" ? "blocked" : "done")).child(number(total)))];
-  }
   return [line.mx(8).px(5).gap(5).text_color(t.foreground)
     .children(n.map(([s, c]) => h_flex().gap(5).items_center().child(dot(s === "done" ? "done" : "blocked")).child(`${c > 99 ? "99+" : c} ${words(s, c)}`)))
     .child(div().flex_1().min_w(0)).child(symbol("arrow-right").text_color(t.muted))];
-}
-
-/** @param {import("./outline.js").Rail} item @param {RowFocus} focus @param {Palette} t @param {boolean} visible */
-export function compact({ id, space, number, top, entries }, focus, t, visible) {
-  const tip = `${number}. ${space.name}\n${top?.detail ?? "Unreported"}`;
-  const activate = () => run("space.select", { id: space.id });
-  if (!visible) return offscreen(focus, id, tip, { activate });
-  const row = h_flex().id(id).h(ROW_HEIGHT).gap(2).rounded(6).justify_center().items_center()
-    .tooltip(tip).role("button").accessibility_label(tip)
-    .when(space.active, (el) => el.bg(t.selected))
-    .when(!space.active, (el) => el.hover((st) => st.bg(t.hover)))
-    .on_click(activate)
-    .child(stateIcon(top?.status, entries.length ? unreportedGroup(entries) : "panels-top-left"))
-    .child(div().min_w(12).text_center().text_size(12).text_color(space.active ? t.foreground : t.muted).child(String(number)))
-    .child(dot(top?.status));
-  return h_flex().flex_none().justify_center().child(focus.focusable(row, id, { activate }, t, tip));
 }

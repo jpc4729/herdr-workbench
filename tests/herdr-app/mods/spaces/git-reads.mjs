@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { menuRows } from "../../../../herdr-app/mods/spaces/menus.js";
 import {
-  GitEngine, agent, app, context, duringFirstScan, engineRepos, frameContext, panelOf, refreshSidebar, run, sidebar,
+  GitEngine, agent, app, context, duringFirstScan, engineRepos, frameContext, layoutTree, panelOf, refreshSidebar, run, sidebar,
   withStandIn,
 } from "../../support/spaces-host.mjs";
 
@@ -154,7 +154,7 @@ await test("a hidden sidebar or window starts no read, PR lookup or config read,
   writeFileSync(join(dir, "prs.json"), "[]");
   Date.now = () => time;
   try {
-    await withStandIn("layout", () => ({ id: "sidebar", hidden }), () => withStandIn("window", () => ({ active: true, visible }), () => withStandIn("exec", (cmd, args, opts) => {
+    await withStandIn("layout", () => layoutTree({ hidden }), () => withStandIn("window", () => ({ active: true, visible }), () => withStandIn("exec", (cmd, args, opts) => {
       calls.push([cmd, ...args]);
       return exec(cmd, args, opts);
     }, async () => {
@@ -371,7 +371,8 @@ await test("a dirty linked checkout keeps its open PR on hover and opens that PR
   };
   await refresh();
   await refresh();
-  const panel = Object.assign(panelOf(), { folded: new Set(), eyes: new Set(), engine });
+  const panel = Object.assign(panelOf(), { folded: new Set(), eyes: new Set() });
+  panel.host.engine = engine;
   const [{ place }] = run([agent("Review", root, { named: true, branch })]);
   const menu = (x) => menuRows(panel.menuItems(x, engine.git.get(x.path)));
   const item = menu(place).find((row) => row?.key === "pr");
@@ -401,7 +402,8 @@ await test("a dirty linked checkout keeps its open PR on hover and opens that PR
 }));
 
 await test("the checkout loses its PR when the remote or branch changes, GitHub fails or the PR closes", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
-  const panel = Object.assign(panelOf(), { eyes: new Set(), engine });
+  const panel = Object.assign(panelOf(), { eyes: new Set() });
+  panel.host.engine = engine;
   const file = join(dir, "prs.json"), open = '[{"headRefName":"main","number":9,"state":"OPEN","isCrossRepository":false}]';
   const now = Date.now;
   let elapsed = 0;

@@ -1,6 +1,5 @@
 // Row layout, the items of each menu, and the tooltip and label of a checkout.
 import { spacesIcon } from "../../shared/paths.js";
-import { railed } from "../../shared/layout.js";
 import { GIT_LABEL } from "./git-actions.js";
 
 /** @import { Actions, Action } from "./git-actions.js" */
@@ -24,10 +23,8 @@ export function countParts(git) {
 // the width: its "…" and a right-click reach the other inline action.
 const INLINE_FROM = 300;
 
-// The sidebar's look at `width` px: `rail`, numbered spaces, and `inline`,
-// whether a hovered row shows all of its inline actions.
 /** @param {number} width */
-export const sidebarLayout = (width) => ({ rail: railed(width), inline: width >= INLINE_FROM });
+export const roomForActions = (width) => width >= INLINE_FROM;
 
 // A row's lanes, left to right: indent, disclosure, icon, label,
 // secondary, Git, inline actions, summary, dot and "…". The inline actions of each row

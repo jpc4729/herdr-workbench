@@ -30,15 +30,13 @@ Filesystem   1024-blocks      Used Available Capacity iused      ifree %iused  M
 `;
 
 const GiB = 2 ** 30;
-test("the sidebar averages CPU over cores, shows free disk space and fills bars by usage", () => {
+test("the bar averages CPU over cores, and shows the use of RAM and the free disk space", () => {
   const v = parse(SAMPLE);
   // (281635 anonymous - 2 purgeable + 235650 wired + 462547 compressor) x 16384
   assert.deepEqual(v.ram, { used: 16053534720, total: 19327352832 });
   assert.deepEqual(v.disk, { free: 480781124 * 1024, total: 971350180 * 1024 });
-  const readings = parts(v);
-  assert.deepEqual(readings.map((p) => p.long), ["CPU 30%", "RAM 15/18 GB", "Disk 492 GB free"]);
-  assert.deepEqual(readings.map((p) => p.short), ["CPU 30%", "RAM 15/18G", "Disk 492G"]);
-  assert.deepEqual(readings.map((p) => Number(p.use.toFixed(3))), [0.3, 0.831, 0.505]);
+  assert.deepEqual(parts(v).map(({ label, value }) => [label, value]), [["CPU", "30%"], ["RAM", "83%"], ["Disk", "492G"]]);
+  assert.equal(parts({ ...v, disk: { free: 4.25e9, total: 5e11 } })[2].value, "4.3G");
 });
 
 test("incomplete readings do not show misleading numbers", () => {
@@ -127,7 +125,7 @@ fakeHerdr(app, { layout: () => ({ id: "sidebar", size: { px: 268 } }), theme: ()
 const { default: Vitals } = await import("../../../../herdr-app/mods/vitals/main.js");
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-describe("the line in the sidebar", () => {
+describe("the vitals in the bar", () => {
   let redraws, reads, poll, row, result, view;
   const cx = {
     notify() { redraws++; row = view.render(); }, spawn(fn) { fn(cx); },
@@ -141,7 +139,7 @@ describe("the line in the sidebar", () => {
     await settled();
     return redraws - before;
   }
-  const line = () => row.kids.map(text), warns = () => row.kids[0].$text_color === "blocked";
+  const shown = () => row.kids.map(text), warns = () => row.kids[0].$text_color === "blocked";
   beforeEach(async () => {
     [redraws, reads] = [0, 0];
     Object.assign(app, { visible: true, overlays: [], exec: async (_command, _args, { timeout }) => { assert.equal(timeout, 5000); reads++; return result; } });
@@ -152,8 +150,9 @@ describe("the line in the sidebar", () => {
     await settled();
   });
 
-  test("only a reading that looks different draws the line again", async () => {
-    assert.deepEqual([redraws, line()], [1, ["CPU 30%", "RAM 15/18 GB", "Disk 492 GB free"]], "the first data shows");
+  test("only a reading that looks different draws them again", async () => {
+    assert.deepEqual([redraws, shown()], [1, ["CPU 30%", "RAM 83%", "Disk 492G"]], "the first data shows");
+    assert.equal(row.$accessibility_label, row.$tooltip);
     assert.equal(await read(), 0, "the same data redraws nothing");
     assert.equal(await read({ cpu: "143.3" }), 0, "30.08% still shows as 30%");
     assert.match(row.$tooltip, /^CPU 30\.0%/);
@@ -164,17 +163,17 @@ describe("the line in the sidebar", () => {
     row.$on_hover(true, cx);
     assert.equal(redraws, 2);
     assert.equal(await read({ cpu: "850.3" }), 1);
-    assert.deepEqual([line()[0], warns()], ["CPU 89%", false]);
+    assert.deepEqual([shown()[0], warns()], ["CPU 89%", false]);
     // 89.6% and 90.1% both show as 90%: only the color differs.
     await read({ cpu: "857.5" });
-    assert.deepEqual([line()[0], warns()], ["CPU 90%", false]);
+    assert.deepEqual([shown()[0], warns()], ["CPU 90%", false]);
     assert.equal(await read({ cpu: "863.5" }), 1);
-    assert.deepEqual([line()[0], warns()], ["CPU 90%", true]);
+    assert.deepEqual([shown()[0], warns()], ["CPU 90%", true]);
   });
 
   test("an error shows once, and the data after it shows again", async () => {
     assert.equal(await read({ code: 1, stderr: "no df" }), 1);
-    assert.deepEqual([text(row), row.$tooltip], ["–", "The vitals command failed: no df"]);
+    assert.deepEqual([text(row), row.$tooltip], ["–", "The vitals command failed: no df\nClick to see the top processes"]);
     assert.equal(await read({ code: 1, stderr: "no df" }), 0);
     assert.equal(await read({ code: 1, stderr: "no ps" }), 1);
     assert.equal(await read(), 1);

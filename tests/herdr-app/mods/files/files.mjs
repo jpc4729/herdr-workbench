@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The tree of the Files panel: its rows, their colors from Git, and when it reads them again.
+// The trees of the Explorer: their rows, the colors from Git, and when it reads them again.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,12 +40,12 @@ test("a folder takes the highest state below it, in any order", () => {
 test("the panel can take the keyboard", async () => {
   assert.equal(JSON.parse(readFileSync(new URL("../../../../herdr-app/mods/files/mod.json", import.meta.url), "utf8")).focusable, true);
   const root = repository("d/a", "d/e/b", "z"), ui = await start(root);
-  const ringed = () => ui.rows().filter((row) => row.$border_color === "#ring").map((row) => row.$id.slice(5));
+  const ringed = () => ui.items().filter((row) => row.$border_color === "#ring").map((row) => row.$id.replace("file-", ""));
   const press = async (keystroke) => {
     ui.tree().$on_key_down({ keystroke }, cx);
     await settle();
-    assert.deepEqual(ui.rows().filter((row) => row.$aria_active_descendant).map((row) => row.$id.slice(5)), ringed());
-    assert.equal(app.revealed, ui.names().indexOf(ringed()[0]), "the row is in view");
+    assert.deepEqual(ui.items().filter((row) => row.$aria_active_descendant).map((row) => row.$id.replace("file-", "")), ringed());
+    assert.equal(app.revealed, ui.items().findIndex((row) => row.$border_color === "#ring"), "the row is in view");
     return ringed()[0];
   };
   assert.equal(ui.tree().$tab_index, 0);
@@ -53,20 +53,26 @@ test("the panel can take the keyboard", async () => {
   assert.deepEqual(ringed(), []);
   app.send("focus");
   await sleep(5);
-  assert.deepEqual(ringed(), ["d"], "the first row");
+  assert.deepEqual(ringed(), ["project"], "the project of the terminal");
+  assert.equal(await press("left"), "project");
+  assert.deepEqual(ui.names(), [], "← folds the project");
+  await press("right");
+  assert.deepEqual(ui.names(), ["d", "z"]);
+  assert.equal(await press("right"), "d");
   assert.equal(await press("right"), "d");
   assert.deepEqual(ui.names(), ["d", "d/e", "d/a", "z"], "→ unfolds");
   assert.equal(await press("right"), "d/e", "then goes in");
   assert.equal(await press("left"), "d", "← goes to the folder above");
   assert.equal(await press("left"), "d");
   assert.deepEqual(ui.names(), ["d", "z"], "then folds it");
-  assert.equal(await press("left"), "d", "nothing is above");
+  assert.equal(await press("left"), "project", "then goes to the project");
+  await press("down");
   assert.equal(await press("enter"), "d");
   await press("down");
   await press("right");
   const moves = [];
   for (const key of ["down", "down", "right", "up", "end", "down", "home", "up", "pagedown", "pagedown", "pagedown", "pageup", "down", "pagedown", "home", "down", "pageup"]) moves.push(await press(key));
-  assert.deepEqual(moves, ["d/e/b", "d/a", "d/a", "d/e/b", "z", "z", "d", "d", "d/e/b", "z", "z", "d/e/b", "d/a", "z", "d", "d/e", "d"]);
+  assert.deepEqual(moves, ["d/e/b", "d/a", "d/a", "d/e/b", "z", "z", "project", "project", "d/e", "d/a", "z", "d/e/b", "d/a", "z", "project", "d", "project"]);
   app.stopped = 0;
   await press("end");
   assert.equal(app.stopped, 1, "the list does not scroll too");
@@ -115,7 +121,7 @@ test("only the rows on screen are built", async () => {
   ui.view.row = function (...args) { built++; return row.apply(this, args); };
   app.screen = { "files-rows": { start: 100, end: 120 } };
   const [first] = ui.rows();
-  assert.deepEqual([built, first.$id], [20, "file-d/f99"]);
+  assert.deepEqual([built, first.$id], [20, "file-d/f98"]);
 });
 
 test("a screen reader hears a tree with each row's path, state and level", async () => {
@@ -125,7 +131,7 @@ test("a screen reader hears a tree with each row's path, state and level", async
   await ui.click("d");
   const about = (path) => { const row = ui.row(path); return [row.$role, row.$aria_level, row.$accessibility_label, row.$tooltip]; };
   assert.deepEqual(["d", "d/a", "z"].map(about), [
-    ["tree_item", 1, "d · Contains modified files, open", "d · Contains modified files"], ["tree_item", 2, "d/a · Modified", "d/a · Modified"], ["tree_item", 1, "z", "z"],
+    ["tree_item", 2, "d · Contains modified files, open", "d · Contains modified files"], ["tree_item", 3, "d/a · Modified", "d/a · Modified"], ["tree_item", 2, "z", "z"],
   ]);
   await ui.click("d");
   assert.match(ui.row("d").$accessibility_label, /, closed$/);
@@ -141,7 +147,7 @@ test("ignored names are gray, also in a nested repository and beside links and s
   const module = repository("m", "n.log");
   git(root, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", module, "sub");
   const ui = await start(root);
-  assert.equal(ui.view.error, null);
+  assert.equal(ui.here().error, null);
   for (const path of ["d", "link", "nested", "out", "sub"]) await ui.click(path);
   const gray = () => ui.names().filter((name) => ui.look(name) === IGNORED);
   assert.deepEqual(gray(), ["d/y.log", "link/y.log", "nested", "out", "out/a", "x.log"]);
@@ -158,7 +164,7 @@ test("Git's letters reach names whose accents are stored in two parts", async ()
   const looks = (ui) => Object.fromEntries(ui.names().map((name) => [name.normalize("NFC"), ui.look(name)]));
   const above = await start(root);
   await above.click(folder);
-  assert.deepEqual(looks(above), { "résumés": `${MODIFIED} dot`, "résumés/é.md": `${MODIFIED} M`, "résumés/ú.md": `${DELETED} D gone` });
+  assert.deepEqual(looks(above), { "résumés": `${MODIFIED} M`, "résumés/é.md": `${MODIFIED} M`, "résumés/ú.md": `${DELETED} D gone` });
   assert.deepEqual(looks(await start(join(root, folder))), { "é.md": `${MODIFIED} M`, "ú.md": `${DELETED} D gone` });
 
   // Git refuses a full path whose root it spells in another way.
@@ -181,7 +187,7 @@ test("the listing does not look inside the folders that macOS protects", async (
   process.env.HOME = home;
   try {
     const ui = await start(home);
-    assert.deepEqual(ui.view.entries.get("").filter((entry) => entry.repo).map((entry) => entry.name), ["Projects"]);
+    assert.deepEqual(ui.here().entries.get("").filter((entry) => entry.repo).map((entry) => entry.name), ["Projects"]);
     assert.deepEqual(ui.names(), ["Desktop", "Documents", "Downloads", "Projects"]);
   } finally {
     process.env.HOME = before;
@@ -222,7 +228,7 @@ test("each git state colors its file and folders, closed or open", async () => {
   rmSync(join(root, "both/a"));
   const ui = await start(root);
   assert.deepEqual(ui.names(), ["add", "both", "clean", "del", "gone", "index", "mod", "new", "conflict"]);
-  assert.deepEqual(ui.names().map(ui.look), [`${MODIFIED} dot`, TEXT, TEXT, TEXT, `${DELETED} dot gone`, `${ADDED} dot`, `${MODIFIED} dot`, `${ADDED} dot`, TEXT]);
+  assert.deepEqual(ui.names().map(ui.look), [`${MODIFIED} M`, TEXT, TEXT, TEXT, `${DELETED} D gone`, `${ADDED} U`, `${MODIFIED} M`, `${ADDED} U`, TEXT]);
   for (const path of ["add", "both", "del", "gone", "index", "mod", "new"]) await ui.click(path);
   assert.deepEqual(ui.names(), [
     "add", "add/a", "add/changed", "add/then-gone", "both", "both/a", "both/b", "clean", "del", "del/a", "del/keep",
@@ -230,8 +236,8 @@ test("each git state colors its file and folders, closed or open", async () => {
   ]);
   const expected = {
     "add/a": `${ADDED} A`, "add/changed": `${MODIFIED} M`, "add/then-gone": `${DELETED} D gone`, "both/a": `${DELETED} D gone`, "both/b": TEXT,
-    "del/a": `${DELETED} D gone`, "del/keep": TEXT, "gone/deep": `${DELETED} dot gone`, "gone/b": `${DELETED} D gone`,
-    "index/a": `${ADDED} U`, "mod/x": `${MODIFIED} dot`, "mod/x/a": `${MODIFIED} M`, "new/a": `${ADDED} U`,
+    "del/a": `${DELETED} D gone`, "del/keep": TEXT, "gone/deep": `${DELETED} D gone`, "gone/b": `${DELETED} D gone`,
+    "index/a": `${ADDED} U`, "mod/x": `${MODIFIED} M`, "mod/x/a": `${MODIFIED} M`, "new/a": `${ADDED} U`,
   };
   for (const [path, look] of Object.entries(expected)) assert.equal(ui.look(path), look, path);
   const deleted = ui.row("del/a");
@@ -272,7 +278,7 @@ test("a focused file tab keeps the folder and its open folders", async () => {
   await ui.click("d");
   focusFile(`${root}/d/a`);
   assert.deepEqual(ui.names(), ["d", "d/a", "sub"]);
-  assert.equal(ui.view.context.cwd, root);
+  assert.equal(ui.here().path, root);
   assert.ok(!app.loads(), "the tree did not load again");
   // Commit and push in Git acts on the terminal that the panels follow.
   const [terminal] = app.panes, other = { pane: "p0", terminal: "a0", tab: "t1", cwd: "/other" };
@@ -374,14 +380,14 @@ test("a root above its repositories", async () => {
   }
   write(work, "plain");
   const ui = await start(work);
-  assert.deepEqual(ui.names().map((n) => `${n} ${ui.look(n)}`), [`group ${TEXT}`, `one ${MODIFIED} dot`, `plain ${TEXT}`]);
+  assert.deepEqual(ui.names().map((n) => `${n} ${ui.look(n)}`), [`group ${TEXT}`, `one ${MODIFIED} M`, `plain ${TEXT}`]);
   await ui.click("one");
   assert.deepEqual([ui.look("one/a"), ui.look("one/b")], [`${MODIFIED} M`, `${DELETED} D gone`]);
   await ui.click("group");
   assert.equal(ui.look("group/two"), TEXT);
-  ui.view.refreshIfDue(cx);
+  ui.view.tick(cx);
   await settle();
-  assert.deepEqual([ui.look("group"), ui.look("group/two")], [`${MODIFIED} dot`, `${MODIFIED} dot`]);
+  assert.deepEqual([ui.look("group"), ui.look("group/two")], [`${MODIFIED} M`, `${MODIFIED} M`]);
   const statuses = () => app.calls.filter(([, args]) => args.includes("status")).length, before = statuses();
   await ui.refresh();
   assert.equal(statuses(), before, "a change above the repositories does not scan them again");
@@ -393,13 +399,13 @@ test("a root above its repositories", async () => {
     app.change(Array.from({ length: 1000 }, (_, n) => join(work, `group/two/a${n}`)));
     await sleep(1);
   }
-  assert.deepEqual([...ui.view.context.changed], [join(work, "group/two")]);
+  assert.deepEqual([...ui.here().context.changed], [join(work, "group/two")]);
   assert.equal(statuses(), before);
   app.active = true;
-  ui.view.refreshIfDue(cx);
+  ui.view.tick(cx);
   await settle();
   assert.equal(statuses(), before + 1, "a change in one scans only that one");
-  assert.deepEqual([ui.look("group"), ui.look("one")], [TEXT, `${MODIFIED} dot`]);
+  assert.deepEqual([ui.look("group"), ui.look("one")], [TEXT, `${MODIFIED} M`]);
 });
 
 test("a repository whose status fails says so, and the others keep their letters", async () => {
@@ -415,7 +421,7 @@ test("a repository whose status fails says so, and the others keep their letters
   app.exec = (command, args, options) => args.includes("status") && broken.has(options.cwd) ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: bad" }) : exec(command, args, options);
   const ui = open();
   await settle();
-  assert.deepEqual(["api", "web", "zed"].map(ui.look), [TEXT, `${MODIFIED} dot`, `${MODIFIED} dot`]);
+  assert.deepEqual(["api", "web", "zed"].map(ui.look), [TEXT, `${MODIFIED} M`, `${MODIFIED} M`]);
   assert.match(ui.text(), /Git status failed in api\. Its changes do not show\./);
   broken.add(join(work, "zed"));
   app.change([join(work, "zed/a")]);
@@ -452,20 +458,20 @@ test("many repositories: names first, then colors, a few scans at a time", async
   await until(() => running >= 4);
   assert.ok(app.redraws > 0);
   assert.deepEqual(ui.names().map(ui.look), Array(7).fill(TEXT), "the names do not wait for Git");
-  ui.list().$on_item_click("group", cx); // opens while the first scans run
-  await until(() => !ui.view.pending.size);
+  ui.list().$on_item_click(ui.key("group"), cx); // opens while the first scans run
+  await until(() => !ui.here().pending.size);
   app.change([join(work, "r0/a")]);
   gate.resolve();
   await settle();
   assert.equal(peak, 4);
-  assert.deepEqual([ui.look("r0"), ui.look("r5"), ui.look("group/late")], [`${MODIFIED} dot`, `${MODIFIED} dot`, TEXT]);
-  ui.view.refreshIfDue(cx);
+  assert.deepEqual([ui.look("r0"), ui.look("r5"), ui.look("group/late")], [`${MODIFIED} M`, `${MODIFIED} M`, TEXT]);
+  ui.view.tick(cx);
   await settle();
-  assert.equal(ui.look("group/late"), `${MODIFIED} dot`, "the next tick colors it");
+  assert.equal(ui.look("group/late"), `${MODIFIED} M`, "the next tick colors it");
   const scanned = (name) => app.calls.filter(([, args, { cwd }]) => args.includes("status") && cwd === join(work, name)).length;
   assert.deepEqual([scanned("r0"), scanned("r1")], [2, 1], "a file changed there during the first scans");
   const before = app.calls.length;
-  ui.view.refreshIfDue(cx);
+  ui.view.tick(cx);
   assert.equal(app.calls.length, before);
 });
 
@@ -480,7 +486,7 @@ test("a long listing that is cut shows nothing there as deleted, until the folde
   assert.deepEqual(ui.names().filter((name) => name.startsWith("big/zz")), []);
   rmSync(join(root, "big"), { recursive: true });
   await ui.refresh();
-  assert.equal(ui.look("big/sub"), `${DELETED} dot gone`);
+  assert.equal(ui.look("big/sub"), `${DELETED} D gone`);
   assert.equal(ui.look("big/zz.env"), `${DELETED} D gone`);
 });
 
@@ -492,7 +498,7 @@ test("odd names", async () => {
   const ui = await start(root);
   assert.equal(ui.names().length, odd.length + 1);
   for (const name of odd) {
-    assert.equal(ui.look(`${name} d`), `${MODIFIED} dot`, name);
+    assert.equal(ui.look(`${name} d`), `${MODIFIED} M`, name);
     await ui.click(`${name} d`);
     assert.equal(ui.look(`${name} d/${name}`), `${MODIFIED} M`, name);
   }
@@ -510,32 +516,34 @@ test("messages and limits", async () => {
   reset(empty);
   let ui = open();
   assert.match(ui.text(), /Loading files…/);
-  assert.doesNotMatch(ui.text(), /New file…|Folder actions/);
+  assert.doesNotMatch(ui.text(), /New file…/);
   await settle();
-  assert.match(ui.text(), /No files/);
   assert.match(ui.text(), /New file…/);
   ui.view.filter.show(cx, "x");
   assert.match(ui.text(), /Nothing here has “x”/);
   assert.doesNotMatch(ui.text(), /New file…/);
-  assert.match(ui.text(), /"Files".*"empty"/);
+  ui = await start(empty, "vps");
+  assert.match(ui.text(), /No files/);
+  assert.doesNotMatch(ui.text(), /New file…/);
   ui = await start(big);
   assert.equal(ui.names().length, 500);
   assert.match(ui.text(), /limited to 500 entries per folder/);
   ui = await start(join(temp, "nowhere"));
   assert.match(ui.text(), /Cannot list this folder/);
-  assert.doesNotMatch(ui.text(), /New file…|Folder actions/, "it would make the folder again");
+  const labels = () => ui.menu("", "lost").labels;
+  assert.deepEqual(ui.menu("", "nowhere").labels, ["Copy path"], "New file would make the folder again");
   const lost = join(temp, "lost");
   mkdirSync(lost);
   ui = await start(lost);
-  assert.match(ui.text(), /Folder actions/);
+  assert.ok(labels().includes("New file…"));
   rmSync(lost, { recursive: true });
   await ui.refresh();
-  assert.doesNotMatch(ui.text(), /New file…|Folder actions/, "also after it had a list");
+  assert.deepEqual(labels(), ["Copy path"], "also after it had a list");
   reset(null);
   app.spaces = [];
   app.focused = null;
   ui = open();
-  assert.match(ui.text(), /No folder/);
+  assert.match(ui.text(), /No projects yet/);
   assert.equal(readdirSync(empty).length, 0);
 });
 
@@ -591,7 +599,7 @@ test("a refresh redraws only for what it changes in the panel", async () => {
     assert.equal(await redraws(() => {}), 0, `idle after ${name}`);
   }
   // The rows of an open folder that is gone come from Git.
-  assert.deepEqual([ui.look("d/a"), ui.look("d")], [`${DELETED} D gone`, `${DELETED} dot gone`]);
+  assert.deepEqual([ui.look("d/a"), ui.look("d")], [`${DELETED} D gone`, `${DELETED} D gone`]);
   const moved = `${root}-moved`;
   assert.equal(await redraws(() => renameSync(root, moved)), 1, "an error");
   assert.match(ui.text(), /Cannot list this folder/);
@@ -633,7 +641,7 @@ test("the end of a load that was drawn midway redraws", () => onClock(app, cx, a
     return args[3] === "/w" ? { ...result, stdout: `/w\n\0${names.map((name) => `f\0${name}\0`).join("")}` } : result;
   };
   await pass(15000);
-  await drawnMidway(/Loading files…/, /No files/);
+  assert.match(ui.text(), /New file…/);
   names = Array.from({ length: 501 }, (_, i) => `f${i}`);
   await pass(15000);
   assert.match(ui.text(), LIMIT);
@@ -662,15 +670,14 @@ test("a visit and an opened folder with repositories do not wait", () => onClock
   let before = await justRefreshed();
   const { exec } = app;
   app.exec = async (command, args, options) => args[3] === "/w/dir" ? { code: 0, stdout: "/w/dir\n\0r\0three\0", stderr: "" } : exec(command, args, options);
-  ui.list().$on_item_click("dir", cx);
+  ui.list().$on_item_click(ui.key("dir"), cx);
   await pass(1000);
   assert.equal(runs.length, before + 1, "the opened folder");
   assert.ok(app.calls.some(([kind, cwd]) => kind === "status" && cwd === "/w/dir/three"));
   before = await justRefreshed();
   app.panes[0].cwd = app.focused.cwd = "/other";
   ui.draw();
-  assert.equal(runs.at(-1).start, Date.now(), "the visit");
-  assert.equal(runs.length, before + 1);
+  assert.deepEqual([ui.here().path, ui.here().loading, runs.length], ["/other", true, before], "the visit");
 }));
 
 test("a hidden panel waits, and the timer refreshes it when it shows", async () => {
@@ -724,7 +731,7 @@ test("a refresh that an inactive window stops keeps its changed repositories", (
   await pass(50);
   app.active = false;
   await pass(1000);
-  assert.deepEqual([runs.length, ui.view.loading, scans()], [1, false, []], "stopped before the scan");
+  assert.deepEqual([runs.length, ui.here().loading, scans()], [1, false, []], "stopped before the scan");
   app.active = true;
   await pass(1000);
   assert.deepEqual([runs.length, scans()], [2, ["/w/one"]]);

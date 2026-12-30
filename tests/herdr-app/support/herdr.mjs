@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { registerHooks } from "node:module";
 
 // All that the mods import from Herdr. A new import needs its name here.
-const HERDR = "agents appHome checking closeOverlay exec focused hc home keys knownAgents layout layoutOptions machines nextCommand notify openOverlay panes pickFiles props readTextFile run setAgentOrder setShared settings shared spaces terminals theme watchFolder window writeTextFile".split(" ");
+const HERDR = "agents appHome checking closeOverlay exec focused hc home keys knownAgents layout layoutOptions machines nextCommand notify openOverlay panes pickFiles props readTextFile run setAgentOrder setShared settings shared spaces terminals theme updates watchFolder window writeTextFile".split(" ");
 const VIEWS = "Background Button Editor EditorState HoverCard Input InputState PathBuilder Popup Radio RadioGroup ScrollHandle Scrollbar Switch Tab Tabs TextView Textarea TextareaState View VirtualListScrollHandle div h_flex image svg v_flex v_virtual_list".split(" ");
 
 const placed = new WeakSet();

@@ -842,24 +842,24 @@ test("the row of the branch pushes the commits, also with no changed file, and o
   await look();
   assert.deepEqual([view.files, parts(), texts(get("changes-push")), get("changes-push").$tooltip], [[], ["changes-push"], ["Push ↑2"], "Push 2 commits to origin/main"]);
   app.layout = { children: [{ id: "sidebar", hidden: true }] };
-  // The sidebar of an app that started without it needs a moment before it gets a command.
+  // The bar beside a closed sidebar answers. At the start of the app it can miss the first command.
   let ready, asks;
-  const waits = { ...cx, spawn: (fn) => { asks = fn(waits); }, sleep: () => new Promise((resolve) => { ready = resolve; }) }, shown = [["layout.show", { id: "sidebar" }]];
-  app.keyboard = "push";
+  const waits = { ...cx, spawn: (fn) => { asks = fn(waits); }, sleep: () => new Promise((resolve) => { ready = resolve; }) };
+  Object.assign(app, { deaf: true, keyboard: "push" });
   get("changes-push").$on_mouse_down.left({}, waits); // it ends outside the button
   get("changes-branch").$on_key_down({}, waits);
   get("changes-push").$on_click({}, waits);
   const first = asks;
   app.layout = null;
   get("changes-push").$on_click({}, waits);
-  assert.deepEqual([app.runs, app.taken, app.keyboard], [shown, null, "list"], "a second click does nothing, and the button goes away with the commits, so the list has the keyboard");
-  const before = Date.now();
+  assert.deepEqual([app.runs, app.taken, app.keyboard], [[["workbench-spaces.push"]], null, "list"], "a second click does nothing, and the button goes away with the commits, so the list has the keyboard");
+  app.deaf = false;
   ready();
   await until(() => app.runs.length > 1);
   ready();
   await first;
   const { at: asked, ...request } = app.taken;
-  assert.deepEqual([request, asked >= before, app.runs], [{ path: root, branch: "main", upstream: "origin/main" }, true, [...shown, ["workbench-spaces.push"]]]);
+  assert.deepEqual([request, asked <= Date.now(), app.runs], [{ path: root, branch: "main", upstream: "origin/main" }, true, [["workbench-spaces.push"], ["workbench-spaces.push"]]]);
   // The other button is for the files.
   app.layout = null;
   app.runs = [];

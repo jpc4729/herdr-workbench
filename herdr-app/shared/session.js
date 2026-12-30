@@ -15,7 +15,7 @@ import { readTree } from "./checkout-tree.js";
 
 const TICK = 500;
 const PACE = 2000; // between the starts of two reads, and between two looks at the layout
-const POLL = 10000; // for changes from outside of the session, as Files and Git do
+const POLL = 10000; // for changes from outside of the session, as the Explorer and Git do
 
 const empty = () => ({
   /** @type {Work | Unknown | null} */ work: null,

@@ -4,7 +4,7 @@ import { childTitle, isChild, sessionName, workbenchLabels } from "./place.js";
 
 /** @import { AgentInfo, PaneInfo, Program, SpaceInfo, Status, TerminalSelectionState } from "herdr" */
 /** @import { Worker, Workers } from "./runs.js" */
-/** @typedef {TerminalSelectionState & {address: string, parent?: string, keep?: boolean, state: string, status?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, cwd?: string, machine?: string, program?: Program, foreground?: {pid?: number, argv?: string[], name?: string}, report?: {state?: string, app?: string, kind?: string}}} Terminal */
+/** @typedef {TerminalSelectionState & {address: string, parent?: string, keep?: boolean, state: string, status?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, cwd?: string, machine?: string, created_ms?: number, program?: Program, foreground?: {pid?: number, argv?: string[], name?: string}, report?: {state?: string, app?: string, kind?: string}}} Terminal */
 /** @typedef {{terminal: Terminal, pane: PaneInfo | null, title: string, workbench: string | null, status: Status | null, lines: string[], exited: boolean}} Helper */
 
 const STATE = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };

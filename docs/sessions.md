@@ -45,9 +45,17 @@ The same in a terminal, in the folder of the session:
 "$workbench" --here --summary '<session-id>' --from '<its-account>' --account '<account-id>'
 ```
 
+## Use the bar
+
+The bar at the left edge always shows. Its icons open Spaces, Sessions, the [Explorer](files.md) and [“Go to file…”](tabs.md#find-a-file-a-tab-or-text). Click the icon of the view that shows to close the sidebar. A red dot on Spaces means that an agent needs you.
+
+While the sidebar is closed, the bar also has the logo and the state of each session that works, is done or needs you, the most urgent first. Point at one to read its name, state and checkout, and click it to go there. The number beside the moon counts the idle sessions, and a click on it opens Sessions.
+
+At the bottom are CPU, RAM and the free disk space, [Accounts](accounts.md), the computer of the shown space, and Settings.
+
 ## Read the sidebar
 
-The sidebar opens in Spaces. The logo identifies the tool. The indicators show the session state in priority order.
+The sidebar opens in the view that you used last. The logo identifies the tool. The indicators show the session state in priority order.
 
 1. “Needs you” shows a red exclamation mark.
 2. “Done” shows green checks until you view the result on any client.
@@ -142,7 +150,7 @@ The preview shows whole messages, instructions, omissions and an expiry. The pro
 
 ## Find a live session
 
-Choose Sessions beside Spaces. The list follows the order in Spaces and includes agents inside folded groups and on connected machines. Each matching agent and sub-agent counts once. Shells, saved sessions, closed sessions and unavailable machines are excluded.
+Choose Sessions in the [bar](#use-the-bar). The list follows the order in Spaces and includes agents inside folded groups and on connected machines. Each matching agent and sub-agent counts once. Shells, saved sessions, closed sessions and unavailable machines are excluded.
 
 - All shows every open agent, also those that are idle or report no state.
 - “Needs you” shows agents that need your input.
@@ -151,13 +159,12 @@ Choose Sessions beside Spaces. The list follows the order in Spaces and includes
 
 Each row shows the state icon, tool logo when available, title, age when known, checkout and status. A bent arrow marks a sub-agent. If two repositories have the same name, the checkout includes the owner. A child on another machine without a folder shows its machine name or “Local”.
 
-Click a row or press Enter to visit its pane. A sub-agent without a pane opens in a preview. Switching views keeps the active pane, folds and filter. Each view keeps its own scroll position and keyboard focus. Workbench starts in Spaces with All selected the next time you open it.
+Click a row or press Enter to visit its pane. A sub-agent without a pane opens in a preview. Switching views keeps the active pane, folds and filter. Each view keeps its own scroll position and keyboard focus. The next time you open Workbench, All is selected.
 
-Press Tab to reach the view switch or filters. Use Left and Right to change tabs.
+Press Tab to reach the filters. Use Left and Right to change them.
 
 - At 320 px or wider, each filter shows a count.
-- From 200 to 319 px, press Enter to open the filter menu. Use Up or Down, then Enter to choose or Escape to cancel. A reason or read status can replace the state name.
-- Below 200 px, the sidebar shows numbered spaces. Widen it to return to your view.
+- Below 320 px, press Enter to open the filter menu. Use Up or Down, then Enter to choose or Escape to cancel. A reason or read status can replace the state name.
 
 If the filter has no matches, choose “Show all sessions”. If the focused row leaves the list, focus returns to the filter. If the agent resumed work, choose “Show working sessions” to find it.
 

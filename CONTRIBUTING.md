@@ -36,15 +36,16 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 
 | Mod                                                                     | What it draws                                                                              |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `spaces`                                                                | The sidebar: repositories, checkouts and sessions, their menus, Git actions and search     |
-| `agents`, `vitals`                                                      | The Agents list and the line with CPU, RAM and disk below it                               |
+| `spaces`                                                                | The bar at the left edge, and Spaces and Sessions with their menus, Git actions and search |
+| `files`                                                                 | The Explorer in the sidebar: the files of all projects                                     |
+| `agents`, `vitals`                                                      | The Agents list, and CPU, RAM and disk in the bar                                          |
 | `start`                                                                 | The popup that starts a session: folder, branch and account                                |
 | `finish`, `confirm`, `git`                                              | The dialogs of the sidebar: commit, a question before a risky action, Git settings         |
 | `accounts`                                                              | The Accounts dialog                                                                        |
 | `tabs`, `menu`, `pane`, `find`                                          | The row of tabs, its `+` menu, the header of each terminal and “Go to file”                |
 | `editor`                                                                | A file in its own tab                                                                      |
-| `notes`                                                                 | Notes, Stickies, the buttons at the top right and the rail that opens the panels below     |
-| `files`, `changes`, `checks`, `sources`, `connections`, `sharpen`       | The panels at the right                                                                    |
+| `notes`                                                                 | Notes, Stickies, the button at the top right and the rail that opens the panels below      |
+| `changes`, `checks`, `sources`, `connections`, `sharpen`                | The panels at the right                                                                    |
 | `voice`                                                                 | The card that shows what you say while you talk                                            |
 | `artifacts`                                                             | The pane beside a terminal for the documents of its session                                |
 | `prompt-insights`                                                       | The Insights tab                                                                           |
@@ -61,6 +62,7 @@ A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its c
 | `tests/run tests/herdr-app/shared`                       | The shared modules                                                         |
 | `tests/run tests/herdr-app/layouts`                      | The layout of the window                                                   |
 | `tests/run tests/herdr-app/types`                        | The types of the mods. It needs `tsc` and an installed Workbench.          |
+| `tests/run tests/herdr-app/exports`                      | Whether each export of the mods has a user                                 |
 | `tests/run tests/skills/workbench`                       | One skill. The same for each folder in `tests/skills/`.                    |
 | `tests/run tests/bin`                                    | The launcher and `scratch`                                                 |
 | `tests/run tests/scripts`                                | The release script                                                         |

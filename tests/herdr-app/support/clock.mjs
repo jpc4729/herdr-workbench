@@ -1,4 +1,4 @@
-// Time for the panels that refresh again and again, and what they do with it. Files and Git use it.
+// Time for the panels that refresh again and again, and what they do with it. The Explorer and Git use it.
 
 /** Runs `fn` on a clock that only `pass` moves, with the sleeps and the timers of `cx` and `app.wait`.
  * Use one for each panel, else the older one runs too. */

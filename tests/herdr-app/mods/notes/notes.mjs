@@ -23,6 +23,7 @@ Object.assign(localStorage, {
   },
   flush: () => app.flush?.(),
 });
+const BAR = 44; // the bar at the left of the sidebar
 /** An element of these tests is an array of its children, with the values of some calls under a shorter name. */
 const SHORT = {
   id: "name", on_hover: "hovered", disabled: "off", tooltip: "tip", on_click: "click", on_key_down: "keyDown", on_mouse_down_out: "outside", aria_selected: "selected", selected: "open",
@@ -48,7 +49,7 @@ fakeHerdr(app, {
   Editor: field, Input: field, Textarea: field,
   TextView: { markdown: (id, source) => div().id(id).child(source.replaceAll("\\", "")) },
   theme: () => ({ selected: "#sel", accent: "#acc" }), home: () => app.home, appHome: () => `${app.home}/herdr-app`,
-  layout: () => ({ children: [app.sidebar, app.panel, app.tools, { id: "rail", size: { px: 36 } }] }),
+  layout: () => ({ children: [{ id: "workbench-bar", size: { px: BAR } }, app.sidebar, app.panel, app.tools, { id: "rail", size: { px: 36 } }] }),
   openOverlay: (spec) => { if (!app.openOverlay) throw Error("Nothing here opens an overlay"); return app.openOverlay(spec); }, closeOverlay() {},
   spaces: () => [{ id: app.space, active: true, machine: app.machine, tabs: app.tabs }], panes: () => [app.pane, ...app.others], focused: () => app.pane,
 });
@@ -124,7 +125,7 @@ beforeEach(() => {
     },
     pane: { pane: "p", terminal: "t", tab: "a", focused: true, cwd: "/repo/main/src", branch: "main" }, others: [],
     tabs: [{ id: "a", name: "zsh", active: true }], viewport: { width: 1720, height: 690 }, zoom: 1, keyboard: null, revealed: null, tools: { id: "repo-tools", size: { px: 208 } },
-    sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: ["files", "changes", "sharpen"].map((id) => ({ id })) }] },
+    sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "changes", children: ["changes", "sharpen"].map((id) => ({ id })) }] },
     active: true, terminals: [], runs: [], notices: [], shared: {}, timers: new Set(), machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
     missing: null, openOverlay: null, writes: [], redraws: 0, stackReads: 0, sleep: null,
     exec: async (cmd, args, { cwd } = {}) => {
@@ -187,14 +188,14 @@ test("only the measured toolbar width is reserved, even after a zoom change", as
 
 // The bar as rows of [id, visible name].
 const bar = (view) => element(view.render(cx), "toolbar-buttons").map((el) => [el.name, label(el)]);
-const IDS = ["panel-files", "panel-changes"], NAMES = ["Files", "Git"];
+const IDS = ["panel-changes"], NAMES = ["Git"];
 /** The buttons of the rail, and the gap between its two groups as null. */
 const railRow = (view) => element(view.render(cx), "rail").map((el) => el.name === "recent-popup" ? el[0] : el.name === "quick-sharpen-card" ? element(el, "panel-sharpen") : "name" in el ? el : null);
 const railButtons = (view) => railRow(view).filter(Boolean);
-/** What the rail shows as open: by its color, by the bar at the edge and to a screen reader. */
+/** What the rail shows as open: by its tile, by its filled icon and to a screen reader. */
 function active(view) {
   return railButtons(view).flatMap((el) => {
-    const marks = ["surface" in el && el.surface === "#sel", Boolean(element(el, `${el.name}-open`)), el.open];
+    const marks = ["surface" in el && el.surface === "#sel", Boolean(element(el, `mods/workbench-notes/filled/${el.name}.svg`)), el.open];
     assert.equal(new Set(marks).size, 1, `${el.name}: ${marks}`);
     return el.open ? [el.name] : [];
   });
@@ -217,10 +218,10 @@ test("the rail has the tools for the session at the top, and those for the setup
   assert.equal(railButtons(rail).length, 9, "the shared list hides no button of the rail");
 });
 
-test("the top bar has only Files and Git, each with its icon, name, tooltip and accessibility label", () => {
+test("the top bar has only Git, with its icon, name, tooltip and accessibility label", () => {
   const tools = block("tools"), row = element(tools.render(cx), "toolbar-buttons");
   assert.deepEqual(bar(tools), IDS.map((id, i) => [id, NAMES[i]]));
-  ["files/file.svg", "workbench-tabs/changes.svg"].forEach((icon, i) => hasIcon(row[i], icon));
+  ["workbench-tabs/changes.svg"].forEach((icon, i) => hasIcon(row[i], icon));
   assert.ok(!element(row, "mods/workspace-chrome/chevron-down.svg"), "no arrow, because no menu opens");
   assert.match(readFileSync(new URL("../../../../herdr-app/mods/tabs/changes.svg", import.meta.url), "utf8"), /stroke-width="2"/);
   for (app.viewport.width of [1720, 700]) {
@@ -230,7 +231,7 @@ test("the top bar has only Files and Git, each with its icon, name, tooltip and 
   }
 });
 
-const ICONS = 2 * 28 + 2 + 10; // two buttons, a gap and the end of the bar
+const ICONS = 28 + 10; // the button and the end of the bar
 
 test("all names go at the same width, which leaves the active tab its room", () => {
   const tools = block("tools");
@@ -246,9 +247,9 @@ test("all names go at the same width, which leaves the active tab its room", () 
       if (all) assert.deepEqual(shown, NAMES);
       if (last !== null && last !== all) changes++;
       last = all;
-      // The rest of the row holds 11 px, or the window's buttons and "Show sidebar", then "+".
-      const rest = app.viewport.width / zoom - sidebar - room();
-      if (room() > ICONS) assert.ok(rest >= 145 + 28 + (sidebar ? 11 : 76 / zoom + 28), `${app.viewport.width}: ${rest}`);
+      // The rest of the row holds 11 px, or the window's buttons beside the bar and "Show sidebar", then "+".
+      const rest = app.viewport.width / zoom - BAR - sidebar - room();
+      if (room() > ICONS) assert.ok(rest >= 145 + 28 + (sidebar ? 11 : Math.max(11, 76 / zoom - BAR) + 28), `${app.viewport.width}: ${rest}`);
     }
     assert.deepEqual([changes, last], [1, true]);
   }
@@ -271,12 +272,12 @@ test("the names stay only while every open tab fits beside them, and the icons k
   for (let i = 0; i < 30; i++) add(`many${i}`, "a long tab name");
   app.viewport.width = 1720;
   assert.deepEqual([icons(), bar(tools).length], [true, IDS.length]);
-  assert.equal(element(tools.render(cx), "toolbar-buttons").most, 1720 - 363 - 39 - 145);
+  assert.equal(element(tools.render(cx), "toolbar-buttons").most, 1720 - BAR - 363 - 39 - 145);
 });
 
-test("Files and Git follow workspace.panels", () => {
+test("Git follows workspace.panels", () => {
   const tools = block("tools");
-  for (const [saved, first] of [[undefined, IDS.slice(0, 2)], [["files", "changes", "notes"], IDS.slice(0, 2)], [["changes"], ["panel-changes"]], [["files", "sharpen"], ["panel-files"]], [[], []]]) {
+  for (const [saved, first] of [[undefined, IDS], [["files", "changes", "notes"], IDS], [["changes"], IDS], [["files", "sharpen"], []], [[], []]]) {
     app.shared["workspace.panels"] = saved;
     assert.deepEqual(bar(tools).map(([id]) => id), first);
   }
@@ -284,11 +285,11 @@ test("Files and Git follow workspace.panels", () => {
 
 test("each panel button opens its panel and closes it again", () => {
   const tools = block("tools"), rail = block("rail"), body = app.panel.children[0];
-  for (const [view, id] of [[tools, "files"], [tools, "changes"], [rail, "sharpen"]]) {
+  for (const [view, id] of [[tools, "changes"], [rail, "sharpen"]]) {
     const button = () => element(view.render(cx), `panel-${id}`);
     app.runs = [];
     app.panel.hidden = true;
-    body.active = id === "files" ? "changes" : "files";
+    body.active = id === "changes" ? "sharpen" : "changes";
     assert.equal(button().open, false, "a closed panel marks no button");
     button().click({}, cx);
     assert.deepEqual(app.runs, [["layout.select", { stack: "panel-body", child: id }], ["layout.show", { id: "panel" }]]);
@@ -303,10 +304,18 @@ test("each panel button opens its panel and closes it again", () => {
 test("the rail marks each open panel, also two at once", () => {
   const rail = block("rail");
   assert.deepEqual(active(rail), []);
-  app.panel = { id: "panel", hidden: false, children: [{ id: "checks" }, { id: "panel-body", active: "sources", children: ["files", "sharpen", "sources"].map((id) => ({ id })) }] };
+  app.panel = { id: "panel", hidden: false, children: [{ id: "checks" }, { id: "panel-body", active: "sources", children: ["changes", "sharpen", "sources"].map((id) => ({ id })) }] };
   assert.deepEqual(active(rail), ["panel-checks", "panel-sources"]);
-  app.panel.children[1].active = "files";
-  assert.deepEqual(active(rail), ["panel-checks"], "Files has its button in the top bar");
+  app.panel.children[1].active = "changes";
+  assert.deepEqual(active(rail), ["panel-checks"], "Git has its button in the top bar");
+});
+
+test("the key of the old Files panel opens the Explorer in the sidebar", async () => {
+  block("rail");
+  app.sidebar = { id: "sidebar", hidden: true, size: { px: 268 }, children: [{ id: "sidebar-view", active: "spaces", children: [{ id: "spaces" }, { id: "files" }] }] };
+  app.send("files");
+  await Promise.resolve();
+  assert.deepEqual(app.runs, [["layout.select", { stack: "sidebar-view", child: "files" }], ["layout.show", { id: "sidebar" }]]);
 });
 
 test("a link cannot turn another folder into private notes", async () => {

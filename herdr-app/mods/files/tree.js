@@ -17,26 +17,38 @@ function split(path) {
 }
 
 /**
- * The letter of each path and of each folder above it, and what is gone from
- * each folder: a name, and whether it was a folder. All paths are real and full,
+ * The letter of each path and of each folder above it, the highest letter and
+ * the number of changed files in `top`, and what is gone from each folder: a
+ * name, and whether it was a folder. All paths are real and full,
  * with composed accents (NFC): Git reports those even if the disk has é in two parts.
  * @param {{ root: string, status: string }[]} repos Each repository and its `git status --porcelain=v1 -z`
  * @param {string} top The folder that the tree shows
  */
 export function treeState(repos, top) {
   top = top.normalize("NFC");
+  const inTop = top.endsWith("/") ? top : `${top}/`;
   /** @type {Map<string, Letter>} */
   const letters = new Map();
   /** @type {Map<string, Map<string, boolean>>} */
   const gone = new Map();
+  /** @type {Set<string>} */
+  const files = new Set();
+  /** @type {Letter | ""} */
+  let highest = "";
   for (const repo of repos) {
     const root = repo.root.normalize("NFC"), status = repo.status.normalize("NFC");
     const base = root.endsWith("/") ? root : `${root}/`;
     // The tree can start above or below the repository.
-    const end = base.startsWith(top.endsWith("/") ? top : `${top}/`) ? top : root;
+    const end = base.startsWith(inTop) ? top : root;
     /** @type {Set<string>} */
-    const missing = new Set();
-    for (const entry of status.split("\0").filter(Boolean).slice(0, LIMIT)) {
+    const missing = new Set(), entries = status.split("\0").filter(Boolean);
+    for (const entry of entries) {
+      const path = base + entry.slice(3), letter = gitLetter(entry.slice(0, 2));
+      if (!path.startsWith(inTop)) continue;
+      files.add(path);
+      if (letter !== "D" && !(highest && RANK[highest] >= RANK[letter])) highest = letter;
+    }
+    for (const entry of entries.slice(0, LIMIT)) {
       const xy = entry.slice(0, 2), letter = gitLetter(xy);
       const path = base + entry.slice(3);
       // The folders above a path never rank lower than it, so stop at the first that does not change.
@@ -58,7 +70,7 @@ export function treeState(repos, top) {
       }
     }
   }
-  return { letters, gone };
+  return { letters, gone, letter: highest, count: files.size };
 }
 
 // Herdr's localeCompare has no numeric option, so pad the numbers instead.

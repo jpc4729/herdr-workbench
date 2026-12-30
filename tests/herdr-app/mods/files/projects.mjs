@@ -1,0 +1,275 @@
+#!/usr/bin/env node
+// The Explorer with the projects of Spaces: which ones open, which checkout shows, and what it reads for each one.
+import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, test } from "node:test";
+import { onClock, panel } from "../../support/clock.mjs";
+import { app, cx, focus, focusFile, forget, git, MODIFIED, open, RepoFiles, repository, reset, settle, TEXT } from "../../support/files.mjs";
+import { all, find } from "../../support/herdr.mjs";
+
+beforeEach(forget);
+const place = (path, branch = "main", on = null) => ({ path, on, branch, label: "checkout" });
+const project = (name, ...places) => ({ key: `key ${name}`, name, places });
+/** The Explorer with these projects and a terminal in `cwd`. */
+async function startWith(projects, cwd, machine = null) {
+  reset(cwd, machine);
+  app.shared["workbench-spaces.projects"] = projects;
+  const ui = open();
+  await settle();
+  return ui;
+}
+/** The person goes to a terminal in this folder. */
+async function go(ui, cwd) {
+  app.panes[0].cwd = cwd;
+  focus(app.panes[0]);
+  ui.draw();
+  await settle();
+}
+const press = (ui, key) => ui.tree().$on_key_down({ key, keystroke: key }, cx);
+const row = (ui, name) => ui.items().find((item) => item.$id === "project" && item.$accessibility_label.startsWith(name));
+const point = (ui, y) => ui.tree().$on_window_mouse_move({ local_position: { x: 9, y }, bounds: { width: 300, height: 400 } }, cx);
+/** The popup that is open now: its labels, its icons and what a choice runs. */
+function popup() {
+  app.props = { ...app.overlays.pop().props, overlay: "o1" };
+  const view = new RepoFiles();
+  view.init({}, cx);
+  const items = all(view.render(cx)).filter((node) => node.$role === "menu_item"), given = app.props;
+  app.props = {};
+  return { labels: items.map((item) => item.$accessibility_label), icons: items.map((item) => item.kids[0].$id.split("/").pop()), choose(label) {
+    app.props = given;
+    items.find((item) => item.$accessibility_label === label).$on_click({}, cx);
+    app.props = {};
+    return app.runs.pop()[0];
+  } };
+}
+
+test("each project has one row with its branch and changes, and only that of the terminal is open", async () => {
+  const [a, b] = [repository("d/x", "same"), repository("same", "z")];
+  writeFileSync(join(b, "z"), "changed");
+  writeFileSync(join(b, "new"), "");
+  const ui = await startWith([project("beta", place(b, "feat/z")), project("alpha", place(a))], join(a, "d"));
+  assert.deepEqual(ui.projects(), ["beta, feat/z, 2 changed files, Contains modified files, closed", "alpha, main, open"]);
+  assert.deepEqual(ui.names(), ["d", "same"], "the tree starts at the checkout and not at the folder of the terminal");
+  assert.deepEqual([row(ui, "beta"), row(ui, "alpha")].map((item) => [item.$aria_level, item.kids[1].$text_color]), [[1, MODIFIED], [1, TEXT]]);
+  // The same path in two projects: the fake list refuses rows with the same key.
+  await ui.click("", "beta");
+  assert.deepEqual(ui.names(), ["new", "same", "z", "d", "same"]);
+  assert.deepEqual(new Set(ui.view.rows.map((one) => one.key)).size, ui.view.rows.length);
+});
+
+test("a project that opened by itself closes when the terminal leaves it, unless the person used it", async () => {
+  const [a, b, c] = [repository("a/x"), repository("b/x"), repository("c")];
+  const ui = await startWith([project("alpha", place(a)), project("beta", place(b)), project("gamma", place(c))], a);
+  const opened = () => ui.projects().filter((said) => said.endsWith("open")).map((said) => said.split(",")[0]);
+  app.revealed = null;
+  await go(ui, b);
+  assert.deepEqual([opened(), app.revealed], [["beta"], 1], "its row scrolls into view");
+  await ui.click("b");
+  await go(ui, a);
+  assert.deepEqual(opened(), ["alpha", "beta"], "the person opened a folder in it");
+  await ui.click("", "alpha");
+  assert.deepEqual(opened(), ["beta"], "the person can close the current one");
+  await go(ui, c);
+  await go(ui, a);
+  assert.deepEqual(opened(), ["alpha", "beta"]);
+  // A folder outside all projects has a row at the end.
+  const other = repository("other");
+  await go(ui, other);
+  assert.deepEqual([opened(), ui.names().at(-1)], [["beta", other.split("/").pop()], "other"]);
+  await go(ui, a);
+  assert.equal(ui.projects().length, 3);
+  assert.deepEqual(ui.names().slice(0, 1), ["a"]);
+});
+
+test("the longest path and the machine say which project the terminal is in", async () => {
+  const root = repository("inner/x", "y"), inner = join(root, "inner");
+  const list = [project("outer", place(root)), project("inner", place(inner)), project("far", place(root, "main", "vps"))];
+  const ui = await startWith(list, inner);
+  assert.deepEqual(ui.projects().map((said) => said.split(", ").at(-1)), ["closed", "open", "closed"]);
+  const far = await startWith(list, root, "vps");
+  assert.deepEqual(far.projects().map((said) => said.split(", ").at(-1)), ["closed", "closed", "open"]);
+});
+
+test("a project with several checkouts shows that of the terminal, or the one that the person chose", async () => {
+  const [one, two, other] = [repository("one"), repository("two"), repository("other")];
+  const ui = await startWith([project("alpha", place(one, "main"), place(two, null)), project("beta", place(other))], other);
+  assert.match(ui.projects()[0], /^alpha, main,/);
+  // The branch under the pointer is a button.
+  point(ui, 3);
+  const button = find(ui.draw(), "files-branch");
+  assert.match(button.$accessibility_label, /Choose the checkout of alpha/);
+  button.$on_mouse_down.left({}, cx);
+  button.$on_click({}, cx);
+  const menu = popup();
+  assert.deepEqual([menu.labels, menu.icons], [["main, chosen", "checkout"], ["check.svg", "git-branch.svg"]]);
+  await ui.send(menu.choose("checkout"));
+  assert.match(ui.projects()[0], /^alpha, checkout,.*closed$/);
+  point(ui, 25);
+  assert.equal(find(ui.draw(), "files-branch"), undefined, "one checkout gives no choice");
+  // The terminal comes first, and there the keyboard can choose another one too.
+  await go(ui, one);
+  assert.deepEqual(ui.names(), ["one"]);
+  ui.view.focus.focus();
+  press(ui, "home");
+  ui.tree().$on_key_down({ key: "f10", keystroke: "shift-f10" }, cx);
+  const row = popup();
+  assert.deepEqual(row.labels, ["main, chosen", "checkout", "New terminal here", "New file…", "New folder…", "Copy path", "Reveal in Finder"]);
+  await ui.send(row.choose("checkout"));
+  assert.deepEqual(ui.names(), ["two"]);
+  await go(ui, other);
+  assert.deepEqual(ui.names(), ["two", "other"], "the choice stays, and the project too");
+  await go(ui, one);
+  assert.deepEqual(ui.names(), ["one"], "the terminal moved, so its checkout shows again");
+});
+
+/** Two or more projects whose Git takes 100 ms, on a clock. `/a` has the terminal. */
+async function onTime(names, pass) {
+  reset("/a");
+  app.shared["workbench-spaces.projects"] = names.map((name) => project(name, place(`/${name}`, "main", name === "far" ? "vps" : null)));
+  let busy = 0;
+  app.peak = 0;
+  app.exec = async (command, args, { cwd, on }) => {
+    const kind = args.includes("status") ? "status" : args.includes("rev-parse") ? "root" : args[1].includes("check-ignore") ? "ignored" : "list";
+    app.calls.push([kind, cwd ?? args[3], on ?? null]);
+    if (kind === "status" && cwd !== "/a") app.peak = Math.max(app.peak, ++busy);
+    await app.wait(100);
+    if (kind === "status" && cwd !== "/a") busy--;
+    const stdout = { status: " M f\0", ignored: "", root: `${cwd}\n${args.includes("--show-prefix") ? "\n" : ""}`, list: `${args[3]}\n\0f\0f\0` }[kind];
+    return { code: 0, stdout, stderr: "" };
+  };
+  app.layout = panel(false, "files");
+  const ui = open();
+  await pass(3000);
+  return { ui, of: (path) => app.calls.filter(([, cwd]) => cwd === path).map(([kind]) => kind) };
+}
+
+test("Git reads a closed project once and then every 60 s, two at a time, and no closed one on another machine", () => onClock(app, cx, async (pass) => {
+  const { ui, of } = await onTime(["a", "b", "c", "d", "far"], pass);
+  for (const path of ["/b", "/c", "/d"]) assert.deepEqual(of(path), ["root", "status"], "no list, no more");
+  assert.deepEqual([app.peak, of("/far")], [2, []]);
+  assert.equal(ui.projects().filter((said) => said.includes("1 changed file,")).length, 4);
+  app.calls = [];
+  app.redraws = 0;
+  await pass(55000);
+  assert.deepEqual(of("/b"), []);
+  await pass(6000);
+  assert.deepEqual(of("/b"), ["root", "status"]);
+  assert.equal(app.redraws, 0, "nothing new to see");
+}));
+
+test("a hidden view and an inactive window read nothing", () => onClock(app, cx, async (pass) => {
+  const { ui } = await onTime(["a", "b"], pass);
+  for (const [away, back] of [
+    [() => { app.layout = panel(false, "changes"); }, () => { app.layout = panel(false, "files"); }],
+    [() => { app.active = false; }, () => { app.active = true; }],
+  ]) {
+    away();
+    app.calls = [];
+    await pass(130000);
+    assert.deepEqual(app.calls, []);
+    back();
+    await pass(3000);
+    assert.deepEqual(new Set(app.calls.map(([, cwd]) => cwd)), new Set(["/a", "/b"]), "both when it is back");
+  }
+  // Also a project that opens while nobody sees it.
+  app.layout = panel(false, "changes");
+  await pass(100);
+  app.calls = [];
+  app.panes[0].cwd = app.focused.cwd = "/b";
+  ui.draw();
+  await pass(5000);
+  assert.deepEqual(app.calls, []);
+}));
+
+test("a project that opens in an inactive window on screen shows its files, and then waits", () => onClock(app, cx, async (pass) => {
+  const { ui, of } = await onTime(["a", "b"], pass);
+  app.active = false;
+  await pass(1000);
+  app.calls = [];
+  app.panes[0].cwd = app.focused.cwd = "/b";
+  ui.draw();
+  await pass(1000);
+  assert.deepEqual(of("/b").slice(0, 1), ["list"]);
+  assert.deepEqual(ui.names(), ["f"], "it does not stay at “Loading files…”");
+  app.calls = [];
+  await pass(30000);
+  assert.deepEqual(app.calls, []);
+}));
+
+test("a folder without a repository shows its name once", async () => {
+  const a = repository("x"), ui = await startWith([project("a", place(a)), project("work", { ...place(a, null), label: "work" })], a);
+  assert.deepEqual(ui.projects(), ["a, main, open", "work, closed"]);
+});
+
+test("a project that closes ends its watch, and an open one on another machine is read", () => onClock(app, cx, async (pass) => {
+  const { ui, of } = await onTime(["a", "far"], pass);
+  const { watch } = ui.here().context;
+  let ended = 0;
+  watch.pending.cancel = () => { ended++; };
+  ui.list().$on_item_click(ui.key("", "a"), cx);
+  assert.deepEqual([ended, ui.names()], [1, []]);
+  ui.list().$on_item_click(ui.key("", "far"), cx);
+  await pass(1000);
+  assert.deepEqual(of("/far").slice(0, 1), ["list"]);
+  assert.ok(app.calls.every(([, cwd, on]) => cwd !== "/far" || on === "vps"));
+}));
+
+test("a machine that does not answer says so in its own tree", async () => {
+  const root = repository("x");
+  reset(root);
+  const { exec } = app;
+  app.exec = (command, args, options) => options.on ? Promise.reject(Error("vps is unreachable")) : exec(command, args, options);
+  app.shared["workbench-spaces.projects"] = [project("far", place(root, "main", "vps")), project("near", place(root))];
+  const ui = open();
+  await settle();
+  await ui.click("", "far");
+  ui.draw();
+  assert.deepEqual(ui.view.rows.map((one) => [one.kind ?? "file", one.label]), [["project", "far"], ["note", "Not connected"], ["project", "near"], ["file", "x"]]);
+  assert.equal(ui.view.shownRow(), -1);
+});
+
+test("reveal opens the project of the shown file, also another checkout of it", async () => {
+  const [a, b, c] = [repository("a"), repository("b/x", "b/y"), repository("c")];
+  const ui = await startWith([project("alpha", place(a)), project("beta", place(c, "main"), place(b, "feat"))], a);
+  focusFile(join(b, "b/x"));
+  await ui.send("reveal");
+  assert.deepEqual([ui.names(), app.notices], [["a", "b", "b/x", "b/y"], []]);
+  assert.match(ui.projects()[1], /^beta, feat,/);
+  assert.equal(ui.row("b/x").$aria_active_descendant, true);
+  assert.equal(ui.row("b/x").$bg, "#2C2D2E");
+});
+
+test("a new file goes to its own project, also a closed one", async () => {
+  const [a, b] = [repository("a"), repository("b/x")], ui = await startWith([project("alpha", place(a)), project("beta", place(b))], a);
+  writeFileSync(join(b, "b/new"), "");
+  const file = { path: `${b}/b`, place: `${b}/b`, relative: "b", dir: true, gone: false, on: null, space: "s1" };
+  await ui.send(`made:${JSON.stringify({ kind: "folder", file, to: `${b}/b/new` })}`);
+  assert.deepEqual(ui.names(), ["a", "b", "b/new", "b/x"]);
+});
+
+test("the filter command opens and closes the filter, which finds projects by name too", async () => {
+  const [a, b] = [repository("fig", "pear"), repository("x")], ui = await startWith([project("alpha", place(a)), project("beta", place(b))], a);
+  await ui.send("filter");
+  assert.ok(ui.view.filter.open);
+  ui.view.filter.input.type("bet", cx);
+  assert.deepEqual([ui.projects().length, ui.names()], [1, []]);
+  ui.view.filter.input.type("fig", cx);
+  assert.deepEqual([ui.projects().map((said) => said.split(",")[0]), ui.names()], [["alpha"], ["fig"]]);
+  await ui.send("filter");
+  assert.deepEqual([ui.view.filter.open, ui.projects().length], [false, 2]);
+});
+
+test("without a project the view says how to get one", async () => {
+  reset(null);
+  Object.assign(app, { spaces: [], focused: null });
+  const ui = open();
+  assert.match(ui.text(), /No projects yet.*Start a session with \+ and its files show here\./);
+});
+
+test("a checkout that is gone offers nothing that makes it again", async () => {
+  const [a, b] = [repository("a"), repository("b")];
+  rmSync(b, { recursive: true });
+  const ui = await startWith([project("alpha", place(a)), project("beta", place(b))], a);
+  assert.deepEqual(ui.menu("", "beta").labels, ["Copy path"]);
+});

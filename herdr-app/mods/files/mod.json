@@ -1,3 +1,4 @@
-{ "place": "none", "title": "Files", "focusable": true, "overlay": { "width": 260, "height": 289 }, "palette": [
-  { "title": "Files: Close all folders", "command": "workbench-files.collapse-all", "words": "collapse tree explorer" }
+{ "place": "none", "title": "Explorer", "focusable": true, "overlay": { "width": 260, "height": 289 }, "palette": [
+  { "title": "Explorer: Close all folders", "command": "workbench-files.collapse-all", "words": "collapse tree files projects" },
+  { "title": "Explorer: Filter files", "command": "workbench-files.filter", "words": "find search tree projects" }
 ] }

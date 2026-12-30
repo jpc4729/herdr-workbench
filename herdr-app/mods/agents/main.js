@@ -10,9 +10,9 @@
 // agents.js, rowText in model.js) and are tab stops that pane.go reaches, as the
 // mod is "focusable" (focus.js); a right-click on a row opens its menu
 // (menu.js); the sort button has a 14 px icon, the button role and its mode in
-// its label, and sits where the header button of Spaces does (HEADER_RIGHT); the
-// section turns into the rail below 200 px, as Spaces and Vitals do (railed in
-// layout.js). Keep the rest as shipped so Herdr updates port by diff.
+// its label, and sits where the "…" of the rows of Spaces does (HEADER_RIGHT); the
+// sidebar closes and never folds, so the narrow form of agents.js does not show.
+// Keep the rest as shipped so Herdr updates port by diff.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, theme } from "herdr";
@@ -21,9 +21,8 @@ import { agentItems } from "./menu.js";
 import { NOTE_WIDTH, number, total } from "../../shared/status.js";
 import { PopupMenu } from "../../shared/popup-menu.js";
 import { popupSize } from "../../shared/popup.js";
-import { toggleSidebar } from "../../shared/sidebar.js";
 import { followRuns } from "../../shared/runs.js";
-import { HEADER_RIGHT, SidebarWidth, railed } from "../../shared/layout.js";
+import { HEADER_RIGHT, SidebarWidth } from "../../shared/layout.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { Palette } from "./model.js" */
@@ -88,9 +87,9 @@ export default class RepoAgents extends View {
       .text_size(11.5).font_medium().text_color(t.dim).child(title);
   }
 
-  /** @param {Palette} t @param {boolean} narrow */
-  agentList(t, narrow) {
-    const rows = this.agents.rows(t, narrow);
+  /** @param {Palette} t */
+  agentList(t) {
+    const rows = this.agents.rows(t, false);
     const grouped = groupedByCheckout();
     const sort = this.button(t, "sheet-agent-sort", grouped ? "layers" : "clock",
       `Sort agents: ${grouped ? "Grouped by checkout" : "Priority"}`,
@@ -100,15 +99,12 @@ export default class RepoAgents extends View {
       });
     return v_flex().size_full().min_h(0).text_size(13)
       .on_key_down((e, cx) => this.agents.focus.keyMoved(e, cx))
-      .when(!narrow, el => el.child(this.heading(t, this.agentsTitle(t)).pl(16).pr(HEADER_RIGHT).mt(6).child(sort)))
-      .when(!narrow && !this.agents.summary.count, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
+      .child(this.heading(t, this.agentsTitle(t)).pl(16).pr(HEADER_RIGHT).mt(6).child(sort))
+      .when(!this.agents.summary.count, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
         .tooltip("Older versions and agents inside tmux may not report it.")
         .child("Agents show up here once they report their status.")))
-      .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8)
-        .overflow_y_scrollbar().mode("hover").children(rows))
-      .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
-        .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")
-          .on_click(() => toggleSidebar({ expandOnly: true })).child("»"))));
+      .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(8)
+        .overflow_y_scrollbar().mode("hover").children(rows));
   }
 
   // From mods/agents/main.js.
@@ -144,9 +140,8 @@ export default class RepoAgents extends View {
     const t = /** @type {Palette} */ (theme());
     if (props()?.sortMenu) return this.sortMenu(t);
     if (this.menu) return this.menu.render();
-    const width = this.sidebar.read();
-    this.agents.tight = width < NOTE_WIDTH;
-    const list = this.agentList(t, railed(width)).id("workbench-agents").on_size_change(this.sidebar.measure);
+    this.agents.tight = this.sidebar.read() < NOTE_WIDTH;
+    const list = this.agentList(t).id("workbench-agents").on_size_change(this.sidebar.measure);
     this.agents.focus.sync(cx);
     return list;
   }

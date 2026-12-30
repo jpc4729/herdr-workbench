@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pinnedRepos, moves, sessionsIn, sessionCounts, savedSessions, liveSessionKey } from "../../../../herdr-app/mods/spaces/model.js";
 import { orderedRows } from "../../../../herdr-app/mods/spaces/outline.js";
-import { sidebarLayout } from "../../../../herdr-app/mods/spaces/menus.js";
+import { roomForActions } from "../../../../herdr-app/mods/spaces/menus.js";
 import {
   home, appDir, src, bin, aspen, main, space, agent, sidebar, run, app, storage, RepoSpaces, context, withStandIn,
   panelOf, nodes, getRow, frameContext, setup, images, drawPanel, assertSpacesIcon, aspenPin, withSpaces,
 } from "../../support/spaces-host.mjs";
 
 const { StartData } = await import("../../../../herdr-app/mods/spaces/start-data.js");
+const { ACCOUNTS } = await import("../../../../herdr-app/mods/spaces/host.js");
 
 await test("a long sidebar draws only the rows near the screen, and keeps the tab stop, label and menu of each other one", async () => {
   const list = Array.from({ length: 200 }, (_, n) => agent(`Task ${n}`, main, { active: n === 150 }));
@@ -104,7 +105,7 @@ test("a row keeps its full title and counts in its tooltip and label, however na
   for (const width of [200, 400]) {
     globalThis.sidebarWidth = width;
     panel.render({ timer: { after() {} } });
-    const row = panel.placeRow(place, 1, group.key, sidebarLayout(width).inline, {});
+    const row = panel.placeRow(place, 1, group.key, roomForActions(width), {});
     assert.ok(images(row).includes("triangle-alert"), "a failed fetch shows");
     assert.ok(row.flat(Infinity).includes("99+") && row.tip.includes("100 sessions") && row.label.includes("100 sub-agents"));
     const session = panel.sessionRow(e, place, 2, true, null, {});
@@ -121,32 +122,30 @@ test("a single drag sends one move even in a long list with offline neighbours",
     const ids = Array.from({ length: size }, (_, i) => "space-" + i);
     const panel = panelOf();
     app.runs = [];
-    panel.follow(ids, [...ids.slice(1), ids[0]]);
+    panel.host.follow(ids, [...ids.slice(1), ids[0]]);
     assert.deepEqual(app.runs, [["space.move", { id: ids[0], index: size }]]);
   }
   const order = ["offline", "A", "B", "C", "D", "other"];
   assert.deepEqual(moves(order, ["offline", "B", "C", "D", "A", "other"]), [{ id: "A", index: 5 }]);
 });
 
-await test("an offline machine keeps its space number while local drag order reaches Herdr", async () => {
+await test("an offline machine keeps its place in the order while local drag order reaches Herdr", async () => {
   const list = [agent("First", main), agent("Second", setup), agent("stale", "/r", { machine: "dev" }), agent("Last", "/r", { machine: "box" })];
   const panel = drawPanel();
   panel.sessions.refresh = () => {};
-  globalThis.sidebarWidth = 199;
   storage.set("workbench-spaces.order", JSON.stringify(["repo-kit/setup", "repo-kit/aspen"]));
   app.runs = [];
   await withStandIn("home", () => home, () => withStandIn("machines", () => [{ name: "dev", layout: "unavailable" }], () =>
     withStandIn("spaces", () => list.map((x) => x.s), () => withStandIn("panes", () => list.flatMap((x) => x.ps), () => {
       const tree = panel.render({ timer: { after() {} } });
       assert.deepEqual(app.runs, [["space.move", { id: "Second", index: 1 }]]);
-      assert.match(getRow(tree, "space-Second").tip, /^1\. Second/);
-      assert.equal(getRow(tree, "space-stale"), undefined);
-      assert.match(getRow(tree, "space-Last").tip, /^4\. Last/);
+      assert.equal(getRow(tree, "session-stale-p0"), undefined);
+      assert.ok(getRow(tree, "session-Last-p0"));
     }))));
   storage.delete("workbench-spaces.order");
 });
 
-await test("rail and list use the reports on ready machines and never infer reasons from prose", async () => {
+await test("the list uses the reports on ready machines and never infers reasons from prose", async () => {
   const local = agent("Install", main, { status: "blocked" });
   const remote = agent("dev/t", "/r", { machine: "dev", status: "done" });
   const slots = [{ name: null, layout: "ready" }, { name: "dev", layout: "loading" }];
@@ -168,28 +167,20 @@ await test("rail and list use the reports on ready machines and never infer reas
         report.since = null;
         for (const layout of ["loading", "unavailable", "ready"]) {
           slots[1].layout = layout;
-          for (const width of [199, 200]) {
-            const tree = draw(width);
-            const rail = width === 199;
-            const row = getRow(tree, rail ? "space-Install" : "session-Install-p0");
-            assert.doesNotMatch(row.label, /47m|<1m/);
-            if (rail) assert.ok(row.flat(Infinity).includes("1") && images(row).includes("dot-blocked"));
-            const machine = getRow(tree, "machine-dev");
-            assert.equal(Boolean(machine), layout !== "ready");
-            if (machine) assert.match(machine.label, layout === "loading" ? /dev.*Loading/ : /dev.*Unavailable/);
-            assert.equal(Boolean(getRow(tree, rail ? "space-dev/t" : "session-dev/t-p0")), layout === "ready");
-            if (!rail) assert.ok(getRow(tree, "waiting").flat(Infinity).join(" ").includes(layout === "ready" ? "2 need you" : "1 needs you"));
-            assert.ok(getRow(tree, "waiting").tip.includes(layout === "ready" ? "2 need you" : "1 needs you"));
-          }
+          const tree = draw(200), waits = layout === "ready" ? "2 need you" : "1 needs you";
+          assert.doesNotMatch(getRow(tree, "session-Install-p0").label, /47m|<1m/);
+          const machine = getRow(tree, "machine-dev");
+          assert.equal(Boolean(machine), layout !== "ready");
+          if (machine) assert.match(machine.label, layout === "loading" ? /dev.*Loading/ : /dev.*Unavailable/);
+          assert.equal(Boolean(getRow(tree, "session-dev/t-p0")), layout === "ready");
+          assert.ok(getRow(tree, "waiting").flat(Infinity).join(" ").includes(waits));
+          assert.ok(getRow(tree, "waiting").tip.includes(waits));
         }
         local.ps[0].status = "working";
         raw.report.kind = "question";
-        const rail = draw(199);
-        assert.deepEqual(images(getRow(rail, "space-Install")), ["message-square-warning", "dot-blocked"], "live child overrides working on its space");
         const full = draw(300);
         assert.doesNotMatch(getRow(full, "session-Install-p0").label, /Question/);
         assert.deepEqual(images(getRow(full, "waiting")), ["dot-blocked", "dot-done", "arrow-right"]);
-        assert.ok(images(full).includes("layers"));
       })))));
 });
 
@@ -222,7 +213,8 @@ test("four sessions and three sub-agents stay counted at every fold, even with h
     const lead = primary.entries[0];
     assert.deepEqual(lead.kids.map((k) => [k.title, k.depth]), [["Check fixtures", 0], ["Approve migration", 1], ["Check type names", 0]]);
     assert.deepEqual([lead.status, lead.kidStatus], ["working", raw === "error" ? "blocked" : "working"]);
-    const panel = Object.assign(panelOf(), { agents: [], engine: { git: new Map() }, eyes: new Set([primary.key]) });
+    const panel = Object.assign(panelOf(), { agents: [], eyes: new Set([primary.key]) });
+    panel.host.engine = { git: new Map() };
     const list = savedSessions(`x\t0194\tcodex\tcodex-default\t5m\t${main}\tHistory`);
     panel.sessions.saved.set(primary.key, { list, at: Date.now(), live: liveSessionKey(primary.entries) });
     for (const [folded, hidden, length] of [[[], [], 11], [[], [lead.id], 8], [[primary.key, other.key], [], 3], [[group.key], [], 1]]) {
@@ -281,7 +273,7 @@ test("Spaces fits the start picker and dialogs to the zoomed window without stre
   app.overlays = [];
   try {
     panel.openStart({});
-    panel.openAccounts();
+    panel.showOverlay(ACCOUNTS);
     panel.showOverlay({ mod: "workbench-confirm", kind: "dialog", width: 460, height: 210 });
     assert.deepEqual(app.overlays.map(({ mod, width, height }) => [mod, width, height]), [
       ["workbench-start", 374, 294], ["workbench-accounts", 374, 294], ["workbench-confirm", 374, 210],
@@ -300,7 +292,7 @@ await test("after an overlay closes, the keyboard goes to the row only if a row 
   panel.focus.handles.set("repo-x", { is_focused: () => rowHas, focus() { focusCalls++; } });
   panel.focusCommand();
   assert.equal(focusCalls, 1, "pane navigation");
-  const overlays = [() => panel.openStart({}), () => panel.openAccounts(), () => panel.engine.showOverlay({ mod: "workbench-confirm" })];
+  const overlays = [() => panel.openStart({}), () => panel.showOverlay(ACCOUNTS), () => panel.engine.showOverlay({ mod: "workbench-confirm" })];
   for (const [i, open] of overlays.entries()) {
     for (const had of [false, true]) {
       rowHas = had;
@@ -320,7 +312,7 @@ await test("every popup the sidebar opens gets the open folders, the sessions, t
   const list = [agent("Lead", main, { status: "working" })];
   await withStandIn("spaces", () => list.map((x) => x.s), () => withStandIn("panes", () => list.flatMap((x) => x.ps), () => {
     const panel = panelOf();
-    panel.engine = { copyId: "c1" };
+    panel.host.engine = { copyId: "c1" };
     panel.openStart({ repo: "kit/aspen", path: main, step: "branch" });
   }));
   assert.deepEqual(app.overlays, [{
@@ -348,7 +340,7 @@ await test("Start and Spaces use the same pin commands under the private root", 
   await withStandIn("exec", exec, async () => {
     Object.assign(app, { home, requests: {}, notes: [] });
     const cx = context(), panel = new RepoSpaces();
-    panel.startData = new StartData();
+    panel.host = { startData: new StartData() };
     const popup = Object.assign(new RepoStart(), {
       step: "repos", filters: { repos: { focus() {}, value: () => "" } }, pendingPins: new Set(), branchList: {},
       repoOrder: [repo], lists: { repos: [repo] }, rows: [{ repo }], at: 0,

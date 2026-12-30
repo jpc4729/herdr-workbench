@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What the Files panel does with a file: open, rename, make, drag, find and move to the Trash.
+// What the Explorer does with a file: open, rename, make, drag, find and move to the Trash.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -18,12 +18,12 @@ function popup() {
   const view = new RepoFiles();
   view.init({}, cx);
   const items = all(view.render(cx)).filter((node) => node.$role === "menu_item");
-  app.props = { bare: true };
+  app.props = {};
   app.keys = null; // the popup had it
   return { labels: items.map((item) => item.$accessibility_label), choose(label) {
     app.props = { overlay: "o1" };
     items.find((item) => item.$accessibility_label === label).$on_click({}, cx);
-    app.props = { bare: true };
+    app.props = {};
     return app.runs.pop()[0];
   } };
 }
@@ -86,19 +86,19 @@ test("the row under the pointer has a button for its menu, also in a list that s
   const move = (y, x = 9) => get("files-tree").$on_window_mouse_move({ local_position: { x, y }, bounds: { width: 300, height: 200 } }, cx);
   const button = () => get("files-row-menu");
   assert.equal(button(), undefined);
-  move(3);
-  assert.deepEqual([button().$accessibility_label, button().$top], ["Actions for d", 1]);
   move(25);
-  assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 23]);
+  assert.deepEqual([button().$accessibility_label, button().$top], ["Actions for d", 23]);
+  move(47);
+  assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 45]);
   // A click opens the menu of a right-click. It does not open the row or take the keyboard.
   let stopped = 0;
   const own = { ...cx, stop_propagation() { stopped++; } };
   button().$on_mouse_down.left({}, own);
   button().$on_click({}, own);
-  assert.deepEqual([stopped, popup().labels, ui.view.cursor, ui.view.overlayKeys], [1, ui.menu("z").labels, "z", false]);
+  assert.deepEqual([stopped, popup().labels, ui.view.cursor.path, ui.view.overlayKeys], [1, ui.menu("z").labels, "z", false]);
   app.scrolled = 22;
-  move(3);
-  assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 1]);
+  move(25);
+  assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 23]);
   get("files-tree").$on_scroll_wheel({}, cx);
   assert.equal(button(), undefined, "the rows move away from the pointer");
   move(3);
@@ -113,20 +113,14 @@ test("the row under the pointer has a button for its menu, also in a list that s
   }
 });
 
-test("the menu of the panel's folder, also when the folder is empty", async () => {
+test("the menu of a project, also when the folder is empty", async () => {
   const folder = ["New terminal here", "New file…", "New folder…", "Copy path", "Reveal in Finder"], get = (ui, id) => all(ui.draw()).find((node) => node.$id === id);
   const root = repository("d/a"), ui = await start(root);
-  const click = () => { get(ui, "files-menu").$on_mouse_down.left({}, cx); get(ui, "files-menu").$on_click({}, cx); };
-  await ui.send("focus");
-  ui.tree().$on_key_down({ key: "right", keystroke: "right" }, cx);
-  await settle();
-  click();
-  assert.deepEqual(popup().labels, folder);
-  assert.equal(ui.view.cursor, "d", "the row of the keyboard stays");
-  click();
-  await ui.send(popup().choose("Copy path"));
+  const { name } = ui.view.projects[0];
+  assert.deepEqual(ui.menu("", name).labels, folder);
+  await ui.send(ui.menu("", name).choose("Copy path")[0]);
   assert.deepEqual(app.copied, [root]);
-  // Without a row, the list still takes the keyboard.
+  // An empty folder has a row that makes its first file.
   const none = join(temp, "none");
   mkdirSync(none);
   const empty = await start(none), said = "workbench-files.new-file:";
@@ -137,38 +131,39 @@ test("the menu of the panel's folder, also when the folder is empty", async () =
   assert.deepEqual(popup().labels, folder);
   await empty.send("focus");
   assert.equal(app.keys, empty.view.focus);
-  empty.tree().$on_mouse_down.right({}, cx);
+  empty.list().$on_item_secondary_click(empty.key("", "none"), {}, cx);
   assert.ok(popup().choose("New file…").startsWith(said));
   await empty.send("focus");
   assert.equal(app.keys, null, "a right-click leaves the keyboard in the terminal");
   // A click on a button gives the keyboard back only if it came from the keyboard, also after a press that ended elsewhere.
   const back = async (...events) => {
     app.keys = null;
+    empty.tree().$on_window_mouse_move({ local_position: { x: 9, y: 3 }, bounds: { width: 300, height: 200 } }, cx);
     for (const [id, event] of events) event === "up" ? all(empty.draw()).find((node) => node.$id === id).$on_key_up({ keystroke: "tab" }, cx)
       : event === "down" ? get(empty, id).$on_mouse_down.left({}, cx) : get(empty, id).$on_click({}, cx);
     await empty.send("focus");
     return app.keys === empty.view.focus;
   };
   assert.deepEqual([
-    await back(["files-menu", "down"], ["files-menu", "click"]), await back(["files-menu", "click"]),
-    await back(["files-new", "down"], ["files", "up"], ["files-menu", "click"]),
+    await back(["files-row-menu", "down"], ["files-row-menu", "click"]), await back(["files-row-menu", "click"]),
+    await back(["files-row-menu", "down"], ["files", "up"], ["files-row-menu", "click"]),
   ], [false, true, true]);
-  get(empty, "files-new").$on_click({}, cx);
+  app.overlays = [];
+  empty.list().$on_item_click(empty.view.rows.find((row) => row.kind === "new").key, cx);
   const dialog = await nameDialog(empty, null, null, "first.txt");
   assert.equal(dialog.said, "");
   assert.deepEqual([empty.names(), readdirSync(none)], [["first.txt"], ["first.txt"]]);
   // Nothing changes a folder on another machine.
   rmSync(join(none, "first.txt"));
   const far = await start(none, "vps");
-  assert.equal(get(far, "files-new"), undefined);
-  get(far, "files-menu").$on_click({}, cx);
-  assert.deepEqual(popup().labels, ["New terminal here", "Copy path"]);
+  assert.doesNotMatch(far.text(), /New file…/);
+  assert.deepEqual(far.menu("", "none").labels, ["New terminal here", "Copy path"]);
 });
 
 test("the menu opens from the keyboard, and only then the panel takes the keyboard back", async () => {
   const root = repository("a", "b"), ui = await start(root);
   await ui.send("focus");
-  ui.tree().$on_key_down({ key: "down", keystroke: "down" }, cx);
+  for (let i = 0; i < 2; i++) ui.tree().$on_key_down({ key: "down", keystroke: "down" }, cx);
   for (const keystroke of ["shift-f10", "menu"]) {
     app.overlays = [];
     ui.tree().$on_key_down({ key: "f10", keystroke }, cx);
@@ -179,7 +174,7 @@ test("the menu opens from the keyboard, and only then the panel takes the keyboa
   assert.deepEqual(shownRing(ui), ["b"], "the same row, not the first");
   app.keys = null;
   app.stopped = 0;
-  ui.list().$on_item_secondary_click("a", {}, cx);
+  ui.list().$on_item_secondary_click(ui.key("a"), {}, cx);
   assert.equal(app.stopped, 0);
   await ui.send("focus");
   assert.equal(app.keys, null, "a right-click leaves the keyboard in the terminal");
@@ -214,7 +209,7 @@ async function nameDialog(ui, path, label, name) {
     dialog.dialog.input.emit("submit", cx);
     await until(() => !dialog.dialog.busy || app.runs.length);
     const said = error();
-    app.props = { bare: true };
+    app.props = {};
     const [made] = app.runs.pop() ?? [];
     app.runs = [];
     if (made) await ui.send(made);
@@ -352,7 +347,7 @@ test("a file or folder drags into a terminal with its machine", async () => {
     const ui = await start(root, machine), dragged = [];
     ui.view.row = ((row) => function (...args) {
       const box = row.apply(this, args), own = box.kids[0];
-      dragged.push([own.$id.slice(5), own.$drag_paths]);
+      if (own.$id.startsWith("file-")) dragged.push([own.$id.slice(5), own.$drag_paths]);
       return box;
     })(ui.view.row);
     await ui.click("d");
@@ -371,11 +366,11 @@ test("reveal opens the folders above the shown file and leaves the keyboard", as
   app.keys = null;
   await ui.send("reveal");
   assert.deepEqual(ui.names(), ["a/b", "a/b/c", "a/b/c/x", "a/b/y", "z"]);
-  assert.deepEqual([app.revealed, app.keys, app.notices], [2, null, []]);
+  assert.deepEqual([app.revealed, app.keys, app.notices], [3, null, []]);
   assert.equal(ui.row("a/b/c/x").$aria_active_descendant, true);
   focusFile("/elsewhere/x");
   await ui.send("reveal");
-  assert.match(app.notices.pop().title, /not in the folder/);
+  assert.match(app.notices.pop().title, /No project has this file/);
   focusFile(`${root}/a/gone`);
   await ui.send("reveal");
   assert.match(app.notices.pop().title, /does not list/);
@@ -383,24 +378,23 @@ test("reveal opens the folders above the shown file and leaves the keyboard", as
   focusFile(`${root}/z`);
   ui.view.filter.show(cx, "y");
   await ui.send("reveal");
-  assert.deepEqual([ui.view.filter.open, app.revealed], [false, 4]);
+  assert.deepEqual([ui.view.filter.open, app.revealed], [false, 5]);
   // A panel that just opened has no list yet.
   const fresh = open();
   app.send("reveal");
   await sleep(40);
   await settle();
-  assert.equal(app.revealed, fresh.names().indexOf("z"));
+  assert.equal(app.revealed, fresh.names().indexOf("z") + 1);
 });
 
-test("all folders close at once, by the button and by a command", async () => {
+test("a command closes all folders and all projects", async () => {
   const root = repository("a/x", "a/y/z", "b/x"), ui = await start(root);
   const openAll = async () => { for (const path of ["a", "a/y", "b"]) await ui.click(path); };
   await openAll();
   assert.equal(ui.names().length, 6);
-  all(ui.draw()).find((node) => node.$id === "files-fold").$on_click({}, cx);
-  assert.deepEqual(ui.names(), ["a", "b"]);
-  await openAll();
   await ui.send("collapse-all");
+  assert.deepEqual([ui.names(), ui.projects().length], [[], 1]);
+  await ui.click("", ui.view.projects[0].name);
   assert.deepEqual(ui.names(), ["a", "b"]);
 });
 
@@ -429,7 +423,7 @@ test("typing finds rows in the open folders", async () => {
   await ui.refresh();
   assert.equal(app.redraws, 0, "a refresh that finds nothing new");
   input.type("nope", cx);
-  assert.match(ui.text(), /Nothing here has “nope”. It looks only in open folders./);
+  assert.match(ui.text(), /Nothing here has “nope”\..*It looks only in open projects and folders\./);
   input.type("fig", cx);
   field().$on_key_down({ key: "escape", keystroke: "escape" }, cx);
   assert.deepEqual([ui.names().length, shownRing(ui)], [7, ["src/deep/fig"]], "Esc keeps the row and gives the panel the keyboard");
@@ -442,11 +436,12 @@ test("a folder with only a folder in it shares its row", async () => {
   symlinkSync(".", join(root, "loop/self"));
   await ui.refresh();
   await ui.send("focus");
+  ui.tree().$on_key_down({ key: "down", keystroke: "down" }, cx);
   ui.tree().$on_key_down({ key: "right", keystroke: "right" }, cx);
   await settle();
   assert.deepEqual(ui.names().slice(0, 3), ["a/b/c", "a/b/c/y", "a/b/c/x"]);
   const [row, child] = ui.rows();
-  assert.deepEqual([row.kids[1].kids[0], row.$aria_level, child.$aria_level, shownRing(ui)], ["a/b/c", 1, 2, ["a/b/c"]]);
+  assert.deepEqual([row.kids[1].kids[0], row.$aria_level, child.$aria_level, shownRing(ui)], ["a/b/c", 2, 3, ["a/b/c"]]);
   // ← goes from the child to the shared row, then folds only its last folder.
   for (const key of ["right", "left"]) ui.tree().$on_key_down({ key, keystroke: key }, cx);
   assert.deepEqual(shownRing(ui), ["a/b/c"]);
@@ -457,7 +452,7 @@ test("a folder with only a folder in it shares its row", async () => {
   write(root, "a/b/new");
   await ui.refresh();
   assert.deepEqual(ui.names().slice(0, 5), ["a/b", "a/b/c", "a/b/c/y", "a/b/c/x", "a/b/new"]);
-  assert.deepEqual(ui.rows().slice(0, 4).map((row) => row.$aria_level), [1, 2, 3, 3]);
+  assert.deepEqual(ui.rows().slice(0, 4).map((row) => row.$aria_level), [2, 3, 4, 4]);
   assert.deepEqual(shownRing(ui), ["a/b/c"], "the keyboard stays on its folder");
   await ui.click("loop");
   assert.ok(ui.names().length < 20, "a link to its own folder ends");

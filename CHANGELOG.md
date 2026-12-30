@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A bar at the left edge opens Spaces, Sessions, the new Explorer and “Go to file…”, and closes the sidebar. CPU, RAM and disk, Accounts, the computer and Settings are at its bottom, so the sidebar has more room for its list. While the sidebar is closed, the bar shows each session that works, is done or needs you. It takes the place of the narrow sidebar with numbers. See [the bar](docs/sessions.md#use-the-bar).
+- The Explorer shows the files of all projects in Spaces, with their branches, changed files and the colors of Git. It takes the place of the Files panel at the right. See [the Explorer](docs/files.md).
+- “Changing now” in the Explorer shows which files the working Claude Code and Codex sessions edit, and warns if two sessions edit the same one.
+- The icon of an open view or panel is filled, on a gray tile. The colored line at its edge is gone, and so are the lines below the chosen filter in Sessions and the chosen section in Insights.
 - Main sessions now load [the flow](rules/flow.md): how to split a task, when to use each skill and when to start a subagent. It comes before the rules of your profile. Turn it off in Rules & skills or with `workbench --setup off flow`, for example if your `rules.md` has its own.
 - A new account can start with your own settings. Put them in `accounts/<tool>/` of your profile, and Workbench asks at each connection if the account gets them or the defaults of the tool. For Claude Code it also installs the plugins that they turn on.
 - A new Claude Code account shows a status line with the account, folder, branch, model, context, usage limits and more. Your own `settings.json` stays as it is. See [how to add it to an account that you already have](docs/accounts.md#the-status-line-of-claude-code).
@@ -31,15 +35,15 @@
 - Closing a tab or pane asks first if that stops an agent that works or a program. The shipped keys `Cmd W` and `Cmd Shift W` ask only after “Ask before ⌘W stops work…” or “Use VS Code keys…”. A notice offers the first one, at most three times.
 - “Go to file…” finds files, open tabs and agents by name. “Find text in files…” searches a repository.
 - Click a file for a preview tab, which the next preview replaces. The editor can go to a line, open a file beside the terminal, show Markdown as it reads, save all files and save by itself. `Cmd`-click a text file in a terminal to open it, with a line such as `src/main.ts:12` too.
-- Files has a menu for new files and folders, rename, Trash and paths. The tab of a renamed file follows it. You can drag a file into a terminal, type to find a row, and show the open file in the tree.
+- The Explorer has a menu for new files and folders, rename, Trash and paths. The tab of a renamed file follows it. You can drag a file into a terminal, type to find a row, and show the open file in the tree.
 - The Git panel stages, unstages and discards single files or single changes of a file, opens a diff in a tab, and shows the last commits with Undo and Amend. A commit message can have several lines, and Up brings back earlier ones.
 - The top of the Git panel shows the branch with its commits to push and to pull. “Push” there also works with no changed file, and “Commit and push…” opens the dialog that the branch button beside it had. That button is gone.
 - “Sharpen what I typed” reads the same as a new prompt in Sharpen for that terminal: the session if Sharpen can read it, else the repo, else only your text.
 - Claude Code sessions from Workbench also load your skills in `~/.agents/skills`, as `agents:<name>`. The other tools already read that folder. Rules & skills lists them under “Your shared folders”.
 - The Sources panel is now called Rules & skills. Its button and that of Connections are in the lower part of the rail. It also has the verify recipe of the repository, which was in Checks.
-- A note can go to the Trash from the list of notes, and “Stickies: New sticky” in the command palette adds a card. A row in Files has a `…` button for its menu.
+- A note can go to the Trash from the list of notes, and “Stickies: New sticky” in the command palette adds a card. A row in the Explorer has a `…` button for its menu.
 - A filter finds rows in Rules & skills and Connections.
-- A click on the line with CPU and RAM, or “Processes: Show or end…” in the command palette, shows the top processes and can end one.
+- A click on CPU, RAM and disk in the bar, or “Processes: Show or end…” in the command palette, shows the top processes and can end one.
 - Start a new session from the menu of a live or saved one or of a search result, in the same tool or another. “Fork session…” copies the conversation. Where the tool cannot copy it, as for another tool, the new session gets the newest part of the transcript. “New session from a summary…” gives it a short handoff that the first account writes. The original stays as it is. Live sessions also have “Copy session ID”.
 - Rows in Agents have a menu, and a checkout in Spaces can close its idle sessions.
 - Sharpen brings back earlier prompts. Connections keeps the result of the last check until you close the panel.
@@ -49,8 +53,8 @@
 - Spaces, Sessions and Agents use the same words: Needs you, Working, Done and Idle. “All” in Sessions also shows idle agents. The number on a session counts the sub-agents in the state of its icon.
 - The quick `+` of a repository or checkout shows at each width of the sidebar, also for the keyboard. Agents rows have a `…` button, titles there get more room, and a pinned repository keeps its pin. The counts are readable in the light theme.
 - Tabs with the same name show their folder or position, a preview tab says “preview”, and each tab has a tooltip with its whole name, folder and state. The active tab keeps its × in a narrow window. “Reopen closed tab” is in the menu of a tab.
-- The Git panel says when `git status` failed and the list can be old, and does not commit then. A file has a menu that can open it, long names stay readable, and “Stage all” no longer needs a staged file. Its letters have the colors of Files.
-- Files has a `…` button for the panel’s own folder, and an empty folder shows “New file…”.
+- The Git panel says when `git status` failed and the list can be old, and does not commit then. A file has a menu that can open it, long names stay readable, and “Stage all” no longer needs a staged file. Its letters have the colors of the Explorer.
+- An empty project in the Explorer shows “New file…”.
 - The menus use the same words and icons for the same action, and “Copy” in Sharpen confirms the copy.
 - `workbench --version` prints the version and commit that you installed.
 - The Workbench skill checks the result of a worker before it accepts the report or starts a task that depends on it. It keeps your decisions and the open tasks in a file, asks you what only you can decide, and tells you the outcome and proof of each task. A new reference shows an example brief and the common kinds of run. Agents can only suggest the skill.

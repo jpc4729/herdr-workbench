@@ -7,7 +7,7 @@ Checks answers one question: can you release what this session made? The agent w
 - **Missing:** what nobody checked, and what that can cost. A “blocker” must happen before the release.
 - **The checks,** in groups with the words of your request: what works, what happens when something goes wrong, and what stays the same. Tests, types and reviews are one group of them, not all.
 
-Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Files, Git or Sharpen, so you can keep one of them open with it. It follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space.
+Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Git or Sharpen, so you can keep one of them open with it. It follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space.
 
 ## Get a report
 
@@ -50,4 +50,4 @@ Each report is a folder in `<root>/herdr-app/data/checks/`, outside Git. It hold
 
 A new save replaces the earlier one of the session. Each save also removes reports that are older than 90 days, and the oldest ones over 200 reports or 500 MB. To remove one sooner, move its folder to the Trash. An earlier version kept claims in `<root>/herdr-app/data/session-visuals/`. Nothing uses them now, so you can move that folder to the Trash.
 
-To know the session and what it ran, Checks and [Artifacts](artifacts.md) read the session's own transcript. To read only new lines next time, Herdr keeps `work.sqlite3` in `<root>/cache/workbench-search/`. It holds the start of each prompt, command and tool call, file paths, times and exit codes as plain text, and positions in the transcript to read review reports. It holds no output and no pictures. A later read removes a session when its transcript is gone, or 14 days after the last write to it. You can delete the file while Herdr is closed. The next read builds it again.
+To know the session and what it ran, Checks, [Artifacts](artifacts.md) and [“Changing now”](files.md#see-which-agent-changes-a-file) in the Explorer read the session's own transcript. To read only new lines next time, Herdr keeps `work.sqlite3` in `<root>/cache/workbench-search/`. It holds the start of each prompt, command and tool call, file paths, times and exit codes as plain text, and positions in the transcript to read review reports. It holds no output and no pictures. A later read removes a session when its transcript is gone, or 14 days after the last write to it. You can delete the file while Herdr is closed. The next read builds it again.

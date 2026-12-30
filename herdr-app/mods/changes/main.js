@@ -1,7 +1,7 @@
 // @ts-nocheck: Herdr ships this file without types.
 // The Git panel, whose ID is still `changes`: from Herdr 0.1.21's changes mod, under the Apache License
 // 2.0 in LICENSE. A file's tab keeps the last terminal's folder, so a commit
-// goes to the repository that Files shows, and the letters are those of Files.
+// goes to the repository of that folder, and the letters are those of the Explorer.
 // refresh.js has the Git scan, the folder watch and the refresh times, which
 // both panels share. A refresh redraws only for a visible change, and the list
 // of files draws only the rows on screen. The two groups, the buttons and the
@@ -712,7 +712,7 @@ export default class Changes extends View {
     this.loadHistory(cx);
   }
 
-  // A click leaves the keyboard in the terminal, as in Files.
+  // A click leaves the keyboard in the terminal, as in the Explorer.
   pointerPressed(cx) {
     this.keyboard = false;
     this.asked = null;

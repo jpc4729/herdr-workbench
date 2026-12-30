@@ -31,7 +31,7 @@ After a close, the tab that you used before shows. “Reopen closed tab” bring
 
 ## Find a file, a tab or text
 
-Choose “Go to file…” and type a part of the name. The list has the files of the repository of your terminal, and the open tabs and agents of all spaces. It leaves out what Git ignores.
+Choose “Go to file…” in the bar at the left edge or in the command palette, and type a part of the name. The list has the files of the repository of your terminal, and the open tabs and agents of all spaces. It leaves out what Git ignores.
 
 | Type            | To find                                  |
 | --------------- | ---------------------------------------- |
@@ -61,7 +61,7 @@ Choose “Use VS Code keys…” in the command palette. Workbench asks, then ad
 | `Cmd K` `Cmd Shift ←`, `Cmd K` `Cmd Shift →`    | Move the tab                                   |
 | `Cmd \`, `Cmd K` `Z`                            | Split right, focus mode                        |
 | `Cmd Option S`                                  | Save all files                                 |
-| `Cmd Shift E`, `Ctrl Shift G`                   | Show Files, show Git                           |
+| `Cmd Shift E`, `Ctrl Shift G`                   | Show the Explorer, show Git                    |
 
 Back and forward are not `Ctrl -` and `Ctrl Shift -`, because these undo in a shell and in agents.
 

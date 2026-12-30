@@ -72,10 +72,11 @@ globalThis.window = { viewport_size: () => app.viewport ?? { width: 1200, height
 
 // An element is an array of its children, with the values that these tests read.
 const div = () => new Proxy([], {
-  get: (row, key, self) => key in row ? row[key] : (arg, handler) => {
+  // Without `then`, a test can await an element.
+  get: (row, key, self) => key in row || key === "then" ? row[key] : (arg, handler) => {
     if (key === "when" && arg) return handler(self);
     if (key === "id") row.id = arg;
-    if (key === "child") row.push(arg);
+    if (key === "child" || key === "trigger") row.push(arg);
     if (key === "on_click") row.click = arg;
     if (key === "tooltip") row.tip = arg;
     if (key === "accessibility_label") row.label = arg;
@@ -96,6 +97,7 @@ const div = () => new Proxy([], {
     if (key === "size") row.pxSize = arg;
     if (key === "h") row.height = arg;
     if (key === "w") row.width = arg;
+    if (key === "pl") row.left = arg;
     if (key === "max_h") row.maxHeight = arg;
     if (key === "mode") row.scrollMode = arg;
     if (key === "overflow_y_scroll" || key === "overflow_y_scrollbar") row.overflow = key;
@@ -108,7 +110,7 @@ const div = () => new Proxy([], {
 const image = (file) => Object.assign(div(), { file }), button = { new: (id) => div().id(id) };
 
 globalThis.herdrStandIn = fakeHerdr(app, {
-  div, image, svg: image, Button: button, Tabs: button, Tab: button, RadioGroup: button, Radio: button, Switch: button,
+  div, image, svg: image, Button: button, Tabs: button, Tab: button, RadioGroup: button, Radio: button, Switch: button, HoverCard: button,
   Popup: { new: (id, trigger) => div().id(id).child(trigger) }, Input: { new: (state) => Object.assign(div(), { state }) },
   Scrollbar: { vertical: (id) => div().id(`bar-${id}`) },
   ScrollHandle: { new: () => ({
@@ -141,16 +143,26 @@ globalThis.herdrStandIn = fakeHerdr(app, {
   run: (command, args) => { app.runs.push([command, args]); },
   home: () => app.home,
   appHome: () => app.home && app.home !== home ? join(app.home, "herdr-app") : `${root}/test-app`,
-  layout: () => ({ id: "sidebar", size: { px: globalThis.sidebarWidth } }),
-  layoutOptions: () => ({ sidebar_button: app.sidebarButton }),
-  shared: (key) => app.requests?.[key],
-  setShared: (key, value) => { app.requests[key] = value; },
+  layout: () => layoutTree(),
+  shared: (key) => KEPT.includes(key) ? JSON.parse(storage.get(key) ?? "null") : app.requests?.[key],
+  setShared: (key, value) => { if (KEPT.includes(key)) storage.set(key, JSON.stringify(value)); else app.requests[key] = value; },
 });
 
-// The view's localStorage, which Node has only behind a flag.
-export const storage = new Map();
+/** The bar and the sidebar, as in the layout of Workbench. `active`: the block that the sidebar shows. */
+export const layoutTree = ({ hidden = false, active = "spaces" } = {}) => ({ id: "root", children: [
+  { id: "workbench-bar", size: { px: 44 }, children: [{ id: "bar-views" }] },
+  { id: "sidebar", hidden, size: { px: globalThis.sidebarWidth }, children: [{ id: "sidebar-view", active, children: [{ id: "spaces" }, { id: "files" }] }] },
+] });
 
-globalThis.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) };
+/** Shows Spaces or Sessions in the list, as the bar does. */
+export const setView = (view) => { app.requests["workbench-spaces.view"] = view; };
+
+// The view's localStorage, which Node has only behind a flag. It also has the shared values of KEPT, so that a
+// test finds all that Spaces saves in one place. bar.mjs gives each part its own localStorage, as Herdr does.
+export const storage = new Map();
+const KEPT = ["workbench-spaces.order", "workbench-spaces.closed", "workbench-spaces.reopen"];
+
+globalThis.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)), removeItem: (key) => storage.delete(key) };
 
 export const { GitEngine } = await import("../../../herdr-app/mods/spaces/git.js");
 export const { SessionHistory } = await import("../../../herdr-app/mods/spaces/sessions.js");
@@ -187,22 +199,30 @@ export async function withStandIn(name, standIn, fn) {
   }
 }
 
-// Initialize the list without starting its background tasks.
+let lastPanel = null;
+// Initialize the list without starting its background tasks. The one before leaves, or both would share a host.
 export function panelOf(copyId = "c1") {
-  const panel = new RepoSpaces();
+  if (lastPanel) {
+    lastPanel.host.engine = { close() {}, confirmations: [], notifications: [] }; // a test can have put less there
+    lastPanel.host.leave(lastPanel);
+  }
+  const panel = lastPanel = new RepoSpaces();
   panel.init({}, {
     focus_handle: () => ({ focus() {}, is_focused: () => false, release() { this.released = true; } }),
     timer: { every() {} }, spawn() {},
   });
-  panel.sessions = new SessionHistory(copyId);
+  panel.host.sessions = new SessionHistory(copyId);
   return panel;
 }
 
-export const drawPanel = () => Object.assign(panelOf(), {
-  startData: { pins: [], refreshPins() {} }, folded: new Set(), herds: new Set(), eyes: new Set(),
-  scroll: { scroll_to_item() {}, offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }) },
-  engine: { git: new Map(), show() {} },
-});
+export function drawPanel() {
+  const panel = panelOf();
+  Object.assign(panel.host, { startData: { pins: [], refreshPins() {} }, engine: { git: new Map(), show() {} } });
+  return Object.assign(panel, {
+    folded: new Set(), herds: new Set(), eyes: new Set(),
+    scroll: { scroll_to_item() {}, offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }) },
+  });
+}
 
 export function* nodes(row) {
   if (!Array.isArray(row)) return;

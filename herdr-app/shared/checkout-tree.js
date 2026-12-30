@@ -33,7 +33,7 @@ async function times(paths, { cwd, on }) {
 
 /**
  * The changes in the checkout of the session, or null with no checkout there.
- * Files and Git share the scan for new files. `after`: a scan that started before this is too old.
+ * The Explorer and Git share the scan for new files. `after`: a scan that started before this is too old.
  * @param {Work} work @param {Place} place @param {number} after @param {Context} cx @param {() => boolean} current
  * @returns {Promise<Tree | null>}
  */

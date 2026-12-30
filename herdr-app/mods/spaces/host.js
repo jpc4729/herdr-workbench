@@ -1,0 +1,231 @@
+// What all parts of Spaces share: the Git engine, the session history, the pins and the accounts. Herdr sends
+// commands only to parts on screen, and a list that does not show draws nothing. So the bar, which always shows,
+// takes the commands and does the background work while the list is hidden. While it shows, the list does both,
+// because its rows show the results.
+import { agents, appHome, home, machines, notify, panes, run, setShared, shared, spaces } from "herdr";
+import { build, moves, placeAt, startContext } from "./model.js";
+import { idleCommands, idleSessions } from "./idle.js";
+import { finishCommand, pushCommand } from "./finish-run.js";
+import { AUTOFETCH_TICK, GitEngine } from "./git.js";
+import { LiveAccounts } from "./live-accounts.js";
+import { IDS_EVERY, SessionHistory, moveClosed, terminalList } from "./sessions.js";
+import { StartData } from "./start-data.js";
+import { worktreeCommand } from "./worktree-run.js";
+import { PINNED, helpers } from "../../shared/close.js";
+import { readyRows } from "../../shared/live.js";
+import { PANELS, enablePanels } from "../../shared/panels.js";
+import { START_SIZE } from "../../shared/popup.js";
+import { workers } from "../../shared/runs.js";
+import { VIEW_NAMES, listShown, openView } from "../../shared/views.js";
+
+/** @import { Context } from "gpui-kit" */
+/** @import { OverlaySpec, SpaceInfo } from "herdr" */
+/** @import { Pin, Place, Row } from "./model.js" */
+/** @import { View } from "../../shared/views.js" */
+/** @import { Start } from "./main.js" */
+/** @typedef {"bar" | "list"} PartName */
+/** `gitEnded` runs after a Git operation in the folder. @typedef {{ openStart: (props: Start) => void, showOverlay: (spec: OverlaySpec) => void, gitEnded?: (path: string, cx: Context) => void }} Part */
+
+// After a batch of moves, the next one waits this long for the app to settle.
+export const SETTLE = 1000;
+const TRIES = 3;
+
+// A set of keys that localStorage keeps as a JSON array under `name`.
+/** @param {string} name @returns {Set<string>} */
+export function stored(name) {
+  try { return new Set(JSON.parse(localStorage.getItem(name) ?? "[]")); } catch { return new Set(); }
+}
+
+// The order that the user gave the rows, as keys. It is shared, because the bar cannot read the localStorage of the list.
+const ORDER = "workbench-spaces.order";
+/** @returns {Set<string>} */
+export function rowOrder() {
+  const order = shared(ORDER);
+  return new Set(Array.isArray(order) ? order : []);
+}
+/** @param {string[]} order */
+export const saveOrder = (order) => { setShared(ORDER, order); };
+
+/** Shares what an earlier version kept only for the list. The list calls this once, outside of a render. @param {SessionHistory} sessions */
+export function moveStored(sessions) {
+  moveClosed(sessions.forgotten);
+  const old = stored(ORDER);
+  if (!old.size) return;
+  if (!rowOrder().size) saveOrder([...old]);
+  localStorage.removeItem(ORDER);
+}
+
+// Git checks use every terminal, including those temporarily hidden from the sidebar.
+/** @param {SpaceInfo[]} sp @param {Pin[]} [pins] */
+export const allRows = (sp, pins) => build(sp, panes(), terminalList(), home(), appHome(), rowOrder(), pins);
+
+/** @param {SpaceInfo[]} sp @param {Pin[]} [pins] @param {ReturnType<LiveAccounts["names"]>} [accountOf] */
+export function sidebar(sp, pins, accountOf) {
+  const ready = readyRows(machines(), sp, panes(), terminalList(), agents());
+  const view = build(ready.spaces, ready.panes, ready.terminals, home(), appHome(), rowOrder(), pins, ready.agents, workers(), accountOf);
+  // Herdr still counts offline spaces in space.move and Ctrl-number shortcuts.
+  if (sp.length !== view.order.length) {
+    const visible = view.order.values();
+    view.order = sp.map((s) => view.byId.has(s.id) ? visible.next().value : s.id);
+  }
+  return { ...view, offline: ready.offline, terminals: ready.terminals, reports: ready.agents };
+}
+
+// Shows a session or sub-agent row (a session row has `kids`). pane.focus also
+// shows the pane's space and tab; a session with no pane shows its space, and a
+// sub-agent with none shows over the tab, as in the shipped agents mod.
+/** @param {Row} x */
+export function show(x) {
+  if (x.pane) return run("pane.focus", { pane: x.pane });
+  return x.kids ? run("space.select", { id: x.space }) : run("terminal.peek", { terminal: x.terminal });
+}
+
+/** The sessions of a checkout or folder that can close together. @param {Place} x */
+export function idleIn(x) {
+  const tabs = /** @type {Record<string, boolean>} */ (shared(PINNED)) ?? {};
+  const pinned = [...agents().filter((a) => a.pinned).map((a) => a.address), ...panes().filter((p) => tabs[p.tab]).map((p) => p.terminal)];
+  // A server that an idle agent started ends with it.
+  return idleSessions(x, new Set(pinned)).filter((e) => !helpers(e.terminal).some((h) => h.busy));
+}
+
+/** @type {Host | null} */
+let current = null;
+
+/** A part that starts joins the others. After a change of the layout it can start before the old one ends. @param {PartName} name @param {Part} part */
+export function join(name, part) {
+  current ??= new Host();
+  current.parts[name].push(part);
+  return current;
+}
+
+export class Host {
+  constructor() {
+    /** The open parts. Of each kind, the newest one counts. @type {Record<PartName, Part[]>} */
+    this.parts = { bar: [], list: [] };
+    this.listShown = true; // at the last draw of the bar or the last command
+    /** @type {{key: string, at: number, tries: number} | null} */
+    this.asked = null; // the last batch of moves
+    this.startData = new StartData();
+    this.open();
+  }
+
+  open() {
+    this.engine = new GitEngine(allRows, (path, cx) => {
+      this.parts.list.at(-1)?.gitEnded(path, cx);
+      run("workbench-changes.refresh"); // a linked worktree keeps its branch outside the folder that the Git panel watches
+    }, (props) => this.worker().openStart(props), (spec) => this.worker().showOverlay(spec));
+    this.sessions = new SessionHistory(this.engine.copyId);
+    this.accounts = new LiveAccounts();
+  }
+
+  // Herdr cancels the tasks of a part that closes, and what one of them held as busy would stay so. So the parts
+  // that stay go on with new ones. The locks of the old engine end after its longest command, and the new one
+  // takes the answers to the dialogs, popups and toasts that are open.
+  renew() {
+    const { copyId, confirmId, pending, confirmations, notifications } = this.engine;
+    const asked = { copyId, confirmId, pending, confirmations: new Set(confirmations), notifications: new Map(notifications) };
+    this.engine.close();
+    this.open();
+    Object.assign(this.engine, asked);
+    this.sessions.copyId = copyId;
+    this.startData.loadingPins = this.startData.loadingProfiles = false;
+  }
+
+  /** @param {Part} part */
+  leave(part) {
+    const { bar, list } = this.parts;
+    for (const parts of [bar, list]) if (parts.includes(part)) parts.splice(parts.indexOf(part), 1);
+    if (bar.length || list.length) return this.renew();
+    this.engine.close();
+    if (current === this) current = null;
+  }
+
+  /** The one part that takes the commands and does the background work now. The user sees it, so it also opens the popups. */
+  worker() {
+    const bar = this.parts.bar.at(-1), list = this.parts.list.at(-1);
+    return list && (this.listShown || !bar) ? list : bar;
+  }
+
+  /** @param {Part} part */
+  works(part) {
+    return part === this.worker();
+  }
+
+  /** Whether this part takes a command that came now. The list can have opened or closed since the last draw. @param {Part} part */
+  takes(part) {
+    this.listShown = listShown();
+    return this.works(part);
+  }
+
+  /** The background work of a part, which rests while another part does it. @param {Part} part @param {Context} cx */
+  start(part, cx) {
+    /** @param {number} ms @param {(cx: Context) => void} work */
+    const every = (ms, work) => cx.timer.every(ms, (cx) => { if (this.works(part)) work(cx); });
+    every(IDS_EVERY, (cx) => this.sessions.resolveIds(cx, true));
+    // A batch that lost a sync race is tried again once the app settles.
+    every(SETTLE, (cx) => { if (this.asked && this.asked.tries < TRIES && Date.now() - this.asked.at >= SETTLE) cx.notify(); });
+    every(AUTOFETCH_TICK, (cx) => {
+      this.engine.expireCommands();
+      this.engine.autoFetch(cx);
+    });
+  }
+
+  /** What each redraw of the working part follows. @param {SpaceInfo[]} sp @param {ReturnType<typeof sidebar>} state @param {Context} cx */
+  track(sp, { items, order, terminals, reports }, cx) {
+    this.follow(sp.map((s) => s.id), order);
+    this.sessions.refresh(items, cx, terminals, reports);
+    this.accounts.refresh(terminals, cx);
+  }
+
+  // Moves the spaces of each repo next to each other in the app's order. The list
+  // already shows them that way; this makes space.next and space.prev agree.
+  // Each move stays inside its machine's block. A move can lose a sync race:
+  // the timer in start tries again after SETTLE, at most TRIES times for the same order.
+  /** @param {string[]} order @param {string[]} target */
+  follow(order, target) {
+    if (order.every((id, i) => id === target[i])) { this.asked = null; return; }
+    const key = JSON.stringify([order, target]);
+    const last = this.asked;
+    if (last && (Date.now() - last.at < SETTLE || (last.key === key && last.tries >= TRIES))) return;
+    this.asked = { key, at: Date.now(), tries: last?.key === key ? last.tries + 1 : 1 };
+    for (const move of moves(order, target)) run("space.move", move);
+  }
+
+  // The workbench-start popup. The header of its main.js explains the
+  // `props`. This adds what each step needs of the app as it is now.
+  /** @param {Start} props @returns {OverlaySpec} */
+  startSpec(props) {
+    const { items, open } = sidebar(spaces(), this.startData.pins);
+    return { mod: "workbench-start", kind: "popup", ...START_SIZE, props: { ...props, open, ...startContext(items), engine: this.engine.copyId } };
+  }
+
+  /** The commands that need no list, from a key, the palette or another mod. @param {string} command @param {Part} part @param {Context} cx */
+  command(command, part, cx) {
+    const { engine, sessions } = this;
+    if (command === "new") part.openStart({});
+    if (command.startsWith("view-") && command.slice(5) in VIEW_NAMES) openView(/** @type {View} */ (command.slice(5)));
+    if (command === "accounts") part.showOverlay(ACCOUNTS);
+    if (command === "reopen-closed") sessions.reopenLast(cx);
+    if (command.startsWith("reopen-closed:")) sessions.reopenTerminal(command.slice(14), cx);
+    if (command.startsWith("close-idle:")) this.closeIdle(command.slice(11));
+    if (command.startsWith("forget:")) sessions.forget(command.slice(7), cx);
+    if (command === "show-panels") enablePanels(PANELS.map((panel) => panel.id));
+    if (command === "finish" || command === "finish-current") finishCommand(engine, command, cx);
+    if (command === "push") pushCommand(engine, cx);
+    if (command.startsWith("git-") || command.endsWith("-confirmed")) engine.gitCommand(command, cx);
+    if (command.startsWith("worktree-")) worktreeCommand(engine, command, cx);
+  }
+
+  // The question took time: a session that works by now, or that the question did not name, stays open.
+  /** @param {string} arg */
+  closeIdle(arg) {
+    const { path, terminals } = JSON.parse(arg), x = placeAt(allRows(spaces(), this.startData.pins).items, path);
+    if (!x) return;
+    const idle = idleIn(x).filter((e) => terminals.includes(e.terminal));
+    for (const [name, args] of idleCommands(idle, spaces(), panes())) run(name, args);
+    if (idle.length < terminals.length) notify({ title: `Closed ${idle.length} of ${terminals.length} sessions`, body: "The others are gone or no longer idle." });
+  }
+}
+
+/** The dialog with each tool's accounts, their usage and limits. @type {OverlaySpec} */
+export const ACCOUNTS = { mod: "workbench-accounts", kind: "dialog", width: 560, height: 600 };

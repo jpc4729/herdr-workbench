@@ -38,7 +38,7 @@ async function look(folder, on) {
 }
 
 /**
- * The repositories below `folder`, or null if there are none. Files and Git share each scan of Git.
+ * The repositories below `folder`, or null if there are none. The Explorer and Git share each scan of Git.
  * @param {string} folder @param {string | null} on @param {Request} request @param {Context} cx @param {() => boolean} current
  * @returns {Promise<{ repos: Repo[], more: number } | null>}
  */

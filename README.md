@@ -3,7 +3,7 @@
 Start and resume agent sessions in [Herdr Desktop](https://herdr.dev). Browse terminals by folder in Spaces or [filter live agents by status](docs/sessions.md#find-a-live-session) in Sessions. Connect Claude Code, Codex, Antigravity or Grok accounts and choose one each time you start a session. Keep your projects where they are.
 
 ```text
-Spaces   Sessions                   +
+Spaces                              +
 × 1  ✓ 1 waiting
 ▾ api
   ▾ main
@@ -71,18 +71,21 @@ The first command lists the folders that it finds, such as `~/.claude` as `claud
 
 ## Use the sidebar
 
+The [bar at the left edge](docs/sessions.md#use-the-bar) opens Spaces, Sessions, the [Explorer](docs/files.md) and “Go to file…”, and closes the sidebar. While the sidebar is closed, the bar shows the agents that work or need you.
+
 Click `+` in the sidebar header to start in any accessible folder, including one without Git. Use the [optional repository tree](docs/projects.md) to discover projects and branches automatically. In Spaces, open `…` on a row for its actions.
 
 - [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see the agents of all projects by state, such as “Needs you” or “Done”, including sub-agents in folded groups.
+- [See the files of all projects](docs/files.md) in the Explorer, in the colors of Git. “Changing now” shows which files the agents edit, and warns if two sessions edit the same one.
 - [Search conversations](docs/sessions.md#search-conversations). Use “Search or run” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
 - [Work with Git and worktrees](docs/git.md). In the Git panel, stage files, commit and push, and see the open pull request with its CI. “Commit and push…” there reviews the files and can also move changes to a new worktree for a pull request.
 
-Press `Cmd Shift P` to open the command palette. The line above the sidebar footer shows CPU use, RAM use and free disk space. It updates every 15 seconds while the window is visible. A narrow sidebar uses shorter labels or three bars. Click it, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
+Press `Cmd Shift P` to open the command palette. The bar also shows CPU use, RAM use and free disk space. They update every 15 seconds while the window is visible. Click them, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
 
 ## Use the tabs and right panel
 
-Open [Files](docs/files.md) or [Git](docs/git.md) beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. Files and agents also have a `…` button on the row under the pointer. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Git buttons” in the command palette. Use the rail at the right edge of the window for these tools.
+Open [Git](docs/git.md) beside the tabs. Click a file in the Explorer to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. Files and agents also have a `…` button on the row under the pointer. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the Git button is hidden, choose “Workbench: Show the Git button” in the command palette. Use the rail at the right edge of the window for these tools.
 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
 - [Artifacts](docs/artifacts.md) shows a document that the agent wrote, with diagrams, screenshots and video, beside its Claude Code or Codex session and in the look of the terminal.
@@ -169,10 +172,10 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   setup.json              your projects and profile folders, and what is off
   setup/                  what each session loads, built from the next three and your profile
   roles/                  worker and reviewer
+  rules/                  the flow of a main session
   skills/                 artifact, dev-sandbox, plan-work, report-checks, sharpen-prompt,
                           ship-check, triage, verify-app, verify-recipe and workbench
   config/ data/ state/    private XDG paths for the desktop, with links to your own entries
-  rules/                  the flow of a main session
   state/plans/            plans of large work
   state/workbench/recovery/  records for local session recovery
   state/workbench/insights/  daily totals and session details
@@ -221,11 +224,11 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 | `ui/<name>/`       | The same, to keep skills about interfaces apart. A name can be in only one of the two.         |
 | `accounts/<tool>/` | [Settings that a new account can start with](docs/accounts.md#start-with-your-own-settings)                    |
 
+If your `rules.md` has its own way of working, turn off the one of Workbench with `"$workbench" --setup off flow`.
+
 Without a profile, a main session has no rules from Workbench about what needs your approval. Only the worker and the reviewer have [such limits](roles/limits.md). The permission mode of the tool still applies, but it can allow more than you expect, such as a push to Git. For your own limits, start with a `rules.md` such as this one:
 
 ```markdown
-If your `rules.md` has its own way of working, turn off the one of Workbench with `"$workbench" --setup off flow`.
-
 - Get my approval before irreversible data loss, spending money, changing production or shared systems, publishing as me, or changing credentials or access.
 - Commit, push and open pull requests only when I ask for it.
 ```

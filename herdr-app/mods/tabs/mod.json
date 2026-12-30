@@ -18,7 +18,7 @@
   { "title": "Copy path of tab", "command": "workbench-tabs.copy-path", "words": "file folder" },
   { "title": "Copy relative path of tab", "command": "workbench-tabs.copy-relative-path", "words": "file folder" },
   { "title": "Reveal tab in Finder", "command": "workbench-tabs.reveal", "words": "file folder" },
-  { "title": "Show open file in Files", "command": "workbench-tabs.show-in-files", "words": "reveal active editor tree explorer" },
+  { "title": "Show open file in the Explorer", "command": "workbench-tabs.show-in-files", "words": "reveal active editor tree explorer" },
   { "title": "Save all files", "command": "workbench-tabs.save-all", "words": "editor" },
   { "title": "Auto save: Turn on or off", "command": "workbench-tabs.autosave", "words": "files editor autosave" },
   { "title": "Focus mode: Hide or show sidebar and panel", "command": "workbench-tabs.focus-mode", "words": "zen full" },

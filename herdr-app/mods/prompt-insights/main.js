@@ -474,13 +474,12 @@ export default class PromptInsights extends View {
       .child(div().min_w(0).truncate().font_medium().child(MENUS[this.menu]));
     if (this.compactPlaces) row.child(ui.button("places", PLACES[this.place], () => this.openMenu("places"), { tooltip: "Change section", menu: true }))
       .child(div().flex_1());
-    else row.child(h_flex().flex_1().min_w(0).h_full().gap(this.compact ? 2 : 10).role("tab_list").accessibility_label("Insights")
+    else row.child(h_flex().flex_1().min_w(0).h_full().items_center().gap(this.compact ? 0 : 4).role("tab_list").accessibility_label("Insights")
       .children(Object.entries(PLACES).map(([key, label]) => {
         const selected = this.place === key;
-        const button = h_flex().h(28).items_center().px(6).rounded(5).font_medium().aria_selected(selected)
-          .text_color(selected ? t.foreground : t.muted).child(label);
-        return h_flex().h_full().flex_none().items_center().border_b(2).border_color(selected ? t.accent : "#00000000")
-          .child(ui.bind("tab-" + key, button, (cx) => this.go(cx, /** @type {Place} */ (key)), { role: "tab", group: "tabs", tooltip: label }));
+        const button = h_flex().h(28).flex_none().items_center().px(this.compact ? 6 : 9).rounded(6).font_medium().aria_selected(selected)
+          .text_color(selected ? t.foreground : t.muted).when(selected, (el) => el.bg(t.selected)).child(label);
+        return ui.bind("tab-" + key, button, (cx) => this.go(cx, /** @type {Place} */ (key)), { role: "tab", group: "tabs", tooltip: label });
       })));
     if (!this.compact) row.child(this.filters());
     else if (!(this.place === "prompts" && (m.selected || m.pattern || !this.canBrowse))) {

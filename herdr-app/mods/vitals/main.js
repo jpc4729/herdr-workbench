@@ -1,37 +1,22 @@
-// The Mac's vitals on one sidebar line, such as `CPU 23%  RAM 18/36 GB  Disk
-// 412 GB free`, in the sidebar's small dim text: a value turns to the blocked
-// color at high use, and the tooltip has the exact numbers. Below 260 px the
-// line is short (`RAM 18/36G`, `Disk 412G`), and in the rail it is three bars.
+// The Mac's vitals in the bar at the left edge: CPU, RAM and the free disk space, each a name over a value. A
+// value turns to the blocked color at high use, and the tooltip has the exact numbers.
 // One cheap command reads them every 15 s while the window shows, and only a
 // visible change redraws; the data is in model.js. A click, or a
 // command of the palette, opens a second copy of this mod: the dialog with the top
 // processes, which is in dialog.js.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { exec, layout, settings, props, theme, window, checking } from "herdr";
-import { SidebarWidth } from "../../shared/layout.js";
+import { Button, v_flex } from "gpui-base";
+import { exec, props, theme, window, checking } from "herdr";
 import { ProcessDialog, openProcesses } from "./dialog.js";
-import { SCRIPT, parse, parts, tip, form } from "./model.js";
+import { SCRIPT, parse, parts, tip } from "./model.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 
 const EVERY = 15_000;
 const TIMEOUT = 5000;
 
-/** @typedef {ReturnType<typeof parts>[number]} Part */
-
-/** @param {Part} p */
-const barHeight = (p) => Math.max(1, Math.round(14 * Math.min(1, p.use)));
-
-// A part's use as a bar 14 px high, for the rail.
-/** @param {Part} p @param {Record<string, Color>} t */
-const bar = (p, t) => v_flex().w(4).h(14).flex_none().justify_end().rounded(2).overflow_hidden().bg(t.hover)
-  .child(div().w_full().h(barHeight(p)).bg(p.warn ? t.blocked : t.dim));
-
 export default class Vitals extends View {
-  sidebar = new SidebarWidth(layout, settings);
-
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
     /** @type {ProcessDialog | null} */
@@ -40,8 +25,8 @@ export default class Vitals extends View {
     this.vitals = null;
     this.error = null;
     this.running = false;
-    /** @type {{ shape: ReturnType<typeof form>, look: string, vitals: ReturnType<typeof parse> }} */
-    this.drawn = { shape: form(Infinity), look: "", vitals: this.vitals };
+    /** @type {{ look: string, vitals: ReturnType<typeof parse> }} */
+    this.drawn = { look: "", vitals: this.vitals };
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(EVERY, (cx) => this.refresh(cx));
@@ -51,11 +36,9 @@ export default class Vitals extends View {
     this.dialog?.close();
   }
 
-  // What the line shows in a form, to compare with what is drawn.
-  /** @param {ReturnType<typeof form>} shape */
-  look(shape) {
-    if (!this.vitals) return this.error ?? "";
-    return JSON.stringify(parts(this.vitals).map((p) => [shape === "bars" ? barHeight(p) : p[shape], p.warn]));
+  // What the bar shows, to compare with what is drawn.
+  look() {
+    return this.vitals ? JSON.stringify(parts(this.vitals)) : this.error ?? "";
   }
 
   // Reads the vitals again, unless a read is still running or the window is hidden.
@@ -75,7 +58,7 @@ export default class Vitals extends View {
       } finally {
         this.running = false;
       }
-      if (this.look(this.drawn.shape) !== this.drawn.look) cx.notify();
+      if (this.look() !== this.drawn.look) cx.notify();
     });
   }
 
@@ -83,21 +66,16 @@ export default class Vitals extends View {
   render(cx) {
     if (this.dialog) return this.dialog.render(cx);
     const t = /** @type {Record<string, Color>} */ (theme());
-    const shape = form(this.sidebar.read());
-    this.drawn = { shape, look: this.look(shape), vitals: this.vitals };
-    const row = h_flex().id("workbench-vitals").size_full().items_center().text_size(11.5).text_color(t.dim)
-      .role("button").accessibility_label("CPU, RAM and disk. Shows the top processes").cursor_pointer().on_click(() => { openProcesses(); })
-      .on_size_change(this.sidebar.measure)
+    this.drawn = { look: this.look(), vitals: this.vitals };
+    const name = this.vitals ? tip(this.vitals) : this.error ?? "Reading CPU, RAM and disk";
+    const more = `${name}\nClick to see the top processes`;
+    return Button.new("workbench-vitals").size_full().flex().flex_col().items_center().justify_center().gap(5).rounded(7).cursor_pointer()
+      .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover))
+      .tooltip(more).accessibility_label(more).on_click(() => { openProcesses(); })
       // The tooltip's exact numbers can be older than the last read.
       .on_hover((over, cx) => { if (over && this.vitals !== this.drawn.vitals) cx.notify(); })
-      .when(shape === "bars", (el) => el.justify_center().gap(3))
-      .when(shape !== "bars", (el) => el.px(16).gap(10).border_t(1).border_color(t.border));
-    if (!this.vitals) return row.tooltip(this.error ?? "Reading CPU, RAM and disk").child(this.error ? "–" : "");
-    const ps = parts(this.vitals);
-    if (shape === "bars") return row.tooltip(`${tip(this.vitals)}\nClick to see the top processes`).children(ps.map((p) => bar(p, t)));
-    // The last part gives way first when the line is too long.
-    return row.tooltip(`${tip(this.vitals)}\nClick to see the top processes`).children(ps.map((p, i) => div().min_w(0).truncate()
-      .when(i < ps.length - 1, (el) => el.flex_none())
-      .when(p.warn, (el) => el.text_color(t.blocked)).child(p[shape])));
+      .children(this.vitals ? parts(this.vitals).map(({ label, value, warn }) => v_flex().items_center().text_color(warn ? t.blocked : t.muted)
+        .child(div().text_size(10).line_height("13px").text_color(t.dim).child(label))
+        .child(div().text_size(11).line_height("13px").child(value))) : [div().text_size(11).text_color(t.dim).child(this.error ? "–" : "")]);
   }
 }

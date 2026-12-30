@@ -29,7 +29,7 @@ const READS = ["claude", "codex"];
 const AGENTS = [...READS, "agy", "antigravity", "grok"];
 // A tool that starts can take a moment to write which session it has.
 const RETRIES = 5, RETRY = 2000;
-export const NO_REPLY = "This session has no reply to continue yet.";
+const NO_REPLY = "This session has no reply to continue yet.";
 
 /** @param {Found["state"]} state @param {string} [reason] @param {Session | null} [session] @param {string} [last] @returns {Found} */
 const found = (state, reason = "", session = null, last = "") => ({ state, session, reason, last });

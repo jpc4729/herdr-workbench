@@ -8,8 +8,8 @@
 // sheet-tabs.
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "../../shared/sidebar.js";
+import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, layout, settings } from "herdr";
+import { SIDEBAR, barWidth, closeRail, toggleSidebar } from "../../shared/sidebar.js";
 import { findNode } from "../../shared/layout.js";
 import { PanelMemory, enablePanels } from "../../shared/panels.js";
 import { fileGlyph } from "../../shared/icons.js";
@@ -104,24 +104,6 @@ export default class Tabs extends View {
       x += w;
     }
     return { left, right, clear };
-  }
-
-  syncSidebar(sidebar) {
-    const previous = this.sidebarMode;
-    const mode = this.sidebarMode = sidebarMode();
-    if (!sidebar) return;
-
-    const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
-    // Only on a switch from rail, or while hidden: a visible sidebar being dragged narrow is the user's.
-    if (mode === "hide" && !expanded(width) && (previous === "rail" || sidebar.hidden)) {
-      if (previous === "rail" && !sidebar.hidden) hideSidebar();
-      const remembered = shared(sidebarWidthKey());
-      resizeSidebar(expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
-    } else if (mode === "rail" && previous === "hide" && sidebar.hidden) {
-      if (expanded(width)) setShared(sidebarWidthKey(), width);
-      resizeSidebar(railWidth());
-      showSidebar();
-    }
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -248,15 +230,10 @@ export default class Tabs extends View {
     this.actions?.offerKeys(selected, cx);
     for (const id of this.marked) if (!shown.some(tab => tab.id === id)) this.marked.delete(id);
     const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
-    rememberWidth(root, sidebar);
-    this.syncSidebar(sidebar);
-    // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
-    const leftMargin = findNode(root, "sheet-left-margin");
-    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
-      run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
-    // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
+    closeRail(sidebar);
+    // The bar is narrower than the window buttons, so without the sidebar the tabs start after them.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(0, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
+      ? Math.max(0, (root.traffic_lights[0] + 64) / settings().zoom - barWidth(root) - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 0;
     if (selected !== this.selected || active !== this.selectedIndex) {
       this.selected = selected;

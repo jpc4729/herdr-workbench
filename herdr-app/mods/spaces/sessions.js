@@ -1,5 +1,5 @@
 // Follow live sessions, resolve their IDs and resume saved or recently closed sessions.
-import { agents, appHome, checking, exec, machines, notify, run, terminals } from "herdr";
+import { agents, appHome, checking, exec, machines, notify, run, setShared, shared, terminals } from "herdr";
 import { helperPath, workbenchRoot, workbenchPath } from "../../shared/paths.js";
 import { liveSessionKey, resumeArgs, savedDeadline, savedDue, savedSessions, SAVED_MAX, validOwner } from "./model.js";
 import {
@@ -38,14 +38,29 @@ async function listSessions(paths) {
 export const resumeSaved = (folder, s) => run("space.new", { folder, machine: "", argv: resumeArgs(s, workbenchPath(appHome())) });
 
 // The recently closed sessions, as keptClosed and addClosed keep them.
-// Other windows share storage, so each change starts from what it holds now.
+// They are shared: Herdr keeps a localStorage for each mod and its props, so the bar and the list have
+// different ones. Each change starts from what the shared one holds now.
 const CLOSED_KEY = "workbench-spaces.closed";
 /** @returns {Closed[]} */
 function closedStore() {
-  try { return JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]"); } catch { return []; }
+  const list = shared(CLOSED_KEY);
+  return Array.isArray(list) ? list : [];
 }
 /** @param {Closed[]} list */
-const saveClosed = (list) => localStorage.setItem(CLOSED_KEY, JSON.stringify(list));
+const saveClosed = (list) => { setShared(CLOSED_KEY, list); };
+
+/** Adds the records that an earlier version kept in the localStorage of the list. Only the list can read them. @param {Map<string, number>} forgotten when each removed account lost its records */
+export function moveClosed(forgotten) {
+  const saved = localStorage.getItem(CLOSED_KEY);
+  if (saved == null) return;
+  const now = Date.now();
+  /** @type {Closed[]} */
+  let old = [];
+  try { old = keptClosed(JSON.parse(saved), now).filter((r) => !(forgotten.get(r.profile) >= r.at)); } catch {}
+  const list = closedStore(), known = new Set(list.map(historyKey));
+  saveClosed(old.reverse().filter((r) => !known.has(historyKey(r))).reduce((all, r) => addClosed(all, r, now), list));
+  localStorage.removeItem(CLOSED_KEY);
+}
 
 // Marks the stored `record` as resumed by the copy `by`
 // at `at`, or drops the mark when `at` is null. A new close of the session
@@ -446,11 +461,9 @@ export class SessionHistory {
   // Whether this copy runs the command that every shown copy gets.
   claimReopen() {
     const now = Date.now(), by = this.copyId;
-    /** @type {{by: string, at: number}} */
-    let claim = null;
-    try { claim = JSON.parse(localStorage.getItem(REOPEN_KEY) ?? "null"); } catch {}
+    const claim = /** @type {{by: string, at: number} | null} */ (shared(REOPEN_KEY));
     if (claim && claim.by !== by && now - claim.at < REOPEN_CLAIM) return false;
-    localStorage.setItem(REOPEN_KEY, JSON.stringify({ by, at: now }));
+    setShared(REOPEN_KEY, { by, at: now });
     return true;
   }
 

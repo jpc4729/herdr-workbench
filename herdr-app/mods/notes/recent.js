@@ -146,7 +146,7 @@ export class RecentNotes {
     });
   }
 
-  /** Asks first, as Files does. @param {Note} note @param {Context} cx */
+  /** Asks first, as the Explorer does. @param {Note} note @param {Context} cx */
   askTrash({ path, title }, cx) {
     this.close(cx);
     ask({

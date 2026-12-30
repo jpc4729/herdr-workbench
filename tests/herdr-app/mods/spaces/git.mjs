@@ -56,8 +56,7 @@ await test("the worktree menu copies and opens the root from a nested session ev
   refreshSidebar(engine, [path], cx);
   await cx.settle();
   const state = engine.git.get(path);
-  const panel = new RepoSpaces();
-  panel.engine = engine;
+  const panel = Object.assign(new RepoSpaces(), { host: { engine } });
   panel.engine.net.set(state.common, { op: "fetch", path });
   panel.eyes = new Set([path]);
   const items = panel.menuItems({ path, key: path, entries: [] }, state);
@@ -113,7 +112,8 @@ await test("a click or Enter on a checkout or folder row folds it, and a steady 
   storage.clear();
   app.notes = [];
   const panel = panelOf();
-  Object.assign(panel, { folded: new Set(), engine });
+  Object.assign(panel, { folded: new Set() });
+  panel.host.engine = engine;
   const copied = [];
   // The timers of a press, which run when the test says so, unless cancelled.
   const timers = [];
@@ -192,7 +192,7 @@ await test("a selected worker uses its own checkout for commands and warnings", 
 
 await test("a menu never shows another checkout's Stash and Pop facts", () => engineRepos(async ({ a, b, write, engine, cx }) => {
   const panel = panelOf();
-  panel.engine = engine;
+  panel.host.engine = engine;
   write(a, "2");
   panel.openMenu("place-a", cx, a);
   await cx.settle();
@@ -208,7 +208,8 @@ await test("a menu never shows another checkout's Stash and Pop facts", () => en
 await test("a Pop click checks the stash shown before the menu facts refreshed", () => engineRepos(async ({ a, git, write, engine, cx }) => {
   write(a, "mine");
   git(a, ["stash", "push"]);
-  const panel = Object.assign(panelOf(), { engine });
+  const panel = panelOf();
+  panel.host.engine = engine;
   const [{ place }] = run([agent("Review", a, { named: true })]);
   panel.openMenu(place.id, cx, a);
   await cx.settle();
@@ -229,7 +230,8 @@ await test("a Push click cannot use a new upstream learned since the menu was dr
   commit(a, "local");
   engine.refreshGit([a], cx);
   await cx.settle();
-  const panel = Object.assign(panelOf(), { engine });
+  const panel = panelOf();
+  panel.host.engine = engine;
   const [{ place }] = run([agent("Review", a, { named: true })]);
   panel.openMenu(place.id, cx, a);
   await cx.settle();
@@ -364,8 +366,7 @@ await test("Abort merge always asks first with a destructive named verb, and its
 await test("Copy repo path copies the main worktree, never a linked one", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
   const linked = join(dir, "feat");
   git(a, ["worktree", "add", "-q", "-b", "feat", linked]);
-  const panel = new RepoSpaces();
-  panel.engine = engine;
+  const panel = Object.assign(new RepoSpaces(), { host: { engine } });
   const copied = [];
   cx.write_to_clipboard = (text) => copied.push(text);
   panel.chooseRepo("copy-path", { key: "kit/a", label: "a", path: linked }, {}, false, cx);

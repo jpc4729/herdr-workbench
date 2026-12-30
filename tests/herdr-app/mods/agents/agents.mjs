@@ -165,58 +165,31 @@ const { agentItems } = await import("../../../../herdr-app/mods/agents/menu.js")
 const { RowFocus } = await import("../../../../herdr-app/shared/focus.js");
 const { default: RepoAgents } = await import("../../../../herdr-app/mods/agents/main.js");
 
-const expand = (view) => find(view.render({}), "sheet-agents-expand")?.$on_click;
+const tight = (view) => { view.render({}); return view.agents.tight; };
 
 test("Agents uses the layout on first paint and after zoom, then the measured sidebar width", () => {
   const view = new RepoAgents();
   view.init({}, {});
-  app.width = 199;
+  app.width = 249;
   let changes = 0;
-  const cx = { notify() { changes++; } }, measure = () => view.render({}).$on_size_change({ width: 600 }, cx);
-  assert.ok(expand(view));
+  const cx = { notify() { changes++; } }, measure = () => view.render({}).$on_size_change({ width: 900 }, cx);
+  assert.ok(tight(view));
   measure();
   app.reads = 0;
-  assert.equal(expand(view), undefined);
+  assert.equal(tight(view), false);
   measure();
   assert.deepEqual([changes, app.reads], [1, 0]);
   app.zoom = 2;
-  assert.ok(expand(view));
+  assert.ok(tight(view));
   assert.equal(app.reads, 1);
   app.zoom = 3;
-  assert.ok(expand(view), "changing zoom back does not revive a stale width");
-});
-
-test("Expand opens every narrow rail even when the remembered width is also narrow", () => {
-  for (const [width, remembered, expected] of [[160, 199, 268], [180, 320, 320], [199, 160, 268]]) {
-    app.runs = [];
-    app.width = width;
-    app.shared = { layout: "workbench", '["sidebar.width","workbench"]': remembered };
-    const view = new RepoAgents();
-    view.init({}, {});
-    expand(view)();
-    assert.deepEqual(app.runs, [["layout.resize", { id: "sidebar", px: expected }]], String(width));
-  }
-});
-
-test("Expand always opens a measured rail even when the layout still reports a wide sidebar", () => {
-  app.width = 268;
-  app.zoom = 1;
-  app.shared = { layout: "workbench" };
-  const view = new RepoAgents();
-  view.init({}, {});
-  view.render({}).$on_size_change({ width: 199 }, { notify() {} });
-  for (const sidebar_button of ["rail", "hide"]) {
-    app.layoutOptions = () => ({ sidebar_button });
-    app.runs = [];
-    expand(view)();
-    assert.deepEqual(app.runs, [["layout.resize", { id: "sidebar", px: 268 }]]);
-  }
+  assert.ok(tight(view), "changing zoom back does not revive a stale width");
 });
 
 test("the agent sort menu fits a short zoomed window and both choices can scroll", () => {
   const view = new RepoAgents();
   view.init({}, {});
-  find(view.agentList({}, false), "sheet-agent-sort").$on_click();
+  find(view.agentList({}), "sheet-agent-sort").$on_click();
   assert.equal(app.overlay.mod, "workbench-agents");
   assert.deepEqual([app.overlay.width, app.overlay.height], [184, 84]);
   assert.equal(view.sortMenu({}).$overflow_y_scrollbar, true);
@@ -627,17 +600,15 @@ test("an unavailable worker in the same tab cannot supply the local agent's titl
   assert.equal(content(row)[1], "Lead");
 });
 
-test("pane.go focuses the kept worker's subrow in the list and its own row on the rail", async () => {
-  for (const [width, row] of [[268, "helper-lead-t-worker-t"], [44, "agent-worker-t"]]) {
-    keptWorker();
-    Object.assign(app, { width, checking: false });
-    const view = new RepoAgents(), ui = { notify() {}, spawn(fn) { void fn(ui); }, timer: { every() {}, after(_ms, fn) { fn(ui); } }, focus_handle: () => handleStandIn(false) };
-    view.init({}, ui);
-    view.render(ui);
-    app.send("focus");
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual([...view.agents.focus.handles].filter(([, handle]) => handle.moved).map(([id]) => id), [row]);
-  }
+test("pane.go focuses the kept worker's subrow", async () => {
+  keptWorker();
+  app.checking = false;
+  const view = new RepoAgents(), ui = { notify() {}, spawn(fn) { void fn(ui); }, timer: { every() {}, after(_ms, fn) { fn(ui); } }, focus_handle: () => handleStandIn(false) };
+  view.init({}, ui);
+  view.render(ui);
+  app.send("focus");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([...view.agents.focus.handles].filter(([, handle]) => handle.moved).map(([id]) => id), ["helper-lead-t-worker-t"]);
 });
 
 test("Agents counts a pinned grandchild once and keeps the parent in the child's priority group until it is read", () => {

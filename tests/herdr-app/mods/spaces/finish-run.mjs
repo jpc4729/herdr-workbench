@@ -191,7 +191,8 @@ await test("Push in Git pushes exactly the checkout and branch that it showed, o
 }));
 
 await test("the menu commits staged files only once, under the Git locks, without logging the title or remote URL", () => engineRepos(async ({ dir, a, git, write, engine, cx }) => {
-  const panel = Object.assign(panelOf(), { engine });
+  const panel = panelOf();
+  panel.host.engine = engine;
   const state = engine.git.get(a);
   const choose = (branch) => panel.choosePlace("finish", { path: a, branch }, {}, cx, null, state);
   write(a, "2");
@@ -319,7 +320,8 @@ await test("the direct push reports a local commit even when publication fails",
 }));
 
 await test("a closing sidebar protects a running commit until its timeout and cannot release the next copy's lock", () => engineRepos(async ({ a, git, write, engine, cx, view }) => {
-  const panel = Object.assign(panelOf(), { engine });
+  const panel = panelOf();
+  panel.host.engine = engine;
   const other = new GitEngine(() => view, () => {}, () => {}, () => {});
   const locks = () => [other.net.size, other.busy.size, other.stashing.size];
   const state = engine.git.get(a);
@@ -346,7 +348,6 @@ await test("a closing sidebar protects a running commit until its timeout and ca
       panel.close(cx);
       assert.equal(panel.menuScroll.released, true);
       assert.equal(panel.sessionScroll.released, true);
-      assert.equal(panel.viewFocus.released, true);
       assert.equal(panel.filterFocus.released, true);
       time += timeout - 1;
       assert.deepEqual(locks(), [1, 1, 1], "the commit can outlive its sidebar");

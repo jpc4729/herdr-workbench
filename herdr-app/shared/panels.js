@@ -3,7 +3,7 @@
 // block beside the stack shows together with the others. The layout says which
 // is which, so a new panel needs only its block there and one line in PANELS.
 import { checking, layout, run, setShared, shared } from "herdr";
-import { findNode } from "./layout.js";
+import { blockShown, findNode } from "./layout.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { LayoutNode } from "./layout.js" */
@@ -11,7 +11,6 @@ import { findNode } from "./layout.js";
 
 /** In the order of their buttons. @type {Panel[]} */
 export const PANELS = [
-  { id: "files", name: "Files", icon: "mods/files/file.svg", top: true },
   { id: "changes", name: "Git", icon: "mods/workbench-tabs/changes.svg", top: true },
   { id: "checks", name: "Checks", icon: "mods/workbench-checks/checks.svg" },
   { id: "sharpen", name: "Sharpen", icon: "mods/workbench-sharpen/pencil.svg" },
@@ -24,10 +23,11 @@ const ENABLED = "workspace.panels"; // Herdr's own key, which its tab row reads 
 const STORED = "panels";
 const FRESH = 5000; // an older opening is from before a restart
 
-/** The panels that can open. An older version saved "notes" and "visuals", which are no panels now. @returns {unknown[]} */
+const OLD = ["notes", "visuals", "files"];
+/** The panels that can open. An older version saved some that are no panels now. @returns {unknown[]} */
 export function enabledPanels() {
   const saved = shared(ENABLED);
-  const list = Array.isArray(saved) ? saved.filter((id) => id !== "notes" && id !== "visuals") : PANELS.map((p) => p.id);
+  const list = Array.isArray(saved) ? saved.filter((id) => !OLD.includes(id)) : PANELS.map((p) => p.id);
   return [...new Set([...list, ...PANELS.filter((p) => !p.top).map((p) => p.id)])];
 }
 
@@ -49,10 +49,10 @@ export function openPanels(root = layout()) {
   return parts(root).filter((node) => !node.hidden).map((node) => node.id === STACK ? node.active : node.id);
 }
 
-/** Whether the panel is on screen. Another layout can have it outside the right column, where it always is. @param {string} id */
+/** Whether the block of the panel is on screen, wherever the layout has it. @param {string} id */
 export function panelShown(id) {
   const root = layout();
-  return !placedPanels(root).includes(id) || openPanels(root).includes(id);
+  return !findNode(root, id) || blockShown(root, id);
 }
 
 /** @param {LayoutNode} node @param {boolean} on */

@@ -6,59 +6,62 @@
 // RowDrag a held or dragged row. The model discovers repositories and live
 // sessions. SessionHistory tracks saved and recently closed sessions.
 // StartData loads pins and profiles, and LiveAccounts the account of each live row. GitEngine owns Git operations.
+// The layout also has the other parts of this mod: the bar at the left edge with its foot, in bar.js, and the
+// title row above the sidebar. Host has what the bar and this list share.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup, ScrollHandle } from "gpui-base";
 import {
-  spaces, machines, panes, run, openOverlay, theme, layout, home, appHome, shared, checking, nextCommand, window,
-  setShared, knownAgents, notify, agents, settings, props,
+  spaces, machines, panes, run, openOverlay, theme, layout, shared, checking, nextCommand, window,
+  setShared, knownAgents, notify, settings, props,
 } from "herdr";
 import {
-  build, placeAt, reorder, moves, nextWaiting, freshProfiles, sessionLabel, revealTarget, hasKid,
-  toggleHerds, keepShutAfter, startContext, sessionId, placeName, waitingIn, waitingJump, sessionsIn, sessionCounts,
+  reorder, nextWaiting, freshProfiles, sessionLabel, revealTarget, hasKid,
+  toggleHerds, keepShutAfter, sessionId, placeName, waitingIn, waitingJump, sessionsIn, sessionCounts,
 } from "./model.js";
-import { ROW_HEIGHT, SESSION_HEIGHT, HEADER_RIGHT, SidebarWidth } from "../../shared/layout.js";
-import { orderedRows, railRows, resultId, searchRows, sessionRows } from "./outline.js";
+import { ROW_HEIGHT, SESSION_HEIGHT, SidebarWidth } from "../../shared/layout.js";
+import { orderedRows, resultId, searchRows, sessionRows } from "./outline.js";
+import { SETTLE, idleIn, join, moveStored, rowOrder, saveOrder, show, sidebar, stored } from "./host.js";
+import { Bar, Foot } from "./bar.js";
+import { inSessions, openView } from "../../shared/views.js";
 import { RowViewport } from "../../shared/viewport.js";
 import { capital, errorText, copiedToast } from "./toasts.js";
 import {
-  countParts, placeLabel, menuHeader, sidebarLayout, rowLanes, placeKind, factsPath, repoMenu, remoteMenu,
+  countParts, placeLabel, menuHeader, roomForActions, rowLanes, placeKind, factsPath, repoMenu, remoteMenu,
   sessionMenu, kidMenu, savedMenu, hitMenu, checkoutItems, withActions, menuRows, checkoutParts, placeTip,
   chromeIcon, MENU_WIDTH,
 } from "./menus.js";
 import { spacesIcon } from "../../shared/paths.js";
-import { followRuns, workers } from "../../shared/runs.js";
+import { followRuns } from "../../shared/runs.js";
 import { closedItems, withClosed } from "./closed.js";
 import { RowDrag } from "./drag.js";
 import { SidebarSearch } from "./session-search.js";
-import { PINNED, ask, endings, helpers, shortName } from "../../shared/close.js";
+import { ask, endings, shortName } from "../../shared/close.js";
 import { chooseSession, sessionChoices } from "../../shared/fork.js";
-import { idleCommands, idleQuestion, idleSessions } from "./idle.js";
-import { IDS_EVERY, SessionHistory, resumeSaved, terminalList } from "./sessions.js";
-import { StartData, pinData } from "./start-data.js";
-import { LiveAccounts } from "./live-accounts.js";
-import { GitEngine, AUTOFETCH_TICK } from "./git.js";
+import { idleQuestion } from "./idle.js";
+import { resumeSaved, terminalList } from "./sessions.js";
+import { pinData } from "./start-data.js";
 import { factsOf } from "./git-io.js";
-import { finishCommand, openFinish, pushCommand } from "./finish-run.js";
-import { openActions, worktreeCommand } from "./worktree-run.js";
+import { openFinish } from "./finish-run.js";
+import { openActions } from "./worktree-run.js";
 import { RowFocus, RING } from "../../shared/focus.js";
-import { PANELS, enablePanels } from "../../shared/panels.js";
 import { popupSize, START_SIZE } from "../../shared/popup.js";
-import { kidsDetail, readyRows, rowName, topCount } from "../../shared/live.js";
+import { kidsDetail, rowName, topCount } from "../../shared/live.js";
 import { renameCommand, withoutPlace } from "../../shared/place.js";
 import { NOTE_WIDTH, machineRows, symbol, dot, logo, note, number, stateIcon, total } from "../../shared/status.js";
 import {
-  SEARCH_WIDTH, sidebarTop, search, viewSwitch, sessionResult, filterTabs, filterPicker, emptySessions, resumedSession,
+  sidebarTop, search, sessionResult, filterTabs, filterPicker, emptySessions, resumedSession,
   searchField, searchResult, searchStatus, moreResults,
   pad, rowButton, foldButton, pencil, countChip, alertButton, menuLine, menuList,
-  savedNote, summary, summaryDetail, unreported, herdLabel, treeLines, waitingList, waitingLine, compact, offscreen,
+  savedNote, summary, summaryDetail, unreported, herdLabel, treeLines, waitingList, waitingLine, offscreen,
 } from "./rows.js";
 
 /** @import { ClickEvent, Context, Element } from "gpui-kit" */
 /** @import { Hit } from "../../shared/search.js" */
-/** @import { OverlaySpec, SpaceInfo } from "herdr" */
-/** @import { Entry, Group, Jump, Kid, Pin, Place, Row, Saved, SavedState, SessionItem } from "./model.js" */
-/** @import { Line, Rail, Result } from "./outline.js" */
+/** @import { OverlaySpec } from "herdr" */
+/** @import { Entry, Group, Jump, Kid, Place, Row, Saved, SavedState, SessionItem } from "./model.js" */
+/** @import { GitEngine } from "./git.js" */
+/** @import { Line, Result } from "./outline.js" */
 /** @import { Actions } from "./git-actions.js" */
 /** @import { MenuLine, Palette, RowKind } from "./menus.js" */
 /** @import { Facts, Git } from "./git-commands.js" */
@@ -96,25 +99,6 @@ function copy(cx, what, text) {
   notify(copiedToast(what, text));
 }
 
-// Shows a session or sub-agent row (a session row has `kids`). pane.focus also
-// shows the pane's space and tab; a session with no pane shows its space, and a
-// sub-agent with none shows over the tab, as in the shipped agents mod.
-/** @param {Row} x */
-function show(x) {
-  if (x.pane) return run("pane.focus", { pane: x.pane });
-  return x.kids ? run("space.select", { id: x.space }) : run("terminal.peek", { terminal: x.terminal });
-}
-
-// After a batch of moves, the next one waits this long for the app to settle.
-const SETTLE = 1000;
-const TRIES = 3;
-
-// A set of keys that localStorage keeps as a JSON array under `name`.
-/** @param {string} name @returns {Set<string>} */
-function stored(name) {
-  try { return new Set(JSON.parse(localStorage.getItem(name) ?? "[]")); } catch { return new Set(); }
-}
-
 // Other windows share storage. Change only the key the user clicked.
 /** @param {string} name @param {string} key @param {boolean} wasSet */
 function toggleStored(name, key, wasSet) {
@@ -125,32 +109,18 @@ function toggleStored(name, key, wasSet) {
   return current;
 }
 
-// Git checks use every terminal, including those temporarily hidden from the sidebar.
-/** @param {SpaceInfo[]} sp @param {Pin[]} [pins] */
-const allRows = (sp, pins) => build(sp, panes(), terminalList(), home(), appHome(), stored("workbench-spaces.order"), pins);
-
-/** @param {SpaceInfo[]} sp @param {Pin[]} [pins] @param {ReturnType<LiveAccounts["names"]>} [accountOf] */
-function sidebar(sp, pins, accountOf) {
-  const ready = readyRows(machines(), sp, panes(), terminalList(), agents());
-  const view = build(ready.spaces, ready.panes, ready.terminals, home(), appHome(), stored("workbench-spaces.order"), pins, ready.agents, workers(), accountOf);
-  // Herdr still counts offline spaces in space.move and Ctrl-number shortcuts.
-  if (sp.length !== view.order.length) {
-    const visible = view.order.values();
-    view.order = sp.map((s) => view.byId.has(s.id) ? visible.next().value : s.id);
-  }
-  return { ...view, offline: ready.offline, terminals: ready.terminals, reports: ready.agents };
-}
-
 export default class RepoSpaces extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
-    this.top = props()?.part === "top";
-    if (this.top) return;
+    const { part } = props() ?? {};
+    this.top = part === "top";
+    /** @type {Bar | Foot | null} */
+    this.other = part === "bar" ? new Bar(cx) : part === "foot" ? new Foot(cx) : null;
+    if (this.top || this.other) return;
     this.sidebar = new SidebarWidth(layout, settings);
     this.menuScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
     this.viewport = new RowViewport();
-    this.rail = false;
     /** @type {boolean} */
     this.sessionsView = false;
     /** @type {SessionFilter} */
@@ -163,7 +133,7 @@ export default class RepoSpaces extends View {
     this.sessionViewport = new RowViewport(SESSION_HEIGHT);
     this.search = new SidebarSearch({
       filter: () => this.sessionFilter,
-      listed: () => this.sessionsView && !sidebarLayout(this.sidebar.read()).rail,
+      listed: () => this.sessionsView,
       read: (hit) => this.openSearch(hit),
       menu: (key, cx) => this.openMenu(`hit-${key}`, cx),
     });
@@ -175,12 +145,6 @@ export default class RepoSpaces extends View {
     this.drag = new RowDrag({ hover: (id, on, cx) => this.hover(id, on, cx), drop: (from, to) => this.moveRow(from, to) });
     /** @type {string} */
     this.keepShut = null; // the reveal target on which the user shut its collapsed session again, until the reveal moves on
-    // The git reads and operations of the local places; an operation's end
-    // loads the open menu's Stash and Pop state again.
-    this.engine = new GitEngine(allRows, (path, cx) => {
-      if (this.menu?.path === path) this.loadFacts(path, cx);
-      run("workbench-changes.refresh"); // a linked worktree keeps its branch outside the folder that the Git panel watches
-    }, (props) => this.openStart(props), (spec) => this.showOverlay(spec));
     /** @type {OpenMenu} */
     this.menu = null; // the open menu: { id } of its row, with `path`, the checkout whose facts it shows, and `query`, if the search field had the keyboard, or null
     /** @type {string} */
@@ -190,31 +154,24 @@ export default class RepoSpaces extends View {
     /** @type {string} */
     this.hovered = null; // the id of the row under the pointer
     this.focus = new RowFocus(cx.focus_handle()); // the rows' keyboard focus, with their menu's
-    this.viewFocus = cx.focus_handle();
     this.filterFocus = cx.focus_handle();
     /** @type {KnownAgents} */
     this.agents = [];
-    /** @type {{key: string, at: number, tries: number}} */
-    this.asked = null; // the last batch of moves: { key, at, tries }
     /** @type {Jump} */
     this.jump = null; // the last jump to a waiting row, as nextWaiting gives it
-    this.sessions = new SessionHistory(this.engine.copyId);
-    this.startData = new StartData();
-    this.accounts = new LiveAccounts();
+    this.host = join("list", this);
     if (checking()) return;
     this.startData.preloadProfiles(cx);
     followRuns(cx);
-    cx.timer.every(IDS_EVERY, (cx) => this.sessions.resolveIds(cx, true));
-    // A batch that lost a sync race is tried again once the app settles.
-    cx.timer.every(SETTLE, (cx) => { if (this.asked && this.asked.tries < TRIES && Date.now() - this.asked.at >= SETTLE) cx.notify(); });
+    this.host.start(this, cx);
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      moveStored(this.sessions);
+    });
     // Git refreshes run on the timer even when no result needs a redraw.
     cx.timer.every(SETTLE, (cx) => {
       this.engine.refreshDue(cx);
       if (Date.now() >= this.sessions.staleAt) cx.notify();
-    });
-    cx.timer.every(AUTOFETCH_TICK, (cx) => {
-      this.engine.expireCommands();
-      this.engine.autoFetch(cx);
     });
     cx.timer.every(30000, (cx) => { if (window()?.visible && (this.sessionsView || this.hovered || this.focus.hasKeyboard())) cx.notify(); });
     cx.spawn(async (cx) => {
@@ -225,50 +182,40 @@ export default class RepoSpaces extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "next-waiting") this.showNextWaiting(cx);
-        if (command === "accounts") this.openAccounts();
-        if (command === "reopen-closed") this.sessions.reopenLast(cx);
-        if (command.startsWith("reopen-closed:")) this.sessions.reopenTerminal(command.slice(14), cx);
-        if (command.startsWith("close-idle:")) this.closeIdle(command.slice(11));
-        if (command.startsWith("forget:")) this.sessions.forget(command.slice(7), cx);
-        if (command === "show-panels") enablePanels(PANELS.map((panel) => panel.id));
         if (command === "focus") this.focusCommand();
         if (command === "remember-search") this.search.remember();
-        if (command === "return-search") this.returnSearch(cx);
-        if (command === "finish" || command === "finish-current") finishCommand(this.engine, command, cx);
-        if (command === "push") pushCommand(this.engine, cx);
-        if (command.startsWith("git-") || command.endsWith("-confirmed")) this.engine.gitCommand(command, cx);
-        if (command.startsWith("worktree-")) worktreeCommand(this.engine, command, cx);
+        if (command === "return-search" || command === "return-search:shown") this.returnSearch(cx);
+        if (this.host.takes(this)) {
+          if (command === "next-waiting") this.showNextWaiting(cx);
+          this.host.command(command, this, cx);
+        }
         cx.notify();
       }
     });
   }
 
+  // The host has new ones after another part closes.
+  get engine() { return this.host.engine; }
+  get sessions() { return this.host.sessions; }
+  get startData() { return this.host.startData; }
+
   close() {
-    if (this.top) return;
+    this.other?.close();
+    if (this.top || this.other) return;
     this.search.close();
     this.viewport.pause();
     this.sessionViewport.pause();
     this.scroll.release();
     this.sessionScroll.release();
-    this.viewFocus.release();
     this.filterFocus.release();
     this.menuScroll.release();
-    this.engine.close();
+    this.host.leave(this);
   }
 
-  // Moves the spaces of each repo next to each other in the app's order. The list
-  // already shows them that way; this makes space.next and space.prev agree.
-  // Each move stays inside its machine's block. A move can lose a sync race:
-  // the timer in init tries again after SETTLE, at most TRIES times for the same order.
-  /** @param {string[]} order @param {string[]} target */
-  follow(order, target) {
-    if (order.every((id, i) => id === target[i])) { this.asked = null; return; }
-    const key = JSON.stringify([order, target]);
-    const last = this.asked;
-    if (last && (Date.now() - last.at < SETTLE || (last.key === key && last.tries >= TRIES))) return;
-    this.asked = { key, at: Date.now(), tries: last?.key === key ? last.tries + 1 : 1 };
-    for (const move of moves(order, target)) run("space.move", move);
+  // An operation's end loads the open menu's Stash and Pop state again.
+  /** @param {string} path @param {Context} cx */
+  gitEnded(path, cx) {
+    if (this.menu?.path === path) this.loadFacts(path, cx);
   }
 
   // Shows the next waiting session or sub-agent, from the app's state now. A
@@ -432,13 +379,9 @@ export default class RepoSpaces extends View {
     cx?.notify();
   }
 
-  // Opens the workbench-start popup. The header of its main.js explains the
-  // `props`. This adds what each step needs of the app as it is now.
   /** @param {Start} props */
   openStart(props) {
-    const { items, open } = sidebar(spaces(), this.startData.pins);
-    const { sessions, busy } = startContext(items);
-    this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: { ...props, open, sessions, busy, engine: this.engine.copyId } });
+    this.showOverlay(this.host.startSpec(props));
     // The search field gets the keyboard back, see focusCommand.
     if (this.sessionsView && this.search.results.active) this.focus.overlayKeys = true;
   }
@@ -455,20 +398,14 @@ export default class RepoSpaces extends View {
   openSearch(hit) {
     const props = hit ? { step: "search", hit } : { step: "search" };
     this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props });
-    // The top part has no search field.
-    if (hit || this.search?.focused) this.focus.overlayKeys = true;
-  }
-
-  // The Accounts dialog: each tool's accounts, their usage and limits.
-  openAccounts() {
-    this.showOverlay({ mod: "workbench-accounts", kind: "dialog", width: 560, height: 600 });
+    if (hit || this.search.focused) this.focus.overlayKeys = true;
   }
 
   // Opens the overlay `spec`, a popup or dialog, after noting whether the
   // sidebar had the keyboard: the "focus" after it closes gives it back only then.
   /** @param {OverlaySpec} spec */
   showOverlay(spec) {
-    if (!this.top) this.focus.overlayOpening();
+    this.focus.overlayOpening();
     openOverlay({ ...spec, ...popupSize(spec.width, spec.height) });
   }
 
@@ -503,21 +440,22 @@ export default class RepoSpaces extends View {
     });
   }
 
-  /** @param {boolean} sessions @param {Context} cx */
-  switchView(sessions, cx) {
+  // The bar says whether the list shows Spaces or Sessions.
+  followView() {
+    const sessions = inSessions();
     if (this.sessionsView === sessions) return;
     this.closeMenu(null, false);
     this.hovered = null;
     this.resumedId = null;
     this.sessionsView = sessions;
-    cx.notify();
   }
 
   // The search from which the user opened Insights.
   /** @param {Context} cx */
   returnSearch(cx) {
     if (!this.search.insights) return;
-    this.switchView(true, cx);
+    openView("sessions");
+    this.followView();
     this.picker = null;
     this.search.goBack(cx);
   }
@@ -544,7 +482,7 @@ export default class RepoSpaces extends View {
   // its click or Enter. Never act on an old row or its replacement by index.
   /** @param {SessionItem} item @param {Context} cx */
   pickSession(item, cx) {
-    if (!this.sessionsView || this.search.results.active || sidebarLayout(this.sidebar.read()).rail) return;
+    if (!this.sessionsView || this.search.results.active) return;
     const { items, shown } = sidebar(spaces(), this.startData.pins);
     const fresh = sessionsIn(items).find((choice) => choice.key === item.key);
     if (!fresh || !this.matchesFilter(fresh) || fresh.state !== item.state || fresh.row.status !== item.row.status ||
@@ -559,7 +497,6 @@ export default class RepoSpaces extends View {
   // Each view keeps its keyboard row until the active pane changes.
   focusCommand() {
     const { shown, items } = sidebar(spaces(), this.startData.pins);
-    if (sidebarLayout(this.sidebar.read()).rail) return this.focus.focusCommand(shown?.space && `space-${shown.space}`);
     if (this.sessionsView && this.search.results.active) {
       if (this.focus.overlayKeys !== false) this.search.query.focus();
       this.focus.overlayKeys = null;
@@ -609,26 +546,8 @@ export default class RepoSpaces extends View {
   /** @param {Place} x @param {Git} git @param {Pr} pr */
   menuItems(x, git, pr = git && this.engine.prOf(x.path)) {
     const items = checkoutItems(git, git ? this.engine.actionsOf(x.path, git, this.facts) : null, this.eyes.has(x.key), pr);
-    const idle = this.idleIn(x).length;
+    const idle = idleIn(x).length;
     return idle ? [...items, null, ...withActions([["close-idle", `Close ${total(idle, "idle session")}…`, chromeIcon("x")]])] : items;
-  }
-
-  /** @param {Place} x */
-  idleIn(x) {
-    const tabs = /** @type {Record<string, boolean>} */ (shared(PINNED)) ?? {};
-    const pinned = [...agents().filter((a) => a.pinned).map((a) => a.address), ...panes().filter((p) => tabs[p.tab]).map((p) => p.terminal)];
-    // A server that an idle agent started ends with it.
-    return idleSessions(x, new Set(pinned)).filter((e) => !helpers(e.terminal).some((h) => h.busy));
-  }
-
-  // The question took time: a session that works by now, or that the question did not name, stays open.
-  /** @param {string} arg */
-  closeIdle(arg) {
-    const { path, terminals } = JSON.parse(arg), x = placeAt(allRows(spaces(), this.startData.pins).items, path);
-    if (!x) return;
-    const idle = this.idleIn(x).filter((e) => terminals.includes(e.terminal));
-    for (const [name, args] of idleCommands(idle, spaces(), panes())) run(name, args);
-    if (idle.length < terminals.length) notify({ title: `Closed ${idle.length} of ${terminals.length} sessions`, body: "The others are gone or no longer idle." });
   }
 
   // Runs the git item `id` of the checkout `path`, after closing the menu.
@@ -651,7 +570,7 @@ export default class RepoSpaces extends View {
     if (id === "copy-name") return this.copyName(x, cx);
     if (id === "finish") return cx.spawn(() => openFinish(this.engine, { folder: x.path, branch: x.branch ?? git?.branch, git }));
     if (id === "close-idle") {
-      const idle = this.idleIn(x), props = idleQuestion(x, idle);
+      const idle = idleIn(x), props = idleQuestion(x, idle);
       if (idle.length) this.showOverlay({ mod: "workbench-confirm", kind: "dialog", width: 460, height: 186 + 24 * props.lines.length, props });
       return;
     }
@@ -1148,17 +1067,16 @@ export default class RepoSpaces extends View {
     // Another window can reorder or close a row during the drag.
     // Missing rows can be pins still loading or belong to an offline machine.
     /** @type {Iterable<string>} */
-    const keep = !this.startData.pins || machines().some((m) => m.layout !== "ready") ? stored("workbench-spaces.order") : [];
+    const keep = !this.startData.pins || machines().some((m) => m.layout !== "ready") ? rowOrder() : [];
     const order = reorder(sidebar(spaces(), this.startData.pins).siblings, from, to, keep);
     if (!order) return;
-    localStorage.setItem("workbench-spaces.order", JSON.stringify(order));
-    this.asked = null;
+    saveOrder(order);
+    this.host.asked = null;
   }
 
-  /** @param {Line | Rail | Result} row @param {boolean} visible @param {string} target @param {boolean} inline @param {Palette} t */
+  /** @param {Line | Result} row @param {boolean} visible @param {string} target @param {boolean} inline @param {Palette} t */
   drawRow(row, visible, target, inline, t) {
     switch (row.kind) {
-      case "rail": return compact(row, this.focus, t, visible);
       case "result": {
         const { row: x, place } = row.item;
         return sessionResult(row, this.focus, t, visible, this.compactSessions, this.tight, x.terminal === target, (cx) => this.pickSession(row.item, cx),
@@ -1178,7 +1096,7 @@ export default class RepoSpaces extends View {
 
   // The count has its own Tab stop but scrolls with its parent. Keep menu
   // anchors and a drag's endpoints mounted until the interaction finishes.
-  /** @param {(Line | Rail | Result)[]} lines @param {Map<string, string[]>} siblings @param {string} target @param {boolean} inline
+  /** @param {(Line | Result)[]} lines @param {Map<string, string[]>} siblings @param {string} target @param {boolean} inline
    * @param {RowViewport} viewport @param {number} reveal @param {Palette} t */
   rows(lines, siblings, target, inline, viewport, reveal, t) {
     const out = lines.map((line, index) => {
@@ -1194,7 +1112,7 @@ export default class RepoSpaces extends View {
     if (peers?.includes(pressed)) {
       const start = lines.findIndex((line) => line.id === over);
       const row = lines[start];
-      if (row && row.kind !== "rail" && row.kind !== "result" && row.kind !== "hit") {
+      if (row && row.kind !== "result" && row.kind !== "hit") {
         const after = peers.indexOf(pressed) < peers.indexOf(over);
         const at = after ? row.last ?? start : start;
         const line = div().absolute().left(0).right(0).h(2).bg(t.accent);
@@ -1207,16 +1125,15 @@ export default class RepoSpaces extends View {
   /** @param {Context} cx */
   render(cx) {
     const t = /** @type {Palette} */ (theme());
-    const win = window();
-    const hasLights = win?.platform === "macos" && !win.fullscreen;
-    if (this.top) return sidebarTop(t, hasLights, win?.titlebar === "none", () => this.openSearch());
+    if (this.top) return sidebarTop(t);
+    if (this.other) return this.other.render(cx, t);
+    this.followView();
     const width = this.sidebar.read();
-    // sidebarLayout says from which width a hovered row has room for all its
-    // inline actions beside its label. The rail has no git.
-    const { rail: collapsed, inline } = sidebarLayout(width);
+    // Whether a hovered row has room for all its inline actions beside its label.
+    const inline = roomForActions(width);
     this.tight = width < NOTE_WIDTH;
     this.compactSessions = width < 320;
-    const flat = !collapsed && this.sessionsView;
+    const flat = this.sessionsView;
     const finding = flat && this.search.results.active;
     const live = flat && !finding;
     if (!flat || !this.compactSessions) this.picker = null;
@@ -1225,13 +1142,10 @@ export default class RepoSpaces extends View {
     for (const other of [this.viewport, this.sessionViewport, this.search.viewport]) if (other !== viewport) other.pause();
     const sp = spaces();
     this.startData.refreshPins(cx);
-    const { items, siblings, order, open, active, shown, waiting, byId, rows, offline, terminals, reports } =
-      sidebar(sp, this.startData.pins, this.accounts.names(this.startData.profileCache?.tsv));
-    this.follow(sp.map((s) => s.id), order);
-    this.sessions.refresh(items, cx, terminals, reports);
-    this.accounts.refresh(terminals, cx);
-    this.engine.show(collapsed ? [] : open, cx);
-    if (collapsed) this.closeMenu(null, false);
+    const state = sidebar(sp, this.startData.pins, this.host.accounts.names(this.startData.profileCache?.tsv));
+    const { items, siblings, open, active, shown, waiting, rows, offline } = state;
+    this.host.track(sp, state, cx);
+    this.engine.show(open, cx);
     const target = revealTarget(shown, this.jump, rows);
     this.keepShut = keepShutAfter(this.keepShut, target);
     if (finding) this.search.results.sync(cx);
@@ -1239,13 +1153,11 @@ export default class RepoSpaces extends View {
     const totals = finding ? this.search.results.counts : live ? sessionCounts(choices) : null;
     const { out: lines, activeAt } = finding ? searchRows(this.search.results)
       : live ? sessionRows(choices.filter(this.matchesFilter), target)
-      : collapsed ? railRows(order, byId, rows, target)
       : orderedRows(items, this, target, (x) => this.sessions.loadSaved(x, cx));
     // Loading saved rows above the active pane must not steal the user's scroll.
     const activeId = finding ? `${activeAt}:${this.search.results.selected}` : target ?? shown?.terminal ?? active;
     const selected = activeAt < 0 ? null : activeId;
-    const changed = selected !== viewport.revealed || (!flat && collapsed !== this.rail);
-    let reveal = changed ? activeAt : -1;
+    let reveal = selected !== viewport.revealed ? activeAt : -1;
     const restore = this.search.restoring;
     this.search.checkRestore();
     if (finding && this.search.restoring && !this.search.results.loading) reveal = this.search.restoreRow(activeAt);
@@ -1253,7 +1165,6 @@ export default class RepoSpaces extends View {
     if (activeId !== viewport.activeId) viewport.lastFocus = null;
     viewport.activeId = activeId;
     viewport.revealed = selected;
-    if (!flat) this.rail = collapsed;
     const focused = this.focus.keyboard && this.focus.listed.find((id) => this.isFocused(id));
     const id = focused ? focused.replace(ROW_PART, "") : null;
     // GPUI drops focus when a result unmounts. Return it to the filter
@@ -1262,8 +1173,8 @@ export default class RepoSpaces extends View {
       viewport.lastFocus = null;
       this.resumedId = id;
       cx.timer.after(0, () => {
-        if (!this.sessionsView || this.search.results.active || sidebarLayout(this.sidebar.read()).rail || !this.focus.keyboard) return;
-        if (this.viewFocus.is_focused() || this.focus.listed.some((key) => this.isFocused(key))) return;
+        if (!this.sessionsView || this.search.results.active || !this.focus.keyboard) return;
+        if (this.focus.listed.some((key) => this.isFocused(key))) return;
         this.filterFocus.focus();
       });
     }
@@ -1293,14 +1204,14 @@ export default class RepoSpaces extends View {
       });
     }
     const wideSessions = flat && !this.compactSessions;
-    const next = waitingLine(waiting, collapsed, t, (cx) => this.showNextWaiting(cx), !flat ? null : wideSessions || this.tight ? "icon" : "label");
+    const next = waitingLine(waiting, t, (cx) => this.showNextWaiting(cx), !flat ? null : wideSessions || this.tight ? "icon" : "label");
     const picker = this.picker;
     const searchNotice = finding && (this.search.results.loading || this.search.results.refreshing || this.search.results.warnings.length > 0);
-    const disconnected = machineRows(offline, collapsed, t, flat ? undefined : (i) => viewport.includes(out.length + i));
+    const disconnected = machineRows(offline, false, t, flat ? undefined : (i) => viewport.includes(out.length + i));
     return v_flex().id("workbench-spaces").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_size_change(this.sidebar.measure)
       .on_hover((over, cx) => {
-        if (!over || collapsed) return;
+        if (!over) return;
         this.startData.preloadProfiles(cx);
         this.startData.refreshPins(cx, true);
       })
@@ -1320,20 +1231,9 @@ export default class RepoSpaces extends View {
         if (e.keystroke === "tab" || e.keystroke === "shift-tab") this.focus.keyMoved(e, cx);
       })
       .on_mouse_up("left", (_e, cx) => this.drag.cancel(cx))
-      .when(hasLights && width >= SEARCH_WIDTH, (el) => el.child(h_flex().flex_none().px(8).child(search(t, () => this.openSearch()))))
-      .child(h_flex().h(collapsed ? 26 : 38).flex_none().pl(7).pr(HEADER_RIGHT).items_center().justify_between().text_color(t.muted)
-        .when(collapsed, (el) => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, (el) => el.child(viewSwitch(() => this.sessionsView, inline, this.viewFocus, t, (sessions, cx) => this.switchView(sessions, cx))))
-        .child(h_flex().gap(2).flex_none()
-          .when(wideSessions, (el) => el.children(next))
-          .when(!collapsed, (el) => el.child(div().id("space-accounts").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .role("button").accessibility_label("Show usage…").tooltip("Show usage…")
-            .on_click(() => this.openAccounts()).child(svg(spacesIcon("users")).size(14))))
-          .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .role("button").accessibility_label("Start a session in a repo, or an empty space").tooltip("Start a session in a repo, or an empty space")
-            .on_click(() => this.openStart({})).child(svg(chromeIcon("plus")).size(14)))))
+      .child(h_flex().flex_none().px(8).pb(6).child(search(t, () => this.openSearch())))
       .when(!flat, (el) => el.children(next))
-      .when(wideSessions, (el) => el.child(filterTabs(this.search.filter, totals, this.filterFocus, t, this.chooseFilter)))
+      .when(wideSessions, (el) => el.child(filterTabs(this.search.filter, totals, this.filterFocus, t, this.chooseFilter, next)))
       .when(flat && this.compactSessions, (el) => el.child(h_flex().flex_none().h(35).mx(8).mb(6).pb(6).items_center().justify_between()
         .border_b(1).border_color(t.border)
         .child(filterPicker(this.search.filter(), totals, this.filterFocus, t, picker, (option, cx, selected) => {
@@ -1345,7 +1245,7 @@ export default class RepoSpaces extends View {
         })).children(next)))
       .when(flat, (el) => el.child(searchField(this.search.results, this.search.query, this.search.focused, this.compactSessions, t, this.search.key, this.search.clear)))
       .when(searchNotice, (el) => el.child(searchStatus(this.search.results, t)))
-      .child(v_flex().id(flat ? "sessions-list" : "spaces-list").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14)
+      .child(v_flex().id(flat ? "sessions-list" : "spaces-list").flex_1().min_h(0).px(8).pb(14)
         .when(finding, (el) => el.role("list_box").accessibility_label("Session search results"))
         .overflow_y_scrollbar().mode("always").track_scroll(scroll)
         .on_size_change((_size, cx) => viewport.watch(scroll, cx))
