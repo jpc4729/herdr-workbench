@@ -215,6 +215,21 @@ def main(tmp):
     del env["HC_TERMINAL_SOCKET"]
     assert "HC_SOCKET" not in start("claude")[1]
 
+    # The skills in ui/ load like those in skills/. A name in both is a mistake.
+    (profile / "ui/look").mkdir(parents=True)
+    (profile / "ui/LICENSE").write_text("MIT\n")
+    (profile / "ui/look/SKILL.md").write_text("---\nname: look\ndescription: My look skill.\n---\nBody\n")
+    run("--setup")
+    built = json.loads((root / "setup/manifest.json").read_text())
+    assert "ui/look/SKILL.md" in built["listing"]
+    assert [item["origin"] for item in built["items"] if item["name"] == "look"] == ["profile"]
+    assert (root / "setup/claude/skills/look").resolve() == profile / "ui/look"
+    (profile / "ui/own").mkdir()
+    (profile / "ui/own/SKILL.md").write_text("---\nname: own\ndescription: Twice.\n---\nBody\n")
+    assert "the skill own is in both skills and ui" in run("--setup", error=True)
+    shutil.rmtree(profile / "ui")
+    run("--setup")
+
     # A link or a description that is not valid stops the build and leaves the last setup.
     before = (root / "setup/manifest.json").read_text()
     (profile / "skills/lost").symlink_to(tmp / "nothing")

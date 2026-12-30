@@ -10,6 +10,7 @@ the profile folder of the user:
   options.json        {"claude": ["--permission-mode", "auto"]}, start options for each tool
   branches.json       {"pattern": "…", "help": "…"}, the names that a new branch can have
   skills/<name>/      more skills. One with the name of an installed skill replaces it.
+  ui/<name>/          the same, for skills about interfaces. A name can be in only one of the two.
 
 The settings in accounts/<tool>/ are not part of this build: workbench --connect and
 --import copy them into a new account.
@@ -111,7 +112,7 @@ def profile_folder(choices):
 
 def profile_names(profile):
     """The names that count in a profile, to see later that one is new or gone. The Sources panel has the same."""
-    return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md")
+    return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md", "ui/*/SKILL.md")
                   for path in profile.glob(pattern))
 
 
@@ -163,7 +164,8 @@ def described(path):
 def skills(profile):
     """Each skill by name, with its folder and origin. The profile wins."""
     found = {}
-    for origin, folder in (("workbench", ROOT / "skills"), ("profile", profile and profile / "skills")):
+    own = [("profile", profile / name) for name in ("skills", "ui")] if profile else []
+    for origin, folder in (("workbench", ROOT / "skills"), *own):
         if not folder or not folder.is_dir():
             continue
         for path in sorted(folder.iterdir()):
@@ -174,6 +176,8 @@ def skills(profile):
             if not NAME.fullmatch(path.name):
                 raise Failure(f"the skill folder {path} needs a name with a-z, 0-9 and -")
             replaces = found.get(path.name, {}).get("origin")
+            if replaces == "profile":
+                raise Failure(f"the skill {path.name} is in both skills and ui of {profile}")
             found[path.name] = {"folder": path.resolve(), "origin": origin, "replaces": replaces}
     for skill in found.values():
         skill["description"] = described(skill["folder"] / "SKILL.md")

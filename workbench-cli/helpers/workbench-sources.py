@@ -388,7 +388,7 @@ def stale(manifest, tool):
     """Whether a source changed after the build. Only Antigravity has copies of the skills."""
     if manifest.get("profile") and "listing" in manifest:
         profile = Path(manifest["profile"])
-        if manifest["listing"] != sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md")
+        if manifest["listing"] != sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md", "ui/*/SKILL.md")
                                          for path in profile.glob(pattern)):
             return True
     for path, digest in {**manifest.get("sources", {}), **manifest.get("copies", {}).get(tool, {})}.items():

@@ -216,6 +216,7 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 | `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](docs/accounts.md#set-start-options) for each tool |
 | `branches.json`    | [A rule for the names of new branches](docs/git.md#a-rule-for-branch-names)                    |
 | `skills/<name>/`   | More skills. One with the name of a Workbench skill replaces it.                               |
+| `ui/<name>/`       | The same, to keep skills about interfaces apart. A name can be in only one of the two.         |
 | `accounts/<tool>/` | [Settings that a new account can start with](docs/accounts.md#start-with-your-own-settings)                    |
 
 Without a profile, a main session has no rules from Workbench about what needs your approval. Only the worker and the reviewer have [such limits](roles/limits.md). The permission mode of the tool still applies, but it can allow more than you expect, such as a push to Git. For your own limits, start with a `rules.md` such as this one:
