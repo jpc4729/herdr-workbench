@@ -32,10 +32,11 @@ _workbench_cycle() {
   print -r -- "$f[i]" > $1/fixed.$$ && command mv -f -- $1/fixed.$$ $1/fixed
 }
 
-# Validate the fold before accepting input. The selected folder already exists
-# in both lists, so Enter can accept it immediately even if the pin order changes.
+# Validate the fold before accepting input. The arrows can move in the old list
+# until the new one has loaded, so a fast Enter, Ctrl-G or Ctrl-T waits for it.
 _workbench_fold() {
   _workbench_view "$1" > "$1/fold" || { print abort; return; }
+  : > "$1/pending"
   print -r -- "${2}reload-sync(cat ${(q)1}/fold)"
 }
 
@@ -87,7 +88,11 @@ _workbench_key() {
     fi
     if [[ -e $dir/pending ]]; then
       acts+=("execute-silent(command rm -f -- ${(q)dir}/pending)")
-      [[ -s $dir/pending ]] && acts+=(accept-non-empty)
+      case "$(<$dir/pending)" in
+        enter) acts+=(accept-non-empty) ;;
+        codex) [[ $3 == [cp] ]] && acts+=('print(ctrl-g)' accept) ;;
+        shell) acts+=('print(ctrl-t)' accept) ;;
+      esac
     fi
     set -- "$dir" result "$3" "$4" "$5"
   fi
@@ -138,7 +143,12 @@ _workbench_key() {
         : > $dir/pending
         print -r -- "untrack-current+reload-sync(cat ${(q)dir}/jump)"
       fi ;;
-    codex) [[ $3 == [cp] ]] || return 0; print -r -- 'print(ctrl-g)+accept' ;;
+    codex)
+      if [[ -e $dir/pending ]]; then print codex > $dir/pending
+      elif [[ $3 == [cp] ]]; then print -r -- 'print(ctrl-g)+accept'; fi ;;
+    shell)
+      if [[ -e $dir/pending ]]; then print shell > $dir/pending
+      else print -r -- 'print(ctrl-t)+accept'; fi ;;
     refreshed) _workbench_pick $dir; _workbench_prompt "$dir" "$3" "$4" "$5"; print -r -- "refresh-preview+change-prompt:$REPLY" ;;
     details)
       local -a limits

@@ -10,7 +10,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
 from install import account  # noqa: E402
 from launcher import CODEX_APPROVAL, WORKBENCH, limits, run_picker, test  # noqa: E402
 
-DOWN, RIGHT, CTRL_G = b"\x1b[B", b"\x1b[C", b"\x07"
+DOWN, RIGHT, LEFT, CTRL_G, CTRL_T = b"\x1b[B", b"\x1b[C", b"\x1b[D", b"\x07", b"\x14"
 
 
 def git(folder, *args):
@@ -66,9 +66,23 @@ def main(w):
 
     # The repository row, its checkouts, the next repository and one without a setting.
     starts(claude(two, "high"), (high, b"\r"))
-    starts(claude(two / "main", "high"), (high, RIGHT + DOWN), (high, b"\r"))
-    starts(claude(fix, "high"), (high, RIGHT + DOWN + DOWN), (high, b"\r"))
+    starts(claude(two / "main", "high"), (high, RIGHT + DOWN + b"\r"))
+    starts(claude(fix, "high"), (high, RIGHT + DOWN + DOWN + b"\r"))
     starts(claude(none, "low"), (high, DOWN + DOWN), (low, b"\r"))
+    # Keys typed before an opened or closed row has loaded its list count for the new list.
+    (root / "slow").mkdir()
+    slow = root / "slow/cat"
+    slow.write_text('#!/bin/sh\ncase "$1" in */fold) /bin/sleep 0.5 ;; esac\nexec /bin/cat "$@"\n')
+    slow.chmod(0o755)
+    late = {**env, "PATH": f"{slow.parent}:{env['PATH']}"}
+    for want, keys in (
+        (claude(two, "high"), RIGHT + b"\r"),
+        (claude(two / "main", "high"), RIGHT + DOWN + b"\r"),
+        (codex(two / "main", "default"), RIGHT + DOWN + CTRL_G),
+        (["shell", str(two / "main"), None], RIGHT + DOWN + CTRL_T),
+        (claude(one, "more"), RIGHT + LEFT + DOWN + b"\r"),
+    ):
+        w.case(want, (), keys, env=late, ready=lambda output: high in output)
     # A query starts the only match at once.
     w.case(claude(none, "low"), ("c-none",), env=env)
     w.case(claude(fix, "high"), ("fix",), env=env)

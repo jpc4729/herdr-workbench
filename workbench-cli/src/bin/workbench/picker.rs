@@ -308,7 +308,6 @@ fn sessions(
         "--info=inline",
         "--pointer=▌",
         "--id-nth=2,5",
-        "--bind=ctrl-t:print(ctrl-t)+accept",
     ])
     .arg(format!("--header={}", read(tmp, "title")?))
     .arg(format!("--prompt={}", read(tmp, "prompt")?))
@@ -330,6 +329,7 @@ fn sessions(
             ("resize", "resize {1} {5} {4}"),
             ("ctrl-/", "preview {1} {5} {4}"),
             ("ctrl-g", "codex {1}"),
+            ("ctrl-t", "shell"),
             ("ctrl-o", "next {1} {2}"),
             ("ctrl-s", "pin {9}"),
             ("focus", "focus {1} {5} {4}"),

@@ -23,6 +23,8 @@
 - Checks now says if the work of a session can be released: a rate out of 10, what failed, what is missing and what the agent checked, in the look of the terminal. A click opens the proof: a picture, a command with the end of its output, a review or a note. The agent writes the report with the new `report-checks` skill, and Workbench takes each result from the record of the session. The list of steps, the changed files and the buttons that sent a prompt are gone.
 - The Changes panel is now called Git. It also shows the open pull request of the branch, its CI and the names of the failed checks, which were in Checks.
 - An update removes the files of an earlier version that it does not have, but none that you edited.
+- In the picker, keys that you type fast after Right or Left now act on the new list. Before, Enter could start the project of another row.
+- Grok no longer starts a skill by itself if the skill says that only the user starts it.
 - The README shows how to open the spaces of Workbench in the Herdr phone app.
 - Tabs work more like in VS Code. The menu of a tab closes the others, those to the right, the saved files or all, and copies or reveals a path. You can pin tabs, mark several, reopen a closed one, go back and forward, and close with a middle-click.
 - Closing a tab or pane asks first if that stops an agent that works or a program. The shipped keys `Cmd W` and `Cmd Shift W` ask only after “Ask before ⌘W stops work…” or “Use VS Code keys…”. A notice offers the first one, at most three times.
