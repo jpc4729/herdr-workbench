@@ -317,7 +317,7 @@ def begun(pids):
 def started(pids):
     """The records that the launcher made for these processes: the account, its role and when."""
     records = {}
-    for path in listed(STARTED, "*"):
+    for path in STARTED.glob("*"):  # not listed(), which stops after some
         if not path.name.isdecimal():
             continue
         if not alive(int(path.name)):

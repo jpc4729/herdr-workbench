@@ -198,6 +198,9 @@ def main(tmp):
             return json.loads(done.stdout)
 
         put(root / f"state/workbench/started/{first}", "claude-work main\n")
+        # The records of ended sessions stay until the next call. These IDs are above those of any process.
+        for old in range(100_000_000, 100_000_300):
+            put(root / f"state/workbench/started/{old}", "claude-old main\n")
         assert leader() == {str(group.pid): {"account": "claude-work", "role": "main"}}
         assert read("claude", pid=group.pid)[0]["account"] == "claude-work"
         put(root / f"state/workbench/started/{second}", "codex-work worker\n")
