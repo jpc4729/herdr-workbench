@@ -19,7 +19,7 @@ Work that is too large for one plan is an epic: several results that the user ca
 
 # Build
 
-Do the next part yourself. Only if `Next:` gives parts that can run at the same time, and each is long enough to save time, start a `worker` for each, at most three. Its brief is one line: the full command `plan.py brief <plan> <part>`, with "run this and do that part".
+Do the next part yourself, or give it to a `worker` if it would fill much of your context. If `Next:` gives parts that can run at the same time, and each is long enough to save time, start a `worker` for each, at most three. Its brief is one line: the full command `plan.py brief <plan> <part>`, with "run this and do that part".
 Read the diff and run the part's check yourself, because a report tells what the worker meant to do. After parallel parts, also build or type check all of them together.
 Send a failure back to the same worker. After two failed tries, change the approach. After a third, note what you learned, tell the user and do the parts that do not need it.
 Close a part with `plan.py done` only when its check passes. Commit it only if the user approved that.

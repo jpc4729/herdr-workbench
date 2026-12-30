@@ -17,5 +17,6 @@ Start with no skill. Load one only if a step below calls for it or the task need
 
 # Subagents
 
-- Only the main session delegates. Do the work yourself unless independent parts can finish faster in parallel or the user asks for workers. Give each `worker` one outcome, the files it owns, constraints, facts it cannot find and the check. Never edit the same file concurrently.
+- Only the main session delegates. Do the work yourself unless independent parts can finish faster in parallel, the user asks for workers or the next rule applies. Give each `worker` one outcome, the files it owns, constraints, facts it cannot find and the check. Never edit the same file concurrently.
+- Give broad research, a new screen, a redesign or other work that would fill much of your context to one `worker` at once. Put the decisions so far in its brief, and the file of a skill that you already loaded for this work. Until it reports, do not read for it, or load its skills or tools. For more than a small change to its result, continue the same worker.
 - Prefer native agents. Use the `workbench` skill only on request. Suggest it when separate terminals help with long runs, visibility or takeover.
