@@ -1,6 +1,6 @@
-// What the panel shows, without the native parts: its models, its list of prompts and their titles.
+// What the panel shows, without the native parts: its models, its threads and their titles.
 
-/** @import { Choice, Entry, Group, Mode, Model, Repo, Session } from "../../shared/sharpen-model.js" */
+/** @import { Choice, Entry, Group, Model } from "../../shared/sharpen-model.js" */
 /** @typedef {{ head: string } | { group: Group, open: boolean } | { model: Model, tool: string, detail: string }} Row */
 
 /** As in the helper, which refuses a longer one. */
@@ -26,13 +26,6 @@ export const modelName = (choice, groups = []) => findModel(choice, groups)?.nam
 
 /** @param {Choice} choice @param {Group[]} [groups] */
 export const label = (choice, groups) => [modelName(choice, groups), choice.effort].filter(Boolean).join(" · ");
-
-/** @param {Entry} entry */
-export const modeName = ({ session, repo }) => session ? `Session: ${session.name}` : repo ? `Repo: ${repo.name}` : session === null ? "Global" : "";
-
-/** Whether the list shows an entry: Session has the prompts for that session, Repo all from that repo, and Global all. @param {Entry} entry @param {Mode} mode @param {Session | null} session @param {Repo | null} repo */
-export const inScope = (entry, mode, session, repo) => mode === "global"
-  || (mode === "session" ? Boolean(session && entry.session?.id === session.id && entry.session.profile === session.profile) : Boolean(repo && entry.repo?.path === repo.path));
 
 /** @param {string} effort */
 export const effortName = (effort) => effort ? effort[0].toUpperCase() + effort.slice(1) : "Default";
@@ -96,3 +89,28 @@ export function titleOf({ title, result, prompt }) {
   const words = (result?.trim() || prompt).replace(/^[#>*\s-]+/, "").split(/\s+/), few = words.slice(0, 7).join(" ");
   return preview(words.length > 7 ? `${few}…` : few, 60);
 }
+
+/** A prompt that the user can go on with. `turns` has no failed run that the user tried again. `results`: how many it has. @typedef {{ id: string, title: string, all: Entry[], turns: Entry[], last: Entry, results: number }} Thread */
+
+/** The threads, the last used one first, each with its entries in their order. @param {Entry[]} entries @returns {Thread[]} */
+export function threadsOf(entries) {
+  /** @type {Map<string, Entry[]>} */
+  const found = new Map();
+  for (const entry of [...entries].sort((a, b) => a.at - b.at)) {
+    const id = entry.thread ?? entry.id, all = found.get(id);
+    if (all) all.push(entry);
+    else found.set(id, [entry]);
+  }
+  return [...found].map(([id, all]) => {
+    const done = all.filter(({ state }) => state === "done");
+    return {
+      id, all, title: titleOf(done[0] ?? all[0]), results: done.length, last: all.at(-1),
+      turns: all.filter(({ state, prompt }, i) => state !== "failed" || all[i + 1]?.prompt !== prompt),
+    };
+  }).sort((a, b) => b.last.at - a.last.at);
+}
+
+/** Markdown that shows exactly this text. Only Markdown can be selected with the mouse, and a code block has a frame. @param {string} text */
+export const exactly = (text) => text.replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "").split("\n").map((line) => line
+  .replace(/[!-/:-@[-`{-~]/g, "\\$&")
+  .replace(/^\s+|\s+$/g, (spaces) => [...spaces].map((space) => `&#${space.codePointAt(0)};`).join(""))).join("\\\n");

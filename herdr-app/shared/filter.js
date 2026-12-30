@@ -1,11 +1,11 @@
-// The filter of a list: a small field that shows only when the user wants it. A
+// The filter of a list: a small field that shows only when the user wants it, or always if it is `fixed`. A
 // panel makes one in `init`, and asks `matches` for each of its lines.
 import { div, svg } from "gpui-kit";
 import { Button, Input, InputState, h_flex } from "gpui-base";
 
 /** @import { Color, Context, KeyEvent } from "gpui-kit" */
 /** @import { Lines } from "./lines.js" */
-/** `name`: what it filters, such as "sources". `back` gives the keyboard to the panel. @typedef {{ name: string, lines: Pick<Lines, "choose" | "key">, back: (cx: Context) => void }} Options */
+/** `name`: what it filters, such as "sources". `back` gives the keyboard to the panel. @typedef {{ name: string, lines: Pick<Lines, "choose" | "key">, back: (cx: Context) => void, fixed?: boolean }} Options */
 
 /** Whether the texts have each word of the query, in any order. @param {string} query @param {(string | null | undefined)[]} texts */
 export function matches(query, texts) {
@@ -23,11 +23,12 @@ export class Filter {
   typing = false;
 
   /** Call in `init`: no native state can start during `render`. @param {Options} options */
-  constructor({ name, lines, back }) {
+  constructor({ name, lines, back, fixed = false }) {
     this.name = name;
+    this.fixed = this.open = fixed;
     this.lines = lines;
     this.back = back;
-    this.input = InputState.new({ placeholder: `Filter ${name}` });
+    this.input = InputState.new({ placeholder: `${fixed ? "Search" : "Filter"} ${name}` });
     this.input.on("change", (_e, cx) => { this.changed(cx); });
     this.input.on("submit", (_e, cx) => { lines.key("enter", true, cx); });
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
@@ -70,9 +71,10 @@ export class Filter {
     this.changed(cx);
   }
 
-  /** Clear and close it. @param {Context} cx */
+  /** Clear it, and close it if it does not always show. @param {Context} cx */
   hide(cx) {
-    this.open = this.typing = false;
+    this.open = this.fixed;
+    this.typing = false;
     this.input.set_value("");
     this.back(cx);
     this.changed(cx);
@@ -84,11 +86,11 @@ export class Filter {
    * @param {Pick<KeyEvent, "key"> & Partial<KeyEvent>} event @param {boolean} focused @param {Context} cx @returns {"" | "done" | "text"}
    */
   key({ key, key_char, modifiers }, focused, cx) {
-    if (this.open && key === "escape") {
+    if (this.open && key === "escape" && (!this.fixed || this.query())) {
       this.hide(cx);
       return "done";
     }
-    if (this.typing) return MOVES.includes(key) ? "" : "text";
+    if (this.typing) return MOVES.includes(key) || key === "escape" ? "" : "text";
     // Space and Enter press the chosen line.
     if (!focused || key === "space" || key === "enter" || !key_char?.trim() || modifiers?.platform || modifiers?.control || modifiers?.alt || modifiers?.function) return "";
     this.show(cx, this.open ? this.input.value() + key_char : key_char);
@@ -104,12 +106,12 @@ export class Filter {
       .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none());
   }
 
-  /** The field. Draw it only while `open`. @param {Record<string, Color>} t */
-  field(t) {
+  /** The field. Draw it only while `open`. @param {Record<string, Color>} t @param {number} size of its text, in px */
+  field(t, size = 12.5) {
     return h_flex().id("filter").flex_none().h(28).mx(14).mb(8).pl(8).pr(3).gap(6).items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.input).bg(t.background)
       .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h(24).text_size(12.5).text_color(t.foreground).accessibility_label(`Filter ${this.name}. Escape clears it`)))
-      .child(Button.new("filter-clear").flex().flex_none().items_center().justify_center().size(20).rounded(5).cursor_pointer().tooltip("Clear the filter (Esc)").accessibility_label("Clear the filter")
-        .text_color(t.muted).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.hide(cx)).child(svg("mods/workspace-chrome/x.svg").size(11).flex_none()));
+      .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h(24).text_size(size).text_color(t.foreground).accessibility_label(`${this.fixed ? "Search" : "Filter"} ${this.name}. Escape clears it`)))
+      .when(!this.fixed || Boolean(this.query()), (el) => el.child(Button.new("filter-clear").flex().flex_none().items_center().justify_center().size(20).rounded(5).cursor_pointer().tooltip("Clear it (Esc)").accessibility_label("Clear it")
+        .text_color(t.muted).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.hide(cx)).child(svg("mods/workspace-chrome/x.svg").size(11).flex_none())));
   }
 }

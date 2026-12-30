@@ -3,10 +3,11 @@
 // the switches change only what Workbench adds. recipe.js has the verify recipe of the repository.
 import { View, div } from "gpui-kit";
 import { Button, Textarea, h_flex, v_flex } from "gpui-base";
-import { appHome, checking, exec, home, nextCommand, settings, terminals, theme, window } from "herdr";
+import { appHome, checking, exec, home, nextCommand, terminals, theme, window } from "herdr";
 import { shownTerminal } from "../../shared/last-terminal.js";
 import { Filter } from "../../shared/filter.js";
 import { Lines } from "../../shared/lines.js";
+import { amber } from "../../shared/look.js";
 import { openFile } from "../../shared/open.js";
 import { Opening, panelShown } from "../../shared/panels.js";
 import { helperPath, tilde, workbenchPath } from "../../shared/paths.js";
@@ -257,8 +258,7 @@ export default class SourcesPanel extends View {
         .child(div().text_size(12).line_height("17px").text_color(t.muted).child("Agents follow it when they try a change. It stays on this Mac, outside the repository.")))
       .child(div().flex_1().min_h(0).p(10).rounded(10).bg(t.canvas).border_1().border_color(t.border)
         .child(Textarea.new(recipe.input).accessibility_label(title).size_full().text_size(13).line_height("19px").text_color(t.foreground)))
-      // The yellow of a dark theme is as bright as a warning.
-      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(settings().dark ? "#E0B264" : t.ansi3).child(recipe.error)))
+      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(amber(t)).child(recipe.error)))
       .child(h_flex().flex_none().gap(8)
         .child(editorButton("recipe-save", { text: "Save", about: "Saves the recipe for all agents.", block: busy || (dirty ? "" : "Nothing changed."), primary: true }, t).on_click((_e, cx) => recipe.save(cx, (cx) => this.recipeClosed(cx))))
         .child(editorButton("recipe-close", { ...close, block: busy }, t).on_click((_e, cx) => this.closeRecipe(cx, true))));

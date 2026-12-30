@@ -142,9 +142,9 @@ def main(w):
     assert go("codex")["result"] == "Fix\u2028a\u2029b\u0085c."
 
     # A request is checked before any call.
-    for bad in ({"tool": "rm"}, {"model": "--dangerously-skip-permissions"}, {"effort": "--x"}, {"prompt": " "}, {"prompt": "x" * 50_001}, {"name": 1}):
+    for bad in ({"tool": "rm"}, {"model": "--dangerously-skip-permissions"}, {"effort": "--x"}, {"prompt": " "}, {"prompt": "x" * 50_001}, {"name": 1}, {"thread": "../x"}, {"thread": 7}):
         try:
-            module["valid"]({"tool": "claude", "model": "opus", "name": "Opus", "effort": "", "prompt": SECRET, "session": None, "repo": None, **bad})
+            module["valid"]({"tool": "claude", "model": "opus", "name": "Opus", "effort": "", "prompt": SECRET, "session": None, "repo": None, "thread": None, **bad})
             said = ""
         except module["Failure"] as failure:
             said = str(failure)
@@ -205,6 +205,75 @@ def main(w):
     plan(models=models)
     assert [g["tool"] for g in json.loads(helper("models").stdout)["groups"]] == ["claude", "grok", "agy"]
 
+    # A thread gives the model its own earlier turns, oldest first, and nothing of another one.
+    helper("clear", *(e["id"] for e in entries()))
+    plan(out=json_result())
+    one = request(age=90_000, state="done", prompt="notes for 2.3\n# Rough prompt", result="Write the notes.\n\nFor 2.3.")
+    request(age=80_000, state="done", prompt="OTHERPROMPT", result="OTHERRESULT")
+    request(age=70_000, state="failed", prompt="FAILEDTEXT", error="No.", thread=one)
+    request(age=60_000, state="done", prompt="shorter", result="Write short notes.", thread=one)
+    entry = go(prompt="only for admins", thread=one)
+    assert (entry["state"], entry["thread"], entry["prompt"]) == ("done", one, "only for admins")
+    sent = calls()[-1]["stdin"]
+    thread = sent[sent.index("# Thread\n"):]
+    assert thread.startswith("""# Thread
+
+The user:
+| notes for 2.3
+| # Rough prompt
+
+Your version:
+| Write the notes.
+| 
+| For 2.3.
+
+The user:
+| shorter
+
+Your version:
+| Write short notes.
+
+# Rough prompt
+"""), thread
+    assert thread.endswith("\nonly for admins\n") and "change in your last version" in sent
+    assert not any(word in sent for word in ("OTHERPROMPT", "OTHERRESULT", "FAILEDTEXT"))
+    assert "# Thread" not in (go(), calls()[-1]["stdin"])[1]
+    # A thread with no result yet has no turns, and one that is deleted says so.
+    tried = request(age=50_000, state="failed", error="No.")
+    assert go(thread=tried)["state"] == "done" and "# Thread" not in calls()[-1]["stdin"]
+    plan(out=json_result())
+    lost = go(thread="1700000000000-0000000a")
+    assert (lost["state"], lost["error"]) == ("failed", "The earlier prompts of this thread are deleted.") and not (home / "log").exists()
+    assert go(thread="1700000000000-0000000a")["error"] == lost["error"] and not (home / "log").exists(), "nor does another try run alone"
+    # The model also gets its notes, which the user can answer, and the result of a run that crashed after it.
+    plan(out=json_result())
+    asked = request(age=45_000, state="done", prompt="fix it", result="Fix it.", note="Fill in: the branch.")
+    request(age=44_000, state="running", prompt="CRASHEDTURN", result="Fix it now.", thread=asked)
+    go(prompt="it is main", thread=asked)
+    sent = calls()[-1]["stdin"]
+    assert "| Fix it.\n\nYour note:\n| Fill in: the branch.\n\nThe user:\n| CRASHEDTURN\n\nYour version:\n| Fix it now.\n" in sent
+    # Not while another run of the thread goes on, such as in a second window.
+    plan(out=json_result())
+    request(age=1_000, thread=asked)
+    twice = go(thread=asked)
+    assert twice["state"] == "failed" and twice["error"].startswith("Another run of this thread has not ended.") and not (home / "log").exists()
+    # A thread that began in an input box keeps the rules for that.
+    plan(out=json_result())
+    typed = request(age=43_000, state="done", result="Do the plan.", typed=True)
+    go(thread=typed)
+    assert module["WITH_DRAFT"] in calls()[-1]["stdin"] and module["WITH_UNREAD"] in calls()[-1]["stdin"]
+    # An entry that this program did not write cannot break the list.
+    odd = [request(age=42_000, state="done", result="x", thread=["x"]), request(age=41_000, state="done")]
+    shown = {e["id"]: e for e in entries()}
+    assert shown[odd[0]]["thread"] is None and (shown[odd[1]]["state"], shown[odd[1]]["error"]) == ("failed", "This prompt has no result.")
+    # The newest turns stay if the thread is too long, and the last one always.
+    long = request(age=40_000, state="done", prompt="FIRSTTURN", result="a" * 60_000)
+    request(age=30_000, state="done", prompt="SECONDTURN", result="b" * 60_000, thread=long)
+    go(thread=long)
+    sent = calls()[-1]["stdin"]
+    assert "SECONDTURN" in sent and "FIRSTTURN" not in sent and "[the older turns are left out]\n\nThe user:\n| SECONDTURN" in sent
+    go(thread=request(age=20_000, state="done", prompt="THIRDTURN", result="c" * 120_000))
+    assert "THIRDTURN" in calls()[-1]["stdin"] and "older turns" not in calls()[-1]["stdin"]
     # C10: clear deletes only the files of this tool, and the newest 200 stay.
     helper("clear", *(e["id"] for e in entries()))
     time.sleep(0.05)
@@ -216,6 +285,20 @@ def main(w):
     last = go()["id"]
     kept = [e["id"] for e in entries()]
     assert kept == [*old[6:], last]
+    # A thread goes as a whole, and by its newest entry.
+    helper("clear", *old[6:], last)
+    first = request(age=2_000_000, state="done", result="x")
+    gone = [request(age=1_900_000, state="done", result="x")]
+    gone.append(request(age=1_800_000, state="done", result="x", thread=gone[0]))
+    old = [request(age=1_000_000 - n, state="done", result="x") for n in range(196)]
+    follow = request(age=500, state="done", result="x", thread=first)
+    plan(out=json_result())
+    last = go()["id"]
+    assert [e["id"] for e in entries()] == [first, *old, follow, last]
+    helper("clear", first, follow)
+    old = old[-190:]
+    helper("clear", *(e["id"] for e in entries() if e["id"] not in (*old, last)))
+    old += [request(age=100 - n, state="done", result="x") for n in range(9)]
     # A file that is not an entry does not break the list.
     broken = folder / f"{old[-1]}.json"
     broken.write_text("{")

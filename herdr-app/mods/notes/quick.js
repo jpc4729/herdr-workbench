@@ -9,11 +9,12 @@ import { giveKeyboardBack } from "../../shared/focus.js";
 import { TOOLS } from "../../shared/fork.js";
 import { errorMessage } from "../../shared/open.js";
 import { CHANGED, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
-import { RepoSource, SessionSource, blockedMode, checkSession, helper, modeOf } from "../../shared/sharpen-source.js";
+import { RepoSource, SessionSource, checkSession, contentOf, helper, readsOf } from "../../shared/sharpen-source.js";
 import { shownTarget } from "../../shared/target.js";
 
 /** @import { Color, Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
-/** @import { Choice, Repo, Session } from "../../shared/sharpen-model.js" */
+/** @import { Choice } from "../../shared/sharpen-model.js" */
+/** @import { Reads } from "../../shared/sharpen-source.js" */
 /** @import { Target } from "../../shared/target.js" */
 
 /** The command that stops the run of the last terminal, or with `:` and its address of another one. */
@@ -30,10 +31,10 @@ function refusal(target) {
   return "";
 }
 
-/** Which tool a run uses, and what that gets. @param {{ session: Session | null, repo: Repo | null }} reads @param {Choice} choice */
-function sends({ session, repo }, choice) {
-  const more = session ? ` and the session “${session.name}”` : repo ? ` and the instructions, README and file names of ${repo.name}` : " alone";
-  return `Uses ${toolName(choice)} with your text${more}. The result takes the place of your text. Nothing presses Enter.`;
+/** Which tool a run uses, and what that gets. @param {Reads} reads @param {Choice} choice */
+function sends(reads, choice) {
+  const more = contentOf(reads);
+  return `Uses ${toolName(choice)} with your text${more ? ` and ${more}` : " alone"}. The result takes the place of your text. Nothing presses Enter.`;
 }
 
 /** Whether the pointer is on the element of the event. @param {MouseButtonEvent | MouseMoveEvent} event */
@@ -87,25 +88,9 @@ export class QuickSharpen {
     return held;
   }
 
-  /** The scope that the panel shows for this terminal. */
-  mode() {
-    return modeOf(this.session.found, this.repo.found);
-  }
-
   /** What a run gets beside the text. */
   reads() {
-    const mode = this.mode();
-    return { session: mode === "session" ? this.session.found.session : null, repo: mode === "global" ? null : this.repo.found.repo };
-  }
-
-  looking() {
-    return this.mode() !== "global" && (this.session.found.state === "looking" || this.repo.found.state === "looking");
-  }
-
-  /** Why the scope cannot be read, or "". It never sends another scope in its place. */
-  blocked() {
-    const why = blockedMode(this.mode(), this.session.found, this.repo.found);
-    return why && `${why} Choose another scope in Sharpen.`;
+    return readsOf(this.session.found, this.repo.found);
   }
 
   /** @param {Context} cx */
@@ -122,7 +107,8 @@ export class QuickSharpen {
 
   /** What a click sends, before the user clicks. */
   says() {
-    return this.looking() ? "Looking at this terminal…" : this.blocked() || sends(this.reads(), choices(shared(RECENT))[0]);
+    const reads = this.reads();
+    return reads.looking ? "Looking at this terminal…" : sends(reads, choices(shared(RECENT))[0]);
   }
 
   /** `card`: a click on the card, which said what it sends. The command and a hold say it in a notice. @param {Context} cx */
@@ -146,7 +132,7 @@ export class QuickSharpen {
     });
   }
 
-  /** The command again during a run. Sharpen can show another list than the one with this run, so stop it from here. @param {Target} target */
+  /** The command again during a run. Stop it from here, because Sharpen can be closed. @param {Target} target */
   active({ terminal, name }) {
     const starts = !this.running.get(terminal);
     notify({
@@ -159,11 +145,10 @@ export class QuickSharpen {
   /** @param {Target} target @param {string} said on the card, else "" @param {Context} cx */
   async run(target, said, cx) {
     const { terminal, live, name } = target;
-    for (let waited = 0; this.looking() && waited < LOOK; waited += 50) await cx.sleep(50);
+    for (let waited = 0; this.reads().looking && waited < LOOK; waited += 50) await cx.sleep(50);
     if (shownTarget()?.terminal !== terminal) throw Error("You went to another terminal, so nothing was sent.");
-    const blocked = this.blocked();
-    if (blocked) throw Error(blocked);
     const reads = this.reads(), { session, repo } = reads;
+    if (reads.looking) throw Error("Sharpen still looks at this terminal, so nothing was sent. Try again.");
     if (session && !await this.session.confirm(session)) {
       this.session.forget();
       throw Error("This terminal has another session now, so nothing was sent. Try again.");
@@ -212,7 +197,7 @@ export class QuickSharpen {
   render(trigger, t, cx) {
     if (this.near) this.look(cx);
     const target = shownTarget(), why = refusal(target), id = target && this.running.get(target.terminal), busy = id !== undefined && id !== null;
-    const off = !busy && (Boolean(why) || this.looking() || Boolean(this.blocked()));
+    const off = !busy && (Boolean(why) || this.reads().looking);
     const action = Button.new("quick-sharpen").flex().w_full().h(32).px(10).gap(8).items_center().justify_start().rounded(7).font_medium().disabled(off || id === "")
       .text_color(off ? t.muted : t.foreground).accessibility_label(busy ? "Stop sharpening" : "Sharpen what I typed")
       .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
@@ -226,7 +211,7 @@ export class QuickSharpen {
       .child(busy ? id ? "Sharpening… Stop" : "Reading your text…" : "Sharpen what I typed");
     return HoverCard.new("quick-sharpen-card").anchor("right_center").open_delay(250).close_delay(300)
       .trigger(div().id("quick-sharpen-spot").on_hover((near, cx) => {
-        if (near && !this.near && !this.looking()) this.reset(); // a run can wait for a look
+        if (near && !this.near && !this.reads().looking) this.reset(); // a run can wait for a look
         this.near = near;
         cx.notify();
       })

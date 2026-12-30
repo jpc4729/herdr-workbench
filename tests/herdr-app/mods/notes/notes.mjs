@@ -46,6 +46,7 @@ const button = { new: (id) => div().id(id) }, field = { new: (state) => div().ch
 fakeHerdr(app, {
   div, svg: (path) => div().id(path), Button: button, HoverCard: button, Popup: { new: (id, trigger) => div().id(id).child(trigger) },
   Editor: field, Input: field, Textarea: field,
+  TextView: { markdown: (id, source) => div().id(id).child(source.replaceAll("\\", "")) },
   theme: () => ({ selected: "#sel", accent: "#acc" }), home: () => app.home, appHome: () => `${app.home}/herdr-app`,
   layout: () => ({ children: [app.sidebar, app.panel, app.tools, { id: "rail", size: { px: 36 } }] }),
   openOverlay: (spec) => { if (!app.openOverlay) throw Error("Nothing here opens an overlay"); return app.openOverlay(spec); }, closeOverlay() {},
@@ -1135,65 +1136,29 @@ test("the command looks again at each run, waits for the answer and says what th
   assert.match(all, /^Uses Claude with your text and the session “Orders”\./);
 });
 
-test("the card, a hold and the command use the scope that the user chose in the panel, and never another one", async () => {
-  const modes = globalThis[Symbol.for("workbench-sharpen.modes")];
+test("the card, a click and the command read the same as a new prompt in the panel", async () => {
   const run = async ({ rail }, start) => {
     Object.assign(app, { files: {}, notices: [] });
     start();
-    await until(() => (Object.keys(app.files).length || app.notices.length) && !rail.quick.running.size);
-    const [request] = Object.values(app.files);
-    return request ? [request.session?.name, request.repo?.name] : app.notices.at(-1).body;
+    await until(() => Object.keys(app.files).length && !rail.quick.running.size);
+    const [{ session, repo }] = Object.values(app.files);
+    return [session?.name, repo?.name];
   };
-  try {
-    for (const [mode, says, reads] of [
-      ["session", /and the session “Orders”/, ["Orders", "shop"]], ["repo", /and the instructions, README and file names of shop/, [undefined, "shop"]], ["global", /with your text alone/, [undefined, undefined]],
-    ]) {
-      const quick = typed(), panel = new Sharpen();
-      panel.init({}, { ...cx, bind_keys() {}, spawn() {} }); // without its reads of the history
-      quick.draw();
-      panel.setMode(mode, cx); // a click on the scope in the panel
-      assert.equal(modes.get("t1"), mode);
-      await quick.hover();
-      const { session, repo } = quick.rail.quick;
-      await until(() => session.found.state === "ready" && repo.found.state === "ready", "Sharpen found both, and must still send only the scope");
-      assert.match(quick.card(), says);
-      assert.deepEqual(await run(quick, quick.press), reads, mode);
-      assert.deepEqual(await run(quick, () => app.send("sharpen-typed")), reads, `${mode}, the command`);
-    }
-    // The chosen scope cannot be read: nothing goes, and the card says why.
-    for (const [mode, more, why] of [["session", {}, /This session has no reply to continue yet\. Choose another scope in Sharpen\./], ["repo", { repo: false }, /This folder is not in a Git repo\. Choose another scope/]]) {
-      const quick = typed("claude", more);
-      app.readable = false;
-      modes.set("t1", mode);
-      await quick.hover();
-      assert.match(quick.card(), why);
-      assert.ok(element(quick.draw(), "quick-sharpen").off);
-      assert.match(await run(quick, () => app.send("sharpen-typed")), why);
-      assert.deepEqual(app.files, {});
-    }
-    // Without a choice, both have the same scope, also for a tool whose sessions Sharpen cannot read.
-    for (const [tool, more, readable, mode, reads] of [
-      ["claude", {}, true, "session", ["Orders", "shop"]], ["claude", {}, false, "repo", [undefined, "shop"]], ["claude", { repo: false }, false, "global", [undefined, undefined]],
-      ["grok", {}, true, "repo", [undefined, "shop"]], ["grok", { repo: false }, true, "global", [undefined, undefined]],
-    ]) {
-      modes.clear();
-      const quick = typed(tool, more), panel = new Sharpen(), at = `${tool} ${mode}`;
-      app.readable = readable;
-      panel.init({}, { ...cx, bind_keys() {}, spawn() {} });
-      await quick.hover();
-      for (const source of ["source", "repo"]) panel[source].now(cx);
-      await until(() => panel.source.found.state !== "looking" && panel.repo.found.state !== "looking", "the panel found both");
-      assert.deepEqual([panel.mode(), quick.rail.quick.mode()], [mode, mode], at);
-      assert.deepEqual(await run(quick, quick.press), reads, at);
-    }
-    // The choice is for one terminal.
-    const other = typed();
-    modes.clear();
-    modes.set("t2", "global");
-    await other.hover();
-    assert.match(other.card(), /and the session “Orders”/);
-  } finally {
-    modes.clear();
+  for (const [tool, more, readable, says, reads] of [
+    ["claude", {}, true, /and the session “Orders”/, ["Orders", "shop"]], ["claude", {}, false, /and the instructions, README and file names of shop/, [undefined, "shop"]],
+    ["claude", { repo: false }, false, /with your text alone/, [undefined, undefined]], ["grok", {}, true, /file names of shop/, [undefined, "shop"]], ["grok", { repo: false }, true, /with your text alone/, [undefined, undefined]],
+  ]) {
+    const quick = typed(tool, more), panel = new Sharpen(), at = `${tool} ${reads}`;
+    app.readable = readable;
+    panel.init({}, { ...cx, bind_keys() {}, spawn() {} }); // without its reads of the history
+    await quick.hover();
+    for (const source of ["source", "repo"]) panel[source].now(cx);
+    await until(() => !panel.reads().looking && !quick.rail.quick.reads().looking, "both looked");
+    const { session, repo } = panel.reads();
+    assert.deepEqual([session?.name, repo?.name], reads, at);
+    assert.match(quick.card(), says, at);
+    assert.deepEqual(await run(quick, quick.press), reads, at);
+    assert.deepEqual(await run(quick, () => app.send("sharpen-typed")), reads, `${at}, the command`);
   }
 });
 
@@ -1278,8 +1243,8 @@ async function sharpenPanel() {
   const view = new Sharpen();
   view.init({}, own);
   const shows = () => label(view.render(own));
-  await until(() => /No prompts yet/.test(shows()) && view.source.found.state === "ready");
-  return { shows, mode: (name) => element(view.render(own), `sharpen-mode-${name}`).click({}, own), close: () => view.close() };
+  await until(() => /Your sharpened prompts show here/.test(shows()) && view.source.found.state === "ready");
+  return { shows, close: () => view.close() };
 }
 
 /** What a pointer does on the Sharpen icon. As in Herdr, a release on it also clicks, after the window has seen it. */
@@ -1314,10 +1279,6 @@ test("a hold of the Sharpen icon sharpens the text at once, does not open the pa
   assert.match(app.notices[0].body, /^Uses Claude with your text and the session “Orders”\./);
   assert.deepEqual(Object.values(app.files)[0].draft, { terminal: "t1", tool: "claude", pid: 77 }, "the result takes the place of the text there");
   await until(() => /fix login pls .*Fix the login bug\./.test(panel.shows()), "the open panel shows the run");
-  for (const name of ["repo", "global"]) {
-    panel.mode(name);
-    assert.match(panel.shows(), /fix login pls/, name);
-  }
   panel.close();
   mouse.down();
   mouse.up();

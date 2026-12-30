@@ -1,42 +1,44 @@
-// The Sharpen panel: a rough prompt goes to a headless agent CLI, and the thread
-// keeps each result. Session, Repo or Global says what the model gets and which
-// results the thread shows. workbench-sharpen.py runs the CLIs and owns the history, so a
-// run goes on when this panel or the app closes. The prompt goes there in a file
-// that this panel creates, never in an argument.
-import { View, div, svg } from "gpui-kit";
-import { Button, ScrollHandle, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { appHome, checking, focused, nextCommand, notify, run, setShared, settings, shared, theme, writeTextFile } from "herdr";
-import { workbenchRoot } from "../../shared/paths.js";
+// The Sharpen panel: a rough prompt goes to a headless agent CLI, and the result stays here. Each prompt is a thread:
+// what the user writes in it changes only that prompt, and a run gets no other thread. The panel is in the look of the
+// terminal, as Checks. workbench-sharpen.py runs the CLIs and owns the history, so a run goes on when this panel or the
+// app closes. The text goes there in a file that this panel creates, never in an argument.
+import { View, div } from "gpui-kit";
+import { Button, TextView, Textarea, h_flex, v_flex } from "gpui-base";
+import { appHome, checking, focused, nextCommand, notify, run, setShared, shared, theme, writeTextFile } from "herdr";
+import { Filter } from "../../shared/filter.js";
 import { location, shownTerminal } from "../../shared/last-terminal.js";
-import { CHANGED as RUNS, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
-import {
-  PROMPT_CHARACTERS, choose, inScope, isLive, label, modeName, modelName, otherChoice, preview, titleOf, when,
-  withChoice,
-} from "./model.js";
-import { beforeEnter } from "../../shared/message.js";
+import { Lines } from "../../shared/lines.js";
+import { GAP, MARK, PAD, amber, font, lineHeight, lineSize, spoken, textSize } from "../../shared/look.js";
+import { MessageField } from "../../shared/message.js";
 import { Opening } from "../../shared/panels.js";
+import { workbenchRoot } from "../../shared/paths.js";
+import { CHANGED as RUNS, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
+import { RepoSource, SessionSource, checkSession, contentOf, helper, paneOf, readsOf } from "../../shared/sharpen-source.js";
+import { PROMPT_CHARACTERS, choose, exactly, isLive, label, modelName, otherChoice, preview, threadsOf, when, withChoice } from "./model.js";
 import { ModelPicker } from "./picker.js";
-import { RepoSource, SessionSource, blockedMode, checkSession, chooseMode, chosenMode, helper, modeOf, paneOf } from "../../shared/sharpen-source.js";
 
-/** @import { Color, Context } from "gpui-kit" */
-/** @import { Choice, Entry, Group, Mode, Repo, Session } from "../../shared/sharpen-model.js" */
-/** What a run reads, and where its prompt belongs. @typedef {{ session?: Session | null, repo?: Repo | null }} Reads */
+/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
+/** @import { Line } from "../../shared/lines.js" */
+/** @import { Choice, Entry, Group, Session } from "../../shared/sharpen-model.js" */
+/** @import { Reads } from "../../shared/sharpen-source.js" */
+/** @import { Thread } from "./model.js" */
+/** @typedef {Record<string, Color>} Theme */
+/** Where a text comes from: the new prompt, with no thread, or the field of a thread. `check`: only if the shown terminal still has the session. @typedef {{ thread?: string | null, typed?: boolean, check?: boolean }} From */
 
 const MOD = "workbench-sharpen";
 const DRAFT = "SharpenDraft"; // the key context of a text that Up and Down can replace
-const PAGE = 30;
 const POLL = 1000;
-const MOVED = "This terminal has another session now, so nothing was sent. Look at its last prompt, then press Enter again.";
-const CHANGED = "The terminal changed, so nothing was sent. Look at what Enter sends, then press it again.";
+const LOOKING = "Looking at this terminal…";
 
 /** @param {unknown} error */
 const message = (error) => error instanceof Error ? error.message : String(error);
+/** The stops of a thread: its row, and its field. @param {string} id */
+const rowOf = (id) => `row-${id}`, fieldOf = (/** @type {string} */ id) => `field-${id}`;
 
-/** @param {string} id @param {string} text @param {string} said */
-function button(id, text, said) {
-  return Button.new(id).flex().flex_none().items_center().h(28).rounded(7).cursor_pointer().text_size(12.5).accessibility_label(said)
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(text);
-}
+/** A quiet button, only text. @param {string} id @param {string} text @param {string} said @param {Color} color @param {Theme} t @param {(cx: Context) => void} press */
+const word = (id, text, said, color, t, press) => Button.new(id).flex_none().max_w("100%").min_w(0).line_height(lineHeight()).cursor_pointer().text_color(color)
+  .accessibility_label(said).tooltip(said).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
+  .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => press(cx)).child(div().truncate().child(text));
 
 export default class Sharpen extends View {
   /** @param {unknown} _props @param {Context} cx */
@@ -49,52 +51,61 @@ export default class Sharpen extends View {
     this.stopping = new Set();
     /** The new runs whose command has not returned. @type {Map<string, Promise<void>>} */
     this.starting = new Map();
-    this.turn = 0; // the last read of the history that began
+    this.asked = 0; // the last read of the history that began
     this.loaded = 0; // the newest one that shows
     /** @type {Group[]} */
     this.groups = [];
-    /** The text before the last change, and the text now. */
-    this.texts = ["", ""];
-    /** The earlier prompt in the text area, and its place from the newest one. @type {{ prompts: string[], at: number } | null} */
+    /** The earlier prompt in the new prompt, and its place from the newest one. @type {{ prompts: string[], at: number } | null} */
     this.recalled = null;
     this.opening = new Opening("sharpen");
-    this.folder = this.error = "";
-    this.limit = PAGE;
-    /** IDs of the finished prompts shown when the user asked to clear history. @type {string[] | null} */
+    this.folder = "";
+    /** What went wrong last, in the thread or with none. `again`: the history could not be read. @type {{ text: string, thread: string | null, again: boolean } | null} */
+    this.problem = null;
+    /** The field of each open thread. @type {Map<string, MessageField>} */
+    this.open = new Map();
+    /** The threads whose session the user left out. @type {Set<string>} */
+    this.alone = new Set();
+    /** The threads whose end is in the list, with what went wrong in them. @type {Set<string>} */
+    this.feet = new Set();
+    /** The text that the user left in a thread that is closed now. @type {Map<string, string>} */
+    this.unsent = new Map();
+    /** The threads of the last read, or null before the first one. @type {Set<string> | null} */
+    this.known = null;
+    /** The thread that the user wants to delete, with its entries at that moment. @type {{ thread: string, ids: string[] } | null} */
     this.confirm = null;
-    /** The prompts that the user opened or closed, if that is not how they show by default. @type {Map<string, boolean>} */
-    this.toggled = new Map();
-    this.polling = this.loadingModels = this.closed = this.typing = false;
+    /** The line to show in the next frame, and the run whose end shows it. */
+    this.goal = this.awaited = "";
+    this.polling = this.loadingModels = this.closed = false;
+    /** The field with the keyboard. @type {MessageField | null} */
+    this.typing = null;
     this.source = new SessionSource(checkSession);
     this.repo = new RepoSource();
+    /** The field that lost the keyboard last, and when. @type {{ field: MessageField, at: number } | null} */
+    this.left = null;
+    /** The field that had the keyboard when the model menu opened. @type {MessageField | null} */
+    this.back = null;
+    /** The ID of the session that the next new prompt leaves out. */
+    this.without = "";
     /** The space on screen, and the text that the user left in the others. @type {string | undefined} */
     this.space = undefined;
     /** @type {Map<string, string>} */
     this.drafts = new Map();
-    /** @type {string} */
-    this.scope = ""; // what the thread showed in the last frame
     this.runs = shared(RUNS); // the last run of “Sharpen what I typed” that this read
-    /** What the line under the text says that Enter sends: the mode and the session. */
-    this.drawn = "";
+    this.free = true; // what `recalls` gave in the last frame
+    this.drawn = ""; // what the line under the new prompt says that Enter sends
     this.handle = cx.focus_handle();
-    this.scroll = ScrollHandle.new();
-    this.input = TextareaState.new({ placeholder: "Write it rough…" });
-    this.input.set_auto_grow(2, 12);
-    this.input.on("change", (_e, cx) => {
-      const value = this.input.value(), recalls = this.recalls(this.texts[1]);
-      if (value !== this.texts[1]) this.texts = [this.texts[1], value];
-      if (this.recalls() !== recalls) cx.notify();
-    });
-    this.input.on("submit", (e, cx) => {
-      if (!e.shift) this.submit(cx);
-    });
-    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
-    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    this.lines = new Lines();
+    this.filter = new Filter({ name: "prompts", lines: this.lines, back: () => this.handle.focus(), fixed: true });
+    this.draft = this.newField("Write it rough…", 2, (text, cx) => this.submit(text, cx));
     this.picker = new ModelPicker({
       model: (tool, model, cx) => this.setChoice(choose(tool, model, this.recent()[0].effort), cx),
       effort: (effort, cx) => this.setChoice({ ...this.recent()[0], effort }, cx),
-      opened: (cx) => this.loadModels(cx),
-      closed: () => this.input.focus(),
+      opened: (cx) => {
+        // The click takes the keyboard before the menu opens.
+        this.back = this.typing ?? (this.left && Date.now() - this.left.at < 1000 ? this.left.field : null);
+        this.loadModels(cx);
+      },
+      closed: () => ([...this.feet].some((id) => this.open.get(id) === this.back) ? this.back : this.draft).input.focus(),
     });
     if (checking()) return;
     // The text area's own bindings take Up and Down before a key handler does.
@@ -102,15 +113,40 @@ export default class Sharpen extends View {
     this.refresh(cx);
     this.loadModels(cx);
     cx.spawn(async () => {
-      for (;;) if (await nextCommand() === "focus") this.input.focus();
+      for (;;) if (await nextCommand() === "focus") this.draft.input.focus();
     });
   }
 
   close() {
     this.closed = this.source.closed = true;
     this.picker.release();
-    this.input.release();
-    this.scroll.release();
+    this.filter.release();
+    this.draft.input.release();
+    for (const field of this.open.values()) field.input.release();
+    this.lines.release();
+    this.handle.release();
+  }
+
+  /** @param {string} placeholder @param {number} rows @param {(text: string, cx: Context) => void} send */
+  newField(placeholder, rows, send) {
+    /** @type {MessageField} */
+    const field = new MessageField({
+      placeholder, rows: [rows, 12], enter: true, send,
+      changed: (cx) => {
+        const over = Boolean(this.problem) && !this.problem.again; // the user goes on
+        if (over) this.problem = null;
+        if (over || this.recalls() !== this.free) cx.notify();
+      },
+      focus: (on, cx) => {
+        if (on) this.typing = field;
+        else if (this.typing === field) {
+          this.typing = null;
+          this.left = { field, at: Date.now() };
+        }
+        cx.notify();
+      },
+    });
+    return field;
   }
 
   recent() {
@@ -136,51 +172,101 @@ export default class Sharpen extends View {
     });
   }
 
-  /** The prompts of the shown session or repo, or all of them. */
-  thread() {
-    const mode = this.mode(), { session } = this.source.found, { repo } = this.repo.found;
-    return [...this.entries, ...this.sent.values()].filter((entry) => inScope(entry, mode, session, repo)).sort((a, b) => a.at - b.at);
+  threads() {
+    return threadsOf([...this.entries, ...this.sent.values()]);
   }
 
-  /** Read the history. @returns {Promise<boolean>} if the thread changed */
+  /** Read the history. @returns {Promise<boolean>} if something changed */
   async load() {
-    const turn = ++this.turn;
+    const asked = ++this.asked;
     const { folder, entries } = JSON.parse(await helper("list"));
     if (folder !== `${workbenchRoot(appHome())}/state/workbench/sharpen`) throw Error("Unexpected Sharpen history folder.");
     // A pending submission still needs its destination if the panel closes during this read.
     this.folder = folder;
-    if (this.closed || turn < this.loaded) return false; // a newer list came first
-    this.loaded = turn;
-    const old = JSON.stringify(this.thread());
+    if (this.closed || asked < this.loaded) return false; // a newer list came first
+    this.loaded = asked;
+    const old = JSON.stringify([...this.entries, ...this.sent.values()]), first = !this.known;
     this.entries = entries;
     for (const { id } of this.entries) this.sent.delete(id);
     for (const id of this.stopping) if (!this.sent.has(id) && !this.entries.some((e) => e.id === id && isLive(e))) this.stopping.delete(id);
-    if (JSON.stringify(this.thread()) === old) return false;
-    this.reveal();
-    return true;
+    const awaited = this.entries.find(({ id }) => id === this.awaited);
+    if (awaited && !isLive(awaited)) {
+      // It does not move the list under a thread where the user writes now.
+      if (!this.typing || this.typing === this.draft || this.typing === this.open.get(awaited.thread ?? awaited.id)) this.goal = awaited.id;
+      this.awaited = "";
+    }
+    this.settle();
+    return first || JSON.stringify([...this.entries, ...this.sent.values()]) !== old;
   }
 
-  // The first child fills the room above a short thread, and "Show earlier" can be the second.
-  reveal() {
-    this.scroll.scroll_to_item(Math.min(this.limit, this.thread().length) + 1);
+  /** Open the threads that are new here, such as one of “Sharpen what I typed”, or at first only the newest. Forget those that are gone. */
+  settle() {
+    const ids = this.threads().map(({ id }) => id), { known } = this;
+    for (const id of known ? ids.filter((id) => !known.has(id)) : ids.slice(0, 1)) this.show(id);
+    const wrote = [...this.open].some(([id, field]) => field === this.typing && !ids.includes(id));
+    for (const id of [...this.open.keys()].filter((id) => !ids.includes(id))) this.hide(id);
+    for (const id of this.alone) if (!ids.includes(id)) this.alone.delete(id);
+    for (const [id, text] of this.unsent) if (!ids.includes(id)) this.rescue(id, text);
+    if (wrote) this.draft.input.focus(); // the text is there now
+    this.known = new Set(ids);
+  }
+
+  /** Another window deleted the thread of this text. @param {string} id @param {string} text */
+  rescue(id, text) {
+    this.unsent.delete(id);
+    this.draft.set([this.draft.input.value(), text].filter(Boolean).join("\n\n"));
+    this.problem = { text: "The thread of your text was deleted elsewhere. The text is in this field now.", thread: null, again: false };
+  }
+
+  /** Not in `render`: a field is native state. @param {string} id of a thread */
+  show(id) {
+    if (this.open.has(id)) return;
+    const field = this.newField("Change it, such as “shorter”…", 1, (text, cx) => this.goOn(id, text, cx));
+    const text = this.unsent.get(id);
+    if (text) field.set(text);
+    this.unsent.delete(id);
+    this.open.set(id, field);
+  }
+
+  /** @param {string} id of a thread */
+  hide(id) {
+    const field = this.open.get(id);
+    if (!field) return;
+    const text = field.input.value();
+    if (text) this.unsent.set(id, text);
+    if (this.typing === field) {
+      this.typing = null;
+      this.handle.focus(); // GPUI would drop the keyboard
+    }
+    if (this.left?.field === field) this.left = null;
+    if (this.confirm?.thread === id) this.confirm = null;
+    this.open.delete(id);
+    field.input.release();
+  }
+
+  /** @param {string} id of a thread @param {Context} cx */
+  toggle(id, cx) {
+    if (this.open.has(id)) this.hide(id);
+    else this.show(id);
+    cx.notify();
   }
 
   /** @param {Context} cx */
   refresh(cx) {
     cx.spawn(async (cx) => {
       try {
-        const failed = this.error;
-        this.error = "";
-        if (await this.load() || failed) cx.notify();
+        const { problem } = this;
+        this.problem = null;
+        if (await this.load() || problem) cx.notify();
       } catch (e) { this.fail(e, cx); }
       this.poll(cx);
     });
   }
 
-  /** @param {unknown} error @param {Context} cx */
-  fail(error, cx) {
+  /** @param {unknown} error @param {Context} cx @param {boolean} [again] if a new read of the history can help @param {string | null} [thread] */
+  fail(error, cx, again = true, thread = null) {
     if (this.closed) return;
-    this.error = message(error);
+    this.problem = { text: message(error), thread, again };
     cx.notify();
   }
 
@@ -199,109 +285,115 @@ export default class Sharpen extends View {
     });
   }
 
-  /** The mode of the shown terminal. */
-  mode() {
-    return modeOf(this.source.found, this.repo.found);
-  }
+  // ---- The new prompt --------------------------------------------------------
 
   /** Each space keeps its own text. @param {string} space */
   swap(space) {
-    this.drafts.set(this.space, this.input.value());
+    this.drafts.set(this.space, this.draft.input.value());
     this.space = space;
-    this.put(this.drafts.get(space) ?? "");
-    this.error = "";
-  }
-
-  /** @param {Mode} mode @param {Context} cx */
-  setMode(mode, cx) {
-    chooseMode(mode);
-    this.error = "";
-    this.input.focus();
-    cx.notify();
+    this.draft.set(this.drafts.get(space) ?? "");
+    this.problem = null;
   }
 
   /** Whether Up and Down can replace the text: only an empty one, or an earlier prompt that the user did not change. */
-  recalls(text = this.input.value()) {
+  recalls() {
+    const text = this.draft.input.value();
     return !text || Boolean(this.recalled) && text === this.recalled.prompts[this.recalled.at];
   }
 
   /** As in a shell: Up brings the prompt before this one, and Down goes back to the empty text. Nothing is sent. @param {1 | -1} by @param {Context} cx @returns {boolean} false if the key is for the text area */
   recall(by, cx) {
-    const text = this.input.value();
-    if (!this.recalls(text) || this.input.selected_range().start) return false;
-    // The prompts of the list on screen, each one once.
-    const { prompts, at } = text ? this.recalled : { prompts: [...new Set(this.thread().reverse().map(({ prompt }) => prompt))], at: -1 };
+    const { input } = this.draft, text = input.value();
+    if (!this.recalls() || input.selected_range().start) return false;
+    // The first prompt of each thread, each one once.
+    const { prompts, at } = text ? this.recalled : { prompts: [...new Set(this.threads().map(({ all }) => all[0].prompt))], at: -1 };
     if (at + by >= prompts.length) return Boolean(text);
     if (at + by < -1) return false;
     this.recalled = at + by < 0 ? null : { prompts, at: at + by };
-    this.put(this.recalled ? prompts[at + by] : "");
-    this.input.set_selected_range({ start: 0, end: 0 }); // where Up and Down go on
+    this.draft.set(this.recalled ? prompts[at + by] : "");
+    input.set_selected_range({ start: 0, end: 0 }); // where Up and Down go on
     cx.notify();
     return true;
   }
 
-  /** @param {string} text */
-  put(text) {
-    this.texts = ["", text];
-    this.input.set_value(text);
+  /** What the next new prompt reads. */
+  reads() {
+    return readsOf(this.source.found, this.repo.found, this.without);
   }
 
-  /** Put an earlier prompt in the text area to edit it. It never replaces what the user wrote. @param {Entry} entry @param {Context} cx */
-  reuse({ prompt }, cx) {
-    if (!this.recalls()) return;
-    this.recalled = null;
-    this.put(prompt);
-    this.input.focus();
-    cx.notify();
-  }
-
-  /** The mode, and the session or the repo of the next Enter. */
+  /** The session and the repo of the next Enter. */
   sending() {
-    const mode = this.mode();
-    return `${mode} ${{ session: this.source.found.session?.id, repo: this.repo.found.repo?.root, global: "" }[mode] ?? ""}`;
+    const { session, repo } = this.reads();
+    return JSON.stringify([session?.id, repo?.root]);
   }
 
-  /** Why Enter sends nothing in this mode, or "". @param {Mode} mode */
-  blocked(mode) {
-    return blockedMode(mode, this.source.found, this.repo.found);
-  }
-
-  /** @param {Context} cx */
-  submit(cx) {
-    const value = this.input.value();
-    const text = beforeEnter(value, this.input.selected_range().start, value === this.texts[1] ? this.texts[0] : this.texts[1]);
+  /** @param {string} text @param {Context} cx */
+  submit(text, cx) {
     if (!text.trim()) return;
     this.source.now(cx);
     this.repo.now(cx);
-    const mode = this.mode(), session = mode === "session" ? this.source.found.session : null, repo = mode === "global" ? null : this.repo.found.repo;
-    const space = location().space ?? "", moved = this.space !== undefined && this.space !== space;
-    const unseen = moved || this.drawn && this.drawn !== this.sending(), blocked = this.blocked(mode);
-    if (unseen || blocked) {
-      this.put(text); // without the line break of Enter
+    const { session, repo, looking } = this.reads(), space = location().space ?? "", moved = this.space !== undefined && this.space !== space;
+    const unseen = moved || this.drawn && this.drawn !== this.sending();
+    if (unseen || looking) {
+      this.draft.set(text); // without the line break of Enter
       if (moved) this.swap(space);
-      this.fail(unseen ? CHANGED : `${blocked} Nothing was sent.`, cx);
-      if (this.source.found.state === "closed") this.source.forget();
-      return;
+      return this.fail(looking ? `${LOOKING} Nothing was sent. Press Enter again in a moment.` : "The terminal changed, so nothing was sent. See what Enter sends now, then press it again.", cx, false);
     }
-    if (!this.send(text, this.recent()[0], { session, repo }, cx, true)) return;
-    this.put("");
+    if (!this.send(text, this.recent()[0], { session, repo }, cx, { typed: true, check: true })) return;
+    this.draft.set("");
+    if (this.filter.query()) this.filter.input.set_value(""); // else the new prompt can be hidden
   }
 
-  /** With `check`, only if the shown terminal still has the session. @param {string} text @param {Choice} choice @param {Reads} reads @param {Context} cx */
-  send(text, choice, { session = null, repo = null }, cx, fromInput = false, check = fromInput) {
+  // ---- A run -----------------------------------------------------------------
+
+  /** Go on in a thread, with the session or the repo that it had. @param {string} id @param {string} text @param {Context} cx */
+  goOn(id, text, cx) {
+    const field = this.open.get(id), thread = this.threads().find((thread) => thread.id === id);
+    if (!field || !thread || !text.trim()) return;
+    if (isLive(thread.last)) {
+      field.set(text);
+      return this.fail("Wait for the result of this prompt first. Nothing was sent.", cx, false, id);
+    }
+    if (this.send(text, this.recent()[0], this.readsIn(id, thread.last), cx, { thread: id, typed: true })) field.set("");
+  }
+
+  /** What the next run of a thread reads: the same as the last one, but no session that the user left out. @param {string} id @param {Entry} last @returns {Reads} */
+  readsIn(id, { session, repo }) {
+    return { session: this.alone.has(id) ? null : session, repo };
+  }
+
+  /** Give a text that was not sent back to its field. @param {string} text @param {string | null} thread @param {string} space @returns {boolean} false if other text is there now */
+  giveBack(text, thread, space) {
+    if (this.closed) return false;
+    const field = thread ? this.open.get(thread) : this.space === space ? this.draft : null;
+    if (field) {
+      if (field.input.value()) return false;
+      field.set(text);
+      return true;
+    }
+    const kept = thread ? this.unsent : this.drafts, key = thread ?? space;
+    if (kept.get(key)) return false;
+    kept.set(key, text);
+    return true;
+  }
+
+  /** @param {string} text @param {Choice} choice @param {Reads} reads @param {Context} cx @param {From} [from] */
+  send(text, choice, { session = null, repo = null }, cx, { thread = null, typed = false, check = false } = {}) {
     const prompt = text.trim();
-    if (!prompt) return false;
     if (prompt.length > PROMPT_CHARACTERS) {
-      this.fail(`Shorten the prompt to ${PROMPT_CHARACTERS.toLocaleString("en")} characters.`, cx);
+      this.fail(`Shorten the prompt to ${PROMPT_CHARACTERS.toLocaleString("en")} characters.`, cx, false, thread);
       return false;
     }
-    const at = Date.now(), id = entryId(at);
-    const { tool, model, effort } = choice, { space } = this;
-    const request = { state: /** @type {const} */ ("queued"), prompt, tool, model, name: modelName(choice, this.groups), effort, session, repo };
+    const at = Date.now(), id = entryId(at), { tool, model, effort } = choice, { space } = this;
+    const request = { state: /** @type {const} */ ("queued"), prompt, tool, model, name: modelName(choice, this.groups), effort, session, repo, thread };
     this.sent.set(id, { ...request, id, at });
-    this.error = "";
+    this.problem = null;
     this.confirm = null;
-    this.reveal();
+    this.show(thread ?? id);
+    this.known?.add(thread ?? id);
+    this.awaited = id;
+    // With no result yet, a thread has no field.
+    this.goal = this.threads().find((one) => one.id === thread)?.results ? fieldOf(thread) : rowOf(thread ?? id);
     cx.notify();
     /** @type {() => void} */
     let started;
@@ -312,11 +404,12 @@ export default class Sharpen extends View {
         try {
           if (check && session) {
             moved = !await this.source.confirm(session);
-            if (moved) throw Error(MOVED);
+            if (moved) throw Error("This terminal has another session now. See what Enter sends, then press it again.");
           }
           if (!this.folder) await this.load();
           await writeTextFile(`${this.folder}/${id}.json`, JSON.stringify(request), null);
           saved = true;
+          if (typed && !thread) this.without = ""; // it was for this prompt only
           await helper("run", id);
           ran = true;
         } finally {
@@ -327,28 +420,26 @@ export default class Sharpen extends View {
       } catch (e) {
         const entry = this.sent.get(id);
         if (moved) this.source.forget();
-        if (!saved && fromInput && this.space !== space) {
-          if (!this.drafts.get(space)) this.drafts.set(space, text);
-        } else if (!saved && fromInput && !this.closed && !this.input.value()) {
-          this.put(text);
-          if (moved) {
-            this.sent.delete(id);
-            return this.fail(e, cx);
-          }
-        }
-        if (entry && !ran) { // else only the history could not be read, and Retry reads it again
-          this.sent.set(id, { ...entry, state: "failed", unsaved: !saved, error: `Sharpen could not start: ${message(e)}` });
-          // The list can show another session or repo now, and not this prompt.
-          if (moved || !this.thread().some((shown) => shown.id === id)) {
-            this.fail(`“${preview(prompt, 40)}” was not sent. ${moved ? "The terminal has another session now." : message(e)} Global shows the prompt.`, cx);
-          }
-        } else this.fail(e, cx);
+        if (!saved && typed && this.giveBack(text, thread, space)) {
+          this.sent.delete(id);
+          this.settle();
+          this.fail(`“${preview(prompt, 40)}” was not sent. ${message(e)}`, cx, false, thread);
+        } else if (entry && !ran) this.sent.set(id, { ...entry, state: "failed", unsaved: !saved, error: `Sharpen could not start: ${message(e)}` });
+        else this.fail(e, cx); // only the history could not be read, and Retry reads it again
       }
       if (this.closed) return;
       cx.notify();
       this.poll(cx);
     });
     return true;
+  }
+
+  /** Run a failed entry again. One that was never saved gives its place to the new one. @param {Entry} entry @param {Choice} choice @param {Context} cx */
+  again(entry, choice, cx) {
+    const { id, unsaved, prompt, thread } = entry;
+    if (unsaved) this.sent.delete(id);
+    this.send(prompt, choice, this.readsIn(thread ?? id, entry), cx, { thread: thread ?? (unsaved ? null : id), check: unsaved && !thread });
+    this.settle();
   }
 
   /** @param {Entry} entry @param {Context} cx */
@@ -365,14 +456,13 @@ export default class Sharpen extends View {
     });
   }
 
-  /** @param {Context} cx */
-  clear(cx) {
-    const ids = this.confirm;
-    if (!ids?.length) return;
+  /** Delete the thread as it was when the user was asked. @param {Context} cx */
+  remove(cx) {
+    const { thread, ids } = this.confirm, saved = ids.filter((id) => !this.sent.get(id)?.unsaved);
     this.confirm = null;
-    this.limit = PAGE;
-    const saved = ids.filter((id) => !this.sent.get(id)?.unsaved);
+    this.hide(thread);
     for (const id of ids) this.sent.delete(id);
+    this.unsent.delete(thread);
     cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -412,194 +502,234 @@ export default class Sharpen extends View {
     });
   }
 
-  /** The scope: what a run reads and what the thread shows. @param {Entry[]} thread @param {Mode} mode @param {Record<string, Color>} t */
-  header(thread, mode, t) {
-    const ids = this.confirm ?? thread.filter((entry) => !isLive(entry)).map(({ id }) => id);
-    const ended = ids.length, of = { session: "of this session", repo: "of this repo", global: "" }[mode];
-    const name = { session: this.source.found.session?.name ?? "No session", repo: this.repo.found.repo?.name ?? "No repo", global: "All prompts on this Mac" }[mode];
-    const row = h_flex().h(28).gap(8).items_center().text_size(12);
-    return v_flex().flex_none().pl(18).pr(14).pt(8).pb(4).gap(2).border_b_1().border_color(t.border)
-      .child(h_flex().h(28).gap(8).items_center().justify_between().child(div().font_semibold().child("Sharpen")).child(this.modeButtons(mode, t)))
-      .child(this.confirm && ended
-        ? row.child(div().flex_1().min_w(0).truncate().child(`Delete ${ended === 1 ? `${of ? "the" : "this"} prompt` : `${of ? "the" : "these"} ${ended} prompts`}${of && ` ${of}`}?`))
-          .child(button("sharpen-keep", "Cancel", "Keep the history").h(24).px(8).text_color(t.muted).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-            .on_click((_e, cx) => { this.confirm = null; cx.notify(); }))
-          .child(button("sharpen-delete", "Delete", `Delete the prompts ${of || "of all repos"}`).h(24).px(8).text_color(t.blocked).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-            .on_click((_e, cx) => this.clear(cx)))
-        : row.text_color(t.muted).child(div().id("sharpen-scope").min_w(0).truncate().child(name))
-          .child(div().flex_1().child(thread.length ? String(thread.length) : "No prompts yet"))
-          .when(ended > 0, (el) => el.child(button("sharpen-clear", "Clear", `Clear the prompts ${of || "of all repos"}…`).h(24).text_size(12).text_color(t.muted)
-            .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
-            .on_click((_e, cx) => { this.confirm = ids; cx.notify(); }))));
+  // ---- The rows --------------------------------------------------------------
+
+  /** For a button that goes away with its click: GPUI would drop the keyboard. @param {(cx: Context) => void} press @returns {(cx: Context) => void} */
+  leaving(press) {
+    return (cx) => {
+      this.handle.focus();
+      press(cx);
+    };
   }
 
-  /** If an entry shows all of itself. By default, only the newest one does, and one that exists only here. @param {Entry} entry @param {boolean} newest */
-  isOpen(entry, newest) {
-    return isLive(entry) || (this.toggled.get(entry.id) ?? (newest || Boolean(entry.unsaved)));
+  /** Text that the user can select with the mouse. @param {string} id @param {string} text @param {Color} color */
+  text(id, text, color) {
+    return div().flex_1().min_w(0).text_color(color).child(TextView.markdown(id, exactly(text)).raw_html(false).selectable(true).text_color(color));
   }
 
-  /** @param {Entry} entry @param {boolean} newest @param {number} child its place in the thread @param {Context} cx */
-  toggle(entry, newest, child, cx) {
-    const open = !this.isOpen(entry, newest);
-    this.toggled.delete(entry.id);
-    if (this.isOpen(entry, newest) !== open) this.toggled.set(entry.id, open);
-    if (open) this.scroll.scroll_to_item(child);
-    cx.notify();
+  /** @param {string} mark @param {Color} color @param {Element} content */
+  marked(mark, color, content) {
+    return h_flex().items_start().gap(GAP).child(div().flex_none().w(MARK).text_color(color).child(mark)).child(content);
   }
 
-  /** The one line of a finished entry. A click opens or closes the rest. @param {Entry} entry @param {boolean} open @param {(cx: Context) => void} toggle @param {Record<string, Color>} t */
-  line(entry, open, toggle, t) {
-    const title = titleOf(entry), failed = entry.state === "failed";
-    return Button.new(`sharpen-line-${entry.id}`).flex().flex_none().w_full().h(28).px(6).gap(8).items_center().rounded(7).cursor_pointer()
-      .accessibility_label(`${title}${failed ? ", failed" : ""}, ${open ? "open" : "closed"}`)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => toggle(cx))
-      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_color(open ? t.foreground : t.muted).child(title))
-      .when(failed, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Failed")))
-      .when(this.mode() === "global" && Boolean(entry.repo), (el) => el.child(div().max_w("35%").min_w(0).truncate().text_size(12).text_color(t.muted).child(entry.repo.name.split("/").at(-1))))
-      .child(div().flex_none().text_size(12).text_color(t.muted).child(when(entry.at, Date.now())));
+  /** The one line of a thread. @param {Thread} thread @param {Theme} t @returns {Line} */
+  row({ id, title, last }, t) {
+    const stop = rowOf(id), open = this.open.has(id), live = isLive(last), failed = last.state === "failed", height = lineSize() + 8;
+    const place = last.repo?.name.split("/").at(-1) ?? "", time = live ? "sharpening…" : when(last.at, Date.now()), press = (/** @type {Context} */ cx) => this.toggle(id, cx);
+    const about = spoken(title, last.session && `Session “${last.session.name}”`, last.repo && `Repo ${last.repo.name}`, label(last));
+    return {
+      height, stops: [{ id: stop, press }],
+      draw: (chosen) => Button.new(stop).flex().w_full().h(height).items_center().gap(GAP).px(PAD).line_height(lineHeight()).cursor_pointer().when(open, (el) => el.bg(t.raised))
+        .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).when(chosen === stop, (el) => el.bg(t.selected)).tooltip(about)
+        .accessibility_label(spoken(title, failed ? "Failed" : "", place, time, open ? "Open" : "Closed")).on_click((_e, cx) => press(cx))
+        .child(div().flex_none().w(MARK).text_color(failed ? t.ansi9 : t.muted).child(failed ? "✗" : open ? "▾" : "▸"))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(title))
+        .when(Boolean(place), (el) => el.child(div().flex_none().max_w("35%").truncate().text_color(t.muted).child(place)))
+        .child(div().flex_none().text_color(live ? t.accent : t.muted).child(time)),
+    };
   }
 
-  /** @param {Entry} entry @param {string} model @param {Record<string, Color>} t */
-  about(entry, model, t) {
-    return h_flex().gap(8).text_size(12).text_color(t.muted)
-      .when(isLive(entry), (el) => el.child(div().flex_none().child(when(entry.at, Date.now())))).child(div().flex_1().min_w(0).truncate().child(modeName(entry)))
-      .child(div().max_w("50%").min_w(0).truncate().child(model));
+  /** What the user wrote, and what came of it. @param {Entry} entry @param {boolean} last of its thread @param {ReturnType<typeof shownTerminal>} to @param {Theme} t @returns {Line} */
+  entry(entry, last, to, t) {
+    const { id } = entry;
+    return {
+      draw: () => v_flex().id(`sharpen-${id}`).role("group").px(PAD).pt(8).gap(8).when(last && isLive(entry), (el) => el.pb(14))
+        .child(this.marked("›", t.muted, this.text(`prompt-${id}`, entry.prompt, t.muted)))
+        .child(isLive(entry) ? this.running(entry, t) : entry.state === "failed" ? this.failed(entry, last, t) : this.result(entry, to, t)),
+    };
   }
 
-  /** What a click on a button that runs an entry again does. @param {string} start @param {Entry} entry @param {Choice} choice */
-  again(start, { session, repo }, choice) {
-    const reads = session ? `the session “${session.name}”` : repo ? `the instructions, README and file names of ${repo.name}` : "";
-    return `${start} with ${label(choice)}${reads ? `, and send ${reads} to ${toolName(choice)}` : ""}`;
+  /** @param {Entry} entry @param {Theme} t */
+  running(entry, t) {
+    const { id, name } = entry, stopping = this.stopping.has(id);
+    return this.marked("•", t.accent, h_flex().flex_1().min_w(0).gap(GAP * 2)
+      .child(div().id(`sharpen-status-${id}`).role("status").min_w(0).truncate().text_color(t.muted).child(`${name} is sharpening…`))
+      .child(word(`sharpen-stop-${id}`, stopping ? "Stopping…" : "Stop", `Stop ${name}`, stopping ? t.muted : t.accent, t, this.leaving((cx) => this.stop(entry, cx)))));
   }
 
-  /** @param {Entry} entry @param {boolean} newest @param {number} child @param {ReturnType<typeof shownTerminal>} to @param {Record<string, Color>} t */
-  entry(entry, newest, child, to, t) {
-    const open = this.isOpen(entry, newest);
-    return v_flex().id(`sharpen-${entry.id}`).flex_none()
-      .when(!isLive(entry), (el) => el.child(this.line(entry, open, (cx) => this.toggle(entry, newest, child, cx), t)))
-      .when(open, (el) => el.child(this.details(entry, to, t)));
+  /** @param {Entry} entry @param {boolean} last @param {Theme} t */
+  failed(entry, last, t) {
+    const { id, error, unsaved } = entry, other = otherChoice(entry, this.recent(), this.groups), reads = contentOf(this.readsIn(entry.thread ?? id, entry));
+    /** @param {Choice} choice */
+    const said = (choice) => `Try again with ${label(choice)}${reads ? `, and send ${reads} to ${toolName(choice)}` : ""}`;
+    return this.marked("✗", t.ansi9, v_flex().flex_1().min_w(0).gap(4)
+      .child(div().id(`sharpen-error-${id}`).role("alert").text_color(t.ansi9).child(`${error}${unsaved ? " This prompt is not saved. Copy it before you close Sharpen." : ""}`))
+      .when(last, (el) => el.child(h_flex().flex_wrap().gap(GAP * 2)
+        .child(word(`sharpen-again-${id}`, "Try again", said(entry), t.accent, t, this.leaving((cx) => this.again(entry, entry, cx))))
+        .when(Boolean(other), (el) => el.child(word(`sharpen-other-${id}`, `Use ${other.name}`, said(other), t.muted, t, this.leaving((cx) => {
+          this.setChoice(other, cx);
+          this.again(entry, other, cx);
+        })))))));
   }
 
-  /** @param {Entry} entry @param {ReturnType<typeof shownTerminal>} to @param {Record<string, Color>} t */
-  details(entry, to, t) {
-    const { id } = entry, soft = t.raised;
-    const row = v_flex().px(6).pt(6).pb(16).gap(10).child(this.about(entry, label(entry), t))
-      .child(h_flex().justify_end().child(div().max_w(360).min_w(0).px(12).py(9).rounded(10).rounded_br(3).bg(t.raised).line_height("19px").child(entry.prompt)));
-    if (isLive(entry)) {
-      const stopping = this.stopping.has(id);
-      return row.child(h_flex().py(6).pl(14).gap(8).items_center().border_l(2).border_color(t.input)
-        .child(div().id(`sharpen-status-${id}`).role("status").flex_1().min_w(0).text_color(t.muted).child(`${entry.name} is sharpening…`))
-        .child(button(`sharpen-stop-${id}`, stopping ? "Stopping…" : "Stop", `Stop ${entry.name}`).px(8).font_semibold().text_color(stopping ? t.muted : t.foreground)
-          .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.stop(entry, cx))))
-        .child(div().text_size(12).text_color(t.muted).child(this.sent.has(id) ? "Wait for your prompt to save before closing this panel." : "You can close the pane. The result waits in the thread."));
-    }
-    if (entry.state === "failed") {
-      const other = otherChoice(entry, this.recent(), this.groups);
-      return row.child(v_flex().py(6).pl(14).gap(10).border_l(2).border_color(t.blocked)
-        .child(div().id(`sharpen-error-${id}`).role("alert").line_height("19px").text_color(t.blocked).child(`${entry.error} ${entry.unsaved ? "Prompt not saved. Copy it before closing this panel." : "Your prompt is saved."}`))
-        .child(h_flex().flex_wrap().gap(8)
-          .when(Boolean(other), (el) => el.child(button(`sharpen-other-${id}`, `Use ${other.name}`, this.again("Try again", entry, other)).tooltip(this.again("Try again", entry, other)).px(12).bg(soft)
-            .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-            .on_click((_e, cx) => { this.setChoice(other, cx); this.send(entry.prompt, other, entry, cx, false, entry.unsaved); })))
-          .child(this.useAgain(entry, t))
-          .child(button(`sharpen-again-${id}`, "Try again", this.again("Try again", entry, entry)).tooltip(this.again("Try again", entry, entry)).px(8).text_color(t.muted)
-            .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx, false, entry.unsaved); }))));
-    }
-    const into = entry.session ?? to;
-    return row.child(div().pl(14).py(4).border_l(2).border_color(t.accent).font_family(this.font).text_size(12).line_height("19px").child(entry.result))
-      .when(Boolean(entry.note), (el) => el.child(div().text_size(12).line_height("16px").text_color(t.muted).child(entry.note)))
-      .child(h_flex().gap(8).items_center()
-        .when(Boolean(into), (el) => el.child(button(`sharpen-paste-${id}`, `Paste into ${preview(into.name, 28)}`, `Paste into ${into.name}, without Enter`).px(12)
-          .bg(t.accent).text_color(t.accent_foreground).font_semibold().tooltip(into.name).hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.8))
-          .on_click((_e, cx) => this.paste(entry, cx))))
-        .child(button(`sharpen-copy-${id}`, "Copy", "Copy the result").px(12).bg(soft).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-          .on_click((_e, cx) => {
-            this.copy(entry, cx);
-            notify({ level: "success", title: "Prompt copied", timeout: 2500 }); // without the text, which can be private
-          }))
-        .child(this.useAgain(entry, t))
-        .child(button(`sharpen-again-${id}`, "Run again", this.again("Run again", entry, entry)).tooltip(this.again("Run again", entry, entry)).px(8).text_color(t.muted)
-          .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => { this.send(entry.prompt, entry, entry, cx); })));
+  /** @param {Entry} entry @param {ReturnType<typeof shownTerminal>} to @param {Theme} t */
+  result(entry, to, t) {
+    const { id, result, note, session } = entry, into = session ?? to;
+    return this.marked("•", t.accent, v_flex().flex_1().min_w(0).gap(4)
+      .child(this.text(`result-${id}`, result, t.foreground))
+      .when(Boolean(note), (el) => el.child(this.text(`note-${id}`, note, t.muted)))
+      .child(h_flex().gap(GAP * 2).min_w(0)
+        .when(Boolean(into), (el) => el.child(word(`sharpen-paste-${id}`, `Paste into ${preview(into.name, 28)}`, `Paste into ${into.name}, without Enter`, t.accent, t, (cx) => this.paste(entry, cx))))
+        .child(word(`sharpen-copy-${id}`, "Copy", "Copy the result", t.muted, t, (cx) => {
+          this.copy(entry, cx);
+          notify({ level: "success", title: "Prompt copied", timeout: 2500 }); // without the text, which can be private
+        }))));
   }
 
-  /** @param {Entry} entry @param {Record<string, Color>} t */
-  useAgain(entry, t) {
-    const free = this.recalls(), said = free ? "Put this prompt in the text area to edit it. Nothing is sent." : "Send or clear your text first. This does not replace it.";
-    return button(`sharpen-use-${entry.id}`, "Use again", said).tooltip(said).px(8).text_color(t.muted).disabled(!free)
-      .when(free, (el) => el.hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.reuse(entry, cx)));
+  /** What a run reads, with a way to leave out the session. @param {string} id @param {Reads} reads @param {Session | null | undefined} left the session that the user left out @param {{ reason?: string, full: string }} said @param {(alone: boolean, cx: Context) => void} leave @param {Theme} t */
+  reading(id, { session, repo }, left, { reason = "", full }, leave, t) {
+    const text = session ? `Reads the session “${session.name}”` : repo ? `Reads the repo ${repo.name}` : "Reads only your text";
+    return h_flex().flex_1().min_w(0).items_start().gap(GAP).text_color(t.muted)
+      .child(div().id(id).role("status").min_w(0).when(!reason, (el) => el.truncate()).accessibility_label(full).tooltip(full).child(reason ? `${text}. ${reason}` : text))
+      .when(Boolean(session), (el) => el.child(word(`${id}-leave`, "×", "Leave out the session", t.muted, t, this.leaving((cx) => leave(true, cx)))))
+      .when(!session && Boolean(left), (el) => el.child(word(`${id}-use`, "Use the session", `Use the session “${left?.name}”`, t.accent, t, this.leaving((cx) => leave(false, cx)))));
   }
 
-  /** What Enter sends, before the user presses it. @param {Mode} mode @param {Record<string, Color>} t */
-  sends(mode, t) {
-    const { state, session, reason, last } = this.source.found, { repo } = this.repo.found, to = toolName(this.recent()[0]), blocked = this.blocked(mode);
-    this.drawn = this.sending();
-    // Why the default is not Session. A user who chose the scope knows.
-    const first = mode !== "session" && (state === "new" || state === "closed" && !chosenMode()) ? `${reason} ` : "";
-    const said = blocked || {
-      session: `Enter sends the session “${session?.name}” and your text to ${to}.${last ? ` Its last prompt: “${last}”` : ""}`,
-      repo: `${first}Enter sends the instructions, README and file names of ${repo?.name} and your text to ${to}. The result is for a new session there.`,
-      global: `${first}Enter sends only your text to ${to}. The result stands alone.`,
-    }[mode];
-    const stuck = blocked && state !== "looking" && this.repo.found.state !== "looking";
-    return h_flex().gap(8).items_center().text_size(12).line_height("16px").text_color(t.muted)
-      .child(div().id("sharpen-sends").role("status").flex_1().min_w(0).child(said))
-      .when(Boolean(stuck), (el) => el.child(button("sharpen-use-global", "Use Global", "Use Global, with no session").h(24).px(8).bg(t.raised).text_size(12).text_color(t.foreground)
-        .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.setMode("global", cx))));
+  /** The end of an open thread: the field to go on, what it reads, and the way to delete the thread. @param {Thread} thread @param {Theme} t @returns {Line} */
+  foot({ id, all, last, results }, t) {
+    const field = this.open.get(id), stop = fieldOf(id), live = isLive(last), reads = this.readsIn(id, last), content = contentOf(reads);
+    const full = `${results ? "Enter" : "Try again"} sends ${content ? `${content}, ` : ""}this thread and your text to ${toolName(results ? this.recent()[0] : last)}. No other thread goes with it.`;
+    return {
+      stops: results ? [{ id: stop, press: () => field.input.focus() }] : [],
+      draw: (chosen) => v_flex().pl(PAD + MARK + GAP).pr(PAD).pt(10).pb(14).gap(4)
+        .when(results > 0, (el) => el.child(this.box(stop, field, "Change this prompt. Enter sends it, Shift Enter adds a line", chosen === stop, t)))
+        .child(this.confirm?.thread === id ? this.question(t) : h_flex().items_start().gap(GAP * 2)
+          .child(this.reading(`reads-${id}`, reads, last.session, { full }, (alone, cx) => {
+            if (alone) this.alone.add(id);
+            else this.alone.delete(id);
+            if (results) field.input.focus();
+            cx.notify();
+          }, t))
+          .when(!live, (el) => el.child(word(`sharpen-delete-${id}`, "Delete", "Delete this thread…", t.muted, t, this.leaving((cx) => {
+            this.confirm = { thread: id, ids: all.map(({ id }) => id) };
+            cx.notify();
+          })))))
+        .when(this.problem?.thread === id, (el) => el.child(this.trouble(t))),
+    };
   }
 
-  /** @param {Mode} mode @param {Record<string, Color>} t */
-  modeButtons(mode, t) {
-    /** @param {Mode} id @param {string} name @param {string} said */
-    const one = (id, name, said) => button(`sharpen-mode-${id}`, name, `${name}: ${said}${id === mode ? ", selected" : ""}`).h(22).px(10).rounded(5).text_size(12).tooltip(said)
-      .bg(id === mode ? t.selected : t.raised).text_color(id === mode ? t.foreground : t.muted).when(id === mode, (el) => el.font_semibold())
-      .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover)).on_click((_e, cx) => this.setMode(id, cx));
-    return h_flex().id("sharpen-modes").flex_none().p(2).gap(2).rounded(7).bg(t.raised)
-      .child(one("session", "Session", "continue this session, and show its prompts"))
-      .child(one("repo", "Repo", "start a new session in this repo, and show its prompts"))
-      .child(one("global", "Global", "use no session or repo, and show all prompts"));
+  /** @param {Theme} t */
+  question(t) {
+    return h_flex().id("sharpen-question").role("alert").items_start().gap(GAP * 2).child(div().flex_1().min_w(0).child("Delete this thread?"))
+      .child(word("sharpen-keep", "Cancel", "Keep the thread", t.muted, t, this.leaving((cx) => {
+        this.confirm = null;
+        cx.notify();
+      })))
+      .child(word("sharpen-delete", "Delete", "Delete the thread. You cannot get it back", t.ansi9, t, this.leaving((cx) => this.remove(cx))));
   }
 
-  /** @param {Record<string, Color>} t */
+  /** @param {string} id @param {MessageField} field @param {string} said @param {boolean} chosen @param {Theme} t */
+  box(id, field, said, chosen, t) {
+    return div().id(id).flex_none().px(10).py(6).rounded(6).border_1().border_color(this.typing === field || chosen ? t.accent : t.input).bg(t.background)
+      .child(Textarea.new(field.input).accessibility_label(said).w_full().text_size(textSize()).line_height(lineHeight()).text_color(t.foreground));
+  }
+
+  /** The new prompt, which always starts a thread. @param {Theme} t */
   composer(t) {
-    const mode = this.mode();
-    return div().flex_none().px(12).pb(12).child(v_flex().id("sharpen-composer").pt(12).pb(8).pl(14).pr(12).gap(10).rounded(10).bg(t.canvas)
-      .border_1().border_color(this.typing ? t.accent : t.border)
-      .when(this.recalls(), (el) => el.key_context(DRAFT))
-      .on_action(`${MOD}.up`, (_e, cx) => { if (!this.recall(1, cx)) cx.propagate(); })
-      .on_action(`${MOD}.down`, (_e, cx) => { if (!this.recall(-1, cx)) cx.propagate(); })
-      .child(Textarea.new(this.input).accessibility_label("Rough prompt. Enter sharpens it, Shift Enter adds a line, Up in the empty text brings earlier prompts").w_full().text_size(13).line_height("18px").text_color(t.foreground))
-      .child(this.sends(mode, t))
-      .child(h_flex().gap(8).items_center().justify_between()
-        .child(this.picker.render(t, { recent: this.recent(), groups: this.groups, loading: this.loadingModels }))
-        .child(div().flex_none().text_size(12).text_color(t.muted).child(this.input.value() || !this.thread().length ? "Enter to sharpen" : "↑ for earlier prompts"))));
+    const reads = this.reads(), { found } = this.source, { looking, reason } = reads, to = toolName(this.recent()[0]), content = contentOf(reads);
+    this.drawn = this.sending();
+    this.free = this.recalls();
+    const full = `Enter sends ${content ? `${content} and your text` : "only your text"} to ${to}.${reads.session && found.last ? ` Its last prompt: “${found.last}”` : ""}`;
+    return v_flex().id("sharpen-new").flex_none().px(PAD).pt(12).pb(10).gap(4)
+      .child(div().when(this.free, (el) => el.key_context(DRAFT))
+        .on_action(`${MOD}.up`, (_e, cx) => { if (!this.recall(1, cx)) cx.propagate(); })
+        .on_action(`${MOD}.down`, (_e, cx) => { if (!this.recall(-1, cx)) cx.propagate(); })
+        .id("sharpen-composer")
+        .child(this.box("sharpen-draft", this.draft, "Rough prompt. Enter sharpens it, Shift Enter adds a line, Up in the empty text brings earlier prompts", false, t)))
+      .child(h_flex().items_start().gap(GAP * 2)
+        .child(looking ? div().id("sharpen-reads").role("status").flex_1().min_w(0).truncate().text_color(t.muted).child(LOOKING)
+          : this.reading("sharpen-reads", reads, this.without ? found.session : null, { reason, full }, (/** @type {boolean} */ alone, /** @type {Context} */ cx) => {
+            this.without = alone ? found.session.id : "";
+            this.draft.input.focus();
+            cx.notify();
+          }, t))
+        .child(this.picker.render(t, { recent: this.recent(), groups: this.groups, loading: this.loadingModels })))
+      .when(Boolean(this.problem) && !this.feet.has(this.problem.thread), (el) => el.child(this.trouble(t)));
   }
 
-  /** Call it in `render`. Another space has its own text, and another scope its own thread. @param {Context} cx */
+  /** What went wrong. @param {Theme} t */
+  trouble(t) {
+    return h_flex().items_start().gap(GAP * 2)
+      .child(div().id("sharpen-problem").role("alert").flex_1().min_w(0).text_color(amber(t)).child(this.problem.text))
+      .when(this.problem.again, (el) => el.child(word("sharpen-retry", "Read again", "Read the history again", t.accent, t, this.leaving((cx) => this.refresh(cx)))));
+  }
+
+  /** @param {Thread[]} threads @param {Theme} t @returns {Line[]} */
+  list(threads, t) {
+    this.feet.clear();
+    const to = shownTerminal(), shown = threads.filter(({ title, all }) => this.filter.matches(title, ...all.flatMap(({ prompt, result, repo, session }) => [prompt, result, repo?.name, session?.name])));
+    if (!shown.length) return [{ draw: () => div().id("sharpen-none").role("status").px(PAD).py(4).text_color(t.muted).child(threads.length ? this.filter.nothing() : "Your sharpened prompts show here.") }];
+    /** The place of the line to show. @type {Map<string, number>} */
+    const places = new Map();
+    /** @type {Line[]} */
+    const lines = [];
+    /** @param {string} key @param {Line} line */
+    const add = (key, line) => places.set(key, lines.push(line) - 1);
+    for (const thread of shown) {
+      const { id, turns, results, last } = thread;
+      add(rowOf(id), this.row(thread, t));
+      if (!this.open.has(id)) continue;
+      for (const entry of turns) add(entry.id, this.entry(entry, entry === last, to, t));
+      if (!results && isLive(last)) continue;
+      add(fieldOf(id), this.foot(thread, t));
+      this.feet.add(id);
+    }
+    const goal = places.get(this.goal);
+    if (goal !== undefined) this.lines.target = goal;
+    this.goal = "";
+    return lines;
+  }
+
+  /** Call it in `render`. Another space has its own text. @param {Context} cx */
   follow(cx) {
-    const space = location().space ?? "", scope = `${space} ${this.sending()}`;
+    const space = location().space ?? "";
     this.space ??= space;
-    if (scope === this.scope) return;
-    this.scope = scope;
-    this.limit = PAGE;
-    this.confirm = null;
+    if (space === this.space) return;
     cx.timer.after(0, (cx) => {
       const now = location().space ?? "";
-      if (this.closed) return;
-      if (now !== this.space) this.swap(now);
-      this.reveal();
+      if (this.closed || now === this.space) return;
+      this.swap(now);
       cx.notify();
     });
   }
 
+  /** @param {KeyEvent} event @param {Context} cx */
+  keyPressed(event, cx) {
+    const { key } = event;
+    if (key === "escape" && this.confirm) {
+      this.confirm = null;
+      cx.notify();
+    } else {
+      if (this.typing && key !== "escape") return; // the text has the keys
+      const used = this.typing ? "" : this.filter.key(event, this.handle.is_focused(), cx);
+      if (used === "text") return;
+      if (key === "escape" && !used) {
+        const beside = shownTerminal();
+        if (beside) run("pane.focus", { pane: beside.pane.pane });
+        else this.typing?.input.blur();
+      } else if (!used) {
+        if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
+        else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
+      }
+    }
+    cx.stop_propagation();
+  }
+
   /** @param {Context} cx */
   render(cx) {
-    const t = /** @type {Record<string, Color>} */ (theme());
-    this.font = String(settings().font_family ?? "JetBrains Mono");
+    const t = /** @type {Theme} */ (theme());
     this.opening.now(cx, (cx) => {
-      this.input.focus();
-      this.reveal();
+      this.draft.input.focus();
       this.refresh(cx);
       this.source.forget();
       this.repo.forget();
@@ -612,28 +742,11 @@ export default class Sharpen extends View {
       this.runs = shared(RUNS);
       cx.timer.after(0, (cx) => { if (!this.closed) this.refresh(cx); });
     }
-    const thread = this.thread(), shown = thread.slice(-this.limit), last = thread.at(-1), to = shownTerminal();
-    return v_flex().id("sharpen").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        if (e.key !== "escape" || !(this.confirm || this.typing)) return;
-        if (this.confirm) this.confirm = null;
-        else this.input.blur(); // the terminal gets the keyboard back
-        cx.stop_propagation();
-        cx.notify();
-      })
-      .child(this.header(thread, this.mode(), t))
-      .child(v_flex().id("sharpen-thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(12).py(12).gap(2)
-        .child(div().flex_1())
-        .child(thread.length > shown.length
-          ? button("sharpen-earlier", "Show earlier", "Show earlier prompts").text_color(t.muted).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
-            .on_click((_e, cx) => { this.limit += PAGE; cx.notify(); })
-          : div().flex_none())
-        .children(shown.map((entry, i) => this.entry(entry, entry === last, i + 2, to, t))))
-      .when(Boolean(this.error), (el) => el.child(h_flex().flex_none().px(18).pb(8).gap(8).items_center().text_size(12).text_color(t.blocked)
-        .child(div().id("sharpen-problem").role("alert").flex_1().min_w(0).child(this.error))
-        .child(button("sharpen-retry", "Retry", "Read the history again").px(8).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-          .on_click((_e, cx) => this.refresh(cx)))))
-      .child(this.composer(t));
+    const threads = this.threads(), lines = this.list(threads, t), keys = !checking() && (this.filter.typing || this.handle.is_focused());
+    return v_flex().id("sharpen").size_full().min_h(0).overflow_hidden().text_color(t.foreground).font_family(font()).text_size(textSize()).line_height(lineHeight())
+      .accessibility_label("Sharpen").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
+      .child(this.composer(t))
+      .when(threads.length > 0, (el) => el.child(this.filter.field(t, textSize())))
+      .when(Boolean(this.known) || threads.length > 0, (el) => el.child(this.lines.draw("sharpen-list", lines, keys, cx)));
   }
 }

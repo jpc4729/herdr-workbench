@@ -2,6 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, Input, InputState, Popup, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { settings } from "herdr";
+import { lineHeight, textSize } from "../../shared/look.js";
 import { effortName, findModel, label, pickerRows } from "./model.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
@@ -89,9 +90,9 @@ export class ModelPicker {
   render(t, models) {
     this.models = models;
     const { popup } = this, [choice] = models.recent, name = label(choice, models.groups);
-    const trigger = Button.new("sharpen-model").flex().items_center().gap(6).h(26).px(8).min_w(0).rounded(6).bg(popup ? t.selected : t.raised)
-      .cursor_pointer().text_size(12).text_color(t.foreground).tooltip("Choose a model").accessibility_label(`Model: ${name}. Choose a model`)
-      .hover((el) => el.bg(t.hover)).focus((el) => el.bg(t.selected))
+    const trigger = Button.new("sharpen-model").flex().items_center().gap(6).min_w(0).line_height(lineHeight())
+      .cursor_pointer().text_color(popup ? t.foreground : t.muted).tooltip("Choose a model").accessibility_label(`Model: ${name}. Choose a model`)
+      .hover((el) => el.text_color(t.foreground)).focus((el) => el.bg(t.selected))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         if (this.popup !== popup) return; // the press outside already closed it
@@ -100,7 +101,7 @@ export class ModelPicker {
       })
       .child(div().min_w(0).truncate().child(name))
       .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.muted));
-    const anchor = Popup.new("sharpen-models", trigger).min_w(0).anchor("bottom_left");
+    const anchor = Popup.new("sharpen-models", trigger).min_w(0).anchor("top_right");
     return popup ? anchor.content(this.menu(t, models)) : anchor;
   }
 
@@ -119,29 +120,29 @@ export class ModelPicker {
         else return;
         cx.stop_propagation();
       })
-      .child(Input.new(this.input).accessibility_label("Search models").h(32).flex_none().px(10).rounded(6).bg(t.background).text_size(13).text_color(t.foreground))
+      .child(Input.new(this.input).accessibility_label("Search models").h(32).flex_none().px(10).rounded(6).bg(t.background).text_size(textSize()).text_color(t.foreground))
       .child(v_flex().id("sharpen-model-list").role("list_box").accessibility_label("Models")
         .max_h(Math.max(60, Math.min(340, height / zoom - 180))).min_h(0).overflow_y_scroll().track_scroll(this.scroll)
-        .when(!targets.length, (el) => el.child(div().p(10).text_size(13).text_color(t.muted).child(empty)))
+        .when(!targets.length, (el) => el.child(div().p(10).text_size(textSize()).text_color(t.muted).child(empty)))
         .children(rows.map((row) => {
-          if ("head" in row) return div().flex_none().px(10).pt(10).pb(4).text_size(12).text_color(t.muted).child(row.head);
+          if ("head" in row) return div().flex_none().px(10).pt(10).pb(4).text_size(textSize()).text_color(t.muted).child(row.head);
           const at = targets.indexOf(row), model = "model" in row ? row : null;
           const selected = model?.tool === choice.tool && model?.model.id === choice.model;
           const title = "group" in row ? row.group.name : row.model.name;
           const detail = "group" in row ? String(row.group.models.length) : selected ? "Selected" : row.detail;
           const said = "group" in row ? `${title}, ${detail} models, ${row.open ? "open" : "closed"}` : [title, detail].filter(Boolean).join(", ");
-          return h_flex().id(`sharpen-row-${at}`).h(30).flex_none().px(10).gap(10).items_center().rounded(6).cursor_pointer().text_size(13).text_color(t.foreground)
+          return h_flex().id(`sharpen-row-${at}`).h(30).flex_none().px(10).gap(10).items_center().rounded(6).cursor_pointer().text_size(textSize()).text_color(t.foreground)
             .role("list_box_option").aria_selected(selected).accessibility_label(said)
             .hover((el) => el.bg(t.hover)).when(at === this.popup.at, (el) => el.bg(t.selected).aria_active_descendant())
             .on_click((_e, cx) => { cx.stop_propagation(); this.pick(at, cx); })
             .child(div().flex_1().min_w(0).truncate().child(title))
-            .child(div().flex_none().text_size(12).text_color(selected ? t.accent : t.muted).child(detail));
+            .child(div().flex_none().text_size(textSize()).text_color(selected ? t.accent : t.muted).child(detail));
         })))
       .when(efforts.length > 0, (el) => el.child(h_flex().flex_none().flex_wrap().min_h(36).px(10).pt(4).gap(14).items_center().border_t(1).border_color(t.border)
-        .child(div().text_size(12).text_color(t.muted).child("Effort"))
+        .child(div().text_size(textSize()).text_color(t.muted).child("Effort"))
         .children(efforts.map((effort) => {
           const on = effort === choice.effort, title = effortName(effort);
-          return Button.new(`sharpen-effort-${effort || "default"}`).cursor_pointer().text_size(12.5).text_color(on ? t.accent : t.foreground)
+          return Button.new(`sharpen-effort-${effort || "default"}`).cursor_pointer().text_size(textSize()).text_color(on ? t.accent : t.foreground)
             .accessibility_label(`${title} effort${on ? ", selected" : ""}`).hover((s) => s.text_color(t.accent)).focus((s) => s.bg(t.selected))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => this.actions.effort(effort, cx))

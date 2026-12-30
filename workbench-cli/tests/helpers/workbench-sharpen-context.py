@@ -130,6 +130,12 @@ def main(w):
     plan(out=json_result())
     assert go(session=of_claude, repo=shop)["repo"] == shop
     assert f"| {SAID}" in calls()[0]["stdin"] and "Name: me/shop" not in calls()[0]["stdin"]
+    # An old thread goes on without its checkout, such as a removed worktree, and says so.
+    plan(out=json_result())
+    old = w.request(age=50_000, state="done", prompt="notes", result="Write the notes.", repo=shop)
+    entry = go(prompt="shorter", thread=old, repo={**shop, "root": str(home / "gone")})
+    assert entry["state"] == "done" and entry["note"].endswith("Sharpen could not read the repo. This version is from the thread alone."), entry
+    assert "| Write the notes." in calls()[-1]["stdin"] and "# Repo\n" not in calls()[-1]["stdin"]
     for bad, why in (({**shop, "path": "/other/.git"}, "This folder has another repo now."), ({**shop, "root": str(home / "gone")}, "Sharpen could not read the repo."),
                      ({**shop, "root": "relative"}, "The request has no valid repo."), ("all", "The request has no valid repo.")):
         plan(out=json_result())

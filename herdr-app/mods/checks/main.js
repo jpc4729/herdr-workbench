@@ -6,6 +6,7 @@ import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, nextCommand, notify, run, settings, theme } from "herdr";
 import { shownTerminal } from "../../shared/last-terminal.js";
 import { Lines } from "../../shared/lines.js";
+import { GAP, MARK, PAD, amber, font, lineHeight, spoken, textSize } from "../../shared/look.js";
 import { errorMessage } from "../../shared/open.js";
 import { Opening, panelShown } from "../../shared/panels.js";
 import { changedAfter, clock } from "../../shared/record.js";
@@ -21,23 +22,11 @@ import { linesOf } from "./text.js";
 /** @typedef {Record<string, Color>} Theme */
 /** The end of what a command printed. `gone`: the record has none, as for a background command. @typedef {{ state: "reading" | "failed" | "gone" | "none" | "done", lines: string[], hidden: number, cut: boolean }} Output */
 
-const PAD = 14, MARK = 14, GAP = 8; // px from the edge, of the mark, and between it and the text
 const OUTPUT = { passed: 8, failed: 16 }, REPORT = 24, INPUT = 6; // lines of an output, of a review and of a command
 const TALLEST = 480; // px of a picture in the list
 
 /** @param {string} title @param {unknown} error */
 const failed = (title, error) => notify({ title, body: errorMessage(error), level: "error" });
-
-/** The yellow of a dark theme is as bright as a warning. @param {Theme} t @returns {Color} */
-const amber = (t) => settings().dark ? "#E0B264" : t.ansi3;
-
-/** The size of the text of the terminal. */
-const textSize = () => Number(settings().font_size) || 13;
-/** Between two lines of text. A button does not take it from what is around it. @returns {`${number}px`} */
-const lineHeight = () => `${Math.round(textSize() * 1.5)}px`;
-
-/** Each part as a sentence. @param {(string | null)[]} parts */
-const spoken = (...parts) => parts.filter(Boolean).map((part) => part.replace(/[.:]?$/, ".")).join(" ");
 
 /** @param {string} image a name that report.js checked @param {string} id */
 const fileOf = (image, id) => `data/checks/${id}/${image}`;
@@ -241,10 +230,10 @@ export default class ChecksPanel extends View {
 
   /** @param {Context} cx */
   render(cx) {
-    const t = /** @type {Theme} */ (theme()), font = String(settings().font_family ?? "JetBrains Mono");
+    const t = /** @type {Theme} */ (theme());
     const shown = this.session.now(cx), { current, why, again } = currentOf(this.saved.now(cx), shown);
     this.opening.now(cx, (cx) => this.focus(cx));
-    const root = v_flex().id("checks").size_full().min_h(0).overflow_hidden().text_color(t.foreground).font_family(font).text_size(textSize()).line_height(lineHeight())
+    const root = v_flex().id("checks").size_full().min_h(0).overflow_hidden().text_color(t.foreground).font_family(font()).text_size(textSize()).line_height(lineHeight())
       .accessibility_label("Checks").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx)).on_size_change((size, cx) => this.measure(size, cx));
     if (!current) {
       // Enter presses the button, and never a line of the last report.

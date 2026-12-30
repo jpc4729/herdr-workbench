@@ -53,8 +53,8 @@ package_app() {
   package_mod "$emit" changes LICENSE {ask,branch,diff,diff-tab,git,history,menu,patch,pull,repos}.js \
     shared/{focus,git-letters,git-state,github,last-terminal,layout,message,open,panels,paths,popup,popup-menu,pr,prs,read-pr,refresh,shortcut}.js
   package_mod "$emit" sharpen {model,picker}.js pencil.svg \
-    shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js
-  package_mod "$emit" sources {model,recipe}.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
+    shared/{filter,last-terminal,layout,lines,look,message,panels,paths,place,search,sharpen-model,sharpen-source,target,viewport}.js
+  package_mod "$emit" sources {model,recipe}.js layers.svg shared/{filter,last-terminal,layout,lines,look,open,panels,paths,viewport}.js
   package_mod "$emit" connections {brands,form,model,page,parts,table,text-width}.js plug.svg \
     shared/{filter,last-terminal,layout,lines,open,panels,paths,record,viewport}.js \
     logos/LICENSES.md \
@@ -66,7 +66,7 @@ package_app() {
     logos/{planetscale,playwright,postgresql,posthog,prisma,pubmed,puppeteer,qdrant,railway,raycast,redis,render,resend,salesforce}.svg \
     logos/{sanity,sentry,shadcn,shopify,slack,sqlite,square,stripe,supabase,tavily,terraform,todoist,tradingview,trello,twilio,upstash,vercel,webflow,wix,zapier}.svg
   package_mod "$emit" checks {report,text}.js checks.svg shared/LICENSE \
-    shared/{checkout-tree,last-terminal,layout,lines,open,panels,paths,place,record,refresh,saved-sets,search,session,target,viewport}.js
+    shared/{checkout-tree,last-terminal,layout,lines,look,open,panels,paths,place,record,refresh,saved-sets,search,session,target,viewport}.js
   package_mod "$emit" artifacts {drawing,store}.js artifacts.svg \
     shared/{artifact-pane,checkout-tree,last-terminal,layout,open,panels,paths,place,popup-menu,record,refresh,saved-sets,search,session,shortcut,target}.js
 }

@@ -9,7 +9,7 @@ import { shownTarget, targetKey, targetOf } from "./target.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Target } from "./target.js" */
-/** @import { Mode, Repo, Session } from "./sharpen-model.js" */
+/** @import { Repo, Session } from "./sharpen-model.js" */
 /** `none`: no agent in the terminal. `new`: no reply yet. `closed`: Sharpen cannot read it, and `reason` says why. `last` is the last prompt of the session, because two sessions can have one name. It is only for the screen. @typedef {{ state: "none" | "looking" | "ready" | "new" | "closed", session: Session | null, reason: string, last: string }} Found */
 /** What the helper says of a session. @typedef {(profile: string, id: string) => Promise<{ readable: boolean, reason: string, last: string }>} Check */
 
@@ -126,14 +126,14 @@ export class SessionSource {
   }
 }
 
-/** @typedef {{ state: "none" | "looking" | "ready", repo: Repo | null, reason: string }} FoundRepo */
+/** @typedef {{ state: "none" | "looking" | "ready", repo: Repo | null }} FoundRepo */
 
-/** The repo of the shown terminal, the same one that Session reads, or of the space with none. */
+/** The repo of the shown terminal, or of the space with none. */
 export class RepoSource {
   constructor() {
     this.key = "";
     /** @type {FoundRepo} */
-    this.found = { state: "none", repo: null, reason: "" };
+    this.found = { state: "none", repo: null };
     /** The repos of the folders seen before, so a switch back shows no wait during the new look. @type {Map<string, Repo>} */
     this.seen = new Map();
   }
@@ -146,16 +146,15 @@ export class RepoSource {
     if (key === this.key) return;
     this.key = key;
     const known = this.seen.get(key);
-    if (on) this.found = { state: "none", repo: null, reason: `This folder is on ${on}. Sharpen reads only repos on this Mac.` };
-    else if (!cwd) this.found = { state: "none", repo: null, reason: "This space has no folder." };
+    if (on || !cwd) this.found = { state: "none", repo: null }; // Sharpen reads only repos on this Mac
     else {
-      this.found = known ? { state: "ready", repo: known, reason: "" } : { state: "looking", repo: null, reason: "Looking for the repo of this folder…" };
+      this.found = known ? { state: "ready", repo: known } : { state: "looking", repo: null };
       cx.spawn(async (cx) => {
         const repo = await this.look(cwd);
         if (repo) this.seen.set(key, repo);
         else this.seen.delete(key);
         if (this.key !== key) return;
-        this.found = repo ? { state: "ready", repo, reason: "" } : { state: "none", repo: null, reason: "This folder is not in a Git repo." };
+        this.found = repo ? { state: "ready", repo } : { state: "none", repo: null };
         cx.notify();
       });
     }
@@ -184,30 +183,17 @@ export class RepoSource {
   }
 }
 
-// The panel and “Sharpen what I typed” are two mods, and both use the scope that the user chose in the panel.
-/** The chosen scope of each terminal, or of a space with none. @type {Map<string, Mode>} */
-const modes = (/** @type {any} */ (globalThis))[Symbol.for("workbench-sharpen.modes")] ??= new Map();
-const modePlace = () => shownTerminal()?.pane.terminal ?? location().space ?? "";
+/** What a run gets beside the text: the session if there is one, else the repo. @typedef {{ session?: Session | null, repo?: Repo | null }} Reads */
 
-/** The scope that the user chose for the shown terminal, if any. */
-export const chosenMode = () => modes.get(modePlace());
-/** @param {Mode} mode */
-export function chooseMode(mode) {
-  modes.set(modePlace(), mode);
-}
-
-/** The scope of the next run: the chosen one, else Session if Sharpen can read it, else Repo, or Global outside a repo. @param {Found} session @param {FoundRepo} repo @returns {Mode} */
-export function modeOf({ state }, repo) {
-  return chosenMode() ?? (state === "ready" || state === "looking" ? "session" : repo.state === "none" ? "global" : "repo");
-}
-
-/** Why a run cannot read what this scope needs, or "". @param {Mode} mode @param {Found} session @param {FoundRepo} repo */
-export function blockedMode(mode, { state, reason }, repo) {
-  if (mode === "global") return "";
+/** What the next run gets beside the text: the session if Sharpen can read it, else the repo, else nothing. `without` is the ID of a session that the user left out. `reason`: why it is not the session of the terminal. @param {Found} session @param {FoundRepo} repo @returns {Reads & { looking: boolean, reason: string }} */
+export function readsOf({ state, session, reason }, repo, without = "") {
+  const left = Boolean(session) && session.id === without;
   // The prompt of a session belongs to a repo too, so wait for it.
-  if (repo.state === "looking" || mode === "repo") return repo.reason;
-  return { none: "This terminal has no session.", looking: "Looking for the session of this terminal…", ready: "", new: reason, closed: reason }[state];
+  return { session: left ? null : session, repo: repo.repo, looking: state === "looking" || repo.state === "looking", reason: state === "new" || state === "closed" ? reason : "" };
 }
+
+/** What a run gets, in full. @param {Reads} reads */
+export const contentOf = ({ session, repo }) => session ? `the session “${session.name}”` : repo ? `the instructions, README and file names of ${repo.name}` : "";
 
 /** The pane that has this session now, else null. @param {Session} session */
 export async function paneOf(session) {

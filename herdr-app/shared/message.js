@@ -1,9 +1,9 @@
-// The field of a commit message, in Git and in the Finish dialog. Enter
-// adds a line and Cmd+Enter sends the text. Sharpen has its own field.
+// A text area that sends its text: the commit message in Git and in the Finish dialog, where Enter adds a line and
+// Cmd+Enter sends, and the prompts of Sharpen, where Enter sends and Shift+Enter adds a line.
 import { TextareaState } from "gpui-base";
 
 /** @import { Context } from "gpui-kit" */
-/** @typedef {{ placeholder: string, rows: [number, number], changed: (cx: Context) => void, send: (text: string, cx: Context) => void, focus: (on: boolean, cx: Context) => void }} Options */
+/** `enter`: Enter alone sends. @typedef {{ placeholder: string, rows: [number, number], enter?: boolean, changed: (cx: Context) => void, send: (text: string, cx: Context) => void, focus: (on: boolean, cx: Context) => void }} Options */
 
 /** The text without the line break that the key itself puts at the cursor of a text area, also in place of the selected text. @param {string} value @param {number} cursor @param {string} earlier the text before the last change */
 export function beforeEnter(value, cursor, earlier) {
@@ -14,7 +14,7 @@ export function beforeEnter(value, cursor, earlier) {
 
 export class MessageField {
   /** @param {Options} options */
-  constructor({ placeholder, rows, changed, send, focus }) {
+  constructor({ placeholder, rows, enter = false, changed, send, focus }) {
     /** The text before the last change, and the text now. */
     this.texts = ["", ""];
     const input = this.input = TextareaState.new({ placeholder });
@@ -23,7 +23,7 @@ export class MessageField {
       this.note();
       changed(cx);
     });
-    input.on("submit", (e, cx) => { if (e?.secondary) send(this.beforeEnter(), cx); });
+    input.on("submit", (e, cx) => { if (enter ? !e?.shift : e?.secondary) send(this.beforeEnter(), cx); });
     input.on("focus", (_e, cx) => focus(true, cx));
     input.on("blur", (_e, cx) => focus(false, cx));
   }
