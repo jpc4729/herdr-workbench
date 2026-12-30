@@ -33,7 +33,7 @@ transform <<< "$layout" | jq -e '
   ] and
   .children[1] == {"id":"workbench-tabs","type":"row","resizable":false,"size":{"px":32},"children":[
     {"id":"tabs","type":"block","size":{"weight":1},"content":{"mod":"workbench-tabs","props":{"custom":1,"workbench":true}}},
-    {"id":"repo-tools","type":"block","size":{"px":208},"window_drag":true,"content":{"mod":"workbench-notes","props":{"part":"tools"}}}
+    {"id":"repo-tools","type":"block","size":{"px":172},"window_drag":true,"content":{"mod":"workbench-notes","props":{"part":"tools"}}}
   ]} and
   .children[2].content.pane.header.content == {"mod":"workbench-pane","props":{"custom":true}} and
   .children[2].floating == [{"id":"original"},{"id":"stickies","edge":"right","align":"start",

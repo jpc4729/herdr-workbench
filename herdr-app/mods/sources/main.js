@@ -1,4 +1,4 @@
-// The Sources panel: which rules, skills, roles and plugins the shown session loads,
+// The Rules & skills panel: which rules, skills, roles and plugins the shown session loads,
 // and from which folder each one comes. workbench-sources.py reads the folders, and
 // the switches change only what Workbench adds.
 import { View, div } from "gpui-kit";
@@ -198,7 +198,7 @@ export default class SourcesPanel extends View {
   /** @param {Target} target @param {Record<string, Color>} t @returns {Line[]} */
   list(target, t) {
     const { key, sources, error } = this.result;
-    if (target.machine) return [this.note("remote", "Sources reads only this computer. This session runs on another one.", t)];
+    if (target.machine) return [this.note("remote", "This panel reads only this computer. This session runs on another one.", t)];
     if (key !== JSON.stringify(target)) return [this.note("reading", "Reading…", t)];
     const failed = error ? [this.note("error", error, t)] : [];
     if (!sources) return failed;
@@ -246,9 +246,9 @@ export default class SourcesPanel extends View {
     const { sources } = this.result, place = target.folder === home() ? "~" : tilde(target.folder, home());
     const which = sources ? [target.pid ? target.name : "New session", sources.account || "no account", place].filter(Boolean).join(" · ") : place;
     return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
-      .accessibility_label("Sources").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
+      .accessibility_label("Rules & skills").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
-        .child(h_flex().justify_between().child(div().font_medium().child("Sources")).child(this.filter.button(t)))
+        .child(h_flex().justify_between().child(div().font_medium().child("Rules & skills")).child(this.filter.button(t)))
         .child(div().id("sources-session").truncate().text_size(12).text_color(t.muted).tooltip(which).child(which)))
       .child(this.tools(target, t))
       .when(this.filter.open, (el) => el.child(this.filter.field(t)))

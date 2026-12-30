@@ -9,7 +9,7 @@ import { shownTarget, targetKey, targetOf } from "./target.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Target } from "./target.js" */
-/** @import { Repo, Session } from "./sharpen-model.js" */
+/** @import { Mode, Repo, Session } from "./sharpen-model.js" */
 /** `none`: no agent in the terminal. `new`: no reply yet. `closed`: Sharpen cannot read it, and `reason` says why. `last` is the last prompt of the session, because two sessions can have one name. It is only for the screen. @typedef {{ state: "none" | "looking" | "ready" | "new" | "closed", session: Session | null, reason: string, last: string }} Found */
 /** What the helper says of a session. @typedef {(profile: string, id: string) => Promise<{ readable: boolean, reason: string, last: string }>} Check */
 
@@ -182,6 +182,26 @@ export class RepoSource {
     this.key = "";
     this.seen.clear();
   }
+}
+
+// The panel and “Sharpen what I typed” are two mods, and both use the scope that the user chose in the panel.
+/** The chosen scope of each terminal, or of a space with none. @type {Map<string, Mode>} */
+const modes = (/** @type {any} */ (globalThis))[Symbol.for("workbench-sharpen.modes")] ??= new Map();
+const modePlace = () => shownTerminal()?.pane.terminal ?? location().space ?? "";
+
+/** The scope that the user chose for the shown terminal, if any. */
+export const chosenMode = () => modes.get(modePlace());
+/** @param {Mode} mode */
+export function chooseMode(mode) {
+  modes.set(modePlace(), mode);
+}
+
+/** Why a run cannot read what this scope needs, or "". @param {Mode} mode @param {Found} session @param {FoundRepo} repo */
+export function blockedMode(mode, { state, reason }, repo) {
+  if (mode === "global") return "";
+  // The prompt of a session belongs to a repo too, so wait for it.
+  if (repo.state === "looking" || mode === "repo") return repo.reason;
+  return { none: "This terminal has no session.", looking: "Looking for the session of this terminal…", ready: "", new: reason, closed: reason }[state];
 }
 
 /** The pane that has this session now, else null. @param {Session} session */

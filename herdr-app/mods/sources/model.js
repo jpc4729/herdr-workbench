@@ -1,4 +1,4 @@
-// What the Sources panel says, without the native parts. workbench-sources.py finds the data.
+// What the Rules & skills panel says, without the native parts. workbench-sources.py finds the data.
 
 /** `on` is set only for what the setup of Workbench gives, and `switch` says if the user can turn it off. @typedef {{ kind: "rules" | "skill" | "role" | "plugin" | "options", name: string, source: string, note: string, about: string, missing?: boolean, on?: boolean, switch?: boolean }} Item */
 /** `shown` is the folder as a person reads it. @typedef {{ id: "workbench" | "profile" | "tool" | "shared" | "folder" | "managed", name: string, folder: string, shown: string, items: Item[] }} Group */

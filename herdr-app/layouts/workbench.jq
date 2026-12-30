@@ -50,7 +50,7 @@ else
   # Keep panel choices separate from the stock layout.
   | tabs |= {id: "workbench-tabs", type: "row", resizable: false, size: .size, children: [
       (.size = {weight: 1} | .content.mod = "workbench-tabs" | .content.props.workbench = true),
-      {id: "repo-tools", type: "block", size: {px: 208}, window_drag: true,
+      {id: "repo-tools", type: "block", size: {px: 172}, window_drag: true,
        content: {mod: "workbench-notes", props: {part: "tools"}}}
     ]}
   | margin |= {id: "rail", type: "block", size: {px: 36}, content: {mod: "workbench-notes", props: {part: "rail"}}}

@@ -6,7 +6,7 @@ In a small window, the sidebar and an open panel leave little room for the termi
 
 While the window is active, Files and Changes refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. They stop while the panel is closed. A panel that you open again can take about two seconds to catch up. A new folder, a commit in Changes and a return to the window can refresh sooner.
 
-A file tab has no folder of its own. While you are in one, or in an Insights tab, Files, Changes, the branch button, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
+A file tab has no folder of its own. While you are in one, or in an Insights tab, Files, Changes, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
 
 ## Open a file
 
@@ -18,7 +18,7 @@ In a terminal, `Cmd`-click the path of a file, such as `src/main.ts` or `src/mai
 
 ## Work with the list
 
-Right-click a row, or press `Shift F10`, for its menu. The `…` button at the top has the menu of the panel’s own folder, such as to make a file in it. An empty folder on this Mac shows a “New file…” button too.
+Point at a row and click `…`, right-click it, or press `Shift F10`, for its menu. The `…` button at the top has the menu of the panel’s own folder, such as to make a file in it. An empty folder on this Mac shows a “New file…” button too.
 
 - Create a file or folder, or rename one. The name of a new one can have folders, such as `api/users.ts`. Workbench never replaces a file that is there. After a rename, the open files show under their new name, each in a tab of its own with the place and the pin of the old one. If you type in the old tab during the rename, it stays open.
 - Move to Trash asks first.

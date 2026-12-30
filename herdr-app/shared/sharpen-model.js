@@ -5,6 +5,7 @@
 /** @typedef {{ tool: string, model: string, name: string, effort: string }} Choice */
 /** A session by its account and ID. `name` is what its terminal showed. @typedef {{ profile: string, id: string, name: string }} Session */
 /** `path` is the common Git folder, the same in each worktree. `root` is the checkout. @typedef {{ path: string, root: string, name: string }} Repo */
+/** The scope: what the model gets and which prompts the list shows. @typedef {"session" | "repo" | "global"} Mode */
 /** With a `session`, the model gets that, and `repo` only says where the prompt belongs. With neither, the run is Global. An entry from before the modes has none, and one from before the titles has no `title`. @typedef {Choice & { session?: Session | null, repo?: Repo | null, id: string, at: number, prompt: string, state: "queued" | "running" | "done" | "failed", result?: string, note?: string, title?: string, error?: string, unsaved?: boolean }} Entry */
 
 export const RECENT = "workbench-sharpen.recent";

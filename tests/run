@@ -63,7 +63,8 @@ printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
     *) run=(python3 -I "$1") ;;
   esac
   if "${run[@]}" > "$log" 2>&1 < /dev/null; then
-    echo "ok ${SECONDS}s $1"
+    # A test that this computer cannot run says so in a line that starts with "skipped:".
+    echo "ok ${SECONDS}s $1$(sed -n "s/^skipped:/ &/p" "$log")"
     rm "$log"
   else
     echo "FAIL ${SECONDS}s $1"

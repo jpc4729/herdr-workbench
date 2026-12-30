@@ -48,7 +48,7 @@ fakeHerdr(app, {
   Editor: field, Input: field, Textarea: field,
   theme: () => ({ selected: "#sel", accent: "#acc" }), home: () => app.home, appHome: () => `${app.home}/herdr-app`,
   layout: () => ({ children: [app.sidebar, app.panel, app.tools, { id: "rail", size: { px: 36 } }] }),
-  openOverlay: () => { throw Error("Nothing here opens an overlay"); },
+  openOverlay: (spec) => { if (!app.openOverlay) throw Error("Nothing here opens an overlay"); return app.openOverlay(spec); }, closeOverlay() {},
   spaces: () => [{ id: app.space, active: true, machine: app.machine, tabs: app.tabs }], panes: () => [app.pane, ...app.others], focused: () => app.pane,
 });
 const { default: Notes } = await import("../../../../herdr-app/mods/notes/main.js");
@@ -124,8 +124,8 @@ beforeEach(() => {
     pane: { pane: "p", terminal: "t", tab: "a", focused: true, cwd: "/repo/main/src", branch: "main" }, others: [],
     tabs: [{ id: "a", name: "zsh", active: true }], viewport: { width: 1720, height: 690 }, zoom: 1, keyboard: null, revealed: null, tools: { id: "repo-tools", size: { px: 208 } },
     sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: ["files", "changes", "sharpen"].map((id) => ({ id })) }] },
-    terminals: [], runs: [], notices: [], shared: {}, timers: new Set(), machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
-    missing: null, writes: [], redraws: 0, stackReads: 0, sleep: null,
+    active: true, terminals: [], runs: [], notices: [], shared: {}, timers: new Set(), machine: null, space: "s1", checking: false, readError: false, writeError: false, flush: null,
+    missing: null, openOverlay: null, writes: [], redraws: 0, stackReads: 0, sleep: null,
     exec: async (cmd, args, { cwd } = {}) => {
       if (cmd !== "env") return command(cmd, args);
       assert.deepEqual([cmd, args], ["env", ["LC_ALL=C", "git", "rev-parse", "--show-toplevel"]]);
@@ -170,7 +170,7 @@ test("only the measured toolbar width is reserved, even after a zoom change", as
 
 // The bar as rows of [id, visible name].
 const bar = (view) => element(view.render(cx), "toolbar-buttons").map((el) => [el.name, label(el)]);
-const IDS = ["panel-files", "panel-changes", "workbench-finish"], NAMES = ["Files", "Changes", "main"];
+const IDS = ["panel-files", "panel-changes"], NAMES = ["Files", "Changes"];
 /** The buttons of the rail, and the gap between its two groups as null. */
 const railRow = (view) => element(view.render(cx), "rail").map((el) => el.name === "recent-popup" ? el[0] : el.name === "quick-sharpen-card" ? element(el, "panel-sharpen") : "name" in el ? el : null);
 const railButtons = (view) => railRow(view).filter(Boolean);
@@ -191,44 +191,42 @@ function hasIcon(el, icon) {
   }
 }
 
-test("the rail has Artifacts, Checks, Sharpen, Sources and Connections at the top, and Notes, Stickies and Insights at the bottom", () => {
+test("the rail has the tools for the session at the top, and those for the setup and the user at the bottom", () => {
   const rail = block("rail");
-  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Artifacts", "Checks", "Sharpen", "Sources", "Connections", null, "Notes", "Stickies", "Insights"]);
+  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Artifacts", "Checks", "Sharpen", null, "Rules & skills", "Connections", "Notes", "Stickies", "Insights"]);
   const icons = ["workbench-artifacts/artifacts.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-sources/layers.svg", "workbench-connections/plug.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
   railButtons(rail).forEach((el, i) => hasIcon(el, icons[i]));
   app.shared["workspace.panels"] = [];
   assert.equal(railButtons(rail).length, 8, "the shared list hides no button of the rail");
 });
 
-test("the top bar has only Files, Changes and the branch button, each with its icon, name, tooltip and accessibility label", () => {
+test("the top bar has only Files and Changes, each with its icon, name, tooltip and accessibility label", () => {
   const tools = block("tools"), row = element(tools.render(cx), "toolbar-buttons");
   assert.deepEqual(bar(tools), IDS.map((id, i) => [id, NAMES[i]]));
-  ["files/file.svg", "workbench-tabs/changes.svg", "workbench-spaces/icons/git-commit.svg"].forEach((icon, i) => hasIcon(row[i], icon));
+  ["files/file.svg", "workbench-tabs/changes.svg"].forEach((icon, i) => hasIcon(row[i], icon));
   assert.ok(!element(row, "mods/workspace-chrome/chevron-down.svg"), "no arrow, because no menu opens");
   assert.match(readFileSync(new URL("../../../../herdr-app/mods/tabs/changes.svg", import.meta.url), "utf8"), /stroke-width="2"/);
   for (app.viewport.width of [1720, 700]) {
     const buttons = [...element(tools.render(cx), "toolbar-buttons")];
-    assert.deepEqual(buttons.map((el) => el.tip), ["Files", "Changes", "Commit or push main\n/repo/main/src"]);
+    assert.deepEqual(buttons.map((el) => el.tip), NAMES);
     assert.deepEqual(buttons.map((el) => el.label), buttons.map((el) => el.tip));
   }
 });
 
-const ICONS = 3 * 28 + 2 * 2 + 10; // three buttons, two gaps and the end of the bar
+const ICONS = 2 * 28 + 2 + 10; // two buttons, a gap and the end of the bar
 
 test("all names go at the same width, which leaves the active tab its room", () => {
   const tools = block("tools");
   const names = () => bar(tools).map(([, name]) => name);
   const room = () => element(tools.render(cx), "toolbar-buttons").most;
-  for (const [branch, sidebar, zoom] of [["main", 363, 1], ["feature/".repeat(20), 363, 1], [null, 268, 1], ["main", 268, 2], ["main", 0, 1]]) {
-    app.pane.branch = branch;
+  for (const [sidebar, zoom] of [[363, 1], [268, 1], [268, 2], [0, 1]]) {
     app.sidebar = { id: "sidebar", hidden: !sidebar, size: { px: sidebar } };
     app.zoom = zoom;
-    const expected = NAMES.flatMap((name) => name !== "main" ? [name] : branch ? [branch] : []);
     let last = null, changes = 0;
     for (app.viewport.width = 300; app.viewport.width <= 3000; app.viewport.width += 9) {
       const shown = names(), all = shown.every(Boolean);
       assert.ok(all || !shown.some(Boolean), `${app.viewport.width}: ${shown}`);
-      if (all) assert.deepEqual(shown, expected);
+      if (all) assert.deepEqual(shown, NAMES);
       if (last !== null && last !== all) changes++;
       last = all;
       // The rest of the row holds 11 px, or the window's buttons and "Show sidebar", then "+".
@@ -237,11 +235,6 @@ test("all names go at the same width, which leaves the active tab its room", () 
     }
     assert.deepEqual([changes, last], [1, true]);
   }
-  // Paper's buttons are 336 px wide with this branch, and had an arrow of 12 px with a gap of 6.
-  Object.assign(app, { zoom: 1, sidebar: { id: "sidebar", size: { px: 248 } } });
-  app.pane.branch = "feat/invoice-table";
-  for (app.viewport.width = 300; label(element(tools.render(cx), "workbench-finish")) === "" || element(tools.render(cx), "workbench-finish").find((el) => "most" in el).most < 108;) app.viewport.width++;
-  assert.ok(room() >= 336 - 18, "the names fit where the branch has its whole name");
 });
 
 test("the names stay only while every open tab fits beside them, and the icons keep their place", () => {
@@ -264,11 +257,11 @@ test("the names stay only while every open tab fits beside them, and the icons k
   assert.equal(element(tools.render(cx), "toolbar-buttons").most, 1720 - 363 - 39 - 145);
 });
 
-test("Files and Changes follow workspace.panels, and the branch always shows", () => {
+test("Files and Changes follow workspace.panels", () => {
   const tools = block("tools");
   for (const [saved, first] of [[undefined, IDS.slice(0, 2)], [["files", "changes", "notes"], IDS.slice(0, 2)], [["changes"], ["panel-changes"]], [["files", "sharpen"], ["panel-files"]], [[], []]]) {
     app.shared["workspace.panels"] = saved;
-    assert.deepEqual(bar(tools).map(([id]) => id), [...first, "workbench-finish"]);
+    assert.deepEqual(bar(tools).map(([id]) => id), first);
   }
 });
 
@@ -325,7 +318,7 @@ test("one active style marks a shown note and a shown Insights tab", () => {
 
 test("the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
   const { palette } = JSON.parse(readFileSync(new URL("../../../../herdr-app/mods/notes/mod.json", import.meta.url), "utf8"));
-  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["artifacts", "checks", "connections", "insights", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies"].map((name) => `workbench-notes.${name}`));
+  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["artifacts", "checks", "connections", "insights", "new-sticky", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies"].map((name) => `workbench-notes.${name}`));
   const send = async (command) => { app.send(command); await Promise.resolve(); };
   const rail = block("rail");
   Object.assign(app.panel, { hidden: false, children: [{ id: "checks", hidden: true }, ...app.panel.children] });
@@ -380,62 +373,21 @@ test("Insights opens one tab, also for two quick clicks, and then selects it in 
   assert.deepEqual(app.runs, [opened, opened]);
 });
 
-test("the branch action carries the selected checkout and its button still works as an icon", async () => {
-  app.sidebar.hidden = true;
-  const tools = block("tools");
-  app.viewport.width = 304;
-  const narrow = tools.render(cx);
-  const button = element(narrow, "workbench-finish");
-  assert.match(button.tip, /main/);
-  button.click({}, cx);
-  await settle();
-  assert.deepEqual(app.runs, [["layout.show", { id: "sidebar" }], ["workbench-spaces.finish"]]);
-  const request = app.shared["workbench-notes.finish"];
-  assert.deepEqual([request.path, request.branch], ["/repo/main", "main"]);
-  assert.ok(Math.abs(Date.now() - request.at) < 5000);
-});
-
-test("a switch during Git discovery cancels the click and remote or detached panes have no branch action", async () => {
-  const tools = block("tools");
-  element(tools.render(cx), "workbench-finish").click({}, cx);
-  app.pane.cwd = "/other/main";
-  await settle();
-  assert.deepEqual(app.runs, []);
-  assert.equal(app.notices.length, 1);
-  app.machine = "remote";
-  assert.equal(element(tools.render(cx), "workbench-finish"), undefined);
-  app.machine = null;
-  app.pane.branch = null;
-  assert.equal(element(tools.render(cx), "workbench-finish"), undefined);
-});
-
-test("a file's tab keeps the branch button of the last terminal", async () => {
-  const tools = block("tools"), terminal = app.pane;
-  tools.render(cx);
-  app.others = [{ pane: "first", terminal: "t0", tab: "a", cwd: "/repo/other", branch: "other" }, { ...terminal, focused: false }];
-  app.pane = { pane: "e", terminal: null, mod: "workbench-editor", tab: "a", focused: true, cwd: null };
-  element(tools.render(cx), "workbench-finish").click({}, cx);
-  await settle();
-  assert.equal(app.shared["workbench-notes.finish"].branch, "main");
+test("the bar and the rail remember the last terminal for a file's tab, also in a remote space and while the panels are hidden", async () => {
   const { location } = await import("../../../../herdr-app/shared/last-terminal.js");
-  app.machine = "remote";
-  app.pane = { ...terminal, pane: "far", cwd: "/repo/far" };
-  tools.render(cx);
-  app.others[1] = { ...app.pane, focused: false };
-  app.pane = { pane: "e", terminal: null, mod: "workbench-editor", tab: "a", focused: true, cwd: null };
-  assert.equal(location().cwd, "/repo/far", "a remote space remembers its terminal too");
-  app.machine = null;
-  app.others = [{ ...terminal, focused: false }];
-  app.pane = { ...app.pane, mod: "another" };
-  assert.equal(element(tools.render(cx), "workbench-finish"), undefined);
-});
-
-test("a folder outside Git has no branch actions", async () => {
-  app.exec = async () => ({ code: 128, stdout: "", stderr: "fatal: not a git repository (or any of the parent directories): .git\n" });
-  element(block("tools").render(cx), "workbench-finish").click({}, cx);
-  await settle();
-  assert.deepEqual(app.runs, []);
-  assert.match(app.notices[0].body, /outside Git/);
+  const terminal = app.pane;
+  for (const part of ["tools", "rail"]) {
+    const view = block(part);
+    for (const [machine, pane] of [[null, "near"], ["remote", "far"]]) {
+      app.machine = machine;
+      app.pane = { ...terminal, pane, cwd: `/repo/${part} ${pane}` };
+      app.others = [];
+      view.render(cx);
+      app.others = [{ pane: "first", terminal: "t0", tab: "a", cwd: "/repo/other" }, { ...app.pane, focused: false }];
+      app.pane = { pane: "e", terminal: null, mod: "workbench-editor", tab: "a", focused: true, cwd: null };
+      assert.equal(location().cwd, `/repo/${part} ${pane}`);
+    }
+  }
 });
 
 function addNote(name, text, at) {
@@ -533,6 +485,67 @@ test("a notes folder that cannot be read says so", async () => {
   assert.match(label(await openRecent(block("rail"))), /find failed/);
 });
 
+test("a note goes to the Trash after a question, from the chosen row or the one under the pointer", async () => {
+  const alpha = addNote("a.md", "# Alpha", 3e12 / 2), beta = addNote("b.md", "# Beta", 1e12 / 2), lost = join(app.home, "herdr-app", "notes", "lost.md");
+  app.shared["workbench-editor.dirty"] = { [`lost.md · ${lost}`]: true };
+  const { exec } = app, trashed = [], asked = [];
+  app.openOverlay = (spec) => { asked.push(spec); return "o"; };
+  app.exec = async (command, args, options) => command === "/usr/bin/trash" ? (trashed.push(args), { code: app.full ? 1 : 0, stdout: "", stderr: "no room" }) : exec(command, args, options);
+  const rail = block("rail");
+  await openRecent(rail);
+  const draw = () => element(rail.render(cx), "recent-notes"), shown = () => [alpha, beta, lost].filter((path) => element(draw(), `trash-${path}`));
+  assert.deepEqual(shown(), [], "New note is chosen");
+  element(draw(), `note-${beta}`).hovered(true, cx);
+  assert.deepEqual(shown(), [beta]);
+  element(draw(), `note-${alpha}`).hovered(true, cx);
+  element(draw(), `note-${beta}`).hovered(false, cx); // Herdr can say this after the next row
+  assert.deepEqual(shown(), [alpha]);
+  element(draw(), `note-${alpha}`).hovered(false, cx);
+  draw().keyDown({ key: "down" }, cx);
+  assert.deepEqual([label(draw()).includes("lost.md (not saved)"), shown()], [true, []], "a note without a file has only its draft");
+  draw().keyDown({ key: "down" }, cx);
+  assert.deepEqual(shown(), [alpha]);
+  let stopped = 0;
+  element(draw(), `trash-${alpha}`).click({}, { ...cx, stop_propagation() { stopped++; } });
+  assert.deepEqual([stopped, draw(), trashed, app.runs], [1, undefined, [], []], "the row does not open the note, and nothing goes before the answer");
+  const { mod, props } = asked[0];
+  assert.deepEqual([mod, props.title, props.verb, props.lines], ["workbench-confirm", "Move “Alpha” to the Trash?", "Move to Trash", []]);
+  const second = block("rail");
+  // Each window has a rail, and each one gets the command.
+  const answer = async (command) => { second.recent.trash(command.slice(command.indexOf(":") + 1), cx); app.send(command.replace("workbench-notes.", "")); await Promise.resolve(); await until(() => trashed.length || app.notices.length); };
+  // The next character in its open tab would make the note again.
+  app.others = [{ pane: "e1", mod: "workbench-editor", tab: "t9", name: `a.md · ${alpha}` }, { pane: "e2", mod: "workbench-editor", tab: "t9", name: `b.md · ${beta}` }];
+  await answer(props.command.name);
+  await until(() => app.runs.length);
+  assert.deepEqual([trashed, app.runs, app.notices], [[[alpha]], [["pane.close", { pane: "e1" }]], []]);
+  // Unsaved edits are named, and their tab stays with the last copy.
+  app.shared["workbench-editor.dirty"] = { [`b.md · ${beta}`]: true };
+  Object.assign(app, { runs: [] });
+  trashed.length = 0;
+  rail.recent.closedAt = 0;
+  await openRecent(rail);
+  element(draw(), `note-${beta}`).hovered(true, cx);
+  click(draw(), `trash-${beta}`);
+  assert.deepEqual(asked[1].props.lines, ["It has unsaved edits"]);
+  await answer(asked[1].props.command.name);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual([trashed, app.runs], [[[beta]], []]);
+  trashed.length = 0;
+  app.full = true;
+  await answer(asked[1].props.command.name);
+  await until(() => app.notices.length);
+  assert.deepEqual([app.notices[0].title, app.notices[0].body], ["Cannot move this note to the Trash", "no room"]);
+  // Only a note of the folder can go.
+  for (const path of [join(app.home, "other.md"), join(app.home, "herdr-app", "notes", "..", "x.md")]) {
+    app.notices = [];
+    trashed.length = 0;
+    app.send(`trash-note:${path}`);
+    await until(() => app.notices.length);
+    assert.deepEqual(trashed, []);
+  }
+  app.full = false;
+});
+
 test("the dates of recent notes", () => {
   const now = new Date(2026, 11, 25, 15, 30).getTime();
   const cases = [[now - 30_000, "now"], [new Date(2026, 11, 25, 9, 5), "09:05"], [new Date(2026, 11, 24, 23, 59), "yesterday"], [new Date(2026, 11, 23, 23), "23 Dec"], [new Date(2025, 11, 25), "25 Dec 2025"]];
@@ -561,6 +574,39 @@ async function add(view, text) {
   await settle();
   return input;
 }
+test("New sticky in the palette shows the stack and gives the keyboard to one new card, also when the stack is open", async () => {
+  const rail = block("rail"), view = block("stickies");
+  assert.equal((await render(view)).length, 0);
+  const ask = async () => { app.send("new-sticky"); await Promise.resolve(); return fields(cards(await render(view))[0])[0]; };
+  const first = await ask();
+  assert.deepEqual([cards(view.render(cx)).length, app.keyboard], [1, first]);
+  first.type("one", cx);
+  await settle();
+  const second = await ask();
+  assert.deepEqual([values(await render(view)), app.keyboard], [["", "one"], second]);
+  await render(view);
+  assert.equal(cards(view.render(cx)).length, 2, "one request adds one card");
+  app.space = "s2";
+  assert.equal(cards(await render(view)).length, 2, "a tab change adds nothing");
+  // Two windows have a copy each, and only one adds the card, also if no window is in front.
+  const other = block("stickies");
+  assert.equal(cards(await render(other)).length, 2, "a new copy finds no old request");
+  for (app.active of [true, false]) {
+    const before = cards(await render(view)).length;
+    app.send("new-sticky");
+    await Promise.resolve();
+    view.render(cx);
+    other.render(cx);
+    await settle();
+    assert.equal(JSON.parse(storage.get("stack")).cards.length, before + 1);
+    app.space = `s ${app.active}`;
+    assert.equal(cards(await render(view)).length, before + 1);
+    await render(other);
+  }
+  app.shared["workbench-notes.new-sticky"] = Date.now() - 6000;
+  assert.equal(cards(await render(view)).length, 4, "an old request does nothing");
+  assert.ok(active(rail).includes("toggle-stickies"));
+});
 const latest = async () => values(await render(stickies()));
 
 test("rapid edits save the latest sticky without a flush or redraw per keystroke", async () => {
@@ -1087,6 +1133,53 @@ test("the command looks again at each run, waits for the answer and says what th
   const [session, , all] = await use();
   assert.equal(session, "Orders");
   assert.match(all, /^Uses Claude with your text and the session “Orders”\./);
+});
+
+test("the card, a hold and the command use the scope that the user chose in the panel, and never another one", async () => {
+  const modes = globalThis[Symbol.for("workbench-sharpen.modes")];
+  const run = async ({ rail }, start) => {
+    Object.assign(app, { files: {}, notices: [] });
+    start();
+    await until(() => (Object.keys(app.files).length || app.notices.length) && !rail.quick.running.size);
+    const [request] = Object.values(app.files);
+    return request ? [request.session?.name, request.repo?.name] : app.notices.at(-1).body;
+  };
+  try {
+    for (const [mode, says, reads] of [
+      ["session", /and the session “Orders”/, ["Orders", "shop"]], ["repo", /and the instructions, README and file names of shop/, [undefined, "shop"]], ["global", /with your text alone/, [undefined, undefined]],
+    ]) {
+      const quick = typed(), panel = new Sharpen();
+      panel.init({}, { ...cx, bind_keys() {}, spawn() {} }); // without its reads of the history
+      quick.draw();
+      panel.setMode(mode, cx); // a click on the scope in the panel
+      assert.equal(modes.get("t1"), mode);
+      await quick.hover();
+      const { session, repo } = quick.rail.quick;
+      await until(() => session.found.state === "ready" && repo.found.state === "ready", "Sharpen found both, and must still send only the scope");
+      assert.match(quick.card(), says);
+      assert.deepEqual(await run(quick, quick.press), reads, mode);
+      assert.deepEqual(await run(quick, () => app.send("sharpen-typed")), reads, `${mode}, the command`);
+    }
+    // The chosen scope cannot be read: nothing goes, and the card says why.
+    for (const [mode, more, why] of [["session", {}, /This session has no reply to continue yet\. Choose another scope in Sharpen\./], ["repo", { repo: false }, /This folder is not in a Git repo\. Choose another scope/]]) {
+      const quick = typed("claude", more);
+      app.readable = false;
+      modes.set("t1", mode);
+      await quick.hover();
+      assert.match(quick.card(), why);
+      assert.ok(element(quick.draw(), "quick-sharpen").off);
+      assert.match(await run(quick, () => app.send("sharpen-typed")), why);
+      assert.deepEqual(app.files, {});
+    }
+    // The choice is for one terminal.
+    const other = typed();
+    modes.clear();
+    modes.set("t2", "global");
+    await other.hover();
+    assert.match(other.card(), /and the session “Orders”/);
+  } finally {
+    modes.clear();
+  }
 });
 
 test("the card sends nothing before it says what, also when the pointer comes back", async () => {

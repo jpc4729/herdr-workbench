@@ -19,8 +19,9 @@ package_app() {
   package_mod "$emit" finish model.js shared/{branch-name,message,popup}.js
   package_mod "$emit" confirm model.js LICENSE shared/popup.js
   package_mod "$emit" git model.js shared/{paths,popup}.js
-  package_mod "$emit" notes {quick,recent,stack,stickies}.js {sticky-note,wand-sparkles}.svg \
-    shared/{artifact-pane,focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
+  package_mod "$emit" notes {quick,recent,stack,stickies}.js sticky-note.svg \
+    shared/{artifact-pane,close,focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,reveal,search}.js \
+    shared/{sharpen-model,sharpen-source,target}.js
   package_mod "$emit" agents LICENSE {agents,menu,model}.js \
     shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,runs,search,shortcut,sidebar,status}.js
   package_mod "$emit" accounts model.js shared/{accounts,paths,popup}.js
@@ -49,7 +50,7 @@ package_app() {
     icons/{rescript,rollup,ruby,rust,salesforce,sass,sbt,scala,shell,slim,smarty,spring,stylelint,stylus}.svg \
     icons/{sublime,svelte,svg,swift,terraform,tex,todo,tsconfig,twig,typescript,vala,video,vite,vue,wasm}.svg \
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
-  package_mod "$emit" changes LICENSE {ask,diff,diff-tab,git,history,menu,patch}.js \
+  package_mod "$emit" changes LICENSE {ask,branch,diff,diff-tab,git,history,menu,patch}.js \
     shared/{focus,git-letters,git-state,last-terminal,layout,message,open,panels,paths,popup,popup-menu,refresh,shortcut}.js
   package_mod "$emit" sharpen {model,picker}.js pencil.svg \
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js

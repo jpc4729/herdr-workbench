@@ -9,7 +9,7 @@ import { giveKeyboardBack } from "../../shared/focus.js";
 import { TOOLS } from "../../shared/fork.js";
 import { errorMessage } from "../../shared/open.js";
 import { CHANGED, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
-import { RepoSource, SessionSource, checkSession, helper } from "../../shared/sharpen-source.js";
+import { RepoSource, SessionSource, blockedMode, checkSession, chosenMode, helper } from "../../shared/sharpen-source.js";
 import { shownTarget } from "../../shared/target.js";
 
 /** @import { Color, Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
@@ -87,14 +87,21 @@ export class QuickSharpen {
     return held;
   }
 
-  /** What a run gets beside the text: the session, else the repo, else nothing. As the panel does by default. */
+  /** What a run gets beside the text: the scope that the user chose in the panel. Without a choice, the session, else the repo, else nothing. */
   reads() {
-    const session = this.session.found.state === "ready" ? this.session.found.session : null;
-    return { session, repo: this.repo.found.repo };
+    const mode = chosenMode(), session = this.session.found.state === "ready" ? this.session.found.session : null;
+    if (mode === "global") return { session: null, repo: null };
+    return { session: mode === "repo" ? null : session, repo: this.repo.found.repo };
   }
 
   looking() {
-    return this.session.found.state === "looking" || this.repo.found.state === "looking";
+    return chosenMode() !== "global" && (this.session.found.state === "looking" || this.repo.found.state === "looking");
+  }
+
+  /** Why the chosen scope cannot be read, or "". It never sends another scope in its place. */
+  blocked() {
+    const mode = chosenMode(), why = mode ? blockedMode(mode, this.session.found, this.repo.found) : "";
+    return why && `${why} Choose another scope in Sharpen.`;
   }
 
   /** @param {Context} cx */
@@ -111,7 +118,7 @@ export class QuickSharpen {
 
   /** What a click sends, before the user clicks. */
   says() {
-    return this.looking() ? "Looking at this terminal…" : sends(this.reads(), choices(shared(RECENT))[0]);
+    return this.looking() ? "Looking at this terminal…" : this.blocked() || sends(this.reads(), choices(shared(RECENT))[0]);
   }
 
   /** `card`: a click on the card, which said what it sends. The command and a hold say it in a notice. @param {Context} cx */
@@ -150,6 +157,8 @@ export class QuickSharpen {
     const { terminal, live, name } = target;
     for (let waited = 0; this.looking() && waited < LOOK; waited += 50) await cx.sleep(50);
     if (shownTarget()?.terminal !== terminal) throw Error("You went to another terminal, so nothing was sent.");
+    const blocked = this.blocked();
+    if (blocked) throw Error(blocked);
     const reads = this.reads(), { session, repo } = reads;
     if (session && !await this.session.confirm(session)) {
       this.session.forget();
@@ -185,7 +194,7 @@ export class QuickSharpen {
     }
   }
 
-  /** @param {Context} cx @param {string} [terminal] */
+  /** @param {Context} cx @param {string} [terminal] @returns {void} */
   stop(cx, terminal = shownTarget()?.terminal) {
     const id = this.running.get(terminal);
     if (!id) return void notify({ level: "warning", title: "Nothing to stop", body: id === "" ? "Sharpen still reads your text. Try again in a moment." : "Sharpen has no run in this terminal." });
@@ -199,7 +208,7 @@ export class QuickSharpen {
   render(trigger, t, cx) {
     if (this.near) this.look(cx);
     const target = shownTarget(), why = refusal(target), id = target && this.running.get(target.terminal), busy = id !== undefined && id !== null;
-    const off = !busy && (Boolean(why) || this.looking());
+    const off = !busy && (Boolean(why) || this.looking() || Boolean(this.blocked()));
     const action = Button.new("quick-sharpen").flex().w_full().h(32).px(10).gap(8).items_center().justify_start().rounded(7).font_medium().disabled(off || id === "")
       .text_color(off ? t.muted : t.foreground).accessibility_label(busy ? "Stop sharpening" : "Sharpen what I typed")
       .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
@@ -209,7 +218,7 @@ export class QuickSharpen {
           else this.start(cx, true);
         }))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .child(svg("mods/workbench-notes/wand-sparkles.svg").size(15).flex_none().text_color(off ? t.muted : t.accent))
+      .child(svg("mods/workbench-sharpen/pencil.svg").size(15).flex_none().text_color(off ? t.muted : t.accent))
       .child(busy ? id ? "Sharpening… Stop" : "Reading your text…" : "Sharpen what I typed");
     return HoverCard.new("quick-sharpen-card").anchor("right_center").open_delay(250).close_delay(300)
       .trigger(div().id("quick-sharpen-spot").on_hover((near, cx) => {

@@ -1,6 +1,6 @@
-# Sources
+# Rules & skills
 
-Sources shows what a session loads and from which folder each part comes. Choose Sources in the rail at the right edge of the window, or “Sources” in the command palette (`Cmd Shift P`).
+The Rules & skills panel shows what a session loads and from which folder each part comes. Choose Rules & skills in the lower part of the rail at the right edge of the window, or “Rules & skills” in the command palette (`Cmd Shift P`).
 
 The panel follows the session in the focused terminal. If the terminal has no agent, it shows what a new session would load in that folder. Choose another tool at the top to see a new session of that tool.
 

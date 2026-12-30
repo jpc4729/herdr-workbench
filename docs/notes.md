@@ -14,13 +14,15 @@ Choose Notes in the rail at the right edge of the window, or “Notes” in the 
 
 To open an earlier note, choose it in the same list. Below “New note” are the Markdown files in `<root>/herdr-app/notes`, newest first, with a search field above. A new note that could not save, as on a full disk, comes before them and says “not saved”. You can also open, move or delete the files with any other program.
 
+On macOS, the note under the pointer and the chosen one have a button that moves the note to the Trash. From the keyboard, choose the note with the arrow keys, press Tab, then Enter. Workbench asks first and closes the tab of the note. A tab with unsaved edits stays open.
+
 If another program changes a note while you edit it, the tab offers the same choice as [other files](files.md#edit-and-save). Choose Reload or Overwrite. If you delete or rename the file while its tab is open, the next edit in that tab creates a file with the old name again.
 
 ## Stickies
 
 Choose Stickies in the rail to show or hide the stack at the top right of the terminal. It has the same cards in every space, folder and tab.
 
-- Click `+` and type.
+- Click `+` and type. Or choose “Stickies: New sticky” in the command palette, which also shows the stack.
 - Click `×` to delete a card. Undo brings it back with its text, color and place.
 
 Edits save as you type. If you see “Not saved”, click Retry before you quit. If two windows change the same card, Stickies keeps both texts, one of them as a separate card.

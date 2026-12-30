@@ -66,6 +66,7 @@ async function panel(entries = [], more = {}) {
     },
     ...more,
   });
+  globalThis[Symbol.for("workbench-sharpen.modes")].clear();
   const view = new Sharpen();
   view.init({}, cx);
   view.repo.now(cx);

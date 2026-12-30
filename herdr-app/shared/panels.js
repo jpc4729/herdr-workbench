@@ -7,7 +7,7 @@ import { findNode } from "./layout.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { LayoutNode } from "./layout.js" */
-/** `top`: its button is in the top bar, and only if the shared list has the panel. The other buttons always show, in the rail. @typedef {{ id: string, name: string, icon: string, top?: boolean }} Panel */
+/** `top`: its button is in the top bar, and only if the shared list has the panel. The other buttons always show, in the rail. `setup`: it shows what sessions load, not the work of one, so its button is in the lower group. @typedef {{ id: string, name: string, icon: string, top?: boolean, setup?: boolean }} Panel */
 
 /** In the order of their buttons. @type {Panel[]} */
 export const PANELS = [
@@ -15,8 +15,8 @@ export const PANELS = [
   { id: "changes", name: "Changes", icon: "mods/workbench-tabs/changes.svg", top: true },
   { id: "checks", name: "Checks", icon: "mods/workbench-checks/checks.svg" },
   { id: "sharpen", name: "Sharpen", icon: "mods/workbench-sharpen/pencil.svg" },
-  { id: "sources", name: "Sources", icon: "mods/workbench-sources/layers.svg" },
-  { id: "connections", name: "Connections", icon: "mods/workbench-connections/plug.svg" },
+  { id: "sources", name: "Rules & skills", icon: "mods/workbench-sources/layers.svg", setup: true },
+  { id: "connections", name: "Connections", icon: "mods/workbench-connections/plug.svg", setup: true },
 ];
 
 const COLUMN = "panel", STACK = "panel-body";

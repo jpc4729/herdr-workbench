@@ -1,6 +1,6 @@
 // The terminal that the tab of a file, a diff or Insights stands for, because these
 // tabs have no folder of their own. Files and Changes show the terminal's
-// folder, the branch button uses its branch, Sharpen pastes into it and Checks
+// folder, Sharpen pastes into it and Checks
 // shows its session. All mods share one memory of it.
 import { focused, panes, spaces } from "herdr";
 

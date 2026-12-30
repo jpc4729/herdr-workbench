@@ -1,55 +1,36 @@
 // Notes is also the frame of the window: the buttons of the top bar, the rail at
-// the right edge with the commands of all panels, the branch button and the
-// floating Stickies. The top bar, the rail and the Stickies each have their own copy.
+// the right edge with the commands of all panels, and the floating Stickies. The
+// top bar, the rail and the Stickies each have their own copy.
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { checking, exec, layout, nextCommand, notify, panes, props, run, setShared, settings, shared, spaces, theme } from "herdr";
+import { checking, layout, nextCommand, notify, panes, props, run, setShared, settings, shared, spaces, theme, window as appWindow } from "herdr";
 import { artifactPane, toggleArtifacts } from "../../shared/artifact-pane.js";
 import { insightsPane, openInsights } from "../../shared/insights.js";
 import { tabsWidth, textWidth } from "../../shared/label.js";
 import { findNode as findLayoutNode } from "../../shared/layout.js";
-import { activeTerminal } from "../../shared/last-terminal.js";
+import { location } from "../../shared/last-terminal.js";
 import { notesFolder } from "../../shared/notes.js";
 import { EDITOR, errorMessage, keyPath } from "../../shared/open.js";
 import { PANELS, enabledPanels, openPanel, openPanels, togglePanel } from "../../shared/panels.js";
-import { spacesIcon } from "../../shared/paths.js";
 import { QuickSharpen, STOP } from "./quick.js";
-import { RecentNotes } from "./recent.js";
+import { RecentNotes, TRASH } from "./recent.js";
 import { Stickies } from "./stickies.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
-/** @import { PaneInfo } from "herdr" */
 
 const visibility = "workbench-notes.stickies";
+const NEW_STICKY = "workbench-notes.new-sticky"; // when the palette asked for one
+const FRESH = 5000; // an older request is from before a restart
+const BEHIND = 200;
 
-const BRANCH_MIN = 56, BRANCH_MAX = 200;
 const ICON = 28;
-const ICONS = 3 * ICON + 2 * 2 + 10; // Files, Changes and the branch, with their gaps and the end
+const ICONS = 2 * ICON + 2 + 10; // Files and Changes, with their gap and the end
 const RAIL_EDGE = 4; // beside the buttons of the rail, which is 36 px wide
 const RING = 1; // the border that shows which button has the keyboard
 const ACTIVE_TAB = 145; // below this, workbench-tabs leaves parts of the active tab out
 
 const activeSpace = () => spaces().find((s) => s.active);
 const activeTab = () => activeSpace()?.tabs.find((t) => t.active);
-
-/** @param {string} cwd @param {...string} args */
-const git = (cwd, ...args) => exec("env", ["LC_ALL=C", "git", ...args], { cwd });
-
-// Null is only a clear answer that the folder is outside Git.
-/** @param {string} cwd */
-async function checkout(cwd) {
-  const result = await git(cwd, "rev-parse", "--show-toplevel");
-  if (result.code === 128 && /^fatal: not a git repository \(/.test(result.stderr)) return null;
-  const path = result.stdout.replace(/\n$/, "");
-  if (result.code !== 0 || !path.startsWith("/")) throw Error(result.stderr?.trim() || "No local checkout");
-  return path;
-}
-
-function localPane() {
-  const space = activeSpace();
-  const terminal = activeTerminal(space); // also in a remote space, so that Files knows it later
-  return space?.machine ? null : terminal;
-}
 
 /** @param {string} folder */
 function noteShown(folder) {
@@ -65,27 +46,13 @@ function insightsShown() {
 
 const stickiesShown = () => shared(visibility) === true;
 const toggleStickies = () => setShared(visibility, !stickiesShown());
+function newSticky() {
+  setShared(NEW_STICKY, Date.now());
+  setShared(visibility, true);
+}
 
 /** @param {ReturnType<typeof findLayoutNode>} node */
 const visibleWidth = (node) => node?.hidden ? 0 : node?.size?.px ?? 0;
-
-/** @param {PaneInfo} pane @param {Context} cx */
-function openBranchActions({ cwd, branch }, cx) {
-  // Commands reach only visible mods. Reveal the sidebar before dispatch.
-  if (findLayoutNode(layout(), "sidebar")?.hidden) run("layout.show", { id: "sidebar" });
-  cx.spawn(async () => {
-    try {
-      const path = await checkout(cwd);
-      if (!path) throw Error("This folder is outside Git.");
-      const active = localPane();
-      if (cwd !== active?.cwd || branch !== active.branch) throw Error("The selected checkout or branch changed.");
-      setShared("workbench-notes.finish", { path, branch, at: Date.now() });
-      run("workbench-spaces.finish");
-    } catch (e) {
-      notify({ level: "error", title: "Cannot open branch actions", body: errorMessage(e) });
-    }
-  });
-}
 
 // The native float supplies the frame and insets. Keep the prompt clear
 // below the list, including in a short window with the sidebar folded.
@@ -120,6 +87,8 @@ function button(id, tip, t, on = false, hint = true, down) {
 
 export default class Notes extends View {
   shown = ""; // the tab whose Stickies are on screen
+  /** The last request for a new sticky that this copy saw. @type {unknown} */
+  asked = undefined;
   /** @type {Stickies | undefined} */
   stickies = undefined;
   /** @type {RecentNotes | undefined} */
@@ -142,6 +111,8 @@ export default class Notes extends View {
         else if (command === "artifacts") toggleArtifacts();
         else if (command === "notes") this.recent.toggle(cx);
         else if (command === "stickies") toggleStickies();
+        else if (command === "new-sticky") newSticky();
+        else if (command.startsWith(`${TRASH}:`)) this.recent.trash(command.slice(TRASH.length + 1), cx);
         else if (command === "sharpen-typed") this.quick.start(cx);
         else if (command === STOP || command.startsWith(`${STOP}:`)) this.quick.stop(cx, command.slice(STOP.length + 1) || undefined);
         // The rail always shows, and a hidden panel gets no command.
@@ -150,18 +121,17 @@ export default class Notes extends View {
     });
   }
 
-  /** @param {PaneInfo} pane @param {Record<string, Color>} t */
-  toolbar(pane, t) {
+  /** @param {Record<string, Color>} t */
+  toolbar(t) {
     const root = layout(), zoom = Number(settings().zoom) || 1;
-    const open = openPanels(root), enabled = enabledPanels(), branch = pane?.branch;
+    const open = openPanels(root), enabled = enabledPanels();
     const panels = PANELS.filter(({ id, top }) => top && enabled.includes(id));
     // All names go at once, when an open tab would not fit beside them. The
     // icons leave at least the active tab its room.
     const room = toolbarRoom(zoom, ACTIVE_TAB);
     const named = toolbarRoom(zoom, Math.max(ACTIVE_TAB, tabsWidth(activeSpace()?.tabs ?? [], panes())));
     // Each button has a gap of 2, and the bar 8 more at its end.
-    const fixed = panels.reduce((sum, { name }) => sum + 40 + textWidth(name), 0) + (branch ? 40 : 0) + 8;
-    const names = named >= fixed + (branch ? Math.min(BRANCH_MIN, textWidth(branch)) : 0);
+    const names = named >= panels.reduce((sum, { name }) => sum + 40 + textWidth(name), 0) + 8;
     /** @param {Element} el */
     const sized = (el) => names ? el.px(9 - RING).gap(6) : el.w(ICON);
 
@@ -173,12 +143,7 @@ export default class Notes extends View {
           if (px > 0 && px !== findLayoutNode(root, "repo-tools")?.size?.px) run("layout.resize", { id: "repo-tools", px });
         })
         .children(panels.map(({ id, name, icon }) => sized(button(`panel-${id}`, name, t, open.includes(id)))
-          .on_click(() => togglePanel(id)).child(svg(icon).size(14).flex_none()).when(names, (el) => el.child(name))))
-        .when(Boolean(branch), (row) => row.child(
-          sized(button("workbench-finish", `Commit or push ${branch}\n${pane.cwd}`, t))
-            .on_click((_e, cx) => openBranchActions(pane, cx))
-            .child(svg(spacesIcon("git-commit")).size(14).flex_none())
-            .when(names, (el) => el.child(div().min_w(0).max_w(Math.min(BRANCH_MAX, named - fixed)).truncate().child(branch))))));
+          .on_click(() => togglePanel(id)).child(svg(icon).size(14).flex_none()).when(names, (el) => el.child(name)))));
   }
 
   /** The tools for the session and the user, at the right edge of the window. @param {Record<string, Color>} t @param {Context} cx */
@@ -190,18 +155,22 @@ export default class Notes extends View {
       // The bar at the edge says "open" also without the color.
       .when(on, (el) => el.child(div().id(`${id}-open`).absolute().right(-(RAIL_EDGE + RING)).top(5).w(2).h(16).rounded(1).bg(t.foreground)));
     const notes = tool("notes", "Notes", "mods/workspace-chrome/file-text.svg", Boolean(this.recent?.menu) || noteShown(notesFolder()), (cx) => this.recent.toggle(cx));
+    /** @param {boolean} setup */
+    const buttons = (setup) => PANELS.filter((panel) => !panel.top && Boolean(panel.setup) === setup).map(({ id, name, icon }) => {
+      const quick = id === "sharpen" ? this.quick : undefined, runs = quick?.running.size > 0;
+      const panel = tool(`panel-${id}`, runs ? `${name}, a run is active` : name, icon, open.includes(id),
+        () => { if (!quick?.endsHold()) togglePanel(id); }, (cx) => quick?.press(cx));
+      if (!quick) return panel;
+      // One icon for both: a click opens the panel, and a hold or the card beside it sharpens the text in the terminal.
+      return quick.render(panel.when(runs, (el) => el
+        .child(div().id("sharpen-runs").absolute().right(2).top(2).size(6).rounded(3).bg(t.accent))), t, cx);
+    });
+    // The upper group is for the work in the terminal, and the lower one for the setup and the user.
     return v_flex().id("rail").role("toolbar").accessibility_label("Tools").size_full().px(RAIL_EDGE).gap(4)
       .child(tool("open-artifacts", "Artifacts", "mods/workbench-artifacts/artifacts.svg", Boolean(artifactPane()), toggleArtifacts))
-      .children(PANELS.filter((panel) => !panel.top).map(({ id, name, icon }) => {
-        const quick = id === "sharpen" ? this.quick : undefined, runs = quick?.running.size > 0;
-        const panel = tool(`panel-${id}`, runs ? `${name}, a run is active` : name, icon, open.includes(id),
-          () => { if (!quick?.endsHold()) togglePanel(id); }, (cx) => quick?.press(cx));
-        if (!quick) return panel;
-        // One icon for both: a click opens the panel, and a hold or the card beside it sharpens the text in the terminal.
-        return quick.render(panel.when(runs, (el) => el
-          .child(div().id("sharpen-runs").absolute().right(2).top(2).size(6).rounded(3).bg(t.accent))), t, cx);
-      }))
+      .children(buttons(false))
       .child(div().flex_1())
+      .children(buttons(true))
       .child(this.recent ? this.recent.render(notes, t) : notes)
       .child(tool("toggle-stickies", "Stickies", "mods/workbench-notes/sticky-note.svg", stickiesShown(), toggleStickies))
       .child(tool("open-insights", "Insights", "mods/workbench-prompt-insights/chart.svg", insightsShown(), () => openInsights()));
@@ -235,13 +204,20 @@ export default class Notes extends View {
       this.shown = "";
       return div();
     }
-    const space = activeSpace(), place = `${space?.id}/${activeTab()?.id}`;
-    if (this.shown !== place) {
+    const space = activeSpace(), place = `${space?.id}/${activeTab()?.id}`, asked = shared(NEW_STICKY);
+    const adds = Boolean(asked) && asked !== this.asked && Date.now() - Number(asked) < FRESH;
+    this.asked = asked;
+    if (this.shown !== place || adds) {
       this.shown = place;
       cx.spawn(async (cx) => {
-        await cx.sleep(0);
+        // Each window has its own copy. The one in front takes a request first, and the others then find none.
+        await cx.sleep(adds && appWindow()?.active === false ? BEHIND : 0);
         if (this.shown !== place) return;
         this.stickies.show();
+        if (adds && this.stickies.open && shared(NEW_STICKY) === asked) {
+          setShared(NEW_STICKY, null);
+          this.stickies.add(cx);
+        }
         cx.notify();
       });
     }
@@ -251,7 +227,8 @@ export default class Notes extends View {
   /** @param {Context} cx */
   render(cx) {
     const t = /** @type {Record<string, Color>} */ (theme());
-    if (this.part === "tools") return this.toolbar(localPane(), t);
+    location(); // remember the last terminal, also while the panels that follow it are hidden
+    if (this.part === "tools") return this.toolbar(t);
     if (this.part === "rail") return this.rail(t, cx);
     return this.part === "stickies" ? this.float(cx, t) : div();
   }

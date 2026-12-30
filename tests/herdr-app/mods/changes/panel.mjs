@@ -824,3 +824,95 @@ test("without a change, the button is off. An error shows its last lines, and al
   await until(() => app.overlays.length, "a question");
   assert.equal(app.overlays[0].props.detail, "No commit has this file. Only the version in the folder goes to the Trash, and the staged version is lost.");
 });
+
+test("the row of the branch pushes the commits, also with no changed file, and opens the dialog for the changed ones", async () => {
+  const { root, git, write, at } = repo(), remote = `${root} remote.git`;
+  git("clone", "-q", "--bare", root, remote);
+  git("remote", "add", "origin", remote);
+  git("fetch", "-q");
+  const { view, settle, get } = await openPanel(at), look = async () => { view.refresh(cx, true); await settle(); };
+  const parts = () => ["changes-behind", "changes-ahead", "changes-push", "changes-finish"].filter((id) => get(id));
+  assert.deepEqual([texts(get("changes-branch-name")), parts()], [["main"], []]);
+  assert.match(get("changes-branch-name").$tooltip, /No upstream branch yet/);
+  git("branch", "-qu", "origin/main");
+  await look();
+  assert.match(get("changes-branch-name").$tooltip, /Follows origin\/main/);
+  git("commit", "-qm", "one", "--allow-empty");
+  git("commit", "-qm", "two", "--allow-empty");
+  await look();
+  assert.deepEqual([view.files, parts(), texts(get("changes-push")), get("changes-push").$tooltip], [[], ["changes-push"], ["Push ↑2"], "Push 2 commits to origin/main"]);
+  app.layout = { children: [{ id: "sidebar", hidden: true }] };
+  // The sidebar of an app that started without it needs a moment before it gets a command.
+  let ready, asks;
+  const waits = { ...cx, spawn: (fn) => { asks = fn(waits); }, sleep: () => new Promise((resolve) => { ready = resolve; }) }, shown = [["layout.show", { id: "sidebar" }]];
+  app.keyboard = "push";
+  get("changes-push").$on_mouse_down.left({}, waits); // it ends outside the button
+  get("changes-branch").$on_key_down({}, waits);
+  get("changes-push").$on_click({}, waits);
+  const first = asks;
+  app.layout = null;
+  get("changes-push").$on_click({}, waits);
+  assert.deepEqual([app.runs, app.taken, app.keyboard], [shown, null, "list"], "a second click does nothing, and the button goes away with the commits, so the list has the keyboard");
+  const before = Date.now();
+  ready();
+  await until(() => app.runs.length > 1);
+  ready();
+  await first;
+  const { at: asked, ...request } = app.taken;
+  assert.deepEqual([request, asked >= before, app.runs], [{ path: root, branch: "main", upstream: "origin/main" }, true, [...shown, ["workbench-spaces.push"]]]);
+  // The other button is for the files.
+  app.layout = null;
+  app.runs = [];
+  write("a", "changed");
+  await look();
+  assert.deepEqual(parts(), ["changes-push", "changes-finish"]);
+  get("changes-finish").$on_mouse_down.left({}, cx);
+  get("changes-finish").$on_click({}, cx);
+  assert.deepEqual([app.taken.path, app.runs], [root, [["pane.focus", { pane: "p1" }], ["workbench-spaces.finish"]]], "a click leaves the keyboard in the terminal");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Without an answer, the request does not stay for later, and the user hears about it.
+  Object.assign(app, { deaf: true, runs: [] });
+  get("changes-push").$on_click({}, cx);
+  await until(() => app.notices.length, "a message");
+  assert.deepEqual([app.notices[0].title, app.runs.length, app.shared["workbench-changes.push"]], ["The sidebar did not answer", 8, null]);
+  app.deaf = false;
+  // Another folder is on screen before the panel knows it: a click there does nothing.
+  const finish = get("changes-finish");
+  app.panes[0].cwd = app.focused.cwd = "/other";
+  app.runs = [];
+  finish.$on_click({}, cx);
+  assert.deepEqual(app.runs, []);
+});
+
+test("the row of the branch says why a push cannot go, and on another machine it has no buttons", async () => {
+  const { root, git, write, at } = repo(), remote = `${root} remote.git`;
+  git("commit", "-qm", "theirs", "--allow-empty");
+  git("clone", "-q", "--bare", root, remote);
+  git("remote", "add", "origin", remote);
+  git("fetch", "-q");
+  git("branch", "-qu", "origin/main");
+  git("reset", "-q", "--hard", "HEAD~1");
+  git("commit", "-qm", "ours", "--allow-empty");
+  write("a", "changed");
+  const { view, settle, get } = await openPanel(at);
+  assert.deepEqual([texts(get("changes-behind")), texts(get("changes-push")), get("changes-push").$disabled, get("changes-push").$tooltip], [["↓1"], ["Push ↑1"], true, "Pull first: 1 commit to pull, as of the last fetch"]);
+  assert.equal(get("changes-push").$on_click, undefined);
+  view.on = "vps";
+  assert.deepEqual([texts(get("changes-ahead")), get("changes-push"), get("changes-finish")], [["↑1"], undefined, undefined]);
+  // A local branch as the upstream has no remote to push to.
+  git("branch", "-q", "base", "HEAD~1");
+  git("branch", "-qu", "base");
+  view.refresh(cx, true);
+  await settle();
+  assert.deepEqual([get("changes-push").$disabled, get("changes-push").$tooltip], [true, "The upstream is not a branch of a remote"]);
+  // A new branch from origin/main follows it. One click must not change main.
+  git("switch", "-qc", "feat", "--track", "origin/main");
+  git("commit", "-qm", "mine", "--allow-empty");
+  view.refresh(cx, true);
+  await settle();
+  assert.deepEqual([get("changes-push").$disabled, get("changes-push").$tooltip], [true, "The upstream, origin/main, has a different branch name"]);
+  git("switch", "-q", "--detach");
+  view.refresh(cx, true);
+  await settle();
+  assert.deepEqual([texts(get("changes-branch-name")), get("changes-push"), get("changes-finish")], [["No branch"], undefined, undefined]);
+});

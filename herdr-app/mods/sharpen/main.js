@@ -16,11 +16,10 @@ import {
 import { beforeEnter } from "../../shared/message.js";
 import { Opening } from "../../shared/panels.js";
 import { ModelPicker } from "./picker.js";
-import { RepoSource, SessionSource, checkSession, helper, paneOf } from "../../shared/sharpen-source.js";
+import { RepoSource, SessionSource, blockedMode, checkSession, chooseMode, chosenMode, helper, paneOf } from "../../shared/sharpen-source.js";
 
 /** @import { Color, Context } from "gpui-kit" */
-/** @import { Choice, Entry, Group, Repo, Session } from "../../shared/sharpen-model.js" */
-/** @import { Mode } from "./model.js" */
+/** @import { Choice, Entry, Group, Mode, Repo, Session } from "../../shared/sharpen-model.js" */
 /** What a run reads, and where its prompt belongs. @typedef {{ session?: Session | null, repo?: Repo | null }} Reads */
 
 const MOD = "workbench-sharpen";
@@ -72,10 +71,9 @@ export default class Sharpen extends View {
     this.space = undefined;
     /** @type {Map<string, string>} */
     this.drafts = new Map();
+    /** @type {string} */
     this.scope = ""; // what the thread showed in the last frame
     this.runs = shared(RUNS); // the last run of “Sharpen what I typed” that this read
-    /** The mode that the user chose for a terminal. @type {Map<string, Mode>} */
-    this.modes = new Map();
     /** What the line under the text says that Enter sends: the mode and the session. */
     this.drawn = "";
     this.handle = cx.focus_handle();
@@ -201,15 +199,10 @@ export default class Sharpen extends View {
     });
   }
 
-  /** The mode of the shown terminal: Session, unless there is nothing to read in it. Then Repo, or Global outside a repo. @returns {Mode} */
+  /** The mode of the shown terminal: the chosen one, else Session, unless there is nothing to read in it. Then Repo, or Global outside a repo. @returns {Mode} */
   mode() {
     const { state } = this.source.found;
-    return this.modes.get(this.place()) ?? (state !== "none" && state !== "new" ? "session" : this.repo.found.state === "none" ? "global" : "repo");
-  }
-
-  /** What a chosen mode belongs to: the terminal, or a space with none. */
-  place() {
-    return shownTerminal()?.pane.terminal ?? location().space ?? "";
+    return chosenMode() ?? (state !== "none" && state !== "new" ? "session" : this.repo.found.state === "none" ? "global" : "repo");
   }
 
   /** Each space keeps its own text. @param {string} space */
@@ -222,7 +215,7 @@ export default class Sharpen extends View {
 
   /** @param {Mode} mode @param {Context} cx */
   setMode(mode, cx) {
-    this.modes.set(this.place(), mode);
+    chooseMode(mode);
     this.error = "";
     this.input.focus();
     cx.notify();
@@ -271,11 +264,7 @@ export default class Sharpen extends View {
 
   /** Why Enter sends nothing in this mode, or "". @param {Mode} mode */
   blocked(mode) {
-    const { state, reason } = this.source.found;
-    if (mode === "global") return "";
-    // The prompt of a session belongs to a repo too, so wait for it.
-    if (this.repo.found.state === "looking" || mode === "repo") return this.repo.found.reason;
-    return { none: "This terminal has no session.", looking: "Looking for the session of this terminal…", ready: "", new: reason, closed: reason }[state];
+    return blockedMode(mode, this.source.found, this.repo.found);
   }
 
   /** @param {Context} cx */

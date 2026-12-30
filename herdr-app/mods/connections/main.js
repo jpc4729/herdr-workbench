@@ -26,7 +26,7 @@ import { column, heads, legend, openAccounts, overview } from "./table.js";
 /** The question that waits for an answer. @typedef {{ place: Place, action: Action }} Asking */
 
 const TICK = 500;
-const POLL = 10_000; // for changes of the files, as Sources does
+const POLL = 10_000; // for changes of the files, as Rules & skills does
 const CHANGE_TIMEOUT = 200_000; // the helper stops a tool after 90 seconds, and reads the files around it
 const FRESH = 600_000; // of a check, of the account of a service, and before a website is asked again
 const WIDTH = 368; // of the panel, until the first measure

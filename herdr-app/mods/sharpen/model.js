@@ -1,7 +1,6 @@
 // What the panel shows, without the native parts: its models, its list of prompts and their titles.
 
-/** @import { Choice, Entry, Group, Model, Repo, Session } from "../../shared/sharpen-model.js" */
-/** What the model gets and which prompts the list shows. @typedef {"session" | "repo" | "global"} Mode */
+/** @import { Choice, Entry, Group, Mode, Model, Repo, Session } from "../../shared/sharpen-model.js" */
 /** @typedef {{ head: string } | { group: Group, open: boolean } | { model: Model, tool: string, detail: string }} Row */
 
 /** As in the helper, which refuses a longer one. */

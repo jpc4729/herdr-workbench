@@ -57,6 +57,7 @@ A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its c
 | `tests/run tests/herdr-app/mods/spaces`                  | One mod. The same for each folder in `tests/herdr-app/mods/`.              |
 | `tests/run tests/herdr-app/shared`                       | The shared modules                                                         |
 | `tests/run tests/herdr-app/layouts`                      | The layout of the window                                                   |
+| `tests/run tests/herdr-app/types`                        | The types of the mods. It needs `tsc` and an installed Workbench.          |
 | `tests/run tests/skills/workbench`                       | One skill. The same for each folder in `tests/skills/`.                    |
 | `tests/run tests/bin`                                    | The launcher and `scratch`                                                 |
 | `tests/run tests/scripts`                                | The release script                                                         |

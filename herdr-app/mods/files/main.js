@@ -21,7 +21,7 @@ import { NameDialog, askName } from "./name.js";
 import { hasEdits, trash, under, within } from "./work.js";
 import { compareEntries, sortKey, treeState } from "./tree.js";
 
-/** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { AsyncContext, Color, Context, Element, FocusHandle, KeyEvent, MouseMoveEvent } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
 /** @import { Scan } from "../../shared/refresh.js" */
 /** @import { Letter } from "../../shared/git-letters.js" */
@@ -37,6 +37,7 @@ const holds = (row, path) => within(row.top, path) && within(path, row.path);
 const PER_FOLDER = 500, TOTAL = 5000, REPOS = 20, SCANS = 4;
 const ROW = 22, INDENT = 8, BOX = 16, GAP = 6;
 const INSET = 4; // from the panel's edge to a row
+const ACTION = 20; // the button of the row under the pointer
 const CONTROL = /[\x00-\x1f\x7f]/; // Herdr refuses to drag such a path
 
 // VS Code's Dark 2026 and Light 2026 themes.
@@ -134,6 +135,8 @@ export default class RepoFiles extends View {
     this.drawn = [];
     /** The path of the row that the keyboard is on. */
     this.cursor = "";
+    /** The path of the row under the pointer. @type {string | null} */
+    this.hovered = null;
     this.keyboard = false; // the keyboard moved last, not the pointer: only then its row has a ring
     /** @type {FocusHandle | null} */
     this.focus = null;
@@ -495,6 +498,7 @@ export default class RepoFiles extends View {
   /** @param {number} at @param {Context} cx */
   moveTo(at, cx) {
     this.keyboard = true;
+    this.hovered = null; // the rows can scroll away from the pointer
     if (this.rows[at]) {
       this.cursor = this.rows[at].path;
       this.scroll.scroll_to_item(at); // only as far as needed
@@ -793,7 +797,7 @@ export default class RepoFiles extends View {
     return div().relative().w_full().h(ROW).px(INSET)
       .child(h_flex().id(`file-${path}`).role("tree_item").aria_level(depth + 1).aria_selected(selected).accessibility_label(dir ? `${about}, ${open ? "open" : "closed"}` : about).tooltip(about)
         .when(current, el => el.aria_active_descendant())
-        .size_full().rounded(4).border_1().border_color((current && ring) || "#00000000").pl(INDENT + depth * INDENT - RING).pr(8 - RING).items_center()
+        .size_full().rounded(4).border_1().border_color((current && ring) || "#00000000").pl(INDENT + depth * INDENT - RING).pr((path === this.hovered ? ACTION + 6 : 8) - RING).items_center()
         .when(selected, el => el.bg(look.selected))
         .when(!selected, el => el.hover(s => s.bg(look.hover)))
         .when(dir || !gone, el => el.cursor_pointer())
@@ -808,6 +812,31 @@ export default class RepoFiles extends View {
           : div().ml(GAP).flex_none().text_size(11).font_semibold().text_color(color).child(state))))
       // One guide line for each open folder above.
       .children(Array.from({ length: depth }, (_, i) => div().absolute().left(INSET + BOX + i * INDENT).top(0).w(1).h(ROW).bg(look.guide)));
+  }
+
+  // A row of a virtual list cannot have a handler, so the button of the row under the pointer is drawn over the list, as in Changes.
+  /** @param {MouseMoveEvent} e @param {Context} cx */
+  pointerMoved({ local_position: at, bounds }, cx) {
+    const zoom = Number(settings().zoom) || 1, over = at && bounds && at.x >= 0 && at.y >= 0 && at.x < bounds.width && at.y < bounds.height;
+    const hovered = over ? this.rows[Math.floor((at.y / zoom + this.scroll.offset().y) / ROW)]?.path ?? null : null;
+    if (hovered === this.hovered) return;
+    this.hovered = hovered;
+    cx.notify();
+  }
+
+  /** The menu of a right-click, for a click on the row under the pointer. @param {Record<string, Color>} t @returns {Element | null} */
+  rowButton(t) {
+    const at = this.rows.findIndex(row => row.path === this.hovered), row = this.rows[at];
+    if (!row) return null;
+    const said = `Actions for ${baseName(row.path).replace(CONTROL, " ")}`;
+    // Shift F10 opens the same menu, so Tab need not stop at a button that comes and goes.
+    return Button.new("files-row-menu").tab_stop(false).absolute().right(INSET + 2).top(at * ROW + (ROW - ACTION) / 2 - this.scroll.offset().y).flex().items_center().justify_center().size(ACTION).rounded(5)
+      .cursor_pointer().text_color(t.foreground).tooltip(said).accessibility_label(said).hover(s => s.bg(t.hover)).focus(s => s.bg(t.selected))
+      .on_mouse_down("left", (_e, cx) => { this.pointer = true; this.pointerPressed(cx); cx.stop_propagation(); }) // the row below must not get the click
+      .on_click(() => {
+        this.cursor = row.path;
+        this.openMenu(this.fileOf(row), this.byKeyboard());
+      }).child(svg(spacesIcon("ellipsis")).size(13).flex_none());
   }
 
   /** Adds the rows of a folder and of the open folders in it. @param {string} prefix @param {string} real @param {boolean} gone @param {number} depth @param {Row[]} out */
@@ -874,7 +903,7 @@ export default class RepoFiles extends View {
     const look = settings().dark ? DARK : LIGHT, shown = this.shownFile(), current = this.cursorRow();
     const ring = this.keyboard && this.hasKeyboard() ? t.accent : null;
     if (ring) this.watchRing(cx);
-    const listed = this.hasList(), empty = !rows.length && listed;
+    const listed = this.hasList(), empty = !rows.length && listed, action = this.rowButton(t);
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
       // After a press that ended outside its button, a key such as Tab comes before the next click from the keyboard.
       .on_key_up(() => { this.pointer = false; })
@@ -894,9 +923,11 @@ export default class RepoFiles extends View {
             .on_click((_e, cx) => this.foldAll(cx)).child(svg("mods/workspace-chrome/minus.svg").size(13).flex_none()))
           .child(this.filter.button(t))))
       .when(this.filter.open, el => el.child(div().id("files-filter").flex_none().pt(bare ? 0 : 8).on_key_down((e, cx) => this.anyKey(e, cx)).child(this.filter.field(t))))
-      .when(rows.length > 0 || empty, el => el.child(div().id("files-tree").role("tree").accessibility_label("Files. Shift F10 opens the menu of a row").relative().flex_1().min_h(0)
+      .when(rows.length > 0 || empty, el => el.child(div().id("files-tree").role("tree").accessibility_label("Files. Shift F10 opens the menu of a row").relative().flex_1().min_h(0).overflow_hidden()
         .when(Boolean(this.focus), el => el.track_focus(this.focus)).tab_index(0)
         .on_key_down((e, cx) => this.anyKey(e, cx))
+        .on_window_mouse_move((e, cx) => this.pointerMoved(e, cx))
+        .on_scroll_wheel((_e, cx) => { if (this.hovered !== null) { this.hovered = null; cx.notify(); } })
         // The key down for Tab into this panel went to the previous view.
         .on_key_up((e, cx) => { if (e.keystroke === "tab" || e.keystroke === "shift-tab") this.moveTo(this.cursorRow(), cx); })
         .on_mouse_down("left", (e, cx) => {
@@ -925,6 +956,7 @@ export default class RepoFiles extends View {
             this.cursor = path;
             this.openMenu(this.fileOf(row), false);
           })))
+        .when(Boolean(action) && !empty, el => el.child(action))
         .child(Scrollbar.vertical("files-rows").viewport_from_layout().absolute().inset_0())))
       .when(Boolean(message) && !empty, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(message)))
       .when(Boolean(limit), el => el.child(div().flex_none().p(8).text_size(11).text_color(t.dim).child(limit)))

@@ -5,13 +5,13 @@
 // refresh.js has the Git scan, the folder watch and the refresh times, which
 // both panels share. A refresh redraws only for a visible change, and the list
 // of files draws only the rows on screen. The two groups, the buttons and the
-// menu of a row, the keyboard, the questions, the history, the tab for a diff and
-// the notice of an old list are not Herdr's. git.js has what runs in Git.
+// menu of a row, the keyboard, the questions, the history, the tab for a diff, the
+// branch and the notice of an old list are not Herdr's. git.js has what runs in Git.
 import { View, div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Scrollbar, Textarea, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, notify, openOverlay, props, readTextFile, settings, theme } from "herdr";
 import { giveKeyboardBack } from "../../shared/focus.js";
-import { location as place } from "../../shared/last-terminal.js";
+import { location as place, shownTerminal } from "../../shared/last-terminal.js";
 import { MessageField } from "../../shared/message.js";
 import { baseName, errorMessage } from "../../shared/open.js";
 import { popupSize } from "../../shared/popup.js";
@@ -20,6 +20,7 @@ import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.j
 import { LETTER_COLORS, splitStatus } from "../../shared/git-letters.js";
 import { gitError } from "../../shared/git-state.js";
 import { CONFIRM_TIME, MOD, agentCount, agentsIn, ask, flat } from "./ask.js";
+import { askSidebar, branchRow, readBranch } from "./branch.js";
 import { DiffTab, openDiff } from "./diff-tab.js";
 import { addedLines, charWidth, countLines, cutLines, diffRows, drawRow, gutterWidth, measure, rowHeight } from "./diff.js";
 import { CommitError, amend, commit, countArgs, discard, fileDiff, isMerging, messages, planDiscard, stage, stageAll, stagedNow, undo, unstage, unstageAll } from "./git.js";
@@ -56,11 +57,12 @@ export default class Changes extends View {
       this.menu = new PopupMenu(cx, () => fileItems(props().menu));
       return;
     }
-    this.files = []; this.drawn = { files: [] }; this.lines = []; this.rows = []; this.size = measure([]); this.message = ""; this.handle = cx.focus_handle(); this.retry = cx.focus_handle(); this.retryPressed = false;
+    this.files = []; this.drawn = { files: [] }; this.lines = []; this.rows = []; this.size = measure([]); this.message = ""; this.handle = cx.focus_handle(); this.retry = cx.focus_handle(); this.retryPressed = false; this.branchPressed = false;
     this.scroll = VirtualListScrollHandle.new(); this.noteScroll = ScrollHandle.new();
     this.writes = new Map(); // what runs, by checkout: { what, waiting }
     this.failures = new Map(); // why the last write failed, by checkout, until the user acts there: { note, message, context }
     this.history = new History();
+    this.branch = null; // of the last good look
     this.cursor = ""; // where the arrow keys are: the key of a file, or a place in the history
     this.cursorAt = 0; // its number, for when it goes away
     this.keyboard = false; // the keyboard moved last, not the pointer: only then the cursor has a ring
@@ -161,7 +163,7 @@ export default class Changes extends View {
     const visiting = next !== this.context?.key;
     if (visiting) {
       this.context?.watch?.pending?.cancel();
-      this.context = { key: next, on, dirtyAt: 0, taken: new Set() }; this.root = null; this.files = []; this.open = null;
+      this.context = { key: next, on, dirtyAt: 0, taken: new Set() }; this.root = null; this.files = []; this.branch = null; this.open = null;
       this.setLines([]); this.setMessage(""); this.recalled = null; this.pending = null; this.hovered = null; this.history.clear(); this.error = null; this.note = null; this.closed = false; this.limited = false;
       this.loading = false;
     }
@@ -190,7 +192,7 @@ export default class Changes extends View {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (!this.current(context)) return;
         if (top.code !== 0 && top.code !== NO_REPO) throw Error(gitError(top, "rev-parse")); // such as a lost connection
-        if (top.code) { this.root = null; this.files = []; this.setLines([]); this.open = null; this.error = NO_REPO_TEXT; return; }
+        if (top.code) { this.root = null; this.files = []; this.branch = null; this.setLines([]); this.open = null; this.error = NO_REPO_TEXT; return; }
         const root = top.stdout.replace(/\n$/, "");
         this.watch(root, context, cx);
         const scan = await repoStatus(root, on, request, cx, () => this.context === context);
@@ -222,9 +224,10 @@ export default class Changes extends View {
           }
         }
         const merging = !files.length && await isMerging({ exec, root, on });
+        const branch = await readBranch({ exec, root, on });
         if (!this.current(context)) return;
         if (files.length !== this.files.length || files.some((f, i) => f.key !== this.files[i].key)) this.hovered = null; // another row can be under the pointer
-        this.root = root; this.on = on; this.files = files; this.merging = merging; this.limited = entries.length > 1000; this.error = null;
+        this.root = root; this.on = on; this.files = files; this.branch = branch; this.merging = merging; this.limited = entries.length > 1000; this.error = null;
         this.showFailure();
         if (!this.busy) context.taken.clear();
         if (this.open && !files.some((f) => f.key === this.open)) {
@@ -270,7 +273,7 @@ export default class Changes extends View {
     // The list of the last good look stays, but it can be old. Without a repository, there is nothing to try again.
     const failed = this.error && this.error !== NO_REPO_TEXT ? this.error : "";
     return {
-      files: this.files, rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), failed, retrying: Boolean(failed && this.loading),
+      files: this.files, rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), branch: JSON.stringify(this.branch), failed, retrying: Boolean(failed && this.loading),
       // A merge can need its commit without a change, such as one that kept all of this side.
       enabled: Boolean(this.message.trim() && this.root && (this.files.length || this.merging) && !this.busy && !this.loading && !this.error),
       text: this.files.length || failed ? "" : this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
@@ -439,6 +442,20 @@ export default class Changes extends View {
   ask(question, act, cx, agents = this.agents()) {
     this.pending = { command: ask(question, agents), act, until: Date.now() + CONFIRM_TIME, context: this.context };
     this.asked = this.typing ? "field" : this.handle.is_focused() ? "list" : "elsewhere";
+    cx.notify();
+  }
+
+  /** The sidebar pushes, or opens its dialog. It works on the folder of the last terminal, as this panel does. */
+  askSidebar(what, cx) {
+    const pressed = this.branchPressed;
+    this.branchPressed = false;
+    if (pressed) giveKeyboardBack(); // as after Try again
+    if (!this.root || this.busy || !this.branch?.name || !this.current(this.context)) return;
+    this.clearNote();
+    // Push goes away with its commits, and GPUI would drop the keyboard.
+    if (!pressed && what === "push") { this.handle.focus(); this.keyboard = true; }
+    const { root, branch } = this;
+    cx.spawn((cx) => askSidebar(what, root, branch, cx));
     cx.notify();
   }
 
@@ -713,6 +730,9 @@ export default class Changes extends View {
         .child((bare ? div().font_medium() : div().font_semibold()).child("Changes"))
         .when(files.length > 0 || !failed, (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
           .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`))))
+      .when(Boolean(this.branch), (el) => el.child(branchRow(this.branch, t, {
+        local: !this.on, off: Boolean(this.busy), commit: files.length > 0 && Boolean(shownTerminal()), press: () => { this.branchPressed = true; }, ask: (what, cx) => this.askSidebar(what, cx),
+      }).on_key_down(() => { this.branchPressed = false; }))) // that press ended outside the button
       .when(Boolean(failed), (el) => el.child(this.failure(failed, retrying, t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).track_focus(this.handle).tab_index(0)
         .role("list").accessibility_label("Changed files. Space stages or unstages, Shift Space does it for the whole group, Enter opens the diff, Backspace discards, Shift F10 opens the menu")

@@ -19,7 +19,7 @@ You can also sharpen the text that is already in the input box of Claude Code, C
 2. Hold the Sharpen icon for about a second. Or rest the pointer on it and choose “Sharpen what I typed”. From the keyboard, choose it in the command palette (`Cmd Shift P`).
 3. Read the result, which takes the place of your text. Then press Enter yourself.
 
-The card says which tool a click uses and what that tool gets. If you hold the icon or use the command palette, a message says this when the run starts. A hold does not open the panel. If you release the icon or move off it earlier, nothing is sharpened. Sharpen uses your last model. The model also gets the session if Sharpen can read it, else the repo, else only your text.
+The card says which tool a click uses and what that tool gets. If you hold the icon or use the command palette, a message says this when the run starts. A hold does not open the panel. If you release the icon or move off it earlier, nothing is sharpened. Sharpen uses your last model, and the scope that you chose in the panel for this terminal: Session, Repo or Global. If Sharpen cannot read that scope, it sends nothing and says why. Without a choice, the model also gets the session if Sharpen can read it, else the repo, else only your text.
 
 A dot on the icon shows a run. To stop it, use the same card, or “Stop sharpening” in the command palette for the run of the last terminal. If you choose “Sharpen what I typed” again during a run, a message says so. Click the message to stop the run. The run is also in the Sharpen list, with the text that you typed, if you want your own words back.
 

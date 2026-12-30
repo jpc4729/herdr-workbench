@@ -38,7 +38,7 @@ import { IDS_EVERY, SessionHistory, resumeSaved, terminalList } from "./sessions
 import { StartData, pinData } from "./start-data.js";
 import { GitEngine, AUTOFETCH_TICK } from "./git.js";
 import { factsOf } from "./git-io.js";
-import { finishCommand, openFinish } from "./finish-run.js";
+import { finishCommand, openFinish, pushCommand } from "./finish-run.js";
 import { openActions, worktreeCommand } from "./worktree-run.js";
 import { RowFocus, RING } from "../../shared/focus.js";
 import { PANELS, enablePanels } from "../../shared/panels.js";
@@ -176,7 +176,10 @@ export default class RepoSpaces extends View {
     this.keepShut = null; // the reveal target on which the user shut its collapsed session again, until the reveal moves on
     // The git reads and operations of the local places; an operation's end
     // loads the open menu's Stash and Pop state again.
-    this.engine = new GitEngine(allRows, (path, cx) => { if (this.menu?.path === path) this.loadFacts(path, cx); }, (props) => this.openStart(props), (spec) => this.showOverlay(spec));
+    this.engine = new GitEngine(allRows, (path, cx) => {
+      if (this.menu?.path === path) this.loadFacts(path, cx);
+      run("workbench-changes.refresh"); // a linked worktree keeps its branch outside the folder that Changes watches
+    }, (props) => this.openStart(props), (spec) => this.showOverlay(spec));
     /** @type {OpenMenu} */
     this.menu = null; // the open menu: { id } of its row, with `path`, the checkout whose facts it shows, and `query`, if the search field had the keyboard, or null
     /** @type {string} */
@@ -231,6 +234,7 @@ export default class RepoSpaces extends View {
         if (command === "remember-search") this.search.remember();
         if (command === "return-search") this.returnSearch(cx);
         if (command === "finish" || command === "finish-current") finishCommand(this.engine, command, cx);
+        if (command === "push") pushCommand(this.engine, cx);
         if (command.startsWith("git-") || command.endsWith("-confirmed")) this.engine.gitCommand(command, cx);
         if (command.startsWith("worktree-")) worktreeCommand(this.engine, command, cx);
         cx.notify();

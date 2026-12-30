@@ -11,10 +11,18 @@ export const app = {
   panes: [{ pane: "p1", terminal: "a1", tab: "t1", cwd: "/worktree", focused: true }, { pane: "e1", mod: "workbench-editor", tab: "t2", cwd: null }],
 };
 /** The state between two tests. */
-export const reset = (more = {}) => Object.assign(app, { layout: null, screen: null, scrolled: 0, active: true, props: { bare: true }, read: async () => "", reads: 0, redraws: 0, runs: [], shared: {}, overlays: [], terminals: [], keyboard: null, ...more });
+export const reset = (more = {}) => Object.assign(app, { layout: null, screen: null, scrolled: 0, active: true, props: { bare: true }, read: async () => "", reads: 0, redraws: 0, runs: [], shared: {}, overlays: [], terminals: [], notices: [], deaf: false, taken: null, keyboard: null, ...more });
 reset();
 fakeHerdr(app, {
   layout: () => { app.reads++; return app.layout; },
+  // The sidebar takes a request of Changes at its command, unless it is `deaf`.
+  run: (...args) => {
+    app.runs.push(args);
+    const key = args[0].replace(/^workbench-spaces\./, "workbench-changes.");
+    if (key === args[0] || app.deaf) return;
+    app.taken = app.shared[key];
+    app.shared[key] = null;
+  },
   TextareaState: { new: () => ({ ...inputState(), focus() { app.keyboard = "field"; } }) },
 });
 export const { default: Changes } = await import("../../../herdr-app/mods/changes/main.js");

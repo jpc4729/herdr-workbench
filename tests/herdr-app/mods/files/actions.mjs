@@ -81,6 +81,38 @@ test("the row menu has what the row allows", async () => {
   assert.deepEqual(far.menu("z").labels, ["Open", "Open to the side", "New terminal here", "Copy path", "Copy relative path"]);
 });
 
+test("the row under the pointer has a button for its menu, also in a list that scrolled", async () => {
+  const root = repository("d/a", "z"), ui = await start(root), get = (id) => all(ui.draw()).find((node) => node.$id === id);
+  const move = (y, x = 9) => get("files-tree").$on_window_mouse_move({ local_position: { x, y }, bounds: { width: 300, height: 200 } }, cx);
+  const button = () => get("files-row-menu");
+  assert.equal(button(), undefined);
+  move(3);
+  assert.deepEqual([button().$accessibility_label, button().$top], ["Actions for d", 1]);
+  move(25);
+  assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 23]);
+  // A click opens the menu of a right-click. It does not open the row or take the keyboard.
+  let stopped = 0;
+  const own = { ...cx, stop_propagation() { stopped++; } };
+  button().$on_mouse_down.left({}, own);
+  button().$on_click({}, own);
+  assert.deepEqual([stopped, popup().labels, ui.view.cursor, ui.view.overlayKeys], [1, ui.menu("z").labels, "z", false]);
+  app.scrolled = 22;
+  move(3);
+  assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 1]);
+  get("files-tree").$on_scroll_wheel({}, cx);
+  assert.equal(button(), undefined, "the rows move away from the pointer");
+  move(3);
+  ui.view.moveTo(1, cx);
+  assert.equal(button(), undefined, "the keyboard can scroll the row away");
+  app.scrolled = 0;
+  for (const [y, x] of [[3, -1], [3, 301], [199, 9]]) {
+    move(3);
+    assert.ok(button());
+    move(y, x);
+    assert.equal(button(), undefined);
+  }
+});
+
 test("the menu of the panel's folder, also when the folder is empty", async () => {
   const folder = ["New terminal here", "New file…", "New folder…", "Copy path", "Reveal in Finder"], get = (ui, id) => all(ui.draw()).find((node) => node.$id === id);
   const root = repository("d/a"), ui = await start(root);

@@ -1,6 +1,6 @@
 # Connections
 
-Connections shows each MCP server once, with the accounts that have it. It also shows the servers of the repository in the focused terminal, and the services that the repository uses through a CLI. Choose Connections in the rail at the right edge of the window, or “Connections” in the command palette (`Cmd Shift P`).
+Connections shows each MCP server once, with the accounts that have it. It also shows the servers of the repository in the focused terminal, and the services that the repository uses through a CLI. Choose Connections in the lower part of the rail at the right edge of the window, or “Connections” in the command palette (`Cmd Shift P`).
 
 ## The list
 

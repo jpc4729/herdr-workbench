@@ -22,7 +22,11 @@
 - Click a file for a preview tab, which the next preview replaces. The editor can go to a line, open a file beside the terminal, show Markdown as it reads, save all files and save by itself. `Cmd`-click a text file in a terminal to open it, with a line such as `src/main.ts:12` too.
 - Files has a menu for new files and folders, rename, Trash and paths. The tab of a renamed file follows it. You can drag a file into a terminal, type to find a row, and show the open file in the tree.
 - Changes stages, unstages and discards single files or single changes of a file, opens a diff in a tab, and shows the last commits with Undo and Amend. A commit message can have several lines, and Up brings back earlier ones.
-- A filter finds rows in Checks, Sources and Connections. Checks can run a failed test again.
+- The top of Changes shows the branch with its commits to push and to pull. “Push” there also works with no changed file, and “Commit and push…” opens the dialog that the branch button beside Changes had. That button is gone.
+- “Sharpen what I typed” uses the scope that you chose in Sharpen for the terminal. Before, it always sent the session if it could read it. If it cannot read your scope, it sends nothing and says why.
+- The Sources panel is now called Rules & skills. Its button and that of Connections are in the lower part of the rail.
+- A note can go to the Trash from the list of notes, and “Stickies: New sticky” in the command palette adds a card. A row in Files has a `…` button for its menu.
+- A filter finds rows in Checks, Rules & skills and Connections. Checks can run a failed test again.
 - A click on the line with CPU and RAM, or “Processes: Show or end…” in the command palette, shows the top processes and can end one.
 - Start a new session from the menu of a live or saved one or of a search result, in the same tool or another. “Fork session…” copies the conversation. Where the tool cannot copy it, as for another tool, the new session gets the newest part of the transcript. “New session from a summary…” gives it a short handoff that the first account writes. The original stays as it is. Live sessions also have “Copy session ID”.
 - Rows in Agents have a menu, and a checkout in Spaces can close its idle sessions.
@@ -36,7 +40,7 @@
 - The buttons of Checks that send a prompt say that your unsent text in the terminal can go out with it.
 - Changes says when `git status` failed and the list can be old, and does not commit then. A file has a menu that can open it, long names stay readable, and “Stage all” no longer needs a staged file. Its letters have the colors of Files.
 - Files has a `…` button for the panel’s own folder, and an empty folder shows “New file…”.
-- The menus use the same words and icons for the same action. The branch button has a commit icon, and “Copy” in Sharpen confirms the copy.
+- The menus use the same words and icons for the same action, and “Copy” in Sharpen confirms the copy.
 - `workbench --version` prints the version and commit that you installed.
 - The Workbench skill checks the result of a worker before it accepts the report or starts a task that depends on it. It keeps your decisions and the open tasks in a file, asks you what only you can decide, and tells you the outcome and proof of each task. A new reference shows an example brief and the common kinds of run. Agents can only suggest the skill.
 - A Workbench worker waits for a long check when its brief asks for it, and starts its report with the result.

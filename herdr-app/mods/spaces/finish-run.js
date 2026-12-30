@@ -5,7 +5,7 @@ import { repoLabel, tilde } from "../../shared/paths.js";
 import { activeTerminal } from "../../shared/last-terminal.js";
 import { reviewFinish, runFinish } from "./finish.js";
 import { capital, errorText } from "./toasts.js";
-import { warnToast, worktreeRoot } from "./git-io.js";
+import { gitOf, warnToast, worktreeRoot } from "./git-io.js";
 import { Refusal } from "./worktree-run.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -16,11 +16,11 @@ import { Refusal } from "./worktree-run.js";
 /** @typedef {{command: string, op: "finish", expires: number, source: Snapshot, selected: Selection}} Review */
 /** @typedef {{path: string, repo: string, pr?: {repo: string, number: string}}} Receipt */
 
-const TAB_TTL = 5_000;
+const REQUEST_TTL = 5_000;
 const REVIEW_TTL = 10 * 60_000; // time to review paths and compose a message
 
-// Use the same local terminal as the branch button in workbench-notes. A space's
-// first terminal can have a different checkout from the one beside the tabs.
+// Use the same local terminal as Changes. A space's first terminal can have a
+// different checkout from the one that Changes shows.
 function finishPane() {
   const space = spaces().find((s) => s.active);
   return space && !space.machine ? activeTerminal(space) : null;
@@ -45,22 +45,42 @@ function finishReceipt(source, action, result) {
   return { title, body };
 }
 
-// The tab sends the branch it displayed and the worktree root. A
-// palette command has no arguments and must never reuse a tab request.
+/** What Changes asks for: the branch that it showed and the worktree root. Each request counts once, and only at once. @param {"finish" | "push"} command */
+function takeRequest(command) {
+  const key = `workbench-changes.${command}`;
+  const req = /** @type {{at: number, path: string, branch: string, upstream?: string | null}} */ (shared(key));
+  if (!req) return null;
+  setShared(key, null);
+  const age = Date.now() - req.at;
+  const good = Number.isFinite(req.at) && age >= 0 && age <= REQUEST_TTL && typeof req.path === "string" && req.path.startsWith("/") && typeof req.branch === "string" && req.branch;
+  return good ? req : { at: 0, path: "", branch: "" };
+}
+const STALE = "The branch selection expired. Select it again.";
+
+/** Push in Changes. Its checkout needs no terminal and no changed file. @param {GitEngine} engine @param {Context} cx */
+export function pushCommand(engine, cx) {
+  const req = takeRequest("push");
+  if (!req) return;
+  if (!req.path) return warnToast(STALE);
+  cx.spawn(async (cx) => {
+    const git = await gitOf(req.path).catch(/** @returns {null} */ () => null);
+    if (git?.branch !== req.branch || git.upstream !== req.upstream) return warnToast("Cannot push", "The checkout, branch or upstream changed. Look at Changes again.");
+    // As in the Finish dialog: a branch from origin/main can still follow it, and one click must not change main.
+    if (git.pushTarget && git.pushTarget.remoteRef !== `refs/heads/${git.branch}`) return warnToast("Cannot push", `The upstream, ${git.upstream}, has a different branch name.`);
+    await engine.request("push", req.path, cx, { git });
+  });
+}
+
+// A palette command has no arguments and must never reuse a request of Changes.
 /** @param {GitEngine} engine @param {string} command @param {Context} cx */
 export function finishCommand(engine, command, cx) {
   const pane = finishPane();
   /** @type {string} */
   let root;
   if (command === "finish") {
-    const key = "workbench-notes.finish";
-    const req = /** @type {{at: number, path: string, branch: string}} */ (shared(key));
+    const req = takeRequest(command);
     if (!req) return;
-    setShared(key, null);
-    const age = Date.now() - req.at;
-    if (!Number.isFinite(req.at) || age < 0 || age > TAB_TTL || typeof req.path !== "string" || !req.path.startsWith("/") || req.branch !== pane?.branch) {
-      return warnToast("The branch selection expired. Select it again.");
-    }
+    if (!req.path || req.branch !== pane?.branch) return warnToast(STALE);
     root = req.path;
   }
   if (!pane?.branch) return warnToast("Select a local checkout on a branch.");

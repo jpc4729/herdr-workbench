@@ -8,8 +8,9 @@ Open `…` on a checkout to pull, push, sync, stash, pop a stash or abort a stop
 
 ## Stage, discard and commit in Changes
 
-Changes lists the staged files first, then the other changes. Click a file to see its diff in the panel.
+Changes shows the branch of the checkout at the top. Below it are the staged files first, then the other changes. Click a file to see its diff in the panel.
 
+- The row of the branch shows `↓3` for commits to pull. “Push ↑1” pushes the commits that are not on the remote, also with no changed file. It is off while there are commits to pull, or if the upstream has a different branch name, such as `origin/main` for a new branch. A branch without an upstream has no Push: use “Commit and push…”, or push it once in a terminal. On another machine, the row only shows the counts.
 - Point at a row to stage, unstage or discard the file, or to open its diff in a tab. Each group has a title, “Staged” or “Not staged”. Point at it to stage or unstage all its files.
 - Right-click a file, or press `Shift F10`, for a menu that can also open the file itself and copy its path.
 - If `git status` fails, the panel keeps the last list, says that it can be out of date, and commits nothing until “Try again” or a later refresh works.
@@ -27,7 +28,7 @@ Use the arrow keys in the list. Space stages or unstages a file and goes to the 
 
 ## Review, push and open a pull request
 
-Click the branch beside Changes or choose “Git: Commit changes…” in the palette. Review the files and destination, choose an action and enter a message. The first line is the subject, and the title of a pull request. The rest is the body of both. Enter adds a line, and `Cmd Enter` confirms the action. A working or blocked agent in that checkout stops the commit.
+Click “Commit and push…” at the top of Changes, or choose “Git: Commit changes…” in the palette. Review the files and destination, choose an action and enter a message. The first line is the subject, and the title of a pull request. The rest is the body of both. Enter adds a line, and `Cmd Enter` confirms the action. A working or blocked agent in that checkout stops the commit.
 
 - “Commit staged” saves only staged changes locally.
 - “Commit all and push” includes new files Git does not ignore. It pushes earlier outgoing commits too. On `main` it pushes directly to `main`. If the push fails, the commit stays local.

@@ -9,7 +9,7 @@ import {
 } from "../../support/spaces-host.mjs";
 import { withGithubRemote, withWt } from "../../support/spaces-worktree.mjs";
 
-const { finishCommand, openFinish, performFinish } = await import("../../../../herdr-app/mods/spaces/finish-run.js");
+const { finishCommand, openFinish, performFinish, pushCommand } = await import("../../../../herdr-app/mods/spaces/finish-run.js");
 const { actionsCommand, worktreeCommand } = await import("../../../../herdr-app/mods/spaces/worktree-run.js");
 
 await test("a palette commit during the first scan refreshes the root and selected subfolder", () => engineRepos(async ({ a, git, write, engine, cx }) => {
@@ -64,9 +64,9 @@ await test("the tab and palette use only the active local checkout, including a 
     here.ps.pop();
     here.s.tabs[0].active = here.ps[0].focused = true;
     const tab = (request) => {
-      app.requests["workbench-notes.finish"] = { path: a, branch: "main", at: Date.now(), ...request };
+      app.requests["workbench-changes.finish"] = { path: a, branch: "main", at: Date.now(), ...request };
       finishCommand(engine, "finish", cx);
-      assert.equal(app.requests["workbench-notes.finish"], null);
+      assert.equal(app.requests["workbench-changes.finish"], null);
     };
     for (const invalid of [{ at: Date.now() - 60_000 }, { path: b }, { branch: "other" }]) {
       tab(invalid);
@@ -98,6 +98,46 @@ await test("the tab and palette use only the active local checkout, including a 
     assert.equal(git(a, ["show", "HEAD:f"]), "1\n");
     assert.equal(git(b, ["show", "HEAD:f"]), "1\n");
   });
+}));
+
+await test("Push in Changes pushes exactly the checkout and branch that it showed, once", () => engineRepos(async ({ a, b, git, commit, engine, cx }) => {
+  const head = (cwd, ref) => git(cwd, ["rev-parse", ref]);
+  const push = async (request) => {
+    app.notes = [];
+    app.requests["workbench-changes.push"] = { path: a, branch: "main", upstream: "origin/main", at: Date.now(), ...request };
+    pushCommand(engine, cx);
+    assert.equal(app.requests["workbench-changes.push"], null);
+    await cx.settle();
+    return app.notes.map(({ title }) => title);
+  };
+  commit(a, "2");
+  const old = head(a, "origin/main");
+  // No space shows this checkout, and a request that is old, damaged or for another branch does nothing.
+  for (const wrong of [{ at: Date.now() - 60_000 }, { at: undefined }, { path: "relative" }, { path: 1 }, { branch: "" }]) assert.match((await push(wrong))[0], /expired/);
+  assert.match((await push({ branch: "other" }))[0], /Cannot push/);
+  assert.match((await push({ upstream: "fork/main" }))[0], /Cannot push/, "the row showed another remote");
+  assert.match((await push({ path: `${a} gone` }))[0], /Cannot push/);
+  assert.equal(head(a, "origin/main"), old);
+  assert.equal((await push()).length, 1);
+  assert.equal(head(a, "origin/main"), head(a, "HEAD"));
+  pushCommand(engine, cx);
+  await cx.settle();
+  assert.equal(app.notes.length, 1, "a request counts once");
+  git(a, ["switch", "-qc", "feat", "--track", "origin/main"]);
+  commit(a, "mine");
+  await push({ branch: "feat" });
+  assert.match(app.notes[0].body, /origin\/main, has a different branch name/);
+  assert.equal(git(a, ["ls-remote", "origin", "main"]).split("\t")[0], head(a, "main~0").trim(), "main stays as it was");
+  git(a, ["switch", "-q", "main"]);
+  // The remote moved: the locks and checks are those of the sidebar.
+  git(b, ["pull", "-q"]);
+  commit(b, "3");
+  git(b, ["push", "-q"]);
+  commit(a, "4");
+  git(a, ["fetch", "-q"]);
+  const now = head(a, "origin/main");
+  await push();
+  assert.deepEqual([head(a, "origin/main"), app.notes[0].level], [now, "warning"]);
 }));
 
 await test("the menu commits staged files only once, under the Git locks, without logging the title or remote URL", () => engineRepos(async ({ dir, a, git, write, engine, cx }) => {
