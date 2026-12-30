@@ -85,12 +85,12 @@ export function repoList({ repos, more }, t, { ring, scroll, open }) {
   ];
 }
 
-/** The row above an open repository, which goes back to the list. @param {string} name @param {string} folder @param {Record<string, Color>} t @param {{ press: () => void, back: (cx: Context) => void }} act */
-export function backRow(name, folder, t, { press, back }) {
+/** The row above an open repository, which goes back to the list. @param {string} name @param {string} folder @param {Record<string, Color>} t @param {{ press: () => void, release: () => void, back: (cx: Context) => void }} act */
+export function backRow(name, folder, t, { press, release, back }) {
   const tip = `Back to the repositories in ${flat(baseName(folder) || folder)}`;
-  return Button.new("changes-back").accessibility_label(`${flat(name)}. ${tip}`).tooltip(`${tip} (Esc)`)
-    .flex().flex_none().items_center().h(32).pl(12).pr(14).gap(6).border_1().border_color(t.border).focus((s) => s.border_color(t.accent)).text_size(12)
-    .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_click((_e, cx) => back(cx))
+  return h_flex().flex_none().border_b(1).border_color(t.border).child(Button.new("changes-back").accessibility_label(`${flat(name)}. ${tip}`).tooltip(`${tip} (Esc)`)
+    .flex().flex_1().min_w(0).items_center().h(32).px(13).gap(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).text_size(12)
+    .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_key_down(release).on_click((_e, cx) => back(cx))
     .child(svg("mods/workspace-chrome/chevron-left.svg").size(13).flex_none().text_color(t.muted))
-    .child(div().flex_1().min_w(0).truncate().font_medium().child(flat(name)));
+    .child(div().flex_1().min_w(0).truncate().font_medium().child(flat(name))));
 }

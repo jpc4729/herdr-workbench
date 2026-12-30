@@ -865,7 +865,7 @@ export default class RepoStart extends View {
   footer(t) {
     return h_flex().h(SECTION_HEIGHT).flex_none().mt(4).px(6).gap(14).items_center().justify_end()
       .border_t_1().border_color(t.border).text_size(11).text_color(t.dim)
-      .children(keyHints(this.step, this.trail.length > 0).map((k) => div().child(k)));
+      .children(keyHints(this.step, this.trail.length > 0, this.rows[this.at]).map((k) => div().child(k)));
   }
 }
 

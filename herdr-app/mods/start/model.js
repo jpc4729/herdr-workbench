@@ -309,9 +309,12 @@ const STEP_KEYS = {
 };
 
 // The key hints of a step's footer. Esc goes `back` to a step before, else
-// closes the popup.
-/** @param {Step} step @param {boolean} back */
-export const keyHints = (step, back) => [...(STEP_KEYS[step] ?? ["↵ open"]), back ? "esc back" : "esc close"];
+// closes the popup. On the account of the project, the cursor's `row`, ⌃S clears it.
+/** @param {Step} step @param {boolean} back @param {Row} [row] */
+export function keyHints(step, back, row) {
+  const keys = step === "profiles" && row?.profile?.project ? ["↵ open", "⌃S stop for this project"] : STEP_KEYS[step] ?? ["↵ open"];
+  return [...keys, back ? "esc back" : "esc close"];
+}
 
 // What each step lists, for its loading and failure lines.
 const OBJECTS = { repos: "repos", checkouts: "branches", profiles: "profiles", continue: "profiles", fork: "profiles", summary: "profiles", actions: "git state", cleanup: "merged branches" };

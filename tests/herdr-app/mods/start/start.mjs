@@ -1470,10 +1470,13 @@ await projectPopup("Ctrl-S and the button set and clear the account, and the cur
   v.render(cx);
   const button = elements.get("project-claude-team");
   assert.match(button.label, /Stop using claude-team for this project/);
+  const footer = () => /⌃S[^"]*/.exec(JSON.stringify(v.render(cx)))[0];
+  assert.equal(footer(), "⌃S stop for this project");
   button.on_click({}, cx);
   await cx.settle();
   assert.deepEqual(state.asked[0], ["--project-account claude --clear", "/w"]);
   assert.equal(v.rows[v.at].profile.project, false);
+  assert.equal(footer(), "⌃S use for this project");
   // A write that fails changes nothing and says so.
   app.notes.length = 0;
   state.asked.length = 0;

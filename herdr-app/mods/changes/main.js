@@ -791,13 +791,14 @@ export default class Changes extends View {
           .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`))))
       .when(Boolean(above), (el) => el.child(backRow(name, above, t, {
         press: () => { this.backPressed = true; },
+        release: () => { this.backPressed = false; }, // that press ended outside the button
         back: (cx) => {
           if (this.backPressed) giveKeyboardBack(); // as after Try again
           else { this.handle.focus(); this.keyboard = true; } // the button goes away, and GPUI would drop the keyboard
           this.backPressed = false;
           this.closeRepo(cx);
         },
-      }).on_key_down(() => { this.backPressed = false; }))) // that press ended outside the button
+      })))
       .when(Boolean(this.branch), (el) => el.child(branchRow(this.branch, t, {
         local: !this.on, off: Boolean(this.busy), commit: files.length > 0 && Boolean(shownTerminal()), press: () => { this.branchPressed = true; }, ask: (what, cx) => this.askSidebar(what, cx),
       }).on_key_down(() => { this.branchPressed = false; }))) // that press ended outside the button

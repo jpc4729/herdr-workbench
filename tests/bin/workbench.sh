@@ -15,7 +15,7 @@ mkdir -p "$bin" "$tmp/fakes"
 bin/workbench --help > "$tmp/help"
 for mode in $(grep -oE '\["--[a-z-]+"' workbench-cli/src/bin/workbench/cli.rs | tr -d '["' | sort -u); do
   # Only other programs of Workbench use these.
-  case $mode in --account-helper | --init-root | --sessions-batch | --recovery-accounts | --toml) continue ;; esac
+  case $mode in --account-helper | --init-root | --sessions-batch | --recovery-accounts | --folder-accounts | --toml) continue ;; esac
   grep -Fq -- "$mode" "$tmp/help" || { echo "--help omits $mode" >&2 && exit 1; }
 done
 

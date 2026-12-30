@@ -306,7 +306,7 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, tight, pe
         .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(11).child(ageText)))))
       .child(h_flex().items_center().gap(4).text_size(11.5).line_height("16px")
         .child(div().flex_1().min_w(0).truncate().child(checkout))
-        .when(Boolean(account) && !tight, (el) => el.child(div().flex_none().max_w(96).truncate().child(account)))
+        .when(Boolean(account) && !tight, (el) => el.child(div().flex_none().max_w(96).truncate().child(account)).child("·"))
         .child(h_flex().flex_none().items_center().text_color(color)
           .when(unread, (el) => el.child(dot("done")))
           .child(narrow && extra ? extra : status))));
