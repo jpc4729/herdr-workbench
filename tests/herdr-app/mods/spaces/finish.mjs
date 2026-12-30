@@ -5,7 +5,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { reviewFinish, runFinish } from "../../../../herdr-app/mods/spaces/finish.js";
+import { reviewFinish, runFinish } from "../../../../herdr-app/mods/spaces/git/finish.js";
 
 const message = "fix(search): keep the user's $(echo query)";
 const staged = { action: "staged", message };
@@ -82,8 +82,8 @@ describe("the commit flow", { concurrency: 4 }, () => {
     assert.deepEqual([review.path, review.branch, review.target, review.repo, review.ahead], [path, "main", "origin/main", "example/project", 0]);
     assert.deepEqual([review.staged, review.files, review.untracked], [1, 2, 1]);
     assert.deepEqual(review.entries, [
-      { path: "file", staged: true, untracked: false },
-      { path: "folder/new file", staged: false, untracked: true },
+      { path: "file", staged: "M", changes: "M" },
+      { path: "folder/new file", staged: null, changes: "U" },
     ]);
     await runFinish(exec, review, staged);
     assert.equal(git("show", "HEAD:file"), "staged");
@@ -231,6 +231,32 @@ describe("the commit flow", { concurrency: 4 }, () => {
     assert.equal(remote("rev-parse", "main"), base);
   });
 
+  test("A hook that stops the commit has its last lines in the error, without its colors", async (t) => {
+    const { path, write, git, base, run } = fixture(t);
+    write("file", "reviewed");
+    git("add", "file");
+    writeFileSync(join(path, ".git/hooks/pre-commit"), "#!/bin/sh\nfor i in 1 2 3 4 5 6 7 8 9 10 11; do echo step $i; done\nprintf '\\033[31mlint: missing semicolon\\033[0m\\n'\nexit 1\n", { mode: 0o755 });
+    await assert.rejects(run(staged), (e) => {
+      const lines = e.message.split("\n");
+      assert.deepEqual([lines.length, lines[0], lines.at(-1)], [11, "…", "lint: missing semicolon"]);
+      assert.deepEqual([e.committed, e.path, e.recovery], [false, path, ""], "the log gets none of the output");
+      return true;
+    });
+    assert.equal(git("rev-parse", "HEAD"), base);
+  });
+
+  test("A commit that ran out of time after Git made it is not called missing", async (t) => {
+    const { path, base, write, git, exec, review } = fixture(t);
+    write("file", "reviewed");
+    git("add", "file");
+    const late = async (cmd, args, options) => {
+      const result = await exec(cmd, args, options);
+      return args.includes("commit") ? { ...result, code: -1 } : result;
+    };
+    await assert.rejects(runFinish(late, await review(), staged), (e) => e.committed && e.message.includes("Check the local commit in " + path));
+    assert.notEqual(git("rev-parse", "HEAD"), base);
+  });
+
   test("An unpublished branch pushes only its own name and sets its upstream", async (t) => {
     const { base, path, git, gitAt, remote, exec } = fixture(t);
     const branch = "feat/active-topic";
@@ -285,6 +311,20 @@ describe("the commit flow", { concurrency: 4 }, () => {
     await assert.rejects(review(), /merge/i);
     assert.equal(git("rev-parse", "HEAD"), base);
     assert.equal(git("diff", "--cached", "--name-only"), "");
+  });
+
+  test("A branch without an upstream goes to the only remote, also if it is not origin", async (t) => {
+    const { write, git, remote, review, run } = fixture(t);
+    git("remote", "rename", "origin", "fork");
+    git("switch", "-qc", "topic", "--no-track");
+    write("new", "one");
+    assert.deepEqual([(await review()).target, (await review()).pushBlock], ["fork/topic", null]);
+    await run(push);
+    assert.equal(remote("rev-parse", "topic"), git("rev-parse", "HEAD"));
+    assert.equal(git("rev-parse", "--abbrev-ref", "topic@{upstream}"), "fork/topic");
+    git("switch", "-qc", "other", "--no-track");
+    git("remote", "add", "mirror", "../nowhere");
+    assert.match((await review()).pushBlock, /several remotes/);
   });
 
   test("An invalid PR branch is refused before any command runs", async () => {

@@ -15,7 +15,7 @@ export function element(id) {
     get: (_, key) => key in node || /^\$|^then$|^toJSON$/.test(String(key)) ? node[key] : (value, fn) => {
       if (placed.has(self)) throw Error("GPUI takes an element when it goes into another one");
       if (key === "content") node.$content = value;
-      if (key === "child" || key === "content") add(value);
+      if (["child", "content", "trigger"].includes(key)) add(value);
       else if (key === "children") value.forEach(add);
       else if (key === "when") { if (value) fn(self); }
       else if (key === "map") return value(self);

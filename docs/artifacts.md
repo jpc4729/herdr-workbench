@@ -13,9 +13,10 @@ When the agent saves the document again, the pane shows the new version in the s
 ## Read it
 
 - Click a picture to open it in its app, and a link to open it in your browser.
-- Click a video to play it in the pane, and click again to stop it. It plays without sound, and only while the Herdr window is active. “Open with sound” opens it in its app. A video of more than 60 seconds always opens there.
+- Click a video to play it in the pane, and click again to stop it. It plays without sound, and only while the Herdr window is active. While it plays, “Open in its app” in its corner opens it with sound. A video of more than 60 seconds always opens there.
 - `↑`, `↓`, `Page Up`, `Page Down`, `Home` and `End` scroll. `←` and `→` go to another artifact, and Escape goes back to the terminal.
-- The page is a picture, so you cannot select its text. `Cmd C`, or “Copy the text” in the menu of a right-click, copies all of it. `Cmd O`, or “Open in the browser” in the same menu, opens the page itself, where you can search and print.
+- The “…” button after the title, or a right-click on the page, opens the menu of the artifact.
+- The page is a picture, so you cannot select its text. “Copy the text” (`Cmd C`) copies all of it. “Open in the browser” (`Cmd O`) opens the page itself, where you can search and print.
 
 Each tab has one such pane. It follows the last terminal that you used in its tab. After a restart, it starts with the terminal that you opened it for. If you change its width, the zoom, the font or the theme, it draws the page again.
 

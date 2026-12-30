@@ -4,11 +4,16 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { shownPlace } from "../../../../herdr-app/mods/spaces/model.js";
 import {
-  GitEngine, RepoSpaces, agent, answer, app, engineRepos, getRow, panelOf, refreshSidebar, run, sidebar, storage,
+  GitEngine, RepoSpaces, agent, answer, app, engineRepos, itemOf, panelOf, refreshSidebar, run, sidebar, storage,
   warningIcon, withStandIn, working,
 } from "../../support/spaces-host.mjs";
+
+const { copyPath } = await import("../../../../herdr-app/mods/spaces/list/actions.js");
+const { placeGroups, repoGroups } = await import("../../../../herdr-app/mods/spaces/list/menus.js");
+const { shownPlace } = await import("../../../../herdr-app/mods/spaces/list/model.js");
+const { placeRow } = await import("../../../../herdr-app/mods/spaces/list/spaces.js");
+const { agentsIn } = await import("../../../../herdr-app/mods/spaces/git/agents.js");
 
 await test("sidebar copies share Git locks across linked checkouts and release them on failure", () => engineRepos(async ({ a, dir, git, write, engine, cx, view }) => {
   const linked = join(dir, "linked");
@@ -56,12 +61,10 @@ await test("the worktree menu copies and opens the root from a nested session ev
   refreshSidebar(engine, [path], cx);
   await cx.settle();
   const state = engine.git.get(path);
-  const panel = Object.assign(new RepoSpaces(), { host: { engine } });
+  const panel = Object.assign(new RepoSpaces(), { host: { engine, sessions: { history: null } } });
   panel.engine.net.set(state.common, { op: "fetch", path });
-  panel.eyes = new Set([path]);
-  const items = panel.menuItems({ path, key: path, entries: [] }, state);
-  assert.deepEqual(items.find((item) => item?.[0] === "saved")[3].hint, "✓", "Saved sessions shows whether it is on");
-  assert.equal(items.find((item) => item?.[0] === "fetch")[3].busy, true, "a git item takes its gitActions");
+  const groups = placeGroups(panel, { path, key: path, entries: [] }, state, null, null);
+  assert.equal(itemOf(groups, "fetch").busy, true, "a git item takes its gitActions");
   const { exec } = globalThis.herdrStandIn;
   const opened = [];
   const spy = async (command, args, opts) => {
@@ -70,31 +73,30 @@ await test("the worktree menu copies and opens the root from a nested session ev
     return { code: 0 };
   };
   await withStandIn("exec", spy, async () => {
-    panel.choosePlace(items.find((item) => item?.[1] === "Open in VS Code")[0], { path }, {}, cx);
+    itemOf(groups, "code").run(cx);
     await cx.settle();
     assert.deepEqual(opened, [["/usr/bin/open", "-a", "Visual Studio Code", root]]);
   });
   const copied = [];
   cx.write_to_clipboard = (text) => copied.push(text);
-  for (const label of ["Copy path", "Copy name"]) {
-    const [id, , , action] = items.find((item) => item?.[1] === label);
-    assert.equal(action.enabled, true);
-    panel.choosePlace(id, { path, key: path }, {}, cx);
+  for (const id of ["copy-path", "copy-name"]) {
+    assert.ok(!itemOf(groups, id).off);
+    itemOf(groups, id).run(cx);
     await cx.settle();
   }
   assert.deepEqual(copied, [root, "review folder "]);
-  assert.deepEqual(app.notes.map((n) => [n.title, n.body, n.level]), [["Copied path", root, "success"], ["Copied name", "review folder ", "success"]]);
+  assert.deepEqual(app.notes.map((n) => [n.title, n.body, n.level]), [["Path copied", root, "success"], ["Name copied", "review folder ", "success"]]);
   await engine.copyWorktree(dir, false, cx);
   await cx.settle();
   assert.deepEqual(copied, [root, "review folder "], "failed lookup leaves the clipboard unchanged");
-  assert.deepEqual([app.notes.at(-1).title, app.notes.at(-1).level], ["Couldn't copy path", "error"]);
+  assert.deepEqual([app.notes.at(-1).title, app.notes.at(-1).level], ["Cannot copy the path", "error"]);
   const folder = join(dir, "notes");
-  panel.choosePlace("copy-name", { path: folder, key: folder }, {}, cx);
-  panel.choosePlace("copy-path", { path: folder, key: folder }, {}, cx);
+  copyPath(panel, { path: folder }, cx, true);
+  copyPath(panel, { path: folder }, cx);
   await cx.settle();
   assert.deepEqual(copied.slice(2), ["notes", folder], "a folder outside git copies its own path and name");
   panel.engine.net.delete(state.common);
-  assert.deepEqual(app.notes.slice(-2).map((n) => n.title), ["Copied name", "Copied path"]);
+  assert.deepEqual(app.notes.slice(-2).map((n) => n.title), ["Name copied", "Path copied"]);
 }));
 
 await test("a click or Enter on a checkout or folder row folds it, and a steady held press copies its path with the toast", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
@@ -125,7 +127,7 @@ await test("a click or Enter on a checkout or folder row folds it, and a steady 
   const press = (row, at = { x: 10, y: 10 }) => row.presses.left.forEach((handler) => handler({ position: at }, cx));
   for (const x of places) {
     panel.focus.handles.set(x.id, { is_focused: () => true, focus() {} });
-    const row = () => panel.placeRow(x, 0, null, false, {});
+    const row = () => placeRow(panel, x, 0, null, {});
     assert.equal(row().tip.split("\n").at(-1), "Hold to copy path", "the tooltip says what a held press does");
     row().click({ click_count: 1 }, cx);
     assert.equal(panel.folded.has(x.key), true, "a click folds it");
@@ -157,7 +159,7 @@ await test("a click or Enter on a checkout or folder row folds it, and a steady 
     copied.splice(0).forEach((path) => app.notes.push({ copied: path }));
   }
   assert.deepEqual(app.notes.filter((n) => n.copied).map((n) => n.copied), [a, root, folder]);
-  assert.deepEqual(app.notes.filter((n) => n.title).map((n) => [n.title, n.body, n.level]), [a, root, folder].map((path) => ["Copied path", path, "success"]));
+  assert.deepEqual(app.notes.filter((n) => n.title).map((n) => [n.title, n.body, n.level]), [a, root, folder].map((path) => ["Path copied", path, "success"]));
 }));
 
 await test("a git action that is off warns with its menu label and reason", () => engineRepos(async ({ a, b, git, commit, engine, cx }) => {
@@ -169,9 +171,9 @@ await test("a git action that is off warns with its menu label and reason", () =
   commit(a, "3");
   await engine.request("push", a, cx);
   assert.deepEqual(app.notes.map((n) => [n.title, n.body, n.level]), [
-    ["Can't pop stash in a: no stash", undefined, "warning"],
-    ["Can't push in a: nothing to push", undefined, "warning"],
-    ["Can't push in a: pull first", "Pull first: origin/main has 1 commit this branch lacks", "warning"],
+    ["Cannot pop stash in a: no stash", undefined, "warning"],
+    ["Cannot push in a: nothing to push", undefined, "warning"],
+    ["Cannot push in a: pull first", "Pull first: origin/main has 1 commit this branch lacks", "warning"],
   ]);
 }));
 
@@ -179,7 +181,7 @@ await test("a selected worker uses its own checkout for commands and warnings", 
   const worker = agent("Worker", b, { status: "blocked", active: true });
   const buildView = () => sidebar([worker, agent("Lead", a)], [{ address: "Worker-t0", parent: "Lead-t0", state: "live" }]);
   const { items, shown } = buildView();
-  const agents = (path) => engine.agentsIn(items, path, join(path, ".git"));
+  const agents = (path) => agentsIn(engine.git, items, path, join(path, ".git"));
   assert.deepEqual([shownPlace(items, shown)?.path, (await agents(a)).length, (await agents(b)).length], [b, 0, 1]);
   worker.s.machine = "remote";
   const remote = buildView();
@@ -187,20 +189,20 @@ await test("a selected worker uses its own checkout for commands and warnings", 
   const background = sidebar([agent("Lead", a)], [
     { address: "bg", parent: "Lead-t0", state: "live", status: "working", cwd: b },
   ]);
-  assert.equal((await engine.agentsIn(background.items, b, join(b, ".git"))).length, 1);
+  assert.equal((await agentsIn(engine.git, background.items, b, join(b, ".git"))).length, 1);
 }));
 
 await test("a menu never shows another checkout's Stash and Pop facts", () => engineRepos(async ({ a, b, write, engine, cx }) => {
   const panel = panelOf();
   panel.host.engine = engine;
   write(a, "2");
-  panel.openMenu("place-a", cx, a);
+  panel.openMenu("place-a", cx, { path: a });
   await cx.settle();
   assert.equal(panel.facts.dirty, true);
   panel.closeMenu(cx);
   panel.openMenu("place-b", cx, null);
   assert.equal(panel.facts, null, "a menu opened before its checkout's first read shows no facts");
-  panel.openMenu("place-b", cx, b);
+  panel.openMenu("place-b", cx, { path: b });
   await cx.settle();
   assert.equal(panel.facts.dirty, false);
 }));
@@ -211,14 +213,14 @@ await test("a Pop click checks the stash shown before the menu facts refreshed",
   const panel = panelOf();
   panel.host.engine = engine;
   const [{ place }] = run([agent("Review", a, { named: true })]);
-  panel.openMenu(place.id, cx, a);
+  panel.openMenu(place.id, cx, { path: a });
   await cx.settle();
-  const pop = getRow(panel.placeRow(place, 1, null, true, {}), `menu-pop-${place.id}`);
+  const pop = itemOf(placeGroups(panel, place, engine.git.get(a), null, null), "pop");
   write(a, "theirs");
   git(a, ["stash", "push"]);
   panel.loadFacts(a, cx);
   await cx.settle();
-  pop.click({}, { ...cx, stop_propagation() {} });
+  pop.run(cx);
   await cx.settle();
   assert.equal(git(a, ["stash", "list"]).trim().split("\n").length, 2);
   assert.match(app.notes[0].body, /newest stash changed/);
@@ -233,15 +235,15 @@ await test("a Push click cannot use a new upstream learned since the menu was dr
   const panel = panelOf();
   panel.host.engine = engine;
   const [{ place }] = run([agent("Review", a, { named: true })]);
-  panel.openMenu(place.id, cx, a);
+  panel.openMenu(place.id, cx, { path: a });
   await cx.settle();
-  const push = getRow(panel.placeRow(place, 1, null, true, {}), `menu-push-${place.id}`);
-  assert.match(push.tip, /origin\/main/);
+  const push = itemOf(placeGroups(panel, place, engine.git.get(a), null, null), "push");
+  assert.match(push.about, /origin\/main/);
   git(a, ["branch", "--set-upstream-to=origin/other", "main"]);
   engine.refreshGit([a], cx);
   await cx.settle();
   assert.equal(engine.git.get(a).upstream, "origin/other");
-  push.click({}, { ...cx, stop_propagation() {} });
+  push.run(cx);
   await cx.settle();
   for (const branch of ["main", "other"]) assert.equal(git(join(dir, "remote.git"), ["rev-parse", branch]), base);
   assert.match(app.notes.at(-1).body, /upstream changed/);
@@ -308,9 +310,9 @@ await test("a pull asks first while an agent works in the checkout, and its conf
   const { mod, props: { title, detail, lines, verb, destructive } } = app.overlays[0];
   assert.deepEqual({ mod, title, detail, lines, verb, destructive }, {
     mod: "workbench-confirm",
-    title: "Pull into main while 1 agent works there?",
+    title: "Pull into main while 1 agent is open there?",
     detail: "Merges new commits from origin/main into ~/a.",
-    lines: ["◐ Fix"],
+    lines: ["Claude Code, “Fix”, is working"],
     verb: "Pull anyway",
     destructive: false,
   });
@@ -366,13 +368,13 @@ await test("Abort merge always asks first with a destructive named verb, and its
 await test("Copy repo path copies the main worktree, never a linked one", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
   const linked = join(dir, "feat");
   git(a, ["worktree", "add", "-q", "-b", "feat", linked]);
-  const panel = Object.assign(new RepoSpaces(), { host: { engine } });
+  const panel = Object.assign(new RepoSpaces(), { host: { engine, sessions: { history: null } } });
   const copied = [];
   cx.write_to_clipboard = (text) => copied.push(text);
-  panel.chooseRepo("copy-path", { key: "kit/a", label: "a", path: linked }, {}, false, cx);
+  itemOf(repoGroups(panel, { key: "kit/a", label: "a", path: linked }, false), "copy-path").run(cx);
   await cx.settle();
   assert.deepEqual(copied, [a]);
-  assert.deepEqual(app.notes.map((n) => [n.title, n.body, n.level]), [["Copied repo path", a, "success"]]);
+  assert.deepEqual(app.notes.map((n) => [n.title, n.body, n.level]), [["Repo path copied", a, "success"]]);
 }));
 
 await test("an answer to a confirm that a newer one replaced runs nothing and says so", () => engineRepos(async ({ a, b, git, commit, write, engine, cx, view }) => {

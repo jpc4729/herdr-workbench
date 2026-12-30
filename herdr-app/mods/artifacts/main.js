@@ -2,31 +2,44 @@
 // on with the look of the terminal, and it follows the session that the user used last in the tab.
 // store.js has the saved documents, and drawing.js what the pane shows of one.
 import { View, div, image } from "gpui-kit";
-import { Button, ScrollHandle, h_flex, v_flex } from "gpui-base";
+import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, openOverlay, props, run, settings, theme, window as app } from "herdr";
-import { artifactPane } from "../../shared/artifact-pane.js";
-import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/last-terminal.js";
-import { errorMessage } from "../../shared/open.js";
-import { spacesIcon } from "../../shared/paths.js";
-import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
-import { SessionData } from "../../shared/session.js";
+import { artifactPane } from "../../shared/window/artifact-pane.js";
+import { copyText } from "../../shared/copy.js";
+import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/sessions/last-terminal.js";
+import { errorMessage } from "../../shared/window/open.js";
+import { SessionData } from "../../shared/sessions/session.js";
+import { linkButton } from "../../shared/ui/button.js";
+import { ICON } from "../../shared/ui/icon.js";
+import { PAD, SMALL, TEXT } from "../../shared/ui/look.js";
+import { PopupMenu, menuSize } from "../../shared/ui/menu.js";
+import { stateNote, tryAgain } from "../../shared/ui/state.js";
 import { clipOf, draw, fileOf, lookOf, openInBrowser, openSpot } from "./drawing.js";
 import { SavedArtifacts, artifactsOf } from "./store.js";
+import { spotButton } from "./spot.js";
 
-/** @import { Color, Context, KeyEvent } from "gpui-kit" */
+/** @import { Context, KeyEvent } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { Group } from "../../shared/ui/menu.js" */
 /** @import { Drawing, Spot } from "./drawing.js" */
 /** @import { Artifact } from "./store.js" */
 
 const SETTLE = 150; // ms until a new width stays, so that a drag draws once
 const LINE = 40; // the px of one step of the up and down keys
 const NARROW = 40; // px, below which there is nothing to read
-const CLEAR = "#00000000";
 
-// The page is a picture, so its text needs another way out.
-const MENU = [[
-  { label: "Copy the text", icon: spacesIcon("copy"), run: () => run(`${ARTIFACTS}.copy`) },
-  { label: "Open in the browser", icon: "file-text", run: () => run(`${ARTIFACTS}.browser`) },
-]];
+const key = (/** @type {string} */ name) => (app()?.platform ?? "macos") === "macos" ? `⌘${name}` : `Ctrl+${name}`;
+/** The page is a picture, so its text needs another way out. @param {boolean} several whether the session has more documents @returns {Group[]} */
+const menuOf = (several) => [
+  [
+    { label: "Copy the text", icon: ICON.copy, hint: key("C"), run: () => run(`${ARTIFACTS}.copy`) },
+    { label: "Open in the browser", icon: ICON.outside, hint: key("O"), run: () => run(`${ARTIFACTS}.browser`) },
+  ],
+  ...several ? [[
+    { label: "Previous artifact", icon: "chevron-left", hint: "←", run: () => run(`${ARTIFACTS}.previous`) },
+    { label: "Next artifact", icon: "chevron-right", hint: "→", run: () => run(`${ARTIFACTS}.next`) },
+  ]] : [],
+];
 
 const paneShown = () => app()?.visible !== false && Boolean(artifactPane());
 
@@ -48,7 +61,7 @@ export default class ArtifactsPane extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
     if (props()?.menu) {
-      this.menu = new PopupMenu(cx, () => MENU);
+      this.menu = new PopupMenu(cx, () => menuOf(props().several));
       return;
     }
     /** For each session, the document that the user chose, or "" for the newest one. @type {Map<string, { newest: string, name: string }>} */
@@ -69,6 +82,8 @@ export default class ArtifactsPane extends View {
     this.asked = { key: "", id: "", error: "" };
     /** The video that plays, or that waits for its clip. @type {{ id: string, video: string, clip: string } | null} */
     this.playing = null;
+    /** The playing video under the pointer, which then shows how to stop it. */
+    this.over = "";
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
     this.session = new PaneSession("artifacts", { tree: false });
@@ -174,8 +189,21 @@ export default class ArtifactsPane extends View {
     const artifact = this.chosen(); // the one that the header names, also if its drawing failed
     if (!artifact || !paneShown()) return;
     const { id, text } = artifact;
-    if (command === "copy") cx.write_to_clipboard(text);
-    if (command === "browser") openInBrowser(id).catch((e) => failed("Cannot open the page", e));
+    if (command === "copy") copyText(cx, "text", text);
+    else if (command === "browser") openInBrowser(id).catch((e) => failed("Cannot open the page", e));
+    else if (command === "previous" || command === "next") this.step(command === "next" ? 1 : -1, cx);
+    else if (command === "menu") this.openMenu();
+  }
+
+  openMenu() {
+    const several = this.artifacts.length > 1;
+    openOverlay({ mod: ARTIFACTS, kind: "popup", ...menuSize(menuOf(several)), props: { menu: true, several } });
+  }
+
+  /** @param {number} by @param {Context} cx */
+  step(by, cx) {
+    const next = this.artifacts[this.artifacts.indexOf(this.chosen()) + by];
+    if (next) this.choose(next, cx);
   }
 
   /** @param {KeyEvent} event @param {Context} cx */
@@ -186,12 +214,9 @@ export default class ArtifactsPane extends View {
     else if (key === "escape") {
       const beside = shownTerminal();
       if (beside) run("pane.focus", { pane: beside.pane.pane });
-    } else if (key === "left" || key === "right") {
-      const at = this.artifacts.indexOf(this.chosen()), next = this.artifacts[at + (key === "left" ? -1 : 1)];
-      if (next) this.choose(next, cx);
-    } else if (by !== undefined) {
-      this.scrollTo(this.scroll.offset().y, by);
-    } else return;
+    } else if (key === "left" || key === "right") this.step(key === "right" ? 1 : -1, cx);
+    else if (by !== undefined) this.scrollTo(this.scroll.offset().y, by);
+    else return;
     cx.stop_propagation();
   }
 
@@ -230,39 +255,31 @@ export default class ArtifactsPane extends View {
     cx.notify();
   }
 
-  /** A click on a link opens it, on a picture opens it in its app, and on a video plays it here. @param {string} id @param {Spot} spot @param {number} i @param {Record<string, Color>} t */
-  spot(id, spot, i, t) {
-    const by = this.grown(), { kind, label } = spot, video = kind === "video", on = video && this.playing?.id === id && this.playing.video === spot.to, clip = on ? this.playing.clip : "";
-    const about = kind === "link" ? spot.to : !video ? "Open the picture" : clip ? "Stop" : on ? "Preparing the video…" : "Play here without sound";
-    return div().absolute().left(spot.x * by).top(spot.y * by).w(spot.width * by).h(spot.height * by)
-      .child(Button.new(`artifact-spot-${i}`).relative().size_full().flex().items_center().justify_center().cursor_pointer().border_1().border_color(CLEAR).focus((s) => s.border_color(t.accent))
-        .tooltip(about).accessibility_label(`${label}. ${about}`).on_click((_e, cx) => this.press(id, spot, cx))
-        // Only with an ID does Herdr play an animated picture.
-        .when(Boolean(clip), (el) => el.child(image(fileOf(id, clip)).id(`artifact-clip-${i}`).size_full()))
-        .when(video && !clip, (el) => el.child(div().px(10).py(5).rounded(4).bg(t.background).text_color(t.foreground).child(on ? "Preparing the video…" : "▶"))))
-      .when(Boolean(clip), (el) => el.child(Button.new(`artifact-open-${i}`).absolute().right(6).bottom(6).px(8).py(3).rounded(4).cursor_pointer().bg(t.background).text_color(t.foreground).text_size(13)
-        .border_1().border_color(t.border).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).tooltip("Open the video in its app").accessibility_label(`Open with sound: ${label}`)
-        .on_click((_e, cx) => { this.playing = null; cx.notify(); openSpot(id, spot).catch((e) => failed("Cannot open the video", e)); }).child("Open with sound")));
+  /** Leave the pane for the app of the video. @param {string} id @param {Spot} spot @param {Context} cx */
+  openOutside(id, spot, cx) {
+    this.playing = null;
+    cx.notify();
+    openSpot(id, spot).catch((e) => failed("Cannot open the video", e));
   }
 
-  /** @param {{ artifact: Artifact, drawing: Drawing }} page @param {Record<string, Color>} t */
+  /** @param {{ artifact: Artifact, drawing: Drawing }} page @param {Theme} t */
   drawn({ artifact: { id, title, text }, drawing: { tiles, height, spots } }, t) {
-    const by = this.grown(), { width } = this.room;
+    const by = this.grown(), { width } = this.room, { playing } = this;
     return div().id("artifact").role("document").accessibility_label(`${title}. ${text}`).relative().flex_none().w(width).h(height * by)
-      .children(tiles.map((tile) => image(fileOf(id, tile.image)).w(width).h(tile.height * by))).children(spots.map((spot, i) => this.spot(id, spot, i, t)));
+      .children(tiles.map((tile) => image(fileOf(id, tile.image)).w(width).h(tile.height * by)))
+      .children(spots.map((spot, i) => spotButton({
+        id, spot, i, by, on: spot.kind === "video" && playing?.id === id && playing.video === spot.to, clip: playing?.clip ?? "", over: this.over === spot.to,
+        press: (cx) => this.press(id, spot, cx), outside: (cx) => this.openOutside(id, spot, cx),
+        point: (over, cx) => { this.over = over ? spot.to : ""; cx.notify(); },
+      }, t)));
   }
 
-  /** The other documents of the session. @param {Artifact} shown @param {Record<string, Color>} t */
+  /** The other documents of the session. @param {Artifact} shown @param {Theme} t */
   others(shown, t) {
-    return h_flex().id("artifact-others").flex_none().flex_wrap().max_h(76).overflow_y_scroll().px(12).py(5).gap_x(12).gap_y(2).border_t_1().border_color(t.border).text_size(13).text_color(t.muted)
+    return h_flex().id("artifact-others").flex_none().flex_wrap().max_h(76).overflow_y_scroll().px(PAD).py(4).gap_x(10).items_center().border_t_1().border_color(t.border).text_size(SMALL).text_color(t.muted)
       .child("Also in this session")
-      .children(this.artifacts.filter((one) => one !== shown).map((one) => Button.new(`artifact-${one.name}`).flex_none().max_w(320).truncate().cursor_pointer().text_color(t.accent)
-        .tooltip(one.title).accessibility_label(`Show ${one.title}`).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.choose(one, cx)).child(one.title)));
-  }
-
-  /** @param {string} text @param {Record<string, Color>} t */
-  note(text, t) {
-    return div().id("artifact-note").role("status").p(14).line_height("19px").text_color(t.muted).child(text);
+      .children(this.artifacts.filter((one) => one !== shown).map((one) =>
+        linkButton({ id: `artifact-${one.name}`, text: one.title, about: `Show ${one.title}`, press: (cx) => this.choose(one, cx) }, t).max_w(320).py(3)));
   }
 
   /** The header of the pane has the title of the document. @param {string} title @param {Context} cx */
@@ -277,8 +294,8 @@ export default class ArtifactsPane extends View {
   /** @param {Context} cx */
   render(cx) {
     if (this.menu) return this.menu.render();
-    const t = /** @type {Record<string, Color>} */ (theme()), mac = (app()?.platform ?? "macos") === "macos"; // WebKit draws the page
-    const found = checking() ? { artifacts: [], why: "" } : mac ? artifactsOf(this.saved.now(cx), this.session.now(cx)) : { artifacts: [], why: "Artifacts need macOS, which draws them." };
+    const t = /** @type {Theme} */ (theme()), mac = (app()?.platform ?? "macos") === "macos"; // WebKit draws the page
+    const found = checking() ? { artifacts: [], why: { title: "" } } : mac ? artifactsOf(this.saved.now(cx), this.session.now(cx)) : { artifacts: [], why: { title: "Artifacts need macOS", text: "It draws the pages." } };
     this.artifacts = found.artifacts;
     const artifact = this.chosen();
     if (this.away && this.shown()) this.asked.key = ""; // makes a drawing only if it is gone
@@ -287,15 +304,14 @@ export default class ArtifactsPane extends View {
     if (!checking()) this.rename(artifact?.title ?? "Artifacts", cx);
     const page = this.shown(), { error } = this.asked;
     this.keepPlace(page?.artifact);
-    return v_flex().id("artifacts").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
+    return v_flex().id("artifacts").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT)
       .accessibility_label("Artifacts").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
-      .when(Boolean(artifact && error), (el) => el.child(v_flex().flex_none().p(14).gap(6).items_start()
-        .child(div().id("artifact-error").role("alert").line_height("19px").child(error))
-        .child(Button.new("artifact-retry").cursor_pointer().text_color(t.accent).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.retry(cx)).child("Try again"))))
+      .when(Boolean(artifact && error), (el) => el.child(div().id("artifact-error").flex_none().p(PAD)
+        .child(stateNote({ title: "Cannot draw the page", text: error, kind: "failed", action: tryAgain("Draws the page again", (cx) => this.retry(cx), { id: "artifact-retry" }) }, t))))
       .child(div().id("artifact-room").flex_1().min_h(0).w_full().relative().on_size_change((size, cx) => this.measure(size, cx)).overflow_y_scrollbar().track_scroll(this.scroll)
-        .on_mouse_down("right", () => { if (artifact) openOverlay({ mod: ARTIFACTS, kind: "popup", width: MENU_WIDTH, height: menuHeight(MENU), props: { menu: true } }); })
+        .on_mouse_down("right", () => { if (artifact) this.openMenu(); })
         .map((el) => page ? el.child(this.drawn(page, t)).children(this.stops().map((top) => div().absolute().left(0).top(top).w(1).h(this.room.height)))
-          : error && artifact ? el : el.child(this.note(artifact ? "Drawing the page…" : found.why, t))))
+          : error && artifact ? el : el.child(div().id("artifact-note").p(PAD).child(stateNote(artifact ? { title: "Drawing the page…", kind: "loading" } : found.why, t)))))
       .when(this.artifacts.length > 1, (el) => el.child(this.others(artifact, t)));
   }
 }

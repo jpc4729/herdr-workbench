@@ -2,8 +2,8 @@
 // the workbench-spaces engine. Only display hints can outlive the popup.
 import { exec, appHome } from "herdr";
 import { projects } from "../../shared/paths.js";
-import { githubRemote } from "../../shared/github.js";
-import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../../shared/removal.js";
+import { githubRemote } from "../../shared/git/github.js";
+import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../../shared/git/removal.js";
 import {
   checkouts, branchList, prunableBranches, stalePaths, branchFacts,
   worktreeFacts, pullRequests, pruneCandidates,
@@ -12,7 +12,7 @@ import {
 /** @import { ExecResult } from "herdr" */
 /** @import { Checkout, Subject, Gone, Branches, Hints } from "./branches.js" */
 /** @import { ActionFacts } from "./actions.js" */
-/** @typedef {Required<Pick<Hints, "wt" | "prs">>} HintMaps */
+/** @typedef {Required<Pick<Hints, "wt" | "prs" | "prune">>} HintMaps */
 
 /** @param {unknown} error @param {string} [fallback] */
 export function errorMessage(error, fallback) {
@@ -21,9 +21,9 @@ export function errorMessage(error, fallback) {
 }
 
 // Why the command `name` failed with the result `r`: the last line of its
-// stderr, else its exit code.
+// stderr, without the name that the launcher puts first, else its exit code.
 /** @param {ExecResult} r @param {string} name */
-export const failure = (r, name) => r.stderr.trim().split("\n").pop() || `${name} exited with ${r.code}`;
+export const failure = (r, name) => r.stderr.trim().split("\n").pop().replace(/^workbench: /, "") || `${name} exited with ${r.code}`;
 
 /** @param {string} path @param {...string} args */
 async function git(path, ...args) {
@@ -54,7 +54,7 @@ async function worktreeSubmodules(path) {
   const gitDir = (await git(path, "rev-parse", "--absolute-git-dir")).replace(/\n$/, "");
   return unpushedSubmodules(path, gitDir, (_cwd, args) => exec("git", args), (result, _op, name) => {
     const what = name === undefined ? "submodules" : `submodule ${name}`;
-    return new Error(`couldn't check ${what}: ${failure(result, "git")}`);
+    return new Error(`cannot check ${what}: ${failure(result, "git")}`);
   });
 }
 
@@ -111,7 +111,11 @@ const BRANCH_REF_FORMAT = "--format=%(refname)%09%(symref)%09%(upstream)%09%(ups
 export const HINT_READS = {
   wt: (primary) => quietly(exec("wt", ["-C", primary, "list", "--format=json", "--branches"], { timeout: HINT_TIMEOUT }), worktreeFacts),
   prs: async (primary) => readPrs(primary, await githubRemote(exec, primary, "origin")),
+  prune: (primary) => quietly(prunePreview(primary), pruneCandidates),
 };
+
+/** What wt would remove now. @param {string} primary */
+const prunePreview = (primary) => exec("wt", ["-C", primary, "step", "prune", "--dry-run", "--format", "json"], { cwd: primary, timeout: HINT_TIMEOUT });
 
 /** @param {string} primary @param {string | null} repo @param {string} [head] */
 export async function readPrs(primary, repo, head) {
@@ -178,7 +182,7 @@ export async function newBranchProblem(repoPath, folder, branch) {
     git(repoPath, "for-each-ref", "--format=%(refname)", ...names.map((name) => `refs/heads/${name}`)),
   ]);
   const found = refs.split("\n").map((ref) => ref.slice("refs/heads/".length));
-  if (found.includes(branch)) return `The branch ${branch} already exists. Go back and select it in the list.`;
+  if (found.includes(branch)) return `The branch ${branch} already exists. Choose it in the list of branches.`;
   const other = found.find((name) => name.startsWith(`${branch}/`) || names.includes(name));
   if (other) return `Git cannot have ${branch} beside the branch ${other}.`;
   return there.code === 0 ? `The folder ${folder.split("/").pop()} already exists beside the other worktrees.` : null;
@@ -225,7 +229,7 @@ export async function actionFacts(repoPath, { path, branch }, trees = worktrees(
 export async function cleanupFacts(repoPath, trees = worktrees(repoPath)) {
   const { local, primary } = await trees;
   const [pruned, main] = await Promise.all([
-    exec("wt", ["-C", primary, "step", "prune", "--dry-run", "--format", "json"], { cwd: primary, timeout: HINT_TIMEOUT }),
+    prunePreview(primary),
     defaultBranch(primary),
   ]);
   if (pruned.code !== 0) throw new Error(failure(pruned, "wt"));

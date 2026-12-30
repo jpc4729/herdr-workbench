@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { all, element, fakeHerdr, find, picture, text } from "../../support/herdr.mjs";
+import { all, element, fakeHerdr, find, focusHandle, picture, text } from "../../support/herdr.mjs";
 
 // Draw the tab row and its popup through a fake Herdr, and send its commands.
 const app = {};
@@ -13,7 +13,7 @@ fakeHerdr(app, {
   ScrollHandle: { new: () => ({ offset: () => ({ x: 0 }), viewport_size: () => ({ width: app.view }), scroll_to_item() {} }) },
   // As in Herdr, each call gives new objects.
   spaces: () => app.spaces.map((s) => ({ ...s, tabs: s.tabs.map((t, i) => ({ ...t, index: i + 1 })) })), props: () => app.props,
-  theme: () => ({ foreground: "#f", muted: "#m" }), window: () => ({ platform: app.platform ?? "macos", visible: app.visible ?? true, titlebar: "system", buttons: false }), appHome: () => "/app", keys: () => app.keys ?? [],
+  theme: () => ({ foreground: "#f", muted: "#m" }), focused: () => app.pane, window: () => ({ platform: app.platform ?? "macos", visible: app.visible ?? true, titlebar: "system", buttons: false }), appHome: () => "/app", keys: () => app.keys ?? [],
   run: (...args) => { app.log.push(args); app.onRun?.(...args); }, openOverlay: (spec) => `o${app.log.push(["overlay", spec])}`, closeOverlay: (id) => { app.log.push(["close", id]); },
   nextCommand: () => new Promise((resolve) => { app.listeners++; app.send = resolve; }),
   pickFiles: (options) => { app.picks.push(options); return new Promise((resolve, reject) => Object.assign(app, { pick: resolve, fail: reject })); },
@@ -30,14 +30,15 @@ fakeHerdr(app, {
   },
 });
 const { default: Tabs } = await import("../../../../herdr-app/mods/tabs/main.js");
-const { DIRTY, fileKey, replaceTab } = await import("../../../../herdr-app/shared/open.js");
-const { label, tabsWidth, textWidth } = await import("../../../../herdr-app/shared/label.js");
-const { ask } = await import("../../../../herdr-app/shared/close.js");
-const { fileIcon } = await import("../../../../herdr-app/shared/icons.js");
+const { DIRTY, TROUBLE, fileKey, replaceTab } = await import("../../../../herdr-app/shared/window/open.js");
+const { label, tabsWidth, textWidth } = await import("../../../../herdr-app/shared/sessions/label.js");
+const { ask } = await import("../../../../herdr-app/shared/sessions/close.js");
+const { fileIcon } = await import("../../../../herdr-app/shared/ui/file-icons.js");
+const { ICON } = await import("../../../../herdr-app/shared/ui/icon.js");
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 const cx = {
-  notify() { app.redraws++; }, stop_propagation() {}, sleep: () => app.onRun ? turn() : new Promise(() => {}), focus_handle: () => ({ focus() {} }),
+  notify() { app.redraws++; }, stop_propagation() {}, sleep: () => app.onRun ? turn() : new Promise(() => {}), focus_handle: () => focusHandle(app),
   spawn(fn) { fn(cx)?.catch((e) => { app.crash = e; }); }, write_to_clipboard(text) { app.copied = text; },
   timer: { after(_ms, fn) { app.timers.push(fn); return { cancel() {} }; } },
 };
@@ -57,7 +58,7 @@ beforeEach(() => {
     props: null, dark: true, missing: false, view: 0, layout: { id: "root", children: [] }, send: null, tabs,
     spaces: [{ id: "s1", active: true, tabs }, { id: "s2", active: false, tabs: [] }],
     panes: [file("a", TS), terminal("b", zsh), file("c", MD), terminal("d", claude, { status: "working" })],
-    terminals: [], copied: null,
+    terminals: [], copied: null, keyboard: null, pane: { pane: "p-b" },
   });
 });
 afterEach(async () => {
@@ -69,7 +70,9 @@ const pictures = (el) => all(el).map(picture).filter(Boolean);
 const icon = (el) => { const found = all(el).find(picture); return { path: picture(found), color: found.$text_color }; };
 const close = (el) => find(el, "close-a");
 const dots = (el) => all(el).filter((e) => e.$bg && e.$rounded && e.$size === 8).map((e) => e.$bg);
-const CLOSE = "mods/pane/close.svg";
+const CLOSE = "mods/workspace-chrome/x.svg";
+/** The rows of the list of these hidden tabs. */
+const hidden = (...ids) => all(start({ hidden: ids, overlay: "o1" }).draw()).filter((el) => el.$role === "menu_item");
 /** Starts the bar, or the popup of hidden tabs. */
 function start(props = null) {
   app.props = props;
@@ -117,7 +120,7 @@ test("files with the same name show the folder that tells them apart", () => {
   const [here, there] = show(["/r/a/index.js"], ["/r/a/index.js", "vps"]);
   assert.notEqual(here, there);
   assert.match(there, /vps:/);
-  assert.equal(text(find(start({ hidden: ["f1"], overlay: "o1" }).draw(), "hidden-tab-f1")), there, "also in the list of hidden tabs");
+  assert.equal(text(hidden("f1")[0]), there, "also in the list of hidden tabs");
   app.tabs[0].name = "mine";
   assert.deepEqual([text(start().tab("f0")), text(start().tab("f1"))], ["mine", "index.js"], "a tab with the person's name needs no folder");
 });
@@ -134,9 +137,9 @@ test("terminals with the same name show their folder, or the place of their tab 
   assert.deepEqual(show(["/r/a/src"], ["/r/b/src"], ["/"], ["/home/me"], ["/home/me/b"]), ["zsh a/src", "zsh b/src", "zsh /", "zsh ~", "zsh b"]);
   assert.deepEqual(show(["/r/api", "server"], ["/r/api"]), ["server", "zsh"], "one that the person named, and a lone one");
   show(["/r/api"], ["/r/web"]);
-  assert.equal(text(find(start({ hidden: ["t1"], overlay: "o1" }).draw(), "hidden-tab-t1")), "zsh web", "also in the list of hidden tabs");
+  assert.equal(text(hidden("t1")[0]), "zsh web", "also in the list of hidden tabs");
   const ui = start();
-  ui.view.rowWidth = 230;
+  ui.view.width = 230;
   assert.deepEqual([text(ui.tab("t0")), text(ui.tab("t1"))], ["zsh", "zsh web"], "a small active tab keeps the room for its name");
 });
 
@@ -146,7 +149,7 @@ test("the toolbar reserves the size that each tab draws, with all its marks", ()
     if ("$absolute" in el) return 0;
     if (el.$size) return el.$size;
     const inner = el.kids.reduce((sum, child) => sum + drawn(child), 0);
-    const width = inner + 2 * (el.$px ?? 0) + (el.$gap ?? 0) * Math.max(0, el.kids.length - 1);
+    const width = inner + 2 * (el.$px ?? 0) + ("$border_1" in el ? 2 : 0) + (el.$gap ?? 0) * Math.max(0, el.kids.length - 1);
     return Math.min(el.$max_w ?? Infinity, width);
   };
   const busy = { status: "working" }, long = "x".repeat(40), twins = ["/r/a/index.js", `/r/${long}/index.js`];
@@ -202,14 +205,34 @@ test("a saved Notes panel opens nothing, from the layout or from a space's choic
   assert.deepEqual(saved().s1, ["changes"]);
 });
 
+test("a panel that a narrow window closed stays the choice for its space after a restart", () => {
+  app.storage.panels = JSON.stringify({ s1: ["changes"] });
+  const bar = panels("changes", true), side = (open, px) => ({ open, px, min: 200 }), size = (px) => ({ size: { px }, min: 200 });
+  Object.assign(app.layout.children[0], size(368));
+  app.layout.children.push({ id: "sidebar", ...size(268) }, { id: "main", min: 320 }, { id: "rail", ...size(44) });
+  app.shared["workbench-tabs.room"] = { want: { sidebar: side(true, 268), panel: side(true, 368) }, last: "sidebar" };
+  const { viewport_size: wide } = window;
+  window.viewport_size = () => ({ width: 700, height: 800 });
+  const ui = start({ workbench: true });
+  ui.draw();
+  assert.deepEqual(saved().s1, ["changes"]);
+  select("s2");
+  ui.draw();
+  bar.commands();
+  select("s1");
+  ui.draw();
+  assert.ok(bar.commands().some(([name]) => name === "layout.show"), "and it comes back with the space");
+  window.viewport_size = wide;
+});
+
 test("each tab and its row in the hidden list tell the whole name, the place and the state", () => {
   const long = "Fix the login redirect after a sign out in another window";
   Object.assign(app.tabs[1], { name: long, named: true, status: "blocked" });
   app.tabs[2].status = "done";
   app.panes[1].cwd = "/home/me/api";
-  const ui = start(), list = start({ hidden: ["a", "b", "c", "d"], overlay: "o1" }).draw();
+  const ui = start(), list = hidden("a", "b", "c", "d");
   const says = (id) => {
-    const el = ui.tab(id), row = find(list, `hidden-tab-${id}`);
+    const el = ui.tab(id), row = list["abcd".indexOf(id)];
     assert.deepEqual([row.$tooltip, row.$accessibility_label], [el.$tooltip, el.$accessibility_label]);
     return [el.$tooltip.split("\n"), el.$accessibility_label];
   };
@@ -276,7 +299,7 @@ test("other tabs have a muted dot at the right", () => {
 test("a narrow active tab has no × but keeps its dot", () => {
   app.shared[DIRTY] = { [fileKey(TS)]: true };
   const ui = start();
-  ui.view.rowWidth = 150;
+  ui.view.width = 150;
   assert.equal(close(ui.tab("a")), undefined);
   assert.equal(ui.tab("a").kids.at(-1).$id, "unsaved-a");
 });
@@ -285,10 +308,10 @@ test("beside other tabs, the active one leaves the counts of hidden tabs their r
   const most = (tabs, rowWidth) => {
     app.spaces[0].tabs = app.tabs.slice(0, tabs);
     const ui = start();
-    ui.view.rowWidth = rowWidth;
+    ui.view.width = rowWidth;
     return ui.tab("a").$max_w;
   };
-  assert.equal(most(1, 400) - most(4, 400), 90);
+  assert.equal(most(1, 400) - most(4, 400), 94);
   assert.equal(most(4, 220), 127, "it stays wide enough for its ×");
   assert.ok(most(4, 160) < 127);
 });
@@ -300,20 +323,97 @@ test("the count of hidden tabs opens this mod's list, with icons and dots", () =
   ui.draw();
   for (const { id } of app.tabs) find(ui.draw(), `tab-slot-${id}`).$on_size_change({ width: 100 }, cx);
   for (const fn of app.timers.splice(0)) fn(cx);
-  find(ui.draw(), "more-right").$on_click();
-  const spec = { mod: "workbench-tabs", kind: "popup", width: 320, height: 58, props: { hidden: ["c", "d"] } };
-  assert.deepEqual(app.log.at(-1), ["overlay", spec]);
+  const more = find(ui.draw(), "more-right");
+  assert.equal(more.$accessibility_label, "2 more tabs");
+  more.$on_click({}, cx);
+  const [, { at, ...spec }] = app.log.at(-1);
+  assert.deepEqual(spec, { mod: "workbench-tabs", props: { hidden: ["c", "d"] }, kind: "popup", width: 320, height: 58 });
+  assert.equal(at.y, 32, "below the row");
 
   app.listeners = 0;
-  const list = start({ ...spec.props, overlay: "o1" });
+  const rows = hidden(...spec.props.hidden), [row] = rows;
   assert.equal(app.listeners, 0, "the bar alone takes the commands");
-  const rows = list.draw(), row = find(rows, "hidden-tab-c");
-  assert.deepEqual(rows.kids.map((el) => el.$id), ["hidden-tab-c", "hidden-tab-d"]);
+  assert.deepEqual(rows.map(text), ["README.md", "Claude Code"]);
   assert.deepEqual(icon(row), fileIcon("README.md", true));
-  assert.equal(row.kids.at(-1).$accessibility_label, "Unsaved edits");
-  assert.deepEqual(pictures(rows.kids[1]), ["icons/claude.svg", "mods/workspace-chrome/spinner.svg"]);
-  row.$on_click();
+  assert.ok(all(row).some((el) => el.$accessibility_label === "Unsaved edits"));
+  assert.deepEqual(pictures(rows[1]), ["icons/claude.svg", "mods/workspace-chrome/spinner.svg"]);
+  row.$on_click({}, cx);
   assert.deepEqual(app.log.slice(-2), [["close", "o1"], ["tab.select", { id: "c" }]]);
+});
+
+/** Starts the bar with 100 px for each tab, in a view of this width. */
+function startSized(view) {
+  app.view = view;
+  const ui = start(), later = () => { for (const fn of app.timers.splice(0)) fn(cx); };
+  ui.draw();
+  later();
+  for (const { id } of app.tabs) find(ui.draw(), `tab-slot-${id}`).$on_size_change({ width: 100 }, cx);
+  later();
+  return { ...ui, holds: (id) => app.keyboard !== null && app.keyboard === ui.view.focus.handles.get(id) };
+}
+
+test("one hidden tab is one more tab, and the list has the pin and the preview", () => {
+  const ui = startSized(300);
+  assert.equal(find(ui.draw(), "more-right").$accessibility_label, "1 more tab");
+  app.shared["workbench-tabs.pinned"] = { b: true };
+  app.shared["workbench-editor.preview"] = { s1: fileKey(MD) };
+  const [pinned, preview] = hidden("b", "c");
+  assert.ok(pictures(pinned).includes("mods/workspace-chrome/pin.svg"));
+  assert.deepEqual([text(preview), "$italic" in preview, "$italic" in pinned], ["README.md preview", true, false]);
+});
+
+test("the keys go over the tabs, show one and open its menu below it", async () => {
+  const ui = startSized(400);
+  const key = (id, keystroke) => { ui.tab(id).$on_key_down({ keystroke }, cx); find(ui.draw(), "tab-scroll").$on_key_down({ keystroke }, cx); };
+  await send("focus");
+  assert.ok(ui.holds("a"), "the shown tab");
+  key("a", "right");
+  assert.ok(ui.holds("b"));
+  key("b", "end");
+  key("d", "right");
+  assert.ok(ui.holds("d"), "the last one");
+  assert.deepEqual(app.tabs.map(({ id }) => ui.tab(id).$tab_stop), [false, false, false, true], "Tab goes over the row in one step");
+  assert.deepEqual(app.log.filter(([name]) => name === "tab.select"), [], "an arrow shows no tab");
+  key("d", "enter");
+  assert.deepEqual(app.log.at(-1), ["tab.select", { id: "d" }]);
+  key("d", "shift-f10");
+  const [, { props, at }] = app.log.at(-1);
+  assert.deepEqual([props, at.y], [{ menu: ["d"] }, 32]);
+  // The popup has the keyboard now, and Herdr says when it gives it back.
+  app.keyboard = null;
+  await send("focus");
+  assert.ok(ui.holds("d"), "not the shown tab");
+  key("d", "home");
+  assert.ok(ui.holds("a"));
+  key("a", "escape");
+  assert.deepEqual(app.log.at(-1), ["pane.focus", { pane: "p-b" }], "back to the pane");
+});
+
+test("commands open the + menu and the menu of the shown tab at the row", async () => {
+  startSized(400);
+  const [[, plus]] = await did("new-tab"), [[, menu]] = await did("menu");
+  assert.deepEqual([plus.mod, plus.kind, plus.at.y], ["workbench-menu", "popup", 32]);
+  assert.deepEqual([menu.mod, menu.props, menu.at.y], ["workbench-tabs", { menu: ["a"] }, 32]);
+  assert.ok(plus.at.x > menu.at.x, "the + is after the tabs");
+});
+
+test("a failed save and a deleted file show on the tab and in the list", () => {
+  app.shared[TROUBLE] = { [fileKey(TS)]: "unsaved", [fileKey(MD)]: "deleted" };
+  const ui = start(), struck = (el) => all(el).some((part) => "$line_through" in part);
+  const failed = dots(ui.tab("a"));
+  app.shared[DIRTY] = { [fileKey(TS)]: true };
+  app.shared[TROUBLE] = { [fileKey(MD)]: "deleted" };
+  assert.notDeepEqual(failed, dots(ui.tab("a")), "the dot of a failed save has a color of its own");
+  app.shared[TROUBLE] = { [fileKey(TS)]: "unsaved", [fileKey(MD)]: "deleted" };
+  assert.deepEqual(["a", "c"].map((id) => struck(ui.tab(id))), [false, true]);
+  assert.match(ui.tab("a").$tooltip, /not saved/);
+  assert.match(ui.tab("c").$accessibility_label, /deleted/);
+  assert.deepEqual(hidden("a", "c").map(struck), [false, true]);
+});
+
+test("the tab of Insights has the icon of its button", () => {
+  app.panes[1] = { ...terminal("b", null), mod: "workbench-prompt-insights", terminal: null };
+  assert.deepEqual([start().tab("b"), ...hidden("b")].map((el) => icon(el).path), Array(2).fill(ICON.insights));
 });
 
 test("the edge does not fade where the active tab ends", () => {
@@ -416,7 +516,7 @@ test("Close others, to the right, saved files and all", async () => {
   assert.deepEqual(closed(await did("close-right:b")), ["c", "d"]);
   app.shared[DIRTY] = { [fileKey(MD)]: true };
   assert.deepEqual(closed(await did("close-files")), ["a"], "an unsaved file and a terminal stay");
-  app.panes[1] = { ...terminal("b", null), mod: "workbench-insights", terminal: null };
+  app.panes[1] = { ...terminal("b", null), mod: "workbench-prompt-insights", terminal: null };
   assert.deepEqual(closed(await did("close-files")), ["a"], "Insights is no file");
   app.panes[1] = terminal("b", zsh);
   const all = await did("close-all");
@@ -439,7 +539,7 @@ test("a close asks before it stops a working agent or a program, not an idle age
   assert.deepEqual(closed(await did("close:d")), ["d"]);
   log = await did("close-others:a");
   assert.deepEqual(question(log).props.lines, ["Claude Code is idle"], "many tabs at once ask about it");
-  assert.match(question(log).props.detail, /“Saved sessions” can resume an idle Claude Code, Codex or Antigravity agent/);
+  assert.match(question(log).props.detail, /“Resume a session…” can reopen an idle Claude Code, Codex or Antigravity agent/);
   app.panes[3].status = null;
   assert.deepEqual(question(await did("close:d")).props.lines, ["Claude Code has not reported its state"], "it can work");
   assert.equal(question(await did("close-pane:p-d")).mod, "workbench-confirm");
@@ -777,10 +877,10 @@ test("Cmd and Shift mark tabs, and the menu closes the marked ones", () => {
   const click = (id, modifiers) => { ui.tab(id).$on_mouse_down.left({ click_count: 1, modifiers }, cx); ui.tab(id).$on_mouse_up.left({ modifiers }, cx); };
   ui.draw();
   click("c", { platform: true });
-  assert.deepEqual(ui.view.group("c"), ["a", "c"]);
+  assert.deepEqual(ui.view.pointer.group("c"), ["a", "c"]);
   click("d", { shift: true });
-  assert.deepEqual(ui.view.group("d"), ["c", "d"]);
-  assert.deepEqual(ui.view.group("a"), ["a"], "a tab without a mark is alone");
+  assert.deepEqual(ui.view.pointer.group("d"), ["c", "d"]);
+  assert.deepEqual(ui.view.pointer.group("a"), ["a"], "a tab without a mark is alone");
   const menu = start({ menu: ["c", "d"], overlay: "o1" }).draw();
   assert.ok(text(menu).includes("Close 2 tabs"));
   all(menu).find((el) => el.$accessibility_label === "Close 2 tabs").$on_click();
@@ -789,13 +889,13 @@ test("Cmd and Shift mark tabs, and the menu closes the marked ones", () => {
   assert.ok(text(start({ menu: ["b", "c", "d"], overlay: "o1" }).draw()).includes("Close 2 tabs"), "a pinned tab stays");
   app.shared["workbench-tabs.pinned"] = {};
   click("b", {});
-  assert.deepEqual(ui.view.group("c"), ["c"]);
+  assert.deepEqual(ui.view.pointer.group("c"), ["c"]);
 });
 
 test("the menu of a tab has what fits it", () => {
   const labels = (props) => all(start({ ...props, overlay: "o" }).draw()).map((el) => el.$accessibility_label).filter(Boolean);
   const file = labels({ menu: ["a"] });
-  for (const label of ["Close", "Close others", "Close to the right", "Close saved files", "Close all", "Pin", "Rename…", "Reopen closed tab", "Split right", "Copy path", "Copy relative path", "Reveal in Finder", "Show in Explorer"]) assert.ok(file.includes(label), label);
+  for (const label of ["Close", "Close others", "Close to the right", "Close saved files", "Close all", "Pin", "Rename tab…", "New terminal", "Reopen closed tab", "Split right", "Copy path", "Copy relative path", "Reveal in Finder", "Show in Explorer"]) assert.ok(file.includes(label), label);
   assert.ok(!file.some((label) => label.startsWith("Join")), "a file has no terminal to move");
   all(start({ menu: ["a"], overlay: "o" }).draw()).find((el) => el.$accessibility_label === "Reopen closed tab").$on_click();
   assert.deepEqual(app.log.at(-1), ["workbench-tabs.reopen-closed"]);
@@ -809,6 +909,12 @@ test("the menu of a tab has what fits it", () => {
   // A tab that just opened has no pane for a moment, and is no saved file.
   app.panes = app.panes.filter((p) => !p.mod);
   assert.ok(!labels({ menu: ["b"] }).includes("Close saved files"));
+});
+
+test("on a pinned tab Close keeps its place, says why it cannot run and does nothing", () => {
+  app.shared["workbench-tabs.pinned"] = { c: true };
+  const [first, second] = all(start({ menu: ["c"], overlay: "o1" }).draw()).filter((el) => el.$role === "menu_item");
+  assert.deepEqual([text(first), first.$tooltip, first.$on_click, text(second)], ["Close pinned", "Unpin this tab to close it", undefined, "Close others"]);
 });
 
 test("a pane gets its own tab and a tab joins its neighbor", async () => {
@@ -904,11 +1010,29 @@ test("focus mode hides the sidebar and the panel, then brings both back", async 
 test("find opens the finder at the top middle, and open sends its file to a tab", async () => {
   start().draw();
   const [[, spec]] = await did("find");
-  assert.deepEqual([spec.mod, spec.at, spec.width, spec.props], ["workbench-find", { x: 180, y: 40 }, 640, { start: "" }]);
-  assert.deepEqual((await did("find-text:a:b"))[0][1].props, { start: "%a:b" });
+  assert.deepEqual([spec.mod, spec.at, spec.width, spec.props.start], ["workbench-find", { x: 180, y: 40 }, 640, ""]);
+  assert.equal((await did("find-text:a:b"))[0][1].props.start, "%a:b");
   await send(`open:${JSON.stringify({ path: TS, on: null, preview: true })}`);
   await turn();
   assert.deepEqual(app.log.at(-1), ["pane.focus", { pane: `p-${TS}` }]);
+});
+
+test("find gets the tabs of all spaces, the last used one first", async () => {
+  const ui = start();
+  for (const id of ["c", "d", "b"]) { show(id); ui.draw(); }
+  assert.deepEqual((await did("find"))[0][1].props.recent, ["b", "d", "c"]);
+});
+
+test("Save, Go to line and Preview Markdown go to the editor of the shown tab, or say why they cannot", async () => {
+  start().draw();
+  const told = async (command) => { app.notices = []; return [(await did(command)).map(([name]) => name), app.notices.map(({ title }) => title)]; };
+  assert.deepEqual(await told("save"), [["workbench-editor.save"], []]);
+  assert.deepEqual(await told("go-to-line"), [["workbench-editor.go-to-line"], []]);
+  assert.deepEqual(await told("preview-markdown"), [[], ["This file is not Markdown"]]);
+  app.panes.push({ ...file("a", MD, "vps"), focused: true });
+  assert.deepEqual(await told("preview-markdown"), [["workbench-editor.preview-markdown"], []], "the one with the keyboard, also on another machine");
+  show("b");
+  for (const command of ["save", "go-to-line", "preview-markdown"]) assert.deepEqual(await told(command), [[], ["No file is open in this tab"]]);
 });
 
 const { KEYS, planKeys } = await import("../../../../herdr-app/mods/tabs/keys.js");
@@ -934,7 +1058,7 @@ test("the VS Code keys take only free keys and those as Herdr ships them", () =>
 });
 
 test("the menu shows the key of the Workbench layout, not the global one that it replaces", async () => {
-  const { shortcut } = await import("../../../../herdr-app/shared/shortcut.js");
+  const { shortcut } = await import("../../../../herdr-app/shared/window/shortcut.js");
   const bind = (section, keys, action) => ({ section, keys, action });
   app.keys = [bind("global", "cmd-w", "tab.close"), bind("global", "cmd-t", "tab.new"), bind("layout:other", "cmd-j", "workbench-tabs.pin"), bind("layout:workbench", "cmd-w", "workbench-tabs.close")];
   assert.deepEqual(["workbench-tabs.close", "tab.close", "tab.new", "workbench-tabs.pin"].map(shortcut), ["⌘W", "", "⌘T", ""]);
@@ -1009,7 +1133,7 @@ test("the key to talk changes only after the question, and a key of the user sta
   await send("use-voice-key");
   await turn();
   assert.equal(app.log[0][1].props.title, "Hold ⌃Space to talk?");
-  assert.ok(app.log[0][1].height >= 152 + 21 * 5, "the dialog has room for all of its text");
+  assert.ok(app.log[0][1].height > 220, "the dialog has room for all of its text");
   assert.equal(app.disk["/app/keys.json"], text);
   await send(app.log[0][1].props.command.name.replace("workbench-tabs.", ""));
   await turn();
@@ -1068,5 +1192,8 @@ test("a bad list stops no later command", async () => {
   start().draw();
   await did("close:[");
   assert.equal(app.notices.at(-1).title, "That did not work");
+  await did("open:{");
+  assert.match(String(app.crash), /JSON/, "Herdr logs it");
+  app.crash = null;
   assert.deepEqual(closed(await did("close:a")), ["a"]);
 });

@@ -7,13 +7,14 @@ import { test } from "node:test";
 import {
   cleanupRemovals, cleanupToast, deleteRemoteArgs, prArgs, remoteDeleteBlock, removeArgs, removeOutcome, removedToast, seenChanged,
   spacesIn, worktreeRequestError, wtError,
-} from "../../../../herdr-app/mods/spaces/worktree.js";
+} from "../../../../herdr-app/mods/spaces/git/worktree.js";
 import {
-  GitEngine, app, context, engineRepos, main, panelOf, space, warningIcon, withSpaces, withStandIn, working,
+  GitEngine, app, context, engineRepos, itemOf, main, panelOf, space, warningIcon, withSpaces, withStandIn, working,
 } from "../../support/spaces-host.mjs";
 import { closingSpace, realWt, withWt } from "../../support/spaces-worktree.mjs";
 
-const { actionsCommand, openActions, openCleanup, worktreeCommand } = await import("../../../../herdr-app/mods/spaces/worktree-run.js");
+const { placeGroups, repoGroups } = await import("../../../../herdr-app/mods/spaces/list/menus.js");
+const { actionsCommand, openActions, openCleanup, worktreeCommand } = await import("../../../../herdr-app/mods/spaces/git/worktree-run.js");
 
 const removal = (fields = {}) => ({
   at: 1, primary: "/r", branch: "feat/x", path: "/r-x", action: "remove", deleteBranch: false, remote: "origin",
@@ -145,7 +146,7 @@ await withWt("Delete branch refuses while a worktree holds the branch, and delet
   await run(removal("feat/x", null, { deleteBranch: true }));
   assert.equal(git(a, ["branch", "--list", "feat/x"]), "");
   assert.equal(git(a, ["worktree", "list", "--porcelain"]).includes(path), false, "wt prunes its entry");
-  assert.deepEqual(notes(), [["Can't delete feat/x: it is checked out in ~/feat-x", "warning"], ["Deleted branch feat/x", "success"]]);
+  assert.deepEqual(notes(), [["Cannot delete feat/x: it is checked out in ~/feat-x", "warning"], ["Deleted branch feat/x", "success"]]);
 });
 
 await withWt("an unmerged branch stays without accept.unmerged and goes with it", async ({ a, git, commit, worktree, removal, logged, notes, run }) => {
@@ -181,7 +182,7 @@ await withWt("the primary checkout, the default branch, a working agent, a moved
   await run({ ...removal("feat/x", null, { action: "delete-remote", seen: { remoteHead: head("main"), repo: "kit/aspen" } }), branch: "main" });
   view.items = [working(path)];
   await run(removal("feat/x", path));
-  assert.deepEqual(app.notes.at(-1).body, "◐ Fix", "the warning names each agent");
+  assert.deepEqual(app.notes.at(-1).body, "Claude Code, “Fix”, is working", "the warning names each agent");
   // A repo of its own inside the worktree, such as a gitignored clone.
   const nested = join(path, "vendor/lib");
   mkdirSync(nested, { recursive: true });
@@ -193,7 +194,7 @@ await withWt("the primary checkout, the default branch, a working agent, a moved
   // the checkout's, and only the agent's live folder is in the worktree.
   view.items = [working(a, join(path, "src"))];
   await withSpaces([space("Fix", [[{ cwd: join(path, "src") }]])], [], () => run(removal("feat/x", path, { accept: { changes: true, unmerged: false } })));
-  assert.deepEqual([app.runs, existsSync(path), app.notes.at(-1).title], [[], true, "Can't remove feat-x: an agent works there"], "an agent whose live folder is in the worktree refuses, though its row is elsewhere");
+  assert.deepEqual([app.runs, existsSync(path), app.notes.at(-1).title], [[], true, "Cannot remove feat-x: an agent works or waits there"], "an agent whose live folder is in the worktree refuses, though its row is elsewhere");
   view.items = [];
   const seen = removal("feat/x", path);
   commit(path, "moved");
@@ -202,13 +203,13 @@ await withWt("the primary checkout, the default branch, a working agent, a moved
   await run(removal("feat/x", path));
   engine.net.delete(engine.git.get(a).common);
   assert.deepEqual(notes(), [
-    ["Can't remove a: it is the primary checkout", "warning"],
-    ["Can't delete origin/main: it is the default branch", "warning"],
-    ["Can't remove feat-x: an agent works there", "warning"],
-    ["Can't remove feat-x: an agent works there", "warning"],
-    ["Can't remove feat-x: an agent works there", "warning"],
+    ["Cannot remove a: it is the primary checkout", "warning"],
+    ["Cannot delete origin/main: it is the default branch", "warning"],
+    ["Cannot remove feat-x: an agent works or waits there", "warning"],
+    ["Cannot remove feat-x: an agent works or waits there", "warning"],
+    ["Cannot remove feat-x: an agent works or waits there", "warning"],
     ["feat-x changed. Check it again.", "warning"],
-    ["Can't remove feat-x: another git operation runs in this repo", "warning"],
+    ["Cannot remove feat-x: another Git operation runs in this repo", "warning"],
   ]);
   assert.equal(existsSync(path), true);
   assert.deepEqual(logged(), []);
@@ -233,8 +234,8 @@ await withWt("a remove closes the idle spaces there first, and refuses while one
   assert.deepEqual(app.runs, [["space.close", { id: "Idle", confirmed: true }], ["space.close", { id: "Idle", confirmed: true }]]);
   assert.equal(existsSync(path), false);
   assert.deepEqual(notes(), [
-    ["Can't remove feat-x: its space Mixed also has a terminal in ~/a", "warning"],
-    ["Can't remove feat-x: its sessions haven't stopped yet", "warning"],
+    ["Cannot remove feat-x: its space Mixed also has a terminal in ~/a", "warning"],
+    ["Cannot remove feat-x: its sessions haven't stopped yet", "warning"],
     ["Removed feat-x · branch kept", "success"],
   ]);
 });
@@ -252,7 +253,7 @@ await withWt("a locked worktree or a hook that needs approval refuses before any
   const idle = space("Idle", [[{ cwd: path }]]);
   git(a, ["worktree", "lock", "--reason", "on a disk", path]);
   await withSpaces([idle], [], () => run(removal("feat/h", path)));
-  assert.deepEqual(app.notes.map((n) => [n.title, n.body]), [["Can't remove feat-h: it is locked", "on a disk"]]);
+  assert.deepEqual(app.notes.map((n) => [n.title, n.body]), [["Cannot remove feat-h: it is locked", "on a disk"]]);
   git(a, ["worktree", "unlock", path]);
   removeHook(a, git);
   await withSpaces([idle], [], () => run(removal("feat/h", path)));
@@ -260,7 +261,7 @@ await withWt("a locked worktree or a hook that needs approval refuses before any
   assert.deepEqual(app.runs, [], "no space closes");
   assert.deepEqual(logged(), [], "wt never ran");
   const note = app.notes.at(-1);
-  assert.deepEqual([note.title, note.level], ["Can't remove feat-h: a project hook needs approval", "warning"]);
+  assert.deepEqual([note.title, note.level], ["Cannot remove feat-h: a project hook needs approval", "warning"]);
   assert.deepEqual(note.action, { name: "space.new", args: { folder: a, machine: "", argv: ["wt", "-C", a, "config", "approvals", "add"] } });
   await run({ at: Date.now(), primary: a, action: "cleanup", branches: [{ branch: "feat/h", path, seen: { head: removal("feat/h", path).seen.head, status: "" } }] });
   assert.deepEqual(notes().at(-1), ["Removed nothing, kept 1", "warning"]);
@@ -276,7 +277,7 @@ await withWt("a late hook approval always reopens the worktree for a fresh loss 
   await run(removal("feat/h", path));
   assert.equal(existsSync(path), true);
   let note = app.notes.at(-1);
-  assert.deepEqual([note.title, note.level], ["Remove failed in feat-h", "error"]);
+  assert.deepEqual([note.title, note.level], ["Cannot remove feat-h", "error"]);
   assert.match(note.action.name, /^workbench-spaces\.worktree-actions-/, "even a clean worktree can gain unpushed submodule commits before retry");
   assert.equal(note.action.args, undefined);
   commit(path, "unmerged");
@@ -284,7 +285,7 @@ await withWt("a late hook approval always reopens the worktree for a fresh loss 
   await run(removal("feat/h", path, { deleteBranch: true, accept: { changes: true, unmerged: true } }));
   assert.equal(existsSync(path), true);
   note = app.notes.at(-1);
-  assert.deepEqual([note.title, note.body, note.action.args], ["Remove failed in feat-h", "A project hook needs approval. Click to confirm the removal again.", undefined]);
+  assert.deepEqual([note.title, note.body, note.action.args], ["Cannot remove feat-h", "A project hook needs approval. Click to confirm the removal again.", undefined]);
   assert.match(note.action.name, /^workbench-spaces\.worktree-actions-/);
   worktreeCommand(engine, note.action.name.slice("workbench-spaces.".length), cx);
   assert.deepEqual(app.starts, [{ step: "actions", repo: null, path: a, worktree: path, branch: "feat/h" }], "the popup opens at that worktree's actions, to confirm again on fresh facts");
@@ -294,29 +295,29 @@ await withWt("a late hook approval always reopens the worktree for a fresh loss 
 await withWt("only the named copy takes a worktree request, once, and not after its window", async ({ git, a, engine, cx, worktree, removal, notes }) => {
   const path = worktree("feat/x");
   const other = new GitEngine(() => ({ items: [], shown: null }), () => {}, () => {}, () => {});
-  const key = `workbench-spaces.worktree-${engine.copyId}`;
+  const key = `workbench-spaces.worktree-${engine.questions.copyId}`;
   app.requests[key] = removal("feat/x", path);
-  worktreeCommand(other, `worktree-${engine.copyId}`, cx);
+  worktreeCommand(other, `worktree-${engine.questions.copyId}`, cx);
   await cx.settle();
   assert.equal(existsSync(path), true, "another copy leaves it alone");
   app.requests[key] = removal("feat/x", path, { at: Date.now() - 61_000 });
-  worktreeCommand(engine, `worktree-${engine.copyId}`, cx);
+  worktreeCommand(engine, `worktree-${engine.questions.copyId}`, cx);
   await cx.settle();
   assert.equal(existsSync(path), true, "an expired request runs nothing");
   assert.equal(app.requests[key], null, "an expired request is consumed");
   app.requests[key] = removal("feat/x", path, { at: Date.now() + 61_000 });
-  worktreeCommand(engine, `worktree-${engine.copyId}`, cx);
+  worktreeCommand(engine, `worktree-${engine.questions.copyId}`, cx);
   await cx.settle();
   assert.equal(existsSync(path), true, "a future timestamp cannot authorize removal or block a later request");
   app.requests[key] = removal("feat/x", path);
   const second = `workbench-spaces.worktree-${other.copyId}`;
   app.requests[second] = removal("feat/y", worktree("feat/y"));
-  worktreeCommand(engine, `worktree-${engine.copyId}`, cx);
+  worktreeCommand(engine, `worktree-${engine.questions.copyId}`, cx);
   await cx.settle();
   assert.equal(existsSync(app.requests[second].path), true, "a second popup cannot replace the first request");
   assert.equal(app.requests[key], null);
   git(a, ["worktree", "add", "-q", path, "feat/x"]);
-  worktreeCommand(engine, `worktree-${engine.copyId}`, cx);
+  worktreeCommand(engine, `worktree-${engine.questions.copyId}`, cx);
   await cx.settle();
   assert.equal(existsSync(path), true, "the same request runs once");
   const expired = ["Confirmation expired. Nothing ran.", "warning"];
@@ -343,7 +344,7 @@ await withWt("a cleanup removes each merged worktree and branch under one lock, 
   assert.deepEqual(app.runs, [], "it closes no space");
   assert.deepEqual(app.notes.map((n) => [n.title, n.body, n.level, n.icon]), [[
     "Removed 1 worktree and 1 branch, kept 4",
-    "Removed feat/done and topic\nKept feat/busy: an agent works there\nKept feat/open: a session is open there\nKept feat/moved: it changed since the list showed\nKept main: it is the primary checkout",
+    "Removed feat/done and topic\nKept feat/busy: an agent works or waits there\nKept feat/open: a session is open there\nKept feat/moved: it changed since the list showed\nKept main: it is the primary checkout",
     "warning", warningIcon,
   ]]);
   assert.deepEqual(logged().map((l) => [l.argv.includes("--delete-branch"), l.argv.includes("-f") || l.argv.includes("-D") || l.argv.includes("--yes")]), [[true, false], [true, false]], "one wt line per removal");
@@ -359,10 +360,10 @@ await withWt("a cleanup runs nothing while the repo's lock is held or when the r
   await run({ ...req, branches: [] });
   assert.equal(existsSync(path), true);
   assert.deepEqual(logged(), []);
-  assert.deepEqual(notes(), [["Can't clean up merged: another git operation runs in this repo", "warning"], ["Can't clean up merged: no branches", "warning"]]);
+  assert.deepEqual(notes(), [["Cannot clean up merged worktrees: another Git operation runs in this repo", "warning"], ["Cannot clean up merged worktrees: no branches", "warning"]]);
 });
 
-await test("Clean up merged… opens the popup at the cleanup of the shown checkout's repo, or of a repo row, and warns outside git", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
+await test("Clean up merged worktrees… opens the popup at the cleanup of the shown checkout's repo, or of a repo row, and warns outside git", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
   const linked = join(dir, "feat-x");
   git(a, ["worktree", "add", "-q", "-b", "feat/x", linked]);
   mkdirSync(join(linked, "web"));
@@ -372,23 +373,25 @@ await test("Clean up merged… opens the popup at the cleanup of the shown check
   await cx.settle();
   assert.deepEqual(app.starts, [{ step: "cleanup", repo: null, path: a }]);
   assert.deepEqual(app.notes.map((n) => [n.title, n.level]), [
-    [`Can't clean up merged in ${dir.split("/").pop()}: this folder is not in a git repo`, "warning"],
+    [`Cannot clean up merged worktrees in ${dir.split("/").pop()}: this folder is not in a Git repo`, "warning"],
     ["No checkout shown", "info"],
   ]);
   const panel = panelOf();
   const starts = [];
   panel.openStart = (props) => starts.push(props);
-  panel.chooseRepo("cleanup", { key: "kit/aspen", path: main }, {}, false, cx);
+  itemOf(repoGroups(panel, { key: "kit/aspen", path: main }, false), "cleanup").run(cx);
   assert.deepEqual(starts, [{ step: "cleanup", repo: "kit/aspen", path: main }]);
 }));
 
-await test("All recent sessions… of a repo row opens the search popup with the sessions of each repo", () => engineRepos(async ({ cx }) => {
-  const panel = panelOf(), opened = [];
+await test("Resume a session… opens the search popup with a filter for the repo, the checkout or the folder", () => {
+  const panel = panelOf(), opened = [], cx = context();
   panel.showOverlay = (spec) => opened.push([spec.mod, spec.props]);
   panel.agents = [{ key: "claude" }];
-  panel.chooseRepo("recent", { key: "kit/aspen", path: main }, {}, false, cx);
-  assert.deepEqual(opened, [["workbench-start", { step: "search", recent: true, agents: panel.agents }]]);
-}));
+  itemOf(repoGroups(panel, { key: "kit/aspen", path: main }, false), "resume").run(cx);
+  for (const path of [main, "/tmp/other", "/tmp/my notes"]) itemOf(placeGroups(panel, { path, entries: [] }, null, null, null), "resume").run(cx);
+  assert.deepEqual(opened, ["kit/aspen/", "kit/aspen/main/", "/tmp/other/", '"/tmp/my notes/"'].map((folder) =>
+    ["workbench-start", { step: "search", recent: true, query: `repo:${folder} `, agents: panel.agents }]));
+});
 
 await test("Remove worktree… opens the popup at a linked worktree's actions and warns on the primary or a folder outside git", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
   const linked = join(dir, "feat-x");
@@ -400,8 +403,8 @@ await test("Remove worktree… opens the popup at a linked worktree's actions an
   await cx.settle();
   assert.deepEqual(app.starts, [{ step: "actions", repo: null, path: a, worktree: linked }]);
   assert.deepEqual(app.notes.map((n) => [n.title, n.level]), [
-    ["Can't remove a: it is the primary checkout", "warning"],
-    [`Can't remove ${dir.split("/").pop()}: this folder is not in a git repo`, "warning"],
+    ["Cannot remove a: it is the primary checkout", "warning"],
+    [`Cannot remove ${dir.split("/").pop()}: this folder is not in a Git repo`, "warning"],
   ]);
 }));
 

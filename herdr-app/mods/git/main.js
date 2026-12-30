@@ -6,32 +6,38 @@
 // state for the repo. Output lists the commands that workbench-spaces logs. The data
 // is in model.js.
 
-import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Button, Radio, RadioGroup, Switch, Tabs, Tab, TextView } from "gpui-base";
+import { View, div } from "gpui-kit";
+import { TextView, h_flex, v_flex } from "gpui-base";
 import { exec, run, props, closeOverlay, theme, home, appHome, focused, checking, shared, setShared, readTextFile, window } from "herdr";
 import {
-  TABS, tabAfter, INTERVALS, gitArgs, readArgs, writeArgs, writeFailed, fieldWrites, parseConfig, settings, otherStrategy,
-  configChange, originLabel, checkoutCount, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
+  TABS, INTERVALS, gitArgs, readArgs, writeArgs, writeFailed, fieldWrites, parseConfig, settings, strategyNote,
+  configChange, originLabel, checkoutCount, logEntries, shownEntries, commandLine, shortCommand, duration, outputMarkdown,
 } from "./model.js";
 import { logPath, repoLabel, tilde } from "../../shared/paths.js";
-import { overlaySize } from "../../shared/popup.js";
+import { ago } from "../../shared/time.js";
+import { linkButton, spacer, textButton } from "../../shared/ui/button.js";
+import { radioRows, toggle } from "../../shared/ui/choice.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
+import { ICON, chromeIcon, icon, spinner } from "../../shared/ui/icon.js";
+import { SMALL } from "../../shared/ui/look.js";
+import { overlaySize } from "../../shared/ui/popup.js";
+import { stateNote, tryAgain } from "../../shared/ui/state.js";
+import { segments, viewTabs } from "../../shared/ui/tabs.js";
 
-/** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
+/** @import { Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Choices, Field, LogEntry, Setting, TabId } from "./model.js" */
-/** @typedef {Record<string, Color>} Theme */
+/** @import { Theme } from "../../shared/ui/look.js" */
 /** @typedef {ReturnType<typeof settings>} Settings */
 
 const TIMEOUT = 10000;
 const LOG_EVERY = 3000;
 const SAVED_FOR = 1500;
-/** @param {string} name */
-const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(12).flex_none();
 
-/** @type {[Choices["strategy"], string, string][]} */
+/** @type {{ value: Choices["strategy"], text: string, about: string }[]} */
 const STRATEGY_CHOICES = [
-  ["merge", "Merge", "Fast-forwards when it can, else makes a merge commit."],
-  ["rebase", "Rebase", "Replays your unpushed commits on top. Stops if the checkout has uncommitted changes."],
-  ["ff-only", "Fast-forward only", "Pulls only when you have no local commits; otherwise changes nothing."],
+  { value: "merge", text: "Merge", about: "Fast-forwards when it can, else makes a merge commit." },
+  { value: "rebase", text: "Rebase", about: "Replays your unpushed commits on top. Stops if files have changes." },
+  { value: "ff-only", text: "Fast-forward only", about: "Pulls only when you have no commits of your own." },
 ];
 const NAMES = { strategy: "pull strategy", prune: "pruning", autofetch: "auto-fetch", minutes: "auto-fetch interval" };
 
@@ -128,7 +134,7 @@ export default class RepoGit extends View {
     if (!this.checkout || this.status[field] === "saving") return;
     const writes = fieldWrites(field, choice);
     if (!writes.length) {
-      const preferences = { ...shared(this.autoFetchKey) };
+      const preferences = { ...(/** @type {Partial<Choices> | undefined} */ (shared(this.autoFetchKey))) };
       if (choice == null) delete preferences[field];
       else preferences[field] = choice;
       setShared(this.autoFetchKey, preferences);
@@ -199,15 +205,6 @@ export default class RepoGit extends View {
     cx.stop_propagation();
   }
 
-  // ←/→ on the tab list. The controls below are outside it and keep their own arrows.
-  /** @param {KeyEvent} e @param {Context} cx */
-  onTabKey(e, cx) {
-    const tab = tabAfter(this.tab, e.key);
-    if (!tab) return;
-    this.showTab(tab, cx);
-    cx.stop_propagation();
-  }
-
   /** @param {TabId} tab @param {Context} cx */
   showTab(tab, cx) {
     this.tab = tab;
@@ -215,63 +212,12 @@ export default class RepoGit extends View {
     cx.notify();
   }
 
-  // A Tab takes no keyboard, so the list around it holds the dialog's focus
-  // handle: the dialog opens on it, a click returns to it, and Tab reaches it.
-  /** @param {Theme} t */
-  tabList(t) {
-    const tabs = Tabs.new("rg-tabs").accessibility_label("Git").flex().flex_row().gap(4)
-      .children(TABS.map(([tab, label], i) => {
-        const on = this.tab === tab;
-        return Tab.new(`rg-tab-${tab}`).selected(on).set_position(i + 1, TABS.length)
-          .h(26).px(10).flex().items_center().rounded(4).text_size(13).cursor_pointer()
-          .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected))
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { this.handle.focus(); this.showTab(tab, cx); })
-          .child(label);
-      }));
-    return h_flex().id("rg-tab-list").track_focus(this.handle).tab_index(0).flex_none().mt(this.short ? 0 : 10).p(2).rounded(8)
-      .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
-      .on_key_down((e, cx) => this.onTabKey(e, cx))
-      .child(tabs);
-  }
-
-  // Keep the keyboard axis in sync with the direction of the segments.
-  /**
-   * @template T
-   * @param {Theme} t @param {string} id @param {string} label
-   * @param {[T, string][]} options @param {T} current @param {(value: T, cx: Context) => void} choose
-   */
-  segments(t, id, label, options, current, choose, disabled = false) {
-    const vertical = this.narrow && options.length > 2;
-    return RadioGroup.new(id).axis(vertical ? "vertical" : "horizontal").accessibility_label(label)
-      .flex().flex_row().when(vertical, (el) => el.flex_col()).flex_none().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
-      .children(options.map(([value, text], i) => {
-        const on = value === current;
-        return Radio.new(`${id}-${i}`).checked(on).disabled(disabled).set_position(i + 1, options.length).accessibility_label(text)
-          .px(12).py(4).rounded(4).text_size(13)
-          .text_color(disabled ? t.dim : on ? t.foreground : t.muted)
-          .when(on, (el) => el.bg(t.raised))
-          .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)))
-          .focus((s) => s.bg(t.hover))
-          .on_change((_checked, cx) => choose(value, cx))
-          .child(text);
-      }));
-  }
-
-  /** @param {Theme} t @param {string} id @param {string} text @param {string} label @param {(cx: Context) => void} act */
-  link(t, id, text, label, act) {
-    return Button.new(id).flex_none().px(2).rounded(4).text_size(12).text_color(t.accent).cursor_pointer()
-      .hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover))
-      .accessibility_label(label).on_click((_e, cx) => act(cx))
-      .child(text);
-  }
-
   /** @param {Theme} t @param {Field} field */
   saveState(t, field) {
     const s = this.status[field];
-    const line = h_flex().gap(5).items_center().text_size(12).text_color(t.muted);
-    if (s === "saving") return line.child(icon("spinner").spin(900)).child("Saving");
-    if (s === "saved") return line.child(icon("check")).child("Saved");
+    const line = h_flex().gap(5).items_center().text_size(SMALL).text_color(t.muted);
+    if (s === "saving") return line.child(spinner(t.muted)).child("Saving");
+    if (s === "saved") return line.child(icon(chromeIcon("check"))).child("Saved");
     return div();
   }
 
@@ -290,64 +236,38 @@ export default class RepoGit extends View {
     let link = null;
     if (locked) link = ["Override", `Override the ${NAMES[field]} for ${this.repo}`, (cx) => { this.unlocked.add(field); cx.notify(); }];
     else if (f.overridden) link = ["Reset", `Use the ${f.workbench ? "default" : "inherited"} ${NAMES[field]} in ${this.repo}`, reset];
-    const origin = f.workbench ? (f.overridden ? "Saved in Workbench" : "Workbench default")
+    // With no pull setting at all, the note of the strategy says what Git does.
+    const origin = field === "strategy" && f.value === null && !f.origin ? "" : f.workbench ? (f.overridden ? "Saved in Workbench" : "Workbench default")
       : originLabel(f.origin, home()) + (f.winner ? ` · ${originLabel(f.winner, home())} wins in this checkout` : "");
     const error = this.status[field] !== "saving" && this.status[field] !== "saved" ? this.status[field] : null;
-    return v_flex().flex_none().pt(16).gap(6)
+    return v_flex().flex_none().pt(14).gap(4)
       .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().text_size(12).font_semibold().text_color(t.dim).child(title))
+        .child(div().flex_1().text_size(SMALL).font_semibold().text_color(t.muted).child(title))
         .child(this.saveState(t, field)))
       .child(control(locked || this.status[field] === "saving"))
-      .child(h_flex().px(8).gap(8).items_center().text_size(12).text_color(t.dim)
+      .child(h_flex().px(10).gap(8).items_center().text_size(SMALL).text_color(t.muted)
         .child(div().flex_1().min_w(0).child(origin))
-        .when(Boolean(link), (el) => el.child(this.link(t, `rg-link-${field}`, ...link))))
-      .when(Boolean(error), (el) => el.child(div().px(8).text_size(13).text_color(t.blocked).child(`Not saved: ${error}`)));
-  }
-
-  /** @param {Theme} t @param {boolean} on @param {boolean} disabled */
-  dot(t, on, disabled) {
-    const color = disabled ? t.dim : t.accent;
-    return div().mt(2).size(14).flex_none().flex().items_center().justify_center().rounded(7).border_1().border_color(on ? color : t.input)
-      .when(on, (el) => el.child(div().size(6).rounded(3).bg(color)));
+        .when(Boolean(link), (el) => el.child(linkButton({ id: `rg-link-${field}`, text: link[0], about: link[1], press: link[2] }, t))))
+      .when(Boolean(error), (el) => el.child(div().px(10).text_color(t.blocked).child(`Cannot save the ${NAMES[field]}: ${error}`)));
   }
 
   /** @param {Theme} t @param {Setting} f @param {boolean} disabled */
   strategyControl(t, f, disabled) {
-    return v_flex().gap(2)
-      .child(RadioGroup.new("rg-strategy").axis("vertical").accessibility_label("Pull strategy").flex().flex_col().gap(2)
-        .children(STRATEGY_CHOICES.map(([value, title, about], i) => {
-          const on = f.value === value;
-          return Radio.new(`rg-strategy-${value}`).checked(on).disabled(disabled).set_position(i + 1, STRATEGY_CHOICES.length)
-            .accessibility_label(`${title}. ${about}`)
-            .flex().flex_row().gap(10).items_start().px(8).py(6).rounded(4)
-            .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-            .focus((s) => s.bg(t.hover))
-            .on_change((_checked, cx) => this.apply("strategy", value, cx))
-            .child(this.dot(t, on, disabled))
-            .child(v_flex().flex_1().min_w(0).gap(2)
-              .child(div().text_size(13).text_color(disabled ? t.dim : t.foreground).child(title))
-              .child(div().text_size(13).text_color(disabled ? t.dim : t.muted).child(about)));
-        })))
-      .when(f.value === null, (el) => el.child(div().px(8).text_size(13).text_color(t.muted)
-        .child(`Other: ${otherStrategy(f.values["pull.rebase"], f.values["pull.ff"])}, set outside this window`)));
+    const note = strategyNote(f.values["pull.rebase"], f.values["pull.ff"]);
+    return v_flex().gap(4)
+      .child(radioRows({
+        id: "rg-strategy", label: "Pull strategy", options: STRATEGY_CHOICES, current: f.value, off: disabled, lines: true,
+        choose: (value, cx) => this.apply("strategy", /** @type {Choices["strategy"]} */ (value), cx),
+      }, t))
+      .when(Boolean(note), (el) => el.child(div().px(10).text_color(t.muted).child(note)));
   }
 
-  // A Switch takes no state styles, so the row around it shows the hover.
   /**
    * @param {Theme} t @param {"prune" | "autofetch"} field @param {string} label
-   * @param {boolean} on @param {boolean} disabled @param {string | null} [note]
+   * @param {boolean} on @param {boolean} disabled @param {string} [note]
    */
-  switchControl(t, field, label, on, disabled, note = null) {
-    const control = Switch.new(`rg-${field}`).checked(on).disabled(disabled).accessibility_label(label)
-      .flex().flex_row().gap(10).items_center().px(8).py(4)
-      .when(!disabled, (el) => el.cursor_pointer())
-      .on_change((checked, cx) => this.apply(field, checked, cx))
-      .child(div().w(32).h(18).p(2).flex_none().flex().rounded(9).bg(on ? (disabled ? t.dim : t.accent) : t.hover).when(on, (el) => el.justify_end())
-        .child(div().size(14).rounded(7).bg(on ? t.accent_foreground : t.muted)))
-      .child(v_flex().gap(2)
-        .child(div().text_size(13).text_color(disabled ? t.dim : t.foreground).child(label))
-        .when(Boolean(note), (el) => el.child(div().text_size(13).text_color(disabled ? t.dim : t.muted).child(note))));
-    return div().id(`rg-${field}-row`).rounded(4).when(!disabled, (el) => el.hover((s) => s.bg(t.hover))).child(control);
+  switchControl(t, field, label, on, disabled, note = "") {
+    return toggle({ id: `rg-${field}`, on, label, text: label, note, off: disabled, change: (checked, cx) => this.apply(field, checked, cx) }, t);
   }
 
   // The interval, off while auto-fetch is off. A value set by hand that is
@@ -357,9 +277,12 @@ export default class RepoGit extends View {
     const minutes = Number(view.minutes.value);
     /** @type {[number, string][]} */
     const options = INTERVALS.map((n) => [n, `${n} min`]);
-    return v_flex().px(8).gap(4)
-      .child(h_flex().child(this.segments(t, "rg-minutes", "Fetch every", options, minutes, (n, cx) => this.apply("minutes", n, cx), disabled || !view.autofetch.value)))
-      .when(!INTERVALS.includes(minutes), (el) => el.child(div().text_size(13).text_color(t.muted).child(`Every ${minutes} min, set outside this window`)));
+    return v_flex().px(10).gap(4)
+      .child(h_flex().child(segments({
+        id: "rg-minutes", label: "Fetch every", options, current: minutes, off: disabled || !view.autofetch.value, stacked: this.narrow,
+        choose: (n, cx) => this.apply("minutes", n, cx),
+      }, t)))
+      .when(!INTERVALS.includes(minutes), (el) => el.child(div().text_color(t.muted).child(`Every ${minutes} min, set outside this window`)));
   }
 
   footer() {
@@ -367,21 +290,30 @@ export default class RepoGit extends View {
     return `Pull and prune changes write to ${tilde(this.commonDir, home())}/config, shared by ${scope} of ${this.repo}.`;
   }
 
+  /** @param {Context} cx */
+  readAgain(cx) {
+    cx.spawn(async (cx) => {
+      await this.reload();
+      cx.notify();
+    });
+  }
+
+  /** @param {Theme} t */
   settingsTab(t) {
-    const note = (text, color = t.dim) => div().pt(16).text_size(13).text_color(color).child(text);
-    if (!this.entries) return note(this.readError ? `Couldn't read git config: ${this.readError}` : "Reading git config…", this.readError ? t.blocked : t.dim);
+    const failed = this.readError && stateNote({
+      kind: "failed", title: "Cannot read the Git settings", text: this.readError, action: this.checkout ? tryAgain("Read the Git settings again", (cx) => this.readAgain(cx)) : undefined,
+    }, t);
+    if (!this.entries) return div().pt(12).child(failed || stateNote({ kind: "loading", title: "Loading the Git settings…" }, t));
     const view = settings(this.entries, shared(this.autoFetchKey));
-    return v_flex().id("rg-settings").flex_1().min_h(0).overflow_y_scrollbar()
-      .child(div().pt(12).text_size(13).line_height("19px").text_color(t.muted)
-        .child("Pull and prune settings also apply to Git in your terminal. Workbench stores auto-fetch settings privately."))
-      .child(div().pt(14).text_size(13).child(`Applies to ${this.repo}`))
-      .when(Boolean(this.readError), (el) => el.child(note(`Couldn't read git config again: ${this.readError}`, t.blocked)))
+    return v_flex().id("rg-settings").flex_1().min_h(0).mr(-10).pr(10).overflow_y_scrollbar().mode("always")
+      .child(div().pt(8).text_color(t.muted).child(`For ${this.repo}. Pull and prune settings also apply to Git in your terminal.`))
+      .when(Boolean(failed), (el) => el.child(div().pt(12).child(failed)))
       .child(this.field(t, view, "strategy", "Pull strategy", (off) => this.strategyControl(t, view.strategy, off)))
       .child(this.field(t, view, "prune", "Fetch", (off) => this.switchControl(t, "prune", "Remove remote branches deleted upstream", view.prune.value === true, off)))
       .child(this.field(t, view, "autofetch", "Auto-fetch", (off) => this.switchControl(t, "autofetch", "Fetch in the background", view.autofetch.value === true, off,
         "Updates counts while Herdr is visible. Leaves working files unchanged.")))
       .child(this.field(t, view, "minutes", "Fetch every", (off) => this.intervalControl(t, view, off)))
-      .child(div().pt(18).text_size(13).text_color(t.dim).child(this.footer()));
+      .child(div().pt(14).text_size(SMALL).text_color(t.muted).child(this.footer()));
   }
 
   /** @param {Theme} t @param {LogEntry} e @param {number} i @param {number} now */
@@ -389,43 +321,46 @@ export default class RepoGit extends View {
     const ok = e.code === 0;
     const text = outputMarkdown(e);
     /** @param {string} s */
-    const meta = (s, color = t.dim) => div().flex_none().text_size(12).text_color(color).child(s);
+    const meta = (s, color = t.muted) => div().flex_none().text_size(SMALL).text_color(color).child(s);
     return v_flex().flex_none().gap(4).py(8).border_b(1).border_color(t.border)
-      .child(h_flex().gap(8).items_center().text_size(13)
-        .child(icon(ok ? "check" : "x").text_color(ok ? t.muted : t.blocked))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(commandLine(e.argv)))
-        .child(meta(`exit ${e.code ?? "?"}`, ok ? t.dim : t.blocked))
+      .child(h_flex().gap(8).items_center()
+        .child(icon(chromeIcon(ok ? "check" : "x")).text_color(ok ? t.muted : t.blocked))
+        .child(div().id(`rg-command-${i}`).flex_1().min_w(0).truncate().tooltip(commandLine(e.argv)).child(shortCommand(e.argv)))
+        .child(meta(`exit ${e.code ?? "?"}`, ok ? t.muted : t.blocked))
         .child(meta(typeof e.ms === "number" ? duration(e.ms) : ""))
         .child(meta(ago(e.at, now))))
-      .child(div().pl(20).truncate().text_size(12).text_color(t.dim).child(tilde(e.path ?? "", home())))
-      .when(Boolean(text), (el) => el.child(div().pl(20).text_size(13).child(TextView.markdown(`rg-out-${e.at}-${i}`, text).selectable(true))));
+      .when(!this.here(), (el) => el.child(div().pl(20).truncate().text_size(SMALL).text_color(t.muted).child(tilde(e.path ?? "", home()))))
+      .when(Boolean(text), (el) => el.child(div().ml(20).rounded(4).overflow_hidden().child(TextView.markdown(`rg-out-${e.at}-${i}`, text).selectable(true))));
+  }
+
+  /** The checkout that the output is limited to. */
+  here() {
+    return this.onlyHere && this.checkout ? this.checkout : null;
+  }
+
+  /** @param {Theme} t */
+  outputList(t) {
+    const here = this.here(), rows = this.log && shownEntries(this.log, here), now = Date.now();
+    const instead = this.logError ? stateNote({ kind: "failed", title: "Cannot read the Git output", text: this.logError, action: tryAgain("Read the Git output again", (cx) => this.readLog(cx)) }, t)
+      : !rows ? stateNote({ kind: "loading", title: "Loading the Git commands…" }, t)
+        : !rows.length ? stateNote({ title: here ? "No Git commands in this checkout yet" : "No Git commands yet" }, t) : null;
+    return instead ? [div().py(8).child(instead)] : rows.map((e, i) => this.logEntry(t, e, i, now));
   }
 
   /** @param {Theme} t */
   outputTab(t) {
-    const here = this.onlyHere && this.checkout ? this.checkout : null;
-    const rows = this.log && shownEntries(this.log, here);
-    const now = Date.now();
-    /** @param {string} text */
-    const line = (text, color = t.dim) => div().py(8).text_size(13).text_color(color).child(text);
-    let list;
-    if (this.logError) list = [line(`Couldn't read ${tilde(logPath(appHome()), home())}: ${this.logError}`, t.blocked)];
-    else if (!rows) list = [line("Loading git commands…")];
-    else if (!rows.length) list = [line(here ? "No git commands in this checkout yet." : "No git commands yet.")];
-    else list = rows.map((e, i) => this.logEntry(t, e, i, now));
-    const terminal = Button.new("rg-terminal").flex_none().h(26).px(10).flex().items_center().gap(6).rounded(4)
-      .border_1().border_color(t.input).bg(t.raised).text_size(13).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
-      .accessibility_label(`Open a terminal in ${this.checkout}`)
-      .on_click(() => { this.close(); run("space.new", { folder: this.checkout, machine: "" }); })
-      .child(icon("terminal").text_color(t.muted)).child("Open a terminal here");
-    /** @param {boolean} only @param {Context} cx */
-    const chooseFilter = (only, cx) => { this.onlyHere = only; cx.notify(); };
+    const list = this.outputList(t);
+    const terminal = textButton({
+      id: "rg-terminal", text: "Open a terminal here", about: `In ${this.checkout}`, icon: ICON.terminal,
+      press: () => { this.close(); run("space.new", { folder: this.checkout, machine: "" }); },
+    }, t);
+    const filter = segments({
+      id: "rg-filter", label: "Show commands from", options: [[true, "This checkout"], [false, "All"]], current: Boolean(this.here()),
+      choose: (only, cx) => { this.onlyHere = only; cx.notify(); },
+    }, t);
     const tools = (this.narrow ? v_flex() : h_flex().items_center()).flex_none().gap(8)
-      .child(this.segments(t, "rg-filter", "Show commands from", [[true, "This checkout"], [false, "All"]], Boolean(here), chooseFilter))
-      .when(!this.narrow, (el) => el.child(div().flex_1()))
-      .child(terminal);
-    const log = v_flex().id("rg-log").flex_1().min_h(0).overflow_y_scrollbar();
+      .child(filter).when(!this.narrow, (el) => el.child(spacer())).child(terminal);
+    const log = v_flex().id("rg-log").flex_1().min_h(0).mr(-10).pr(10).overflow_y_scrollbar();
     // A fixed toolbar can take the entire tab in a small window.
     if (this.short || this.narrow) return log.when(Boolean(this.checkout), (el) => el.child(tools)).children(list);
     return v_flex().flex_1().min_h(0).pt(12).gap(6)
@@ -439,18 +374,10 @@ export default class RepoGit extends View {
     const { width, height } = overlaySize(this.openingSize);
     this.narrow = width < 410;
     this.short = height < 180;
-    const panel = this.tab === "settings" ? this.settingsTab(t) : this.outputTab(t);
-    return v_flex().id("workbench-git").on_key_down((e, cx) => this.onKey(e, cx))
-      .size_full().min_h(0).p(this.short || this.narrow ? 4 : 18).bg(t.popover).text_color(t.foreground)
-      .when(!this.short, (el) => el.child(h_flex().items_center()
-        .child(div().flex_1().text_size(15).font_semibold().child("Git"))
-        .child(Button.new("rg-esc").px(6).py(2).rounded(4).text_size(12).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).focus((s) => s.bg(t.hover))
-          .accessibility_label("Close").on_click(() => this.close())
-          .child("Esc"))))
-      .child(h_flex().flex_none().child(this.tabList(t)))
+    return dialogFrame("workbench-git", t, { tight: this.short || this.narrow }).on_key_down((e, cx) => this.onKey(e, cx))
+      .when(!this.short, (el) => el.child(dialogTitle("Git settings and output", () => this.close(), t)))
+      .child(h_flex().flex_none().child(viewTabs({ id: "rg-tabs", label: "Git", options: TABS, current: this.tab, choose: (tab, cx) => this.showTab(tab, cx), handle: this.handle }, t)))
       .child(v_flex().id("rg-panel").flex_1().min_h(0).role("tab_panel").accessibility_label(TABS.find(([id]) => id === this.tab)[1])
-        .child(panel));
+        .child(this.tab === "settings" ? this.settingsTab(t) : this.outputTab(t)));
   }
 }
-

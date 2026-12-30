@@ -8,9 +8,10 @@ import { app, cx, FILE_TAB, fileKey, focus, focusFile, git, open, RepoFiles, rep
 import { all, until } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
-const { openFile } = await import("../../../../herdr-app/shared/open.js");
+const { openFile } = await import("../../../../herdr-app/shared/window/open.js");
 
 beforeEach(forget);
+const BESIDE = "Open beside, ⌘↵";
 
 /** The menu that is open now, as its labels and as the command of each one. */
 function popup() {
@@ -38,7 +39,7 @@ test("a folder is not opened as a file, such as a submodule or a link to one", a
   assert.deepEqual(app.runs, []);
 });
 
-test("a click opens a preview, a double-click keeps the file and Option opens it to the side", async () => {
+test("a click opens a preview, a double-click keeps the file and Option opens it beside the terminal", async () => {
   const root = repository("a"), ui = await start(root);
   const PREVIEW = "workbench-editor.preview";
   const press = async (event) => {
@@ -68,22 +69,22 @@ test("the row menu has what the row allows", async () => {
   const ui = await start(root);
   await ui.click("d");
   const work = ["New terminal here", "New file…", "New folder…", "Rename…", "Copy path", "Copy relative path", "Reveal in Finder", "Move to Trash…"];
-  assert.deepEqual(ui.menu("d/a").labels, ["Open", "Open to the side", ...work]);
+  assert.deepEqual(ui.menu("d/a").labels, ["Open", BESIDE, ...work]);
   assert.deepEqual(ui.menu("d").labels, work);
   assert.deepEqual(ui.menu("d/lost").labels, ["Copy path", "Copy relative path"]);
-  const [name] = ui.menu("d/a").choose("Open to the side");
+  const [name] = ui.menu("d/a").choose(BESIDE);
   assert.ok(name.startsWith("workbench-tabs.open:"));
   assert.deepEqual(JSON.parse(name.slice(20)), { path: `${root}/d/a`, on: null, space: "s1", beside: true });
   assert.deepEqual(app.closed, ["o1"]);
   assert.deepEqual(ui.menu("d/a").choose("New terminal here"), ["tab.new", { space: "s1", folder: `${root}/d` }]);
   // Nothing changes a file on another machine.
   const far = await start(root, "vps");
-  assert.deepEqual(far.menu("z").labels, ["Open", "Open to the side", "New terminal here", "Copy path", "Copy relative path"]);
+  assert.deepEqual(far.menu("z").labels, ["Open", BESIDE, "New terminal here", "Copy path", "Copy relative path"]);
 });
 
 test("the row under the pointer has a button for its menu, also in a list that scrolled", async () => {
   const root = repository("d/a", "z"), ui = await start(root), get = (id) => all(ui.draw()).find((node) => node.$id === id);
-  const move = (y, x = 9) => get("files-tree").$on_window_mouse_move({ local_position: { x, y }, bounds: { width: 300, height: 200 } }, cx);
+  const move = (y, x = 9) => get("files-tree").$on_window_mouse_move({ position: { x, y: y + 100 }, local_position: { x, y }, bounds: { width: 300, height: 200 } }, cx);
   const button = () => get("files-row-menu");
   assert.equal(button(), undefined);
   move(25);
@@ -94,8 +95,9 @@ test("the row under the pointer has a button for its menu, also in a list that s
   let stopped = 0;
   const own = { ...cx, stop_propagation() { stopped++; } };
   button().$on_mouse_down.left({}, own);
+  assert.equal(stopped, 1);
   button().$on_click({}, own);
-  assert.deepEqual([stopped, popup().labels, ui.view.cursor.path, ui.view.overlayKeys], [1, ui.menu("z").labels, "z", false]);
+  assert.deepEqual([stopped, popup().labels, ui.view.cursor.path, ui.view.overlayKeys], [2, ui.menu("z").labels, "z", false]);
   app.scrolled = 22;
   move(25);
   assert.deepEqual([button().$tooltip, button().$top], ["Actions for z", 23]);
@@ -116,7 +118,7 @@ test("the row under the pointer has a button for its menu, also in a list that s
 test("the menu of a project, also when the folder is empty", async () => {
   const folder = ["New terminal here", "New file…", "New folder…", "Copy path", "Reveal in Finder"], get = (ui, id) => all(ui.draw()).find((node) => node.$id === id);
   const root = repository("d/a"), ui = await start(root);
-  const { name } = ui.view.projects[0];
+  const { name } = ui.view.projects.list[0];
   assert.deepEqual(ui.menu("", name).labels, folder);
   await ui.send(ui.menu("", name).choose("Copy path")[0]);
   assert.deepEqual(app.copied, [root]);
@@ -138,7 +140,7 @@ test("the menu of a project, also when the folder is empty", async () => {
   // A click on a button gives the keyboard back only if it came from the keyboard, also after a press that ended elsewhere.
   const back = async (...events) => {
     app.keys = null;
-    empty.tree().$on_window_mouse_move({ local_position: { x: 9, y: 3 }, bounds: { width: 300, height: 200 } }, cx);
+    empty.tree().$on_window_mouse_move({ position: { x: 9, y: 103 }, local_position: { x: 9, y: 3 }, bounds: { width: 300, height: 200 } }, cx);
     for (const [id, event] of events) event === "up" ? all(empty.draw()).find((node) => node.$id === id).$on_key_up({ keystroke: "tab" }, cx)
       : event === "down" ? get(empty, id).$on_mouse_down.left({}, cx) : get(empty, id).$on_click({}, cx);
     await empty.send("focus");
@@ -170,6 +172,7 @@ test("the menu opens from the keyboard, and only then the panel takes the keyboa
     assert.equal(app.overlays[0].props.menu.path, `${root}/b`, keystroke);
   }
   app.keys = null; // the popup has it
+  assert.deepEqual(shownRing(ui), ["b"], "the row stays marked while its menu is open");
   await ui.send("focus");
   assert.deepEqual(shownRing(ui), ["b"], "the same row, not the first");
   app.keys = null;
@@ -178,6 +181,27 @@ test("the menu opens from the keyboard, and only then the panel takes the keyboa
   assert.equal(app.stopped, 0);
   await ui.send("focus");
   assert.equal(app.keys, null, "a right-click leaves the keyboard in the terminal");
+});
+
+test("a menu from the keyboard names its row and opens there, and one from the pointer at the pointer", async () => {
+  const root = repository("a", "b"), ui = await start(root);
+  await ui.send("focus");
+  const opened = (event) => { event(); return app.overlays.pop(); }, key = () => ui.tree().$on_key_down({ key: "f10", keystroke: "shift-f10" }, cx);
+  for (let i = 0; i < 2; i++) ui.tree().$on_key_down({ key: "down", keystroke: "down" }, cx);
+  const first = opened(key);
+  assert.deepEqual([first.props.caption, first.at], ["b", undefined], "nobody knows where the panel is before the pointer moves");
+  // The third row ends at 66 px. The list starts at (50, 100) in the window.
+  ui.tree().$on_window_mouse_move({ position: { x: 900, y: 500 }, local_position: { x: 850, y: 400 }, bounds: { width: 300, height: 400 } }, cx);
+  assert.deepEqual(opened(key).at, { x: 58, y: 166 });
+  app.zoom = 2;
+  assert.deepEqual(opened(key).at, { x: 66, y: 232 });
+  app.zoom = 1;
+  app.viewport = { width: 1000, height: 300 };
+  const above = opened(key);
+  assert.equal(above.at.y, Math.max(0, 144 - above.height), "above the row, which has no room below");
+  app.viewport = undefined;
+  const pointed = opened(() => ui.list().$on_item_secondary_click(ui.key("b"), {}, cx));
+  assert.deepEqual([pointed.props.caption, pointed.at], [undefined, undefined]);
 });
 
 test("the menu copies paths: relative to the repository, also from a folder in it", async () => {
@@ -215,13 +239,16 @@ async function nameDialog(ui, path, label, name) {
     if (made) await ui.send(made);
     return said;
   };
-  return { was, enter, said: name && await enter(name) };
+  return { was, enter, type(name) { dialog.dialog.input.type(name, cx); return error(); }, where: () => all(dialog.render(cx)).find((node) => node.$id === "file-name-where").kids[0], said: name && await enter(name) };
 }
 
 test("New file and New folder never replace a file, and their row shows", async () => {
   const root = repository("d/a", "d/b", "z"), ui = await start(root);
   const dialog = await nameDialog(ui, "d", "New file…", "a");
   assert.match(dialog.said, /“a” already exists here/);
+  assert.equal(dialog.where(), `In ${ui.view.projects.list[0].name}/d`);
+  assert.deepEqual([".", "x/", "x/.."].map(dialog.type), ["", "", ""], "the person still types it");
+  assert.match(dialog.type("../x"), /Leave out.*as in api\/users\.ts/);
   assert.equal(readFileSync(join(root, "d/a"), "utf8"), "d/a\n");
   for (const bad of ["../x", "x//y", "/x", "x/", "a\tb"]) assert.ok(await dialog.enter(bad), bad);
   assert.equal(existsSync(join(root, "x")), false);
@@ -232,6 +259,10 @@ test("New file and New folder never replace a file, and their row shows", async 
   assert.equal(app.runs[0][1].props.path, `${root}/d/deep/er/new.ts`);
   await nameDialog(ui, "z", "New folder…", "-n $(x)");
   assert.ok(ui.row("-n $(x)"), "beside a file, not in it");
+  const late = await nameDialog(ui, "d", "New file…");
+  rmSync(join(root, "d"), { recursive: true });
+  assert.match(await late.enter("x"), /no longer there/);
+  assert.equal(existsSync(join(root, "d")), false, "it makes no folder again that is gone");
 });
 
 test("Rename keeps other files, changes only the case and waits for unsaved edits", async () => {
@@ -324,7 +355,7 @@ test("the open files of a renamed folder follow it, and an old tab stays if its 
 });
 
 test("Move to Trash asks first and uses the Trash", async () => {
-  const root = repository("d/a", "z"), ui = await start(root);
+  const LONG = "customer-invoice-totals-of-the-last-year-by-country.md", root = repository("d/a", "z", LONG), ui = await start(root);
   app.shared["workbench-editor.dirty"] = { [fileKey(`${root}/d/a`)]: true };
   const { exec } = app, trashed = [];
   app.exec = (command, args, options) => command.endsWith("trash") ? (trashed.push([command, ...args]), Promise.resolve({ code: args[0].endsWith("z") ? 1 : 0, stdout: "", stderr: "no" })) : exec(command, args, options);
@@ -335,8 +366,12 @@ test("Move to Trash asks first and uses the Trash", async () => {
   assert.deepEqual(trashed, [["/usr/bin/trash", `${root}/d`]]);
   assert.deepEqual(app.notices, []);
   await ui.send(ui.menu("z").choose("Move to Trash…")[0]);
-  await ui.send(app.overlays.pop().props.command.name);
-  assert.equal(app.notices[0].body, "no");
+  const plain = app.overlays.pop().props;
+  assert.deepEqual([plain.destructive, plain.lines], [false, []], "the user can put it back");
+  await ui.send(plain.command.name);
+  assert.deepEqual([app.notices[0].title, app.notices[0].body], ["Cannot move it to the Trash", "no"]);
+  await ui.send(ui.menu(LONG).choose("Move to Trash…")[0]);
+  assert.ok(app.overlays.pop().props.title.length < 60, "a long name does not fill the question");
 });
 
 test("a file or folder drags into a terminal with its machine", async () => {
@@ -394,7 +429,7 @@ test("a command closes all folders and all projects", async () => {
   assert.equal(ui.names().length, 6);
   await ui.send("collapse-all");
   assert.deepEqual([ui.names(), ui.projects().length], [[], 1]);
-  await ui.click("", ui.view.projects[0].name);
+  await ui.click("", ui.view.projects.list[0].name);
   assert.deepEqual(ui.names(), ["a", "b"]);
 });
 
@@ -423,7 +458,9 @@ test("typing finds rows in the open folders", async () => {
   await ui.refresh();
   assert.equal(app.redraws, 0, "a refresh that finds nothing new");
   input.type("nope", cx);
-  assert.match(ui.text(), /Nothing here has “nope”\..*It looks only in open projects and folders\./);
+  assert.match(ui.text(), /Nothing here has “nope”\..*The filter looks only in open projects and folders\./);
+  all(ui.draw()).find((node) => node.$id === "files-find").$on_click({}, cx);
+  assert.deepEqual(app.runs.pop(), ["workbench-tabs.find:nope"], "Go to file has the same words");
   input.type("fig", cx);
   field().$on_key_down({ key: "escape", keystroke: "escape" }, cx);
   assert.deepEqual([ui.names().length, shownRing(ui)], [7, ["src/deep/fig"]], "Esc keeps the row and gives the panel the keyboard");

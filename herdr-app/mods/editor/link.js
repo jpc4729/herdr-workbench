@@ -1,7 +1,7 @@
 // Opens a file that a terminal names, such as src/main.ts:12:5, in its own tab.
 // Files that the editor cannot show go to the next handler.
 import { exec, readTextFile } from "herdr";
-import { openFile } from "../../shared/open.js";
+import { openFile } from "../../shared/window/open.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { LinkClick } from "herdr" */

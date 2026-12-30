@@ -209,6 +209,9 @@ def main(w):
     helper("clear", *(e["id"] for e in entries()))
     plan(out=json_result())
     one = request(age=90_000, state="done", prompt="notes for 2.3\n# Rough prompt", result="Write the notes.\n\nFor 2.3.")
+    # The panel writes a thread again after Undo, and cannot choose the mode of a file.
+    (folder / f"{one}.json").chmod(0o644)
+    assert one in [e["id"] for e in entries()] and stat.S_IMODE((folder / f"{one}.json").stat().st_mode) == 0o600
     request(age=80_000, state="done", prompt="OTHERPROMPT", result="OTHERRESULT")
     request(age=70_000, state="failed", prompt="FAILEDTEXT", error="No.", thread=one)
     request(age=60_000, state="done", prompt="shorter", result="Write short notes.", thread=one)

@@ -175,6 +175,8 @@ def read(path):
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
             return None
+        if info.st_mode & 0o077:
+            path.chmod(0o600)  # The mod cannot choose the mode of a file.
         entry = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
@@ -262,8 +264,6 @@ def history():
         if entry["state"] == "done" and not isinstance(entry.get("result"), str):
             entry = {**entry, "state": "failed", "error": "This prompt has no result."}
         entry["thread"] = None if (thread := thread_of(path)) == path.stem else thread
-        if entry["state"] == "queued":
-            path.chmod(0o600)  # The mod cannot choose the mode of a file.
         size += len(json.dumps(entry))
         if size > LIST_BYTES:
             break
@@ -796,7 +796,7 @@ def edit(draft, **change):
             return False
 
     try:
-        # As long as the slowest edit. With the edit after it, this must end well before the 60 seconds of helper() in sharpen-source.js.
+        # As long as the slowest edit. With the edit after it, this must end well before the 60 seconds of helper() in shared/sharpen/source.js.
         if not appears(alone, DRAFT_SECONDS + 2 * PALETTE_SECONDS):
             raise Failure("Sharpen is busy with another terminal. Try again.")
         start = time.monotonic()

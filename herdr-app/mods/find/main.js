@@ -1,31 +1,52 @@
 // Finds a file, an open tab or an agent by name, and with % a text in the
 // files, as VS Code's quick open does. Its own tasks stop when it closes, so
 // the tab bar opens the file.
-import { View, div, image, svg } from "gpui-kit";
-import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, closeOverlay, panes, props, run, spaces, theme, window } from "herdr";
-import { fileGlyph } from "../../shared/icons.js";
-import { label, leadOf, tabFiles } from "../../shared/label.js";
-import { location } from "../../shared/last-terminal.js";
-import { baseName, errorMessage } from "../../shared/open.js";
-import { FIND_SIZE, overlaySize } from "../../shared/popup.js";
-import { listFiles, rootOf, savedList, searchText } from "./ripgrep.js";
+import { View, div } from "gpui-kit";
+import { InputState, Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
+import { checking, closeOverlay, props, run, theme } from "herdr";
+import { location } from "../../shared/sessions/last-terminal.js";
+import { textField } from "../../shared/ui/field.js";
+import { footer } from "../../shared/ui/footer.js";
+import { ICON } from "../../shared/ui/icon.js";
+import { SMALL, TEXT } from "../../shared/ui/look.js";
+import { FIND_SIZE, overlaySize } from "../../shared/ui/popup.js";
+import { stateNote } from "../../shared/ui/state.js";
+import { errorMessage, fileKey, keyPath } from "../../shared/window/open.js";
+import { onMac } from "../../shared/window/reveal.js";
+import { formatShortcut } from "../../shared/window/shortcut.js";
 import { best, parse, placeIn } from "./model.js";
+import { NO_FOLDER, emptyState, limitNote } from "./notes.js";
+import { listFiles, rootOf, savedList, searchText } from "./ripgrep.js";
+import { ROW, drawRow } from "./rows.js";
+import { openTabs } from "./tabs.js";
 
-/** @import { Color, Context, Element } from "gpui-kit" */
-/** @import { Program, Status } from "herdr" */
-/** @import { Fit, Found } from "./model.js" */
-/** @typedef {{ id: string, name: string, where: string, program?: Program, status: Status | null, file: boolean, active: boolean }} Tab */
-/** @typedef {{ kind: "tab", key: string, tab: Tab, hits: number[] } | { kind: "file", key: string, path: string, hits: number[] } | { kind: "line", key: string, found: Found, first: boolean }} Row */
+/** @import { Context } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { State } from "../../shared/ui/state.js" */
+/** @import { Fit } from "./model.js" */
+/** @import { Facts, TextSearch } from "./notes.js" */
+/** @import { List, Place } from "./ripgrep.js" */
+/** @import { Row } from "./rows.js" */
+/** @import { Tab } from "./tabs.js" */
+/** `start` is what the field starts with, such as "%" for a text search, and `recent` the IDs of the last used tabs. @typedef {{ start?: string, recent?: string[], overlay: string }} Props */
 
-const ROW = 30, FILES = 100, TABS = 30, WAIT = 200;
+const FILES = 100, TABS = 30, WAIT = 200;
+const BONUS = 10; // an open tab before a file that fits as well
+
+/** Enter on the first row must do something, and the tab in front shows already. @param {Row[]} rows @returns {Row[]} */
+function shownSecond(rows) {
+  const [first, second, ...rest] = rows;
+  return second && first.kind === "tab" && first.tab.shown ? [second, first, ...rest] : rows;
+}
 
 export default class Finder extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
+    const { start = "", recent = [] } = /** @type {Partial<Props>} */ (props() ?? {});
+    this.recent = recent;
     this.at = 0;
     this.scroll = VirtualListScrollHandle.new();
-    /** @type {{ root: string, on: string | null } | null} */
+    /** @type {Place | null} */
     this.place = null;
     /** @type {string[]} */
     this.files = [];
@@ -33,18 +54,20 @@ export default class Finder extends View {
     /** The files that fit the last words. @type {{ files: string[], words: string, found: { item: string, fit: Fit }[] } | null} */
     this.best = null;
     this.loading = true;
-    this.error = ""; // of the list of files
-    /** The last finished text search. @type {{ words: string, found: Found[], more: boolean, error: string } | null} */
+    /** Why there are no files. @type {State | null} */
+    this.problem = null;
+    /** @type {TextSearch | null} */
     this.text = null;
     this.searching = false;
     this.turn = 0;
     this.chosen = false;
     this.size = overlaySize(FIND_SIZE);
-    this.input = InputState.new({ placeholder: "Go to a file, tab or agent. Start with % to find text in files" });
+    this.typing = true;
+    this.input = InputState.new({ placeholder: "Go to file or tab. Start with % to find text in files" });
     this.input.on("change", (_e, cx) => this.changed(cx));
     this.input.on("submit", (e) => this.choose(Boolean(e.secondary)));
-    /** What the field starts with, such as "%" for a text search. @type {string} */
-    const start = props()?.start ?? "";
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     if (start) {
       this.input.set_value(start);
       this.input.set_selected_range({ start: start.length, end: start.length });
@@ -52,30 +75,33 @@ export default class Finder extends View {
     if (checking()) return;
     if (start) this.changed(cx);
     this.input.focus();
-    cx.spawn(async (cx) => {
-      const { cwd, on } = location();
-      try {
-        const root = cwd ? await rootOf(cwd, on ?? null) : null;
-        if (!root) this.error = "Open a terminal in a project folder to find its files.";
-        else {
-          this.place = { root, on: on ?? null };
-          this.setFiles(savedList(this.place));
-          cx.notify();
-          this.setFiles(await listFiles(this.place));
-        }
-      } catch (e) {
-        this.error = errorMessage(e);
-      }
-      this.loading = false;
-      cx.notify();
-    });
+    cx.spawn((cx) => this.load(cx));
   }
 
   close() {
     this.input.release();
   }
 
-  /** @param {import("./ripgrep.js").List | null} list */
+  /** @param {Pick<Context, "notify">} cx */
+  async load(cx) {
+    const { cwd, on = null } = location();
+    try {
+      const root = cwd ? await rootOf(cwd, on) : null;
+      if (!root) this.problem = NO_FOLDER;
+      else {
+        this.place = { root, on };
+        this.setFiles(savedList(this.place));
+        cx.notify();
+        this.setFiles(await listFiles(this.place));
+      }
+    } catch (e) {
+      this.problem = { title: "Cannot list the files", text: errorMessage(e), kind: "failed" };
+    }
+    this.loading = false;
+    cx.notify();
+  }
+
+  /** @param {List | null} list */
   setFiles(list) {
     this.files = list?.names ?? [];
     this.cut = Boolean(list?.cut);
@@ -112,21 +138,6 @@ export default class Finder extends View {
     cx.notify();
   }
 
-  /** @returns {Tab[]} */
-  tabs() {
-    const all = panes(), list = spaces();
-    return [...list.filter((s) => s.active), ...list.filter((s) => !s.active)].flatMap((space) => {
-      const lead = (/** @type {import("herdr").TabInfo} */ tab) => leadOf(tab, all), files = tabFiles(space.tabs, lead);
-      return space.tabs.map((tab) => {
-        const pane = lead(tab), file = files.get(tab.id);
-        return {
-          id: tab.id, name: label(tab, pane, file), where: [space.name, file?.place ?? pane?.program?.name].filter(Boolean).join(" · "),
-          program: pane?.program, status: tab.status, file: Boolean(file), active: space.active && tab.active,
-        };
-      });
-    });
-  }
-
   /** A large folder takes some time, so the same words do not search it again. @param {string} words */
   bestFiles(words) {
     if (this.best?.files !== this.files || this.best.words !== words) this.best = { files: this.files, words, found: best(this.files, words, (path) => path, FILES) };
@@ -135,36 +146,50 @@ export default class Finder extends View {
 
   /** @returns {Row[]} */
   rows() {
-    const { mode, words } = parse(this.input.value());
+    const { mode, words, line } = parse(this.input.value());
     if (mode === "text") {
       const found = words.length > 1 && this.text ? this.text.found : [];
       return found.map((f, i) => ({ kind: "line", key: `line-${i}`, found: f, first: f.path !== found[i - 1]?.path }));
     }
     /** @type {(item: { item: Tab, fit: { hits: number[] } }) => Row} */
     const tabRow = ({ item, fit }) => ({ kind: "tab", key: `tab-${item.id}`, tab: item, hits: fit.hits.filter((hit) => hit < item.name.length) });
-    const tabs = this.tabs();
+    const tabs = openTabs(this.place, this.recent);
     if (!words) return tabs.map((item) => tabRow({ item, fit: { hits: [] } }));
     // The name first, so that its letters keep their places.
-    const inTabs = best(tabs, words, (tab) => `${tab.name} ${tab.where.replaceAll("/", " ")}`, TABS);
+    const inTabs = best(tabs, words, (tab) => `${tab.name} ${tab.where.replaceAll("/", " ")}`, TABS), open = new Set(inTabs.map(({ item }) => item.file));
     /** @type {{ score: number, row: Row }[]} */
     const all = [
-      ...inTabs.map((x) => ({ score: x.fit.score + 10, row: tabRow(x) })),
-      ...this.bestFiles(words).map(({ item, fit }) => ({ score: fit.score, row: /** @type {Row} */ ({ kind: "file", key: `file-${item}`, path: item, hits: fit.hits }) })),
+      ...inTabs.map((x) => ({ score: x.fit.score + BONUS, row: tabRow(x) })),
+      ...this.bestFiles(words).filter(({ item }) => !open.has(fileKey(`${this.place.root}/${item}`, this.place.on)))
+        .map(({ item, fit }) => ({ score: fit.score, row: /** @type {Row} */ ({ kind: "file", key: `file-${item}`, path: item, hits: fit.hits }) })),
     ];
-    return all.sort((a, b) => b.score - a.score).map(({ row }) => row);
+    const rows = all.sort((a, b) => b.score - a.score).map(({ row }) => row);
+    return line ? rows : shownSecond(rows);
   }
 
-  /** @param {boolean} beside @param {Row} [row] */
+  /** What Enter opens, in the words of the tab bar. @param {Exclude<Row, { kind: "tab" }>} row */
+  target(row) {
+    const { root, on } = this.place, { line, column, words } = parse(this.input.value());
+    if (row.kind === "file") return { path: `${root}/${row.path}`, on, line, column };
+    const { found } = row;
+    // The text of a long line ends before a late match. Then rg's count of bytes is near enough: letters such as é make it too high.
+    return { path: `${root}/${found.path}`, on, line: found.line, column: placeIn(found.text, words) + 1 || found.column };
+  }
+
+  /** @param {boolean} beside @param {Row} [row] @returns {void} */
   choose(beside, row = this.rows()[this.at]) {
     if (!row || this.chosen) return;
     this.chosen = true; // ⌘Enter can come as a key and as a submit
     closeOverlay(props().overlay);
-    if (row.kind === "tab") return void run("tab.select", { id: row.tab.id });
-    const { root, on } = this.place, { line, column, words } = parse(this.input.value());
-    const path = `${root}/${row.kind === "file" ? row.path : row.found.path}`;
-    // The text of a long line ends before a late match. Then rg's count of bytes is near enough: letters such as é make it too high.
-    const place = row.kind === "file" ? { line, column } : { line: row.found.line, column: placeIn(row.found.text, words) + 1 || row.found.column };
-    run(`workbench-tabs.open:${JSON.stringify({ path, on, ...place, ...(beside ? { beside } : { preview: true }) })}`);
+    if (row.kind !== "tab") return this.open({ ...this.target(row), ...(beside ? { beside } : { preview: true }) });
+    const { id, file, on } = row.tab, { line, column } = parse(this.input.value());
+    if (file && line) this.open({ path: keyPath(file), on, line, column, preview: true });
+    else run("tab.select", { id });
+  }
+
+  /** @param {{ path: string, on: string | null, line?: number, column?: number, beside?: boolean, preview?: boolean }} file */
+  open(file) {
+    run(`workbench-tabs.open:${JSON.stringify(file)}`);
   }
 
   /** @param {number} at @param {number} count @param {Context} cx */
@@ -188,81 +213,41 @@ export default class Finder extends View {
     cx.stop_propagation();
   }
 
-  /** Text with its matched letters in the accent color. @param {string} text @param {number[]} hits @param {Record<string, Color>} t @returns {Element} */
-  marked(text, hits, t) {
-    const on = new Set(hits), parts = [];
-    let from = 0;
-    for (let i = 1; i <= text.length; i++) {
-      if (i < text.length && on.has(i) === on.has(from)) continue;
-      const part = text.slice(from, i);
-      parts.push(div().flex_none().whitespace_nowrap().when(on.has(from), (el) => el.text_color(t.accent).font_semibold()).child(part));
-      from = i;
-    }
-    return h_flex().min_w(0).overflow_hidden().children(parts);
+  /** @returns {Facts} */
+  facts() {
+    const { problem, place, loading, searching, text, cut, files } = this, query = parse(this.input.value());
+    // A folder whose list failed can still have text to search.
+    return { query, problem: query.mode === "text" && place ? null : problem, loading, searching, text, cut: cut ? files.length : 0 };
   }
 
-  /** @param {Row} row @param {number} i @param {Record<string, Color>} t */
-  row(row, i, t) {
-    const el = h_flex().id(row.key).role("list_box_option").aria_selected(i === this.at).h(ROW).w_full().px(10).gap(9).items_center().rounded(4).cursor_pointer()
-      .when(i === this.at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover));
-    const faint = i === this.at ? t.foreground : t.dim; // the gray is hard to read on the chosen row
-    /** @param {string} text */
-    const dim = (text) => div().flex_1().min_w(0).truncate().text_size(12).text_color(faint).child(text);
-    if (row.kind === "tab") {
-      const { name, where, program, status, file, active } = row.tab;
-      return el.accessibility_label(`Tab ${name}, ${where}`)
-        .child(file ? fileGlyph(name) : div().size(14).flex_none().when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
-        .child(this.marked(name, row.hits, t).max_w(360)).child(dim(where))
-        .when(status === "working" || status === "blocked" || status === "done", (el) => el.child(div().size(6).rounded(3).flex_none().bg(t[status]).tooltip(status)))
-        .child(div().flex_none().text_size(12).text_color(faint).child(active ? "this tab" : "tab"));
-    }
-    if (row.kind === "file") {
-      const start = row.path.lastIndexOf("/") + 1, folder = row.path.slice(0, Math.max(0, start - 1));
-      return el.accessibility_label(`File ${row.path}`).child(fileGlyph(baseName(row.path)))
-        .child(this.marked(row.path.slice(start), row.hits.filter((h) => h >= start).map((h) => h - start), t).max_w(360)).child(dim(folder));
-    }
-    const { path, line, text } = row.found, { words } = parse(this.input.value());
-    // Drop the indent, and what stands far before the match.
-    const place = placeIn(text, words), cut = Math.max(text.length - text.trimStart().length, place - 40);
-    const shown = text.slice(Math.max(0, cut), Math.max(0, cut) + 200), at = place - Math.max(0, cut);
-    return el.accessibility_label(`${path}, line ${line}: ${text.trim()}`).tooltip(`${path}:${line}`)
-      .child(h_flex().w(190).flex_none().gap(6).items_center().when(row.first, (el) => el.child(fileGlyph(baseName(path))))
-        .child(div().min_w(0).truncate().text_color(row.first ? t.foreground : t.dim).child(row.first ? baseName(path) : "")))
-      .child(div().w(40).flex_none().text_right().text_size(12).text_color(faint).child(String(line)))
-      .child(div().flex_1().min_w(0).overflow_hidden().child(this.marked(shown, place < 0 ? [] : Array.from(words, (_, i) => at + i), t)));
+  /** @param {Context} cx */
+  clear(cx) {
+    this.input.set_value("");
+    this.input.focus();
+    this.changed(cx);
   }
 
-  /** What stands below the field when there is no row, or when the list is not whole. @param {number} count */
-  note(count) {
-    const { mode, words } = parse(this.input.value());
-    if (this.error && (mode === "text" ? !this.place : words)) return this.error;
-    if (mode === "text") {
-      if (words.length < 2) return "Type at least two letters.";
-      if (this.searching) return "Searching…";
-      if (this.text?.error) return this.text.error;
-      return this.text?.more ? "At most 100 lines of a file and 500 in all show." : count ? "" : "No file has this text.";
-    }
-    if (words && this.loading) return "Loading files…";
-    if (words && this.cut) return `This folder has too many files. The list has only ${this.files.length} of them.`;
-    return count ? "" : "Nothing has this name.";
+  /** @param {Row[]} rows @param {Theme} t */
+  list(rows, t) {
+    const { words } = parse(this.input.value());
+    return div().id("found").role("list_box").accessibility_label("Results").relative().flex_1().min_h(0)
+      .child(v_virtual_list("find-rows", rows.length, ROW, (i) => rows[i].key, ({ start, end }) => rows.slice(start, end).map((row, i) => drawRow(row, start + i === this.at, { t, words })))
+        .size_full().track_scroll(this.scroll).on_item_click((key) => this.choose(false, rows.find((row) => row.key === key))))
+      .child(Scrollbar.vertical("find-rows").viewport_from_layout().absolute().inset_0());
   }
 
   render() {
-    const t = /** @type {Record<string, Color>} */ (theme());
-    const rows = this.rows(), note = this.note(rows.length), { width, height } = overlaySize(this.size);
-    return v_flex().id("workbench-find").w(width).h(height).min_h(0).bg(t.popover).text_color(t.foreground).text_size(13).p(8).gap(6)
+    const t = /** @type {Theme} */ (theme()), { input, typing } = this, facts = this.facts();
+    const rows = this.rows(), limit = rows.length ? limitNote(facts) : "", failed = facts.problem?.kind === "failed", { width, height } = overlaySize(this.size);
+    return v_flex().id("workbench-find").w(width).h(height).min_h(0).rounded(8).bg(t.popover).text_color(t.foreground).text_size(TEXT).p(8).pb(2).gap(6)
       .on_key_down((e, cx) => this.key(e, cx))
-      .child(h_flex().h(34).flex_none().px(10).gap(8).items_center().rounded(4).border_1().border_color(t.input).bg(t.background)
-        .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.muted))
-        .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground).accessibility_label("Find a file, tab or agent. Start with % for text in files")))
-      .when(rows.length > 0, (el) => el.child(div().id("found").role("list_box").accessibility_label("Results").relative().flex_1().min_h(0)
-        .child(v_virtual_list("find-rows", rows.length, ROW, (i) => rows[i].key, ({ start, end }) => rows.slice(start, end).map((row, i) => this.row(row, start + i, t)))
-          .size_full().track_scroll(this.scroll)
-          .on_item_click((key) => this.choose(false, rows.find((row) => row.key === key))))
-        .child(Scrollbar.vertical("find-rows").viewport_from_layout().absolute().inset_0())))
-      .when(!rows.length, (el) => el.child(div().flex_1()))
-      .child(h_flex().flex_none().h(20).px(4).gap(12).items_center().text_size(12).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().role("status").child(note))
-        .child("↵ open").child(`${window()?.platform === "macos" ? "⌘" : "Ctrl "}↵ open beside`).child("% text").child(":12 line"));
+      .child(textField({
+        id: "find-field", input, typing, size: "dialog", icon: ICON.search, label: "Go to file or tab. Start with % for text in files",
+        clear: input.value() ? (cx) => this.clear(cx) : undefined, clearAbout: "Clear",
+      }, t))
+      .child(rows.length ? this.list(rows, t) : div().flex_1().min_h(0).px(10).py(6).child(stateNote(emptyState(facts), t)))
+      // All of it, because it can say why files are missing.
+      .when(Boolean(limit), (el) => el.child(div().id("find-limit").role("status").flex_none().px(10).text_size(SMALL).line_height("16px").text_color(failed ? t.blocked : t.muted).child(limit)))
+      .child(footer(["% text", ":12 line", `${formatShortcut("secondary-enter", onMac())} open beside`, "Esc close", "↵ open"], t));
   }
 }

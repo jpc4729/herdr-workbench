@@ -1,104 +1,102 @@
-// @ts-nocheck: Herdr ships this file without types.
-// The header of each pane. A clone of Herdr 0.1.21's sheet-pane mod, under the
-// Apache License 2.0 in LICENSE. A file's pane shows its folders, icon and name,
-// not its key, and its × closes as the tab bar does: it asks before it stops
-// work and leaves a pinned tab open. Keep the rest as shipped, so that a later version is easy to compare.
-import { View, div, svg, image } from "gpui-kit";
+// The header of each pane: what it is, where it runs and how it does. The buttons come over its right end while the
+// pointer is on it, so that nothing moves. From Herdr 0.1.21's sheet-pane mod, under the Apache License 2.0 in LICENSE.
+import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home } from "herdr";
-import { fileGlyph } from "../../shared/icons.js";
-import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/open.js";
+import { panes, props, run, spaces, theme } from "herdr";
+import { shortFolder } from "../../shared/sessions/label.js";
+import { ARTIFACTS } from "../../shared/sessions/last-terminal.js";
+import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/window/open.js";
+import { hasAgent, sessionName } from "../../shared/sessions/place.js";
+import { withKey } from "../../shared/window/shortcut.js";
+import { iconButton } from "../../shared/ui/button.js";
+import { fileGlyph } from "../../shared/ui/file-icons.js";
+import { ICON, icon } from "../../shared/ui/icon.js";
+import { GAP, MARK, PAD, SMALL, TEXT, inkOn, mix } from "../../shared/ui/look.js";
+import { logo, stateMark } from "../../shared/ui/status.js";
 
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
+/** @import { Color, Element } from "gpui-kit" */
+/** @import { PaneInfo } from "herdr" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** What the header says. `path` has the folders of a file, and `place` is where a program runs. @typedef {{ name: string, about: string, mark: Element | null, path?: string, place?: string }} Subject */
+
+const INSIGHTS = "workbench-prompt-insights";
+/** The mods that give their pane no name. @type {Record<string, string>} */
+const VIEWS = { [INSIGHTS]: "Insights" };
+// These start with a title of their own, as their tab does. So the header has a name only to tell panes apart.
+const TITLED = new Set([INSIGHTS, "workbench-changes"]);
+/** px of the four buttons */
+const BUTTONS = 108;
+
+/** The colors on a background that the program paints. @param {Theme} t @param {Color} background @returns {Theme} */
+function programInk(t, background) {
+  const ink = inkOn(background), quiet = mix(background, ink, 0.78);
+  return { ...t, background, foreground: ink, muted: quiet, dim: quiet, hover: mix(background, ink, 0.12), accent: ink };
 }
 
-function folder(cwd) {
-  if (!cwd) return "";
-  const h = home();
-  return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+/** As in VS Code, a file shows its folders. @param {string} key @returns {Subject} */
+function fileOf(key) {
+  const place = keyPlace(key), folders = place.split("/").slice(0, -1).filter(Boolean), name = baseName(keyPath(key));
+  return { name, about: place, mark: fileGlyph(name), path: [...(folders.length ? folders : ["/"]), ""].join(" › ").trimEnd() };
 }
 
-function programInk(theme, background) {
-  const rgb = [1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16));
-  const linear = channel => {
-    const srgb = channel / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  };
-  const light = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
-  const black = (light + 0.05) / 0.05;
-  const white = 1.05 / (light + 0.05);
-  const ink = black >= white ? 0 : 255;
-  const mix = weight => "#" + rgb.map(channel =>
-    Math.round(channel + (ink - channel) * weight).toString(16).padStart(2, "0")
-  ).join("");
-  const foreground = mix(1);
-  return {
-    ...theme, foreground, muted: foreground, dim: mix(0.78), hover: mix(0.12),
-    accent: foreground, working: foreground, blocked: foreground, done: foreground,
-  };
+/** @param {PaneInfo} p @param {PaneInfo[]} all @param {Theme} t @returns {Subject} */
+function subjectOf(p, all, t) {
+  if (p.mod === EDITOR && isKey(p.name)) return fileOf(p.name);
+  // A program that sets no title leaves the ID of its terminal ("t16"), which is not a name.
+  const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : "", program = p.program?.name;
+  const name = p.terminal && hasAgent(p) ? sessionName(p, spaces(), all).title : p.name || VIEWS[p.mod] || (p.program?.shell && program) || title || program || "Terminal";
+  const place = p.cwd ? [shortFolder(p.cwd), p.branch].filter(Boolean).join(" · ") : "";
+  return { name, about: [name, program !== name && program, place].filter(Boolean).join("\n"), mark: p.program?.icon ? logo(p.program, p.focused ? t.foreground : t.muted, MARK) : null, place };
 }
 
 export default class Pane extends View {
-  init() { this.hovered = false; }
+  init() {
+    this.hovered = false;
+  }
 
-  button(t, id, icon, action) {
-    return div()
-      .id(id)
-      .p(3)
-      .rounded(4)
-      .text_color(t.dim)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+  /** @param {PaneInfo} p @param {number} count the panes in its tab @param {Theme} t */
+  zoomed({ pane }, count, t) {
+    return h_flex().id(`ph-zoomed-${pane}`).role("button").accessibility_label(`Show all ${count} panes`).tooltip(withKey("Show all panes", "pane.zoom"))
+      .flex_none().h(20).px(7).gap(5).items_center().rounded(4).cursor_pointer().bg(`${t.accent}24`).hover((s) => s.bg(`${t.accent}38`)).text_size(SMALL).text_color(t.accent)
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        action();
+        run("pane.zoom", { pane });
       })
-      .child(svg(`mods/pane/${icon}.svg`).size(14));
+      .child(icon(ICON.unzoom)).child(`Zoomed · ${count} panes`);
+  }
+
+  /** The buttons, over the end of the text. @param {PaneInfo} p @param {Theme} t */
+  buttons({ pane, zoomed }, t) {
+    /** @param {string} id @param {string} glyph @param {string} about @param {string} command @param {Record<string, string>} [args] */
+    const button = (id, glyph, about, command, args) => iconButton({ id: `ph-${id}-${pane}`, icon: glyph, about, glyph: MARK, inRow: true, press: () => { run(command, args); } }, t);
+    return h_flex().absolute().top(0).right(0).h_full().w(BUTTONS).pr(PAD - 4).justify_end().gap(2).items_center().bg(t.background)
+      .child(button("r", ICON.splitRight, withKey("Split right", "pane.split:right"), "pane.split", { direction: "right", pane }))
+      .child(button("d", ICON.splitDown, withKey("Split down", "pane.split:down"), "pane.split", { direction: "down", pane }))
+      .child(button("z", zoomed ? ICON.unzoom : ICON.zoom, withKey(zoomed ? "Show all panes" : "Zoom", "pane.zoom"), "pane.zoom", { pane }))
+      // It asks before it stops work, and leaves a pinned tab open.
+      .child(button("x", ICON.close, withKey("Close pane", "workbench-tabs.close-pane"), `workbench-tabs.close-pane:${pane}`));
   }
 
   render() {
-    const pane = props()?.pane;
-    const all = panes();
-    const p = all.find(p => p.pane === pane);
+    const all = panes(), p = all.find(({ pane }) => pane === props()?.pane);
     if (!p) return div();
-    const base = theme();
-    const background = p.program_background;
-    const t = background ? programInk(base, background) : base;
-    // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
-    const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-    const file = p.mod === EDITOR && isKey(p.name) ? { name: baseName(keyPath(p.name)), folder: keyPlace(p.name).replace(/[^/]*$/, "").replace(/([^:])\/$/, "$1") } : null;
-    const name = file?.name || p.name || (p.mod === "workbench-prompt-insights" && "Insights") || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
-    const pic = file ? fileGlyph(file.name) : icon(p.program, 14, p.focused ? t.foreground : t.dim);
-    const st = p.status;
-    return h_flex()
-      .id(`pane-head-${pane}`)
-      .size_full()
-      .px(14)
-      .gap(8)
-      .items_center()
-      .when(!background, el => el.bg(t.background))
-      .text_size(13)
-      .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
-      .on_click(() => run("pane.focus", { pane }))
-      // As in VS Code, a file shows its path in gray: the folders, then the icon and the name.
-      .when(Boolean(file), (el) => el.child(div().id(`ph-path-${pane}`).flex_initial().min_w(0).truncate().text_ellipsis_middle().text_color(t.muted).tooltip(keyPlace(p.name)).child(file.folder.split("/").filter(Boolean).join(" › ") || "/")).child(div().flex_none().text_color(t.muted).child("›")))
-      .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : 0.6).child(pic)))
-      .child(div().flex_none().truncate().max_w(260).text_color(p.focused && !file ? t.foreground : t.muted).child(name))
-      .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(4)
-        .bg(t.accent + "24").text_size(12).text_color(t.accent).cursor_pointer()
-        .hover(s => s.bg(t.accent + "38")).tooltip("Show all panes")
-        .on_click((_e, cx) => { cx.stop_propagation(); run("pane.zoom", { pane }); })
-        .child(svg("mods/pane/unzoom.svg").size(12))
-        .child(`Zoomed · ${all.filter(o => o.tab === p.tab).length} panes`)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(file ? "" : p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd)))
-      .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.blocked + "26").text_size(12).font_semibold().text_color(t.blocked).child("Needs you")))
-      .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
-      .when(this.hovered, el => el
-        .child(this.button(t, `ph-r-${pane}`, "split-right", () => run("pane.split", { direction: "right", pane })))
-        .child(this.button(t, `ph-d-${pane}`, "split-down", () => run("pane.split", { direction: "down", pane })))
-        .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", () => run("pane.zoom", { pane })))
-        .child(this.button(t, `ph-x-${pane}`, "close", () => run(`workbench-tabs.close-pane:${pane}`))));
+    const { pane, program_background: painted } = p, base = /** @type {Theme} */ (theme()), t = painted ? programInk(base, /** @type {Color} */ (painted)) : base;
+    const { name, about, mark, path, place } = subjectOf(p, all, t), state = stateMark(`ph-state-${pane}`, p.status, { words: true, ink: painted ? t.foreground : undefined });
+    const count = all.filter((other) => other.tab === p.tab).length, named = count > 1 || !TITLED.has(p.mod), document = p.mod === ARTIFACTS;
+    return h_flex().id(`pane-head-${pane}`).relative().size_full().px(PAD).gap(GAP).items_center().text_size(TEXT).when(!painted, (el) => el.bg(t.background))
+      .on_hover((over, cx) => { this.hovered = over; cx.notify(); })
+      .on_click(() => { run("pane.focus", { pane }); })
+      // The folders give way long before the name does.
+      .when(Boolean(path), (el) => el.child(div().id(`ph-path-${pane}`).flex_initial().flex_shrink(20).min_w(0).truncate().text_ellipsis_middle().text_color(t.muted).tooltip(about).child(path)))
+      .when(Boolean(mark), (el) => el.child(div().flex_none().opacity(p.focused || painted ? 1 : 0.6).child(mark)))
+      .when(named, (el) => el.child(div().id(`ph-name-${pane}`).flex_initial().min_w(0).when(Boolean(place), (name) => name.max_w("65%")).truncate()
+        // The title of a document stands above its headings.
+        .when(document, (name) => name.font_semibold()).text_color(document || p.focused && !path ? t.foreground : t.muted).tooltip(about).child(name)))
+      // The buttons never cover the menu of a document.
+      .when(document, (el) => el.pr(BUTTONS).child(iconButton({ id: `ph-more-${pane}`, icon: ICON.more, about: "More actions", glyph: MARK, inRow: true, press: () => { run(`${ARTIFACTS}.menu`); } }, t)))
+      .when(Boolean(state), (el) => el.child(state))
+      .when(p.zoomed, (el) => el.child(this.zoomed(p, count, t)))
+      .when(Boolean(place), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(place)))
+      .when(this.hovered, (el) => el.child(this.buttons(p, t)));
   }
 }

@@ -46,7 +46,7 @@ for manifest in Path("herdr-app/mods").glob("*/mod.json"):
     needed = {}
     while pending:
         file = pending.pop()
-        name = str(file.relative_to(src)) if file.is_relative_to(src) else file.name
+        name = str(file.relative_to(src) if file.is_relative_to(src) else Path("shared") / file.relative_to(shared))
         if name in needed:
             assert needed[name] == file, (dest, needed[name], file)
             continue
@@ -56,16 +56,18 @@ for manifest in Path("herdr-app/mods").glob("*/mod.json"):
         source = file.read_text()
         for ref in re.findall(r"""["'](\.\.?/[^"']+\.js)["']""", source):
             other = (file.parent / ref).resolve()
-            assert other.parent in (src, shared), f"{file} imports {ref}. Move what two mods need to herdr-app/shared."
+            assert other.is_relative_to(src) or other.is_relative_to(shared), f"{file} imports {ref}. Move what two mods need to herdr-app/shared."
             pending.append(other)
         for asset in re.findall(r"mods/(workbench-[\w/-]+\.svg)", source):
             assert (mods / asset).is_file(), (file, asset)
         for icon in re.findall(r"""spacesIcon\(["']([\w-]+)["']\)""", source):
             assert (mods / f"workbench-spaces/icons/{icon}.svg").is_file(), (file, icon)
         for ref in re.findall(r"""["'](\.\.?/[^"']+\.js)["']""", (dest / name).read_text()):
-            assert (dest / ref).is_file() and ref.startswith("./"), (dest / name, ref)
-    assert files(dest) - {"LICENSE"} == set(needed) - {"LICENSE"}, (dest, files(dest) ^ set(needed))
-    used |= {file.name for file in needed.values() if file.parent == shared}
+            other = ((dest / name).parent / ref).resolve()
+            assert other.is_file() and other.is_relative_to(dest.resolve()), (dest / name, ref)
+    licenses = {"LICENSE", "shared/LICENSE"}
+    assert files(dest) - licenses == set(needed) - licenses, (dest, files(dest) ^ set(needed))
+    used |= {str(file.relative_to(shared)) for file in needed.values() if file.is_relative_to(shared)}
 assert files(shared) - {"LICENSE"} == used, files(shared) ^ used
 PY
 

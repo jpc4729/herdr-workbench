@@ -4,10 +4,10 @@ Checks answers one question: can you release what this session made? The agent w
 
 - **A rate out of 10** with one or two sentences: if it is ready, for whom, and what to do first.
 - **Failed:** what does not work, already open.
-- **Missing:** what nobody checked, and what that can cost. A “blocker” must happen before the release.
+- **Missing:** what nobody checked, and what that can cost. A “Blocker” must happen before the release.
 - **The checks,** in groups with the words of your request: what works, what happens when something goes wrong, and what stays the same. Tests, types and reviews are one group of them, not all.
 
-Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Git or Sharpen, so you can keep one of them open with it. It follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space.
+Choose Checks in the rail at the right edge of the window, or “Panel: Checks” in the command palette (`Cmd Shift P`). It shows above Git or Sharpen, so you can keep one of them open with it. It follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space.
 
 ## Get a report
 
@@ -17,16 +17,15 @@ The panel is empty until then. It never guesses, and it sends nothing to a sessi
 
 ## Read it
 
-Click a check to see its proof. The word at its right says which kind it is:
+Click a check to open its proof. The word at its right says which kind it is. Rest the pointer on the word to see what it means:
 
-| Proof   | What you see                                                                                                         | Who says that it passed                        |
-| ------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| picture | What was on the screen. Click it to open it in its app                                                               | You can see it                                 |
-| command | The command, the end of its output, the exit code and the time, and the folder if it is not the top of this checkout | The exit code in the record of the session     |
-| review  | The verdict and the findings of a reviewer agent                                                                     | The last line of the report of that reviewer   |
-| note    | What the agent did and saw                                                                                           | Only the agent, so its ✓ is gray and not green |
-
-“elsewhere” in place of “command” means that it ran in another checkout, or that the record does not tell that it worked only in this one. Its ✓ is gray, because it can say less about this one.
+| Proof          | What you see                                                                                                         | Who says that it passed                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Picture        | What was on the screen. Click it to open it in its app                                                               | You can see it                                                                                       |
+| Command        | The command, the end of its output, the exit code and the time, and the folder if it is not the top of this checkout | The exit code in the record of the session                                                           |
+| Other checkout | The same, for a command in another checkout, or one whose folder the record does not tell                            | The same, but it can say less about this checkout, so its check mark is gray                         |
+| Review         | The verdict and the findings of a reviewer agent                                                                     | The last line of the report of that reviewer                                                         |
+| Not proved     | What the agent did and saw                                                                                           | Only the agent, so its check mark is gray and not green                                              |
 
 `↑`, `↓`, `Page Up`, `Page Down`, `Home` and `End` go through the lines, Enter opens one, and Escape goes back to the terminal.
 
@@ -34,7 +33,7 @@ Click a check to see its proof. The word at its right says which kind it is:
 
 The agent cannot save a pass that the record does not show. The newest run counts. The script refuses a command that did not run in this session, that was stopped, or whose exit code does not tell if each part of it passed, as after a pipe or with `;`. It also refuses one that passed in one folder of the checkout and failed in another one with the same text. A review needs a clear verdict in the last report of a `reviewer`. A command that failed shows as failed.
 
-The rate cannot be higher than the report allows: 9 if something is missing, 7 if only notes or commands “elsewhere” prove the checks, 6 if a blocker is missing, 4 if a check failed, and 3 with no check. Below that, the rate is the judgment of the agent. A model can be too kind to its own work, so read what is missing before you trust the number.
+The rate cannot be higher than the report allows: 9 if something is missing, 7 if each check is “Not proved” or from another checkout, 6 if a blocker is missing, 4 if a check failed, and 3 with no check. Below that, the rate is the judgment of the agent. A model can be too kind to its own work, so read what is missing before you trust the number.
 
 ## Limits
 

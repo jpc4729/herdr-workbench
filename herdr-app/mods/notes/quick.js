@@ -2,20 +2,24 @@
 // button. It takes the text in the input box of the last terminal, and the result
 // takes its place there.
 // workbench-sharpen.py does both, so a run also ends well when the app closes.
-import { div, svg } from "gpui-kit";
-import { Button, HoverCard, v_flex } from "gpui-base";
+import { div } from "gpui-kit";
+import { HoverCard } from "gpui-base";
 import { notify, setShared, shared, writeTextFile } from "herdr";
-import { giveKeyboardBack } from "../../shared/focus.js";
-import { TOOLS } from "../../shared/fork.js";
-import { errorMessage } from "../../shared/open.js";
-import { CHANGED, RECENT, choices, entryId, toolName } from "../../shared/sharpen-model.js";
-import { RepoSource, SessionSource, checkSession, contentOf, helper, readsOf } from "../../shared/sharpen-source.js";
-import { shownTarget } from "../../shared/target.js";
+import { TOOLS } from "../../shared/sessions/fork.js";
+import { shownTarget } from "../../shared/sessions/target.js";
+import { CHANGED, RECENT, choices, entryId } from "../../shared/sharpen/model.js";
+import { RepoSource, SessionSource, checkSession, contentOf, helper, readsOf } from "../../shared/sharpen/source.js";
+import { toolName } from "../../shared/tools.js";
+import { giveKeyboardBack } from "../../shared/ui/focus.js";
+import { errorMessage } from "../../shared/window/open.js";
+import { quickCard } from "./quick-card.js";
 
-/** @import { Color, Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
-/** @import { Choice } from "../../shared/sharpen-model.js" */
-/** @import { Reads } from "../../shared/sharpen-source.js" */
-/** @import { Target } from "../../shared/target.js" */
+/** @import { Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { Choice } from "../../shared/sharpen/model.js" */
+/** @import { Reads } from "../../shared/sharpen/source.js" */
+/** @import { Target } from "../../shared/sessions/target.js" */
+/** @import { Card } from "./quick-card.js" */
 
 /** The command that stops the run of the last terminal, or with `:` and its address of another one. */
 export const STOP = "sharpen-stop";
@@ -34,7 +38,7 @@ function refusal(target) {
 /** Which tool a run uses, and what that gets. @param {Reads} reads @param {Choice} choice */
 function sends(reads, choice) {
   const more = contentOf(reads);
-  return `Uses ${toolName(choice)} with your text${more ? ` and ${more}` : " alone"}. The result takes the place of your text. Nothing presses Enter.`;
+  return `Uses ${toolName(choice.tool)} with your text${more ? ` and ${more}` : " alone"}. The result takes the place of your text. Nothing presses Enter.`;
 }
 
 /** Whether the pointer is on the element of the event. @param {MouseButtonEvent | MouseMoveEvent} event */
@@ -125,7 +129,7 @@ export class QuickSharpen {
       try {
         await this.run(target, said, cx);
       } catch (e) {
-        notify({ level: "error", title: "Your text was not sharpened", body: errorMessage(e) });
+        notify({ level: "error", title: "Cannot sharpen your text", body: errorMessage(e) });
       }
       this.running.delete(terminal);
       cx.notify();
@@ -137,7 +141,7 @@ export class QuickSharpen {
     const starts = !this.running.get(terminal);
     notify({
       level: "warning", title: `Sharpen already runs in “${name}”`,
-      body: starts ? "It reads your text now." : "Click to stop it, or choose “Stop sharpening” in the command palette.",
+      body: starts ? "It reads your text now." : "Click to stop it, or choose “Sharpen: Stop” in the command palette.",
       ...(starts ? {} : { action: { name: `workbench-notes.${STOP}:${terminal}` } }),
     });
   }
@@ -163,7 +167,7 @@ export class QuickSharpen {
     this.running.set(terminal, id);
     setShared(CHANGED, id);
     cx.notify();
-    if (!said) notify({ level: "info", title: `Sharpening your text with ${toolName(choice)}`, body: sends(reads, choice) });
+    if (!said) notify({ level: "info", title: `Sharpening your text with ${toolName(choice.tool)}`, body: sends(reads, choice) });
     for (let missed = 0;;) {
       await cx.sleep(POLL);
       let now;
@@ -176,7 +180,7 @@ export class QuickSharpen {
       const { state, error, kept } = now;
       if (state === "queued" || state === "running") continue;
       setShared(CHANGED, `${id} ${state}`);
-      if (state === "failed" && !/^You stopped/.test(error)) notify({ level: "error", title: "Your text was not sharpened", body: `${error} Your text stays in “${name}”.`, action: OPEN });
+      if (state === "failed" && !/^You stopped/.test(error)) notify({ level: "error", title: "Cannot sharpen your text", body: `${error} Your text stays in “${name}”.`, action: OPEN });
       else if (kept) notify({ level: "warning", title: "The sharpened prompt is in Sharpen", body: kept, action: OPEN });
       else if (state === "done" && shownTarget()?.terminal !== terminal) notify({ level: "success", title: "Your text is sharpened", body: `Read it in “${name}”, then press Enter.` });
       return;
@@ -189,42 +193,39 @@ export class QuickSharpen {
     if (!id) return void notify({ level: "warning", title: "Nothing to stop", body: id === "" ? "Sharpen still reads your text. Try again in a moment." : "Sharpen has no run in this terminal." });
     cx.spawn(async () => {
       try { await helper("stop", id); }
-      catch (e) { notify({ level: "error", title: "Could not stop Sharpen", body: errorMessage(e) }); }
+      catch (e) { notify({ level: "error", title: "Cannot stop Sharpen", body: errorMessage(e) }); }
     });
   }
 
-  /** The button of the panel with the card beside it. @param {Element} trigger @param {Record<string, Color>} t @param {Context} cx */
-  render(trigger, t, cx) {
-    if (this.near) this.look(cx);
-    const target = shownTarget(), why = refusal(target), id = target && this.running.get(target.terminal), busy = id !== undefined && id !== null;
-    const off = !busy && (Boolean(why) || this.reads().looking);
-    const action = Button.new("quick-sharpen").flex().w_full().h(32).px(10).gap(8).items_center().justify_start().rounded(4).disabled(off || id === "")
-      .text_color(off ? t.muted : t.foreground).accessibility_label(busy ? "Stop sharpening" : "Sharpen what I typed")
-      .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
-        .on_click((_e, cx) => {
-          giveKeyboardBack(); // as for a hold
-          if (busy) this.stop(cx, target.terminal);
-          else this.start(cx, true);
-        }))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .child(svg("mods/workbench-sharpen/pencil.svg").size(15).flex_none().text_color(off ? t.muted : t.accent))
-      .child(busy ? id ? "Sharpening… Stop" : "Reading your text…" : "Sharpen what I typed");
-    return HoverCard.new("quick-sharpen-card").anchor("right_center").open_delay(250).close_delay(300)
-      .trigger(div().id("quick-sharpen-spot").on_hover((near, cx) => {
-        if (near && !this.near && !this.reads().looking) this.reset(); // a run can wait for a look
-        this.near = near;
-        cx.notify();
+  /** What the card says and does now. @returns {Card} */
+  card() {
+    const target = shownTarget(), id = target ? this.running.get(target.terminal) : undefined, why = id === undefined ? refusal(target) : "";
+    const hint = why ? "Click the icon to open Sharpen." : "Click the icon to open Sharpen, or hold it for a second to sharpen at once.";
+    /** A press on the card keeps the keyboard in the terminal, as a hold does. @param {(cx: Context) => void} act */
+    const press = (act) => (/** @type {Context} */ cx) => {
+      giveKeyboardBack();
+      act(cx);
+    };
+    if (id) return { says: this.says(), text: "Stop sharpening", hint, press: press((cx) => this.stop(cx, target.terminal)) };
+    if (id === "") return { says: this.says(), text: "Reading your text…", busy: true, hint, press() {} };
+    return { says: why || this.says(), text: "Sharpen what I typed", off: Boolean(why) || this.reads().looking, hint, press: press((cx) => this.start(cx, true)) };
+  }
+
+  /** The button of the panel, which can be held, with the card beside it. An open panel says all that itself. @param {Element} button @param {boolean} open @param {Theme} t @param {Context} cx */
+  render(button, open, t, cx) {
+    if (this.near && !open) this.look(cx);
+    const spot = div().id("quick-sharpen-spot").on_hover((near, cx) => {
+      if (near && !this.near && !this.reads().looking) this.reset(); // a run can wait for a look
+      this.near = near;
+      cx.notify();
+    })
+      .on_window_mouse_move((e) => { if (e.pressed_button !== "left" || !inside(e)) this.leave(); })
+      .on_window_mouse_up("left", (e) => {
+        if (inside(e)) return this.letGo();
+        this.leave();
+        this.held = false; // no click comes
       })
-        .on_window_mouse_move((e) => { if (e.pressed_button !== "left" || !inside(e)) this.leave(); })
-        .on_window_mouse_up("left", (e) => {
-          if (inside(e)) return this.letGo();
-          this.leave();
-          this.held = false; // no click comes
-        })
-        .child(trigger))
-      .content(v_flex().id("quick-sharpen-menu").w(264).p(6).gap(4).mr(8).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(12).line_height("17px")
-        .child(action)
-        .child(div().px(10).pb(6).text_color(t.muted).child(why || this.says()))
-        .when(!off && !busy, (el) => el.child(div().px(10).pb(6).text_color(t.muted).child("You can also hold the icon for a second."))));
+      .child(button);
+    return open ? spot : HoverCard.new("quick-sharpen-card").anchor("right_center").open_delay(250).close_delay(300).trigger(spot).content(quickCard(this.card(), t));
   }
 }

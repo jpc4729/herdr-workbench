@@ -2,16 +2,23 @@
 // The sidebar's header, its Sessions view and the search in it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { build, sessionCounts, sessionsIn, waitingIn } from "../../../../herdr-app/mods/spaces/model.js";
-import { readyRows } from "../../../../herdr-app/shared/live.js";
 import {
   home, appDir, src, bin, main, space, agent, sidebar, run, app, storage, RepoSpaces, context, withStandIn, nodes,
   getRow, frameContext, setup, feat, images, drawPanel, layoutTree, setView,
 } from "../../support/spaces-host.mjs";
 
-const { emptySessions } = await import("../../../../herdr-app/mods/spaces/rows.js");
+const { build, sessionCounts, sessionsIn, waitingIn } = await import("../../../../herdr-app/mods/spaces/list/model.js");
+const { readyRows } = await import("../../../../herdr-app/shared/sessions/live.js");
 const { ACCOUNTS } = await import("../../../../herdr-app/mods/spaces/host.js");
-const { LiveAccounts } = await import("../../../../herdr-app/mods/spaces/live-accounts.js");
+const { LiveAccounts } = await import("../../../../herdr-app/mods/spaces/list/live-accounts.js");
+
+/** The tab of a filter, in a wide sidebar. */
+const tab = (tree, key) => getRow(tree, `session-filter-${["all", "blocked", "running", "completed", "idle"].indexOf(key)}`);
+/** The list: `lines` has all of it, and `kids` its sessions without the headings. */
+function listOf(tree) {
+  const { kids: lines, scroll, wheel } = getRow(tree, "sessions-list");
+  return { lines, scroll, wheel, kids: lines.filter((el) => /^(result|hit)-/.test(el.id)), headings: lines.filter((el) => /^group-/.test(el.id)).map((el) => el.flat(Infinity)[0]) };
+}
 
 // The profiles of two Claude accounts, one Codex account with two pools of usage, and one of Grok.
 const PROFILES = "claude-default\tclaude-default\nclaude-work\tclaude-work\ncodex-default\tcodex-default\n\tSecond pool\ngrok-default\tgrok-default\n";
@@ -96,12 +103,12 @@ await test("a change while the helper runs is asked after it, and a failed helpe
   });
 });
 
-test("Sessions keeps a live completion across reads but never treats the unread flag as proof of completion", () => {
+test("the state of a session is that of its row: Done only until it is read", () => {
   const review = agent("Review", main);
   const raw = { address: "Review-t0", state: "live", status: "done" };
   for (const [status, visible, expected] of [
-    ["done", "done", "completed"], ["done", "idle", "completed"], ["working", "working", "running"],
-    ["blocked", "blocked", "blocked"], ["idle", "done", "idle"], ["idle", "idle", "idle"], [null, "done", "idle"], [null, null, "idle"],
+    ["done", "done", "completed"], ["done", "idle", "idle"], ["working", "working", "running"],
+    ["blocked", "blocked", "blocked"], ["idle", "done", "completed"], ["idle", "idle", "idle"], [null, "done", "completed"], [null, null, "idle"],
   ]) {
     raw.status = status;
     review.ps[0].status = visible;
@@ -110,7 +117,7 @@ test("Sessions keeps a live completion across reads but never treats the unread 
     const choices = sessionsIn(items);
     assert.deepEqual(choices.map(({ state, ageText }) => [state, ageText]), [[expected, visible && "6m"]]);
     const { all, ...others } = sessionCounts(choices);
-    assert.deepEqual([all, Object.entries(others).filter(([, n]) => n)], [1, expected === "idle" ? [] : [[expected, 1]]], "an idle agent is only in All");
+    assert.deepEqual([all, Object.entries(others).filter(([, n]) => n)], [1, [[expected, 1]]]);
     assert.deepEqual(waiting, visible === "done" || visible === "blocked" ? [[visible, 1]] : []);
   }
 });
@@ -125,7 +132,7 @@ test("Sessions follows project order and keeps each child's own checkout, reason
   const choices = sessionsIn(items);
   assert.deepEqual(choices.map(({ row, state, checkout }) => [row.title, state, checkout]), [
     ["Other", "blocked", "setup › main"], ["Lead", "running", "aspen › main"],
-    ["worker", "blocked", "setup › main"], ["Kept", "completed", "aspen › feat/x"],
+    ["worker", "blocked", "setup › main"], ["Kept", "idle", "aspen › feat/x"],
   ]);
   const [, , worker, result] = choices;
   assert.equal(worker.reason, "Sign-in required");
@@ -214,13 +221,14 @@ async function sessionsPanel(list, terminals, check) {
   };
   const key = (row, key) => row.keyDown({ key, keystroke: key }, cx);
   const click = (row) => row.click(null, cx);
-  globalThis.sidebarWidth = 320;
+  const blur = () => { focused = null; };
+  globalThis.sidebarWidth = 460;
   setView("spaces");
   app.runs = [];
   app.overlays = [];
   await withStandIn("home", () => home, () => withStandIn("spaces", () => list.map((x) => x.s), () =>
     withStandIn("panes", () => list.flatMap((x) => x.ps), () => withStandIn("terminals", () => terminals, () =>
-      check({ panel, cx, draw, tick, key, click })))));
+      check({ panel, cx, draw, tick, key, click, blur })))));
 }
 
 await test("the account is in the tooltip and label of both views, and as text in Sessions where it has room", async () => {
@@ -262,6 +270,7 @@ await test("a menu of the Sessions view closes with its row, and a popup from a 
     assert.equal(getRow(draw(), `menu-${row.id}`), undefined);
 
     let asked = 0;
+    panel.host.engine.questions = { copyId: "c1" };
     panel.search.query = { focus: () => asked++, value: () => "old" };
     const step = { step: "fork", folder: "/w", session: { id: "a", title: "Old", profile: "claude-default" } };
     for (const [active, count] of [[true, 1], [false, 1]]) {
@@ -277,17 +286,17 @@ await test("a menu of the Sessions view closes with its row, and a popup from a 
 
 const mac = () => ({ platform: "macos", visible: true });
 
-await test("Search or run opens one combined popup without advertising the palette shortcut", () =>
+await test("the field above Spaces opens the search popup, and Sessions has its own search", () =>
   sessionsPanel([], [], ({ draw, click }) => {
-    for (const view of ["spaces", "sessions"]) for (const width of [320, 200]) {
-      setView(view);
+    for (const width of [320, 200]) {
       const button = getRow(draw(width), "repo-search");
-      assert.equal(button.label, "Search or run");
+      assert.equal(button.label, "Search sessions or go to a view");
       assert.equal(typeof button.ring, "function");
       click(button);
       assert.deepEqual(app.overlays.splice(0), [{ mod: "workbench-start", kind: "popup", width: 420, height: 440, props: { step: "search" } }]);
-      assert.deepEqual(app.runs, []);
     }
+    setView("sessions");
+    assert.ok(!getRow(draw(), "repo-search") && getRow(draw(), "session-search"));
   }));
 
 await test("the title row names the view, stays clear of the window buttons, and has what the view offers", async () => {
@@ -347,22 +356,21 @@ async function searchPanel(query, check, list = []) {
     const { draw, click } = panel;
     assert.equal(getRow(draw(), "session-search"), undefined);
     setView("sessions");
-    const input = getRow(draw(), "session-query")?.state;
+    const field = [...nodes(getRow(draw(), "session-query"))].find((el) => typeof el.state === "object");
+    assert.equal(field.label, "Search sessions");
+    const input = field.state;
     assert.ok(input);
-    return check({ ...panel, input, calls, results: () => getRow(draw(), "sessions-list") });
+    return check({ ...panel, input, calls, results: () => listOf(draw()) });
   })));
 }
 
-await test("Sessions labels its search at both widths, searches after a paste and restores the live scroll and filter", () => {
+await test("Sessions searches after a paste and restores the live scroll and filter", () => {
   const list = Array.from({ length: 40 }, (_, i) => agent("Live " + i, main, { status: "working" }));
   const live = searchHit("live", { state: "running", terminal: "Live 0-t0", role: "assistant", excerpt: "I added tests" });
   const saved = searchHit("saved");
   const query = ({ state }) => ({ rows: state ? [live] : [saved, live], counts: { all: 2, running: 1, blocked: 0, completed: 0 } });
   return searchPanel(query, async ({ draw, cx, click, key, input, calls, results }) => {
-    for (const width of [200, 320]) {
-      assert.equal(getRow(draw(width), "session-query").label, "Search sessions");
-    }
-    click(getRow(draw(), "filter-running"));
+    click(tab(draw(), "running"));
     const liveList = results(), stale = liveList.kids[0];
     liveList.scroll.y = 24 * 48;
     delete liveList.scroll.at;
@@ -376,13 +384,12 @@ await test("Sessions labels its search at both widths, searches after a paste an
     await cx.settle();
     assert.equal(calls[0].q, pasted);
     assert.equal(calls[0].state, "running");
-    assert.deepEqual(getRow(draw(), "filter-all").flat(Infinity), ["All", "2"]);
+    assert.deepEqual(tab(draw(), "all").flat(Infinity), ["All 2"]);
     assert.match(results().kids[0].label, /Working/);
     assert.equal(results().kids.length, 1);
     assert.match(results().kids[0].label, /Assistant.*I added tests/);
     assert.notEqual(results().scroll, liveList.scroll);
-    key(getRow(draw(), "session-filters"), "right");
-    key(getRow(draw(), "session-filters"), "right");
+    key(getRow(draw(), "session-filter-list"), "home");
     await cx.settle();
     assert.equal(calls.at(-1).state, undefined);
     assert.equal(results().kids.length, 2);
@@ -391,12 +398,12 @@ await test("Sessions labels its search at both widths, searches after a paste an
     assert.deepEqual(app.runs, []);
     assert.deepEqual(app.overlays, []);
     const oldSort = getRow(draw(), "search-sort"), beforeClear = calls.length;
-    click(getRow(draw(200), "clear-search"));
+    click(getRow(draw(200), "session-query-clear"));
     click(oldSort);
     await cx.settle();
     assert.equal(calls.length, beforeClear, "a queued sort cannot restart a cleared query");
     assert.equal(input.value(), "");
-    assert.equal(getRow(draw(320), "filter-running").selected, true);
+    assert.equal(tab(draw(460), "running").selected, true);
     assert.equal(results().scroll, liveList.scroll);
     assert.equal(results().scroll.y, 24 * 48);
     assert.equal(results().scroll.at, undefined);
@@ -420,7 +427,7 @@ await test("inline search pages and sorts by identity, then opens the selected t
     key(getRow(draw(), "session-search"), "down");
     assert.equal(results().scroll.at, 1);
     assert.ok(results().kids[1].highlight);
-    assert.match(getRow(draw(), "search-sort").label, /Best match/);
+    assert.match(getRow(draw(), "search-sort").label, /^Sorted by best match/);
     click(getRow(draw(), "search-sort"));
     await cx.settle();
     assert.equal(calls.at(-1).sort, "recent");
@@ -430,7 +437,7 @@ await test("inline search pages and sorts by identity, then opens the selected t
     assert.equal(calls.at(-1).offset, 30);
     assert.equal(results().kids.length, 36);
     assert.equal(getRow(draw(), "search-more"), undefined);
-    click(getRow(draw(), "repo-search"));
+    panel.openSearch();
     assert.deepEqual(app.overlays.pop().props, { step: "search" });
     assert.equal(input.value(), "test");
     assert.ok(results().kids[0].highlight);
@@ -458,6 +465,24 @@ await test("inline search pages and sorts by identity, then opens the selected t
   });
 });
 
+await test("Enter reads the chosen result, and Command-Enter shows or resumes it", () =>
+  searchPanel(() => searchPage([searchHit("one"), searchHit("two")]), async ({ panel, draw, cx, key, input }) => {
+    const resumed = [];
+    panel.search.results.resume = (_cx, hit) => resumed.push(hit.sourceKey);
+    input.edit("test", cx);
+    await cx.settle();
+    key(getRow(draw(), "session-search"), "down");
+    getRow(draw(), "session-search").keyDown({ keystroke: "cmd-enter", key: "enter" }, cx);
+    getRow(draw(), "session-search").keyDown({ keystroke: "cmd-enter", key: "enter", is_held: true }, cx);
+    assert.deepEqual([resumed, app.overlays], [["two"], []]);
+    input.handlers.submit({}, cx);
+    assert.equal(app.overlays.pop().props.hit.sourceKey, "two");
+    panel.openMenu(`hit-${panel.search.chosen.key}`, cx);
+    const [first] = getRow(draw(), "menu-items").kids;
+    first.click({}, cx);
+    assert.deepEqual(resumed, ["two", "two"], "the menu has the same first");
+  }));
+
 await test("return from Insights restores only the originating sidebar search and requests fresh rows", () => {
   const rows = Array.from({ length: 36 }, (_, i) => searchHit(String(i), {
     time: 50 - i, sessionRevision: "r", turn: "t", anchor: "a", state: "running", terminal: "t" + i,
@@ -465,20 +490,20 @@ await test("return from Insights restores only the originating sidebar search an
   return searchPanel(({ q, offset, limit }) => q === "test" ? searchPage(rows.slice(offset, offset + limit), !offset)
     : searchPage([searchHit("different")]), async ({ panel, draw, cx, click, input, calls, results }) => {
     input.edit(" test ", cx);
-    click(getRow(draw(), "filter-running"));
+    click(tab(draw(), "running"));
     click(getRow(draw(), "search-sort"));
     await cx.settle();
     click(getRow(draw(), "search-more"));
     await cx.settle();
     const list = results();
-    list.scroll.y = 29 * 64;
+    list.scroll.y = 29 * 62;
     click(list.kids[30]);
     assert.equal(app.overlays.pop().props.hit.sourceKey, "30");
     panel.search.remember();
-    click(getRow(draw(), "repo-search"));
+    panel.openSearch();
     assert.deepEqual(app.overlays.pop().props, { step: "search" });
     input.edit("other", cx);
-    click(getRow(draw(), "filter-all"));
+    click(tab(draw(), "all"));
     await cx.settle();
     list.scroll.y = 0;
     click(results().kids[0]);
@@ -498,7 +523,7 @@ await test("return from Insights restores only the originating sidebar search an
     const restored = results();
     assert.equal(restored.kids[30].highlight, true);
     assert.equal(restored.scroll.at, 30, "reveal through row 30 to put row 29 at the top of the 96 px viewport");
-    assert.ok(getRow(draw(), "filter-running").selected);
+    assert.ok(tab(draw(), "running").selected);
     assert.deepEqual(app.runs, []);
     assert.deepEqual(app.overlays, []);
   });
@@ -512,14 +537,14 @@ await test("search reports unavailable and empty history, retries, and ignores s
       await cx.settle();
       assert.match(draw().flat(Infinity).join(" "), /History unavailable/);
       failed = false;
-      click(getRow(draw(), "search-retry"));
+      click(getRow(draw(), "try-again"));
       await cx.settle();
       const old = results().kids[0];
       input.edit("missing", cx);
       click(old);
       await cx.settle();
       assert.deepEqual(app.overlays, []);
-      assert.match(draw().flat(Infinity).join(" "), /No matches/);
+      assert.match(draw().flat(Infinity).join(" "), /Nothing here has “missing”/);
       await withStandIn("machines", () => [{ name: "studio", layout: "unavailable" }], async () => {
         assert.match(draw().flat(Infinity).join(" "), /studio.*offline/i);
       });
@@ -548,38 +573,86 @@ await test("Sessions shows two-line results across folds and opens the exact pan
       const spaces = draw();
       assert.equal(getRow(spaces, "session-Lead-p0"), undefined);
       setView("sessions");
-      const tree = draw();
+      const tree = draw(500);
       assert.ok(getRow(tree, "waiting"));
-      assert.match(getRow(tree, "machine-dev").label, /Unavailable/);
-      const rows = getRow(tree, "sessions-list").kids;
+      assert.equal(getRow(tree, "machine-dev"), undefined, "only Spaces says which computers are offline");
+      const { headings, kids: rows } = listOf(tree);
+      assert.deepEqual(headings, ["Needs you", "Done", "Working", "Idle"]);
       assert.deepEqual(rows.map((row) => row.flat(Infinity)), [
-        ["Lead", "aspen › main", "Working"], ["Choose", "4m", "aspen › main", "Needs you · Question"],
-        ["Kept", "aspen › feat/x", "Done · Read"], ["Other", "setup › main", "Done · Unread"],
+        ["Choose", "4m", "aspen › main", "Needs you · Question"], ["Other", "setup › main", "Done"],
+        ["Lead", "aspen › main", "Working"], ["Kept", "aspen › feat/x", "Idle"],
       ]);
-      assert.equal(rows[0].fillColor, "selected");
-      assert.equal(rows[1].tip, rows[1].label);
-      for (const text of ["Sub-agent", "Lead", "Choose", "Codex", main, "Needs you · Question", "4m"]) assert.ok(rows[1].label.includes(text), text);
-      assert.doesNotMatch(rows[2].label, /Idle/);
+      assert.equal(rows[2].fillColor, "selected");
+      assert.equal(rows[0].tip, rows[0].label);
+      for (const text of ["Sub-agent", "Lead", "Choose", "Codex", main, "Needs you · Question", "4m"]) assert.ok(rows[0].label.includes(text), text);
       panel.focusCommand();
-      assert.ok(rows[0].focusHandle.is_focused());
-      rows[1].focusHandle.focus();
-      const narrow = getRow(draw(200), "sessions-list").kids[1];
-      assert.ok(narrow.flat(Infinity).includes("Question"));
+      assert.ok(rows[2].focusHandle.is_focused());
+      rows[0].focusHandle.focus();
+      const [narrow] = listOf(draw(200)).kids;
+      assert.ok(narrow.flat(Infinity).includes("Question"), "a narrow row says only why it waits");
       assert.ok([...nodes(narrow)].some((el) => Array.isArray(el.popup) && el.popup.flat(Infinity).includes(narrow.tip)));
       assert.deepEqual(app.runs, []);
       click(narrow);
-      const current = getRow(draw(), "sessions-list").kids;
-      current[2].focusHandle.focus();
-      key(current[2], "enter");
-      click(current[3]);
+      const current = listOf(draw()).kids;
+      current[3].focusHandle.focus();
+      key(current[3], "enter");
+      click(current[1]);
       assert.deepEqual(app.runs, [
         ["terminal.peek", { terminal: "child" }], ["pane.focus", { pane: "Kept-p0" }], ["pane.focus", { pane: "Other-p0" }],
       ]);
       setView("spaces");
-      assert.equal(getRow(draw(320), "session-Lead-p0"), undefined);
+      assert.equal(getRow(draw(460), "session-Lead-p0"), undefined);
       assert.equal(getRow(draw(), "sessions-list"), undefined);
       assert.deepEqual([[...panel.folded], [...panel.herds], [...storage]], [["kit/aspen"], ["session-Lead-p0"], before]);
     })));
+});
+
+await test("Sessions has the pinned rows first, folds its groups, and gives agent.next their order", async () => {
+  const list = [agent("Work", main, { status: "working", active: true }), agent("Rest", setup, { status: "idle" }), agent("Help", feat, { branch: "feat-x", status: "blocked" }), agent("Kept", main, { status: "idle" })];
+  const reports = [{ address: "Kept-t0", status: "idle", pinned: true, since: 1 }];
+  storage.delete("workbench-spaces.sessions-folded");
+  await withStandIn("agents", () => reports, () => sessionsPanel(list, [], ({ draw, click, key, panel }) => {
+    setView("sessions");
+    const view = () => { const { headings, kids } = listOf(draw()); return [headings, kids.map((row) => row.flat(Infinity)[0])]; };
+    const all = [["Pinned", "Needs you", "Working", "Idle"], ["Kept", "Help", "Work", "Rest"]];
+    assert.deepEqual(view(), all);
+    assert.deepEqual(app.order, ["Kept-t0", "Help-t0", "Work-t0", "Rest-t0"]);
+    const working = () => getRow(draw(), "group-status-working");
+    click(working());
+    assert.deepEqual(view(), [all[0], ["Kept", "Help", "Rest"]]);
+    assert.equal(working().fillColor, "selected", "it hides the session that shows");
+    assert.ok(images(working()).includes("activity"), "and says what is in it");
+    assert.deepEqual(app.order.length, 4, "the keys still reach it");
+    assert.deepEqual(JSON.parse(storage.get("workbench-spaces.sessions-folded")), ["group-status-working"]);
+    working().focusHandle.focus();
+    key(working(), "right");
+    assert.deepEqual(view(), all);
+    click(tab(draw(), "idle"));
+    assert.deepEqual(view(), [[], ["Kept", "Rest"]], "a filter by state needs no headings");
+    click(tab(draw(), "all"));
+
+    app.requests["agents.sort"] = "grouped";
+    assert.deepEqual(view(), [["Pinned", "aspen › main", "aspen › feat-x", "setup › main"], ["Kept", "Work", "Help", "Rest"]]);
+    click(tab(draw(), "idle"));
+    assert.deepEqual(view(), [["Pinned", "setup › main"], ["Kept", "Rest"]]);
+    assert.equal(getRow(draw(), "session-order").tip, "Order agents: by checkout");
+    click(getRow(draw(), "session-order"));
+    assert.deepEqual(app.overlays.map(({ mod, props }) => [mod, props]), [["workbench-agents", { orderMenu: true }]]);
+    assert.equal(panel.focus.overlayKeys, false);
+  }));
+  delete app.requests["agents.sort"];
+  storage.delete("workbench-spaces.sessions-folded");
+});
+
+await test("Next waiting opens the group that hides its target", () => {
+  storage.set("workbench-spaces.sessions-folded", JSON.stringify(["group-status-blocked"]));
+  return sessionsPanel([agent("Work", main, { status: "working", active: true }), agent("Help", setup, { status: "blocked" })], [], ({ draw, click }) => {
+    setView("sessions");
+    assert.equal(listOf(draw()).kids.length, 1);
+    click(getRow(draw(), "waiting"));
+    assert.equal(listOf(draw()).kids.length, 2);
+    assert.deepEqual(app.runs, [["pane.focus", { pane: "Help-p0" }]]);
+  }).finally(() => storage.delete("workbench-spaces.sessions-folded"));
 });
 
 await test("Sessions and Spaces keep separate scroll positions and last keyboard rows", () => {
@@ -592,14 +665,14 @@ await test("Sessions and Spaces keep separate scroll positions and last keyboard
     key(spaces, "tab");
     draw();
     setView("sessions");
-    const results = getRow(draw(), "sessions-list");
+    const results = listOf(draw());
     assert.notEqual(results.scroll, tree);
-    assert.equal(results.scroll.at, 60);
+    assert.equal(results.scroll.at, 61, "one line is the heading");
     assert.equal(tree.at, 23);
     results.scroll.y = 44 * 30;
     results.wheel({}, cx);
     tick(16);
-    const rows = getRow(draw(), "sessions-list").kids;
+    const rows = listOf(draw()).kids;
     assert.equal(rows.length, 100);
     assert.ok(images(rows[30]).length && !images(rows[55]).length);
     assert.ok(rows.every((row) => row.tabIndex === 0 && row.height === 44));
@@ -608,7 +681,7 @@ await test("Sessions and Spaces keep separate scroll positions and last keyboard
     assert.deepEqual(app.runs, [["pane.focus", { pane: "Task 89-p0" }]]);
     key(draw(), "tab");
     setView("spaces");
-    assert.equal(results.scroll.at, 89);
+    assert.equal(results.scroll.at, 90);
     delete results.scroll.at;
     delete tree.at;
     const back = draw();
@@ -617,7 +690,7 @@ await test("Sessions and Spaces keep separate scroll positions and last keyboard
     panel.focusCommand();
     assert.ok(getRow(back, "session-Task 21-p0").focusHandle.is_focused());
     setView("sessions");
-    const again = getRow(draw(), "sessions-list");
+    const again = listOf(draw());
     assert.equal(again.scroll, results.scroll);
     assert.equal(again.scroll.at, undefined);
     panel.focusCommand();
@@ -634,7 +707,8 @@ await test("a stale Sessions click or Enter cannot open a moved, replaced or res
     const list = [lead, kept, agent("Other", main, { status: "working" })];
     await sessionsPanel(list, [worker], ({ draw, key, click }) => {
       setView("sessions");
-      const stale = getRow(draw(), "sessions-list").kids[1];
+      const stale = listOf(draw()).kids[0];
+      assert.match(stale.label, /Done/);
       stale.focusHandle.focus();
       if (change === "exit") { worker.state = "exited"; list.splice(1, 1); }
       if (change === "resume") kept.ps[0].status = worker.status = "working";
@@ -654,13 +728,13 @@ await test("a replacement process invalidates a Sessions row even without an age
   const raw = { address: "Work-t0", state: "live", status: "working", foreground: { pid: 100 } };
   return sessionsPanel([work], [raw], ({ draw, click, key }) => {
     setView("sessions");
-    const stale = getRow(draw(), "sessions-list").kids[0];
+    const stale = listOf(draw()).kids[0];
     stale.focusHandle.focus();
     raw.foreground.pid = 101;
     click(stale);
     key(stale, "enter");
     assert.deepEqual(app.runs, []);
-    click(getRow(draw(), "sessions-list").kids[0]);
+    click(listOf(draw()).kids[0]);
     assert.deepEqual(app.runs, [["pane.focus", { pane: "Work-p0" }]]);
   });
 });
@@ -670,12 +744,12 @@ await test("a new tool or turn on the same terminal invalidates a running result
   const report = { address: "Work-t0", status: "working", since: Date.now() - 5000 };
   await withStandIn("agents", () => [report], () => sessionsPanel([work], [], ({ draw, click, key }) => {
     setView("sessions");
-    const stale = getRow(draw(), "sessions-list").kids[0];
+    const stale = listOf(draw()).kids[0];
     stale.focusHandle.focus();
     work.ps[0].program = { agent: true, key: "codex", name: "Codex" };
     click(stale);
     key(stale, "enter");
-    const current = getRow(draw(), "sessions-list").kids[0];
+    const current = listOf(draw()).kids[0];
     current.focusHandle.focus();
     report.since += 1000;
     click(current);
@@ -691,34 +765,33 @@ await test("Sessions filters show live counts, keep their choice and reject resu
   return sessionsPanel([work, done], [child, { address: "Done-t0", state: "live", status: "done" }], ({ draw, click, key }) => {
     const before = [...storage];
     setView("sessions");
-    const tree = draw(320);
-    assert.deepEqual(getRow(tree, "session-tabs").kids.map((tab) => tab.flat(Infinity)), [
-      ["All", "3"], ["Needs you", "1"], ["Working", "1"], ["Done", "1"],
+    const tree = draw(460);
+    assert.deepEqual(getRow(tree, "session-filter").kids.map((tab) => tab.flat(Infinity)), [
+      ["All 3"], ["Needs you 1"], ["Working 1"], ["Done 0"], ["Idle 1"],
     ]);
-    const stale = getRow(tree, "sessions-list").kids[0];
-    click(getRow(tree, "filter-blocked"));
+    const stale = listOf(tree).kids[1];
+    click(tab(tree, "blocked"));
     stale.focusHandle.focus();
     click(stale);
     key(stale, "enter");
     assert.deepEqual(app.runs, []);
-    assert.deepEqual(getRow(draw(), "sessions-list").kids.map((x) => x.flat(Infinity)[0]), ["Help"]);
-    key(getRow(draw(), "session-filters"), "right");
-    assert.equal(getRow(draw(), "filter-running").selected, true);
+    assert.deepEqual(listOf(draw()).kids.map((x) => x.flat(Infinity)[0]), ["Help"]);
+    key(getRow(draw(), "session-filter-list"), "right");
+    assert.equal(tab(draw(), "running").selected, true);
     setView("spaces");
-    assert.equal(getRow(draw(), "session-filters"), undefined);
+    assert.equal(getRow(draw(), "session-filter-list"), undefined);
     setView("sessions");
-    assert.equal(getRow(draw(), "filter-running").selected, true);
+    assert.equal(tab(draw(), "running").selected, true);
     assert.deepEqual([...storage], before);
     child.status = "working";
-    assert.deepEqual(getRow(draw(), "filter-running").flat(Infinity), ["Working", "2"]);
-    click(getRow(draw(), "filter-blocked"));
+    assert.deepEqual(tab(draw(), "running").flat(Infinity), ["Working 2"]);
+    click(tab(draw(), "blocked"));
     const empty = draw();
-    assert.equal(getRow(empty, "filter-blocked").selected, true);
-    assert.deepEqual(getRow(empty, "sessions-empty").flat(Infinity), ["No sessions need you", "2 working · 1 done", "Show all sessions"]);
-    assert.equal(emptySessions("running", { all: 0, blocked: 0, running: 0, completed: 0 }, {}, () => {}).flat(Infinity)[0], "No working sessions");
+    assert.equal(tab(empty, "blocked").selected, true);
+    assert.deepEqual(getRow(empty, "sessions-empty").flat(Infinity), ["No sessions need you", "2 working · 1 idle", "Show all sessions"]);
     click(getRow(empty, "show-all"));
-    assert.equal(getRow(draw(), "filter-all").selected, true);
-    assert.equal(getRow(draw(), "sessions-list").kids.length, 3);
+    assert.equal(tab(draw(), "all").selected, true);
+    assert.equal(listOf(draw()).kids.length, 3);
   });
 });
 
@@ -726,8 +799,8 @@ await test("filtering out the active pane preserves the last keyboard row in Ses
   const list = ["A", "B", "C"].map((id) => agent(id, main, { active: id === "A", status: "working" }));
   return sessionsPanel(list, [], ({ draw, click, panel }) => {
     setView("sessions");
-    click(getRow(draw(), "filter-running"));
-    const rows = getRow(draw(), "sessions-list").kids;
+    click(tab(draw(), "running"));
+    const rows = listOf(draw()).kids;
     panel.focusCommand();
     rows[2].focusHandle.focus();
     draw();
@@ -735,28 +808,29 @@ await test("filtering out the active pane preserves the last keyboard row in Ses
     setView("spaces");
     draw();
     setView("sessions");
-    const remaining = getRow(draw(), "sessions-list").kids;
+    const remaining = listOf(draw()).kids;
     panel.focusCommand();
     assert.ok(remaining[1].focusHandle.is_focused(), "return to C");
   });
 });
 
-await test("the filters handle repeated arrows before repaint and leave modified arrows alone", () =>
+await test("the arrows go over the filters, also twice before the next draw, and modified arrows stay with the window", () =>
   sessionsPanel([], [], ({ draw, key, cx }) => {
     setView("sessions");
-    const filters = getRow(draw(), "session-filters");
+    const filters = getRow(draw(), "session-filter-list");
     filters.keyDown({ key: "right", keystroke: "cmd-right" }, cx);
-    assert.equal(getRow(draw(), "filter-all").selected, true, "leave Cmd-Right to the host");
+    assert.equal(tab(draw(), "all").selected, true);
     key(filters, "right");
     key(filters, "right");
-    assert.equal(getRow(draw(), "filter-running").selected, true);
+    assert.equal(tab(draw(), "running").selected, true);
   }));
 
 await test("an overlay opened from the pane leaves focus there when the Sessions filter is empty", () =>
-  sessionsPanel([agent("Work", main, { status: "working", active: true })], [], ({ panel, draw, click }) => {
+  sessionsPanel([agent("Work", main, { status: "working", active: true })], [], ({ panel, draw, click, blur }) => {
     setView("sessions");
-    click(getRow(draw(), "filter-blocked"));
-    const filter = getRow(draw(), "session-filters").focusHandle;
+    click(tab(draw(), "blocked"));
+    blur();
+    const filter = getRow(draw(), "session-filter-list").focusHandle;
     panel.showOverlay(ACCOUNTS);
     panel.focusCommand();
     assert.equal(filter.is_focused(), false, "closing Accounts keeps the pane's keyboard");
@@ -768,117 +842,112 @@ await test("switching between equal-sized filters paints the start after a long 
   const list = Array.from({ length: 80 }, (_, i) => agent(`Task ${i}`, main, { status: i < 40 ? "blocked" : "working" }));
   return sessionsPanel(list, [], ({ draw, click, key, tick, cx }) => {
     setView("sessions");
-    click(getRow(draw(), "filter-blocked"));
-    const blocked = getRow(draw(), "sessions-list");
+    click(tab(draw(), "blocked"));
+    const blocked = listOf(draw());
     blocked.scroll.y = 48 * 30;
     blocked.wheel({}, cx);
     tick(16);
     tick(16);
-    key(getRow(draw(), "session-filters"), "right");
-    const running = getRow(draw(), "sessions-list");
+    key(getRow(draw(), "session-filter-list"), "right");
+    const running = listOf(draw());
     assert.equal(running.scroll.at, 0);
     running.scroll.y = 0;
     tick(16);
-    assert.ok(getRow(draw(), "sessions-list").kids[0].flat(Infinity).includes("Task 40"));
+    assert.ok(listOf(draw()).kids[0].flat(Infinity).includes("Task 40"));
   });
 });
 
-await test("the compact session picker cancels with Escape and keeps its choice at a wide sidebar", () => {
+await test("a narrow sidebar has the filters in a menu, which Escape cancels, and a wide one keeps the choice", () => {
   const list = [agent("Work", main, { status: "working" }), agent("Help", setup, { status: "blocked" })];
   return sessionsPanel(list, [], ({ draw, click, key }) => {
     setView("sessions");
-    const compact = draw(319);
-    assert.equal(getRow(compact, "session-tabs"), undefined);
-    assert.deepEqual(getRow(compact, "session-picker").flat(Infinity), ["All", "2"]);
-    assert.deepEqual(getRow(compact, "waiting").flat(Infinity), ["Next waiting"]);
-    click(getRow(compact, "session-picker"));
-    const menu = draw(268);
-    assert.deepEqual(getRow(menu, "filter-options").kids.map((row) => row.flat(Infinity)), [
-      ["All", "2"], ["Needs you", "1"], ["Working", "1"], ["Done", "0"],
-    ]);
-    key(getRow(menu, "session-picker"), "down");
-    assert.equal(getRow(draw(), "filter-blocked").highlight, true);
-    const trigger = getRow(draw(), "session-picker");
-    key(trigger, "down");
-    key(trigger, "down");
-    assert.equal(getRow(draw(), "filter-completed").highlight, true, "repeated keys before repaint");
-    key(getRow(draw(), "session-picker"), "escape");
-    assert.equal(getRow(draw(), "filter-options"), undefined);
-    assert.deepEqual(getRow(draw(), "session-picker").flat(Infinity), ["All", "2"]);
-    click(getRow(draw(), "session-picker"));
-    key(getRow(draw(), "session-picker"), "up");
-    key(getRow(draw(), "session-picker"), "enter");
-    const small = draw(200);
-    assert.equal(getRow(small, "filter-options"), undefined);
-    assert.deepEqual(getRow(small, "session-picker").flat(Infinity), ["Done", "0"]);
-    assert.deepEqual(getRow(small, "waiting").flat(Infinity), []);
-    assert.deepEqual(images(getRow(small, "waiting")), ["arrow-right"]);
-    click(getRow(small, "session-picker"));
-    click(getRow(draw(), "filter-running"));
-    assert.equal(getRow(draw(320), "filter-running").selected, true);
+    const compact = draw(439), picker = (width) => getRow(draw(width), "session-picker"), menu = () => getRow(draw(), "menu-session-picker"), items = () => getRow(menu(), "menu-items").kids;
+    const press = (name) => key(getRow(menu(), "popup-menu"), name), marked = () => items().find((el) => el.highlight === true).label;
+    assert.equal(getRow(compact, "session-filter"), undefined);
+    assert.deepEqual(picker().flat(Infinity).filter((x) => typeof x === "string"), ["All 2"]);
+    assert.match(getRow(compact, "waiting").label, /^Go to next waiting \(1 needs you\)$/);
+    click(picker(268));
+    assert.deepEqual(items().map((el) => el.label), ["All, chosen, 2", "Needs you, 1", "Working, 1", "Done, 0", "Idle, 0"]);
+    press("down");
+    assert.equal(marked(), "Needs you, 1");
+    press("escape");
+    assert.equal(menu(), undefined);
+    assert.ok(picker().focusHandle.is_focused());
+    click(picker());
+    press("tab");
+    assert.equal(menu(), undefined, "no menu stays open without the keyboard");
+    key(picker(), "down");
+    press("up");
+    press("enter");
+    assert.deepEqual([menu(), picker(200).flat(Infinity).find((x) => typeof x === "string")], [undefined, "Idle 0"]);
+    click(picker());
+    assert.equal(marked(), "Idle, chosen, 0", "it opens on the choice");
+    click(items()[2]);
+    assert.equal(tab(draw(460), "running").selected, true);
     assert.deepEqual(app.runs, []);
   });
 });
 
-await test("Next waiting reveals a hidden child in All and shows an unread result with an idle report only there", () => {
+await test("Next waiting reveals a hidden child in All, and a target that its filter shows keeps the filter", () => {
   const list = [agent("Work", main, { active: true, status: "working" }), agent("Unread", setup, { status: "done" })];
   const child = { address: "child", parent: "Work-t0", name: "Help", state: "live", status: "blocked" };
   return sessionsPanel(list, [child, { address: "Unread-t0", state: "live", status: "idle" }], ({ draw, click }) => {
     setView("sessions");
-    click(getRow(draw(), "filter-running"));
-    click(getRow(draw(268), "waiting"));
-    let tree = draw(320);
-    assert.equal(getRow(tree, "filter-all").selected, true);
-    assert.equal(getRow(tree, "sessions-list").scroll.at, 1);
+    click(tab(draw(), "running"));
+    click(getRow(draw(), "waiting"));
+    let tree = draw();
+    assert.equal(tab(tree, "all").selected, true);
+    assert.equal(listOf(tree).scroll.at, 1, "below its heading");
     assert.deepEqual(app.runs, [["terminal.peek", { terminal: "child" }]]);
     child.status = "working";
-    click(getRow(draw(), "filter-completed"));
+    click(tab(draw(), "completed"));
     click(getRow(draw(), "waiting"));
+    assert.equal(tab(draw(), "completed").selected, true);
+    click(tab(draw(), "all"));
     tree = draw();
-    assert.equal(getRow(tree, "filter-all").selected, true);
-    assert.deepEqual(getRow(tree, "filter-completed").flat(Infinity), ["Done", "0"]);
-    assert.deepEqual(getRow(tree, "sessions-list").kids.map((row) => row.flat(Infinity).at(-1)), ["Working", "Working", "Unread"]);
+    assert.deepEqual(tab(tree, "completed").flat(Infinity), ["Done 1"]);
+    assert.deepEqual(listOf(tree).kids.map((row) => row.flat(Infinity).at(-1)), ["Done", "Working", "Working"]);
     assert.deepEqual(app.runs.at(-1), ["pane.focus", { pane: "Unread-p0" }]);
     child.status = "blocked";
-    click(getRow(draw(), "filter-blocked"));
+    click(tab(draw(), "blocked"));
     click(getRow(draw(), "waiting"));
-    assert.equal(getRow(draw(), "filter-blocked").selected, true, "a visible target keeps its filter");
+    assert.equal(tab(draw(), "blocked").selected, true, "a visible target keeps its filter");
   });
 });
 
 await test("a resumed result returns focus to its filter without activating the next same-title result", async () => {
-  for (const width of [320, 200]) {
-    const first = agent("Check", main, { status: "idle" }), second = agent("Other", setup, { status: "done" });
+  for (const width of [460, 200]) {
+    const first = agent("Check", main, { status: "done" }), second = agent("Other", setup, { status: "done" });
     second.ps[0].title = "Check";
     const raw = { address: "Check-t0", state: "live", status: "done" }, other = { ...raw, address: "Other-t0" };
     await sessionsPanel([first, second], [raw, other], ({ draw, key, click }) => {
       setView("sessions");
-      click(getRow(draw(), "filter-completed"));
+      click(tab(draw(), "completed"));
       const tree = draw(width);
-      const old = getRow(tree, "sessions-list").kids[0];
+      const old = listOf(tree).kids[0];
       old.focusHandle.focus();
       key(tree, "tab");
       draw();
       first.ps[0].status = raw.status = "working";
       key(old, "enter");
       const changed = draw();
-      const filter = getRow(changed, width === 320 ? "session-filters" : "session-picker");
+      const filter = getRow(changed, width === 460 ? "session-filter-list" : "session-picker");
       assert.ok(filter.focusHandle.is_focused());
-      const remaining = getRow(changed, "sessions-list").kids;
+      const remaining = listOf(changed).kids;
       assert.deepEqual(remaining.map((row) => row.flat(Infinity)[1]), ["setup › main"]);
       key(remaining[0], "enter");
-      assert.deepEqual(getRow(changed, "session-resumed").flat(Infinity), ["Check resumed.", "aspen › main", "Show working sessions"]);
+      assert.deepEqual(getRow(changed, "session-resumed").flat(Infinity), ["Resumed: Check", "aspen › main", "Show working sessions"]);
       click(getRow(changed, "show-running"));
-      const running = draw(320);
-      assert.equal(getRow(running, "filter-running").selected, true);
+      const running = draw(460);
+      assert.equal(tab(running, "running").selected, true);
       assert.equal(getRow(running, "session-resumed"), undefined);
-      assert.deepEqual(getRow(running, "sessions-list").kids.map((row) => row.flat(Infinity)[1]), ["aspen › main"]);
+      assert.deepEqual(listOf(running).kids.map((row) => row.flat(Infinity)[1]), ["aspen › main"]);
       assert.deepEqual(app.runs, []);
       second.ps[0].status = other.status = "working";
-      const top = (frame) => getRow(frame, "sessions-list").kids[0].focusHandle;
+      const top = (frame) => listOf(frame).kids[0].focusHandle;
       top(draw()).focus();
       first.ps[0].status = raw.status = "blocked";
-      assert.ok(top(draw(320, (frame) => top(frame).focus())).is_focused(), "a later focus change wins");
+      assert.ok(top(draw(460, (frame) => top(frame).focus())).is_focused(), "a later focus change wins");
     });
   }
 });

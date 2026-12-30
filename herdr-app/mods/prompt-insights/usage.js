@@ -2,8 +2,10 @@
 // that workbench saved, and the sessions of the search index. Nothing here draws.
 import { appHome, exec } from "herdr";
 import { helperPath, workbenchPath } from "../../shared/paths.js";
-import { accounts, resetText } from "../../shared/accounts.js";
-import { request } from "../../shared/search.js";
+import { DAY, accounts, resetText } from "../../shared/accounts.js";
+import { request } from "../../shared/sessions/search.js";
+import { ago, day } from "../../shared/time.js";
+import { accountName, toolName } from "../../shared/tools.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Selection } from "./metrics.js" */
@@ -16,13 +18,13 @@ import { request } from "../../shared/search.js";
 /** @typedef {{version: number, refreshed: number | null, unread: number, first_day: string | null, period: Period, previous: Period, projects: string[], folders?: Record<string, string[]>, total: Numbers, previous_total: Numbers, days: (Numbers & {day: string})[], by: Record<"tool" | "project" | "model" | "effort" | "role", Row[]>, sessions: Session[]}} Report */
 /** `project` is a name in the totals. `folder` is one of the prompt index, on `machine`.
  * @typedef {{days: number, tool: string, project: string, folder: string, machine: string}} Filter */
-/** @typedef {{name: string, window: string, used: number, even: number | null, warn: boolean, note: string}} Limit */
+/** `runsOut` is for a limit with nothing left before its reset. `outlook` says that or how much is left, and `notes` are the other facts.
+ * @typedef {{name: string, window: string, used: number, even: number | null, runsOut: boolean, outlook: string, notes: string[]}} Limit */
 
-/** The tools whose usage is saved. */
-export const SAVED = new Map([["claude", "Claude"], ["codex", "Codex"]]);
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const SAVED = ["claude", "codex"];
+/** The tools whose usage is saved, in words. */
+export const SAVED_TOOLS = SAVED.map(toolName).join(" and ");
 const REFRESH_LIMIT = 600_000;
-const DAY = 86400;
 
 /** @param {Tokens} n */
 export const input = (n) => n.input + n.cache_read + n.cache_write;
@@ -53,36 +55,17 @@ export function change(now, before) {
   return value ? (value > 0 ? "+" : "−") + Math.abs(value) + "%" : "Same";
 }
 
-/** @param {Date} d */
-export const localDay = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
-const today = () => localDay(new Date());
-
-/** @param {string} day */
-export function dayLabel(day) {
-  const [year, month, date] = day.split("-");
-  return Number(date) + " " + MONTHS[Number(month) - 1] + (year === today().slice(0, 4) ? "" : " " + year);
-}
-
-/** The local day of a UTC time. @param {string} time */
-export function timeLabel(time) {
-  const d = new Date(time);
-  return Number.isNaN(d.getTime()) ? "" : dayLabel(localDay(d));
-}
-
-/** @param {number} seconds */
-export function ago(seconds) {
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return Math.floor(seconds / 60) + " min ago";
-  if (seconds < DAY) return Math.floor(seconds / 3600) + " h ago";
-  const days = Math.floor(seconds / DAY);
-  return days + (days === 1 ? " day ago" : " days ago");
-}
+/** A day of a report, such as "2026-12-25", as "25 Dec". @param {string} date */
+export const dayLabel = (date) => day(Date.parse(date + "T12:00"), Date.now());
 
 /** An error whose text is for the user. */
 class Problem extends Error {}
 
 /** @param {unknown} error */
-const reason = (error) => error instanceof Problem ? error.message : "Could not run the Insights helper.";
+const reason = (error) => error instanceof Problem ? error.message : "The Insights helper cannot run.";
+
+/** @param {string} text */
+const sentence = (text) => text && text[0].toUpperCase() + text.slice(1).replace(/\.?$/, ".");
 
 /** @param {string[]} args @param {number} [timeout] */
 async function helper(args, timeout) {
@@ -154,7 +137,7 @@ export class Usage {
     this.error = "";
     try {
       let report = null, gap = "", project = "";
-      if (tool && !SAVED.has(tool)) gap = "Usage is saved for Claude and Codex only.";
+      if (tool && !SAVED.includes(tool)) gap = `Usage is saved for ${SAVED_TOOLS} only.`;
       else if (machine) gap = `This project is on ${machine}. Usage is saved for this Mac only.`;
       else {
         report = await this.query(this.filter.project);
@@ -223,7 +206,7 @@ function limit(name, window, length, { used, resets }, saved, now) {
   /** @param {number} time */
   const passed = (time) => Math.min(1, Math.max(0, 1 - (resets - time) / length));
   const notes = [];
-  let even = null, warn = used >= 90;
+  let even = null, runsOut = false, outlook = "";
   if (resets == null) notes.push("Reset time not known");
   else if (resets <= now) notes.push("Reset since the last check");
   else {
@@ -232,28 +215,25 @@ function limit(name, window, length, { used, resets }, saved, now) {
     const checked = Math.min(now, saved ?? now), then = passed(checked);
     const end = used > 0 ? checked + (100 - used) * then * length / used : Infinity;
     // The first part of a window says little about the rest.
-    if (used >= 100) notes.push("Nothing left");
-    else if (then >= 0.1 && end <= now) notes.push("Can be used up now");
-    else if (then >= 0.1 && end < resets) notes.push("Runs out in about " + ahead(end, now));
-    else if (used > then * 100 - 5) notes.push("On pace");
-    else notes.push("Room left");
-    warn ||= then >= 0.1 && end < resets;
-    const at = resetText(resets, now);
-    notes.push("Resets " + (resets - now < DAY ? "in " : "") + at);
+    runsOut = used >= 100 || then >= 0.1 && end < resets;
+    if (used >= 100) outlook = "Nothing left";
+    else if (runsOut) outlook = end <= now ? "Can be used up now" : "Runs out in about " + ahead(end, now);
+    else outlook = used > then * 100 - 5 ? "On pace" : "Room left";
+    notes.push("Resets " + (resets - now < DAY ? "in " : "") + resetText(resets, now));
   }
-  if (saved == null || now - saved > 900) notes.push(saved == null ? "Check time not known" : "Checked " + ago(now - saved));
-  return { name, window, used, even, warn, note: notes.join(". ") };
+  if (saved == null) notes.push("Check time not known");
+  else if (now - saved > 900) notes.push("Checked " + ago(saved * 1000, now * 1000));
+  return { name, window, used, even, runsOut, outlook, notes };
 }
 
-/** @param {number} time @param {number} now */
+/** In the form of `resetText`, because both are in one row. @param {number} time @param {number} now */
 function ahead(time, now) {
-  const hours = Math.max(1, Math.round((time - now) / 3600)), days = Math.round(hours / 24);
-  return hours < 36 ? hours + " h" : days + " days";
+  const hours = Math.max(1, Math.round((time - now) / 3600));
+  return hours < 36 ? hours + "h" : Math.round(hours / 24) + " days";
 }
 
 /** The saved limits, in the order of workbench. @param {string} tsv @param {string} tool @param {number} now */
 export function limitRows(tsv, tool, now) {
-  const names = { claude: "Claude", codex: "Codex", agy: "Antigravity", grok: "Grok" };
   /** @type {Limit[]} */
   const rows = [];
   let checked = 0;
@@ -264,8 +244,7 @@ export function limitRows(tsv, tool, now) {
     seen.add(a.tool + ":" + a.id);
     // Two homes of one account have the same limits.
     if (a.shares && seen.has(a.tool + ":" + a.shares)) continue;
-    const id = a.id === a.tool + "-default" ? "" : a.id.slice(a.tool.length + 1);
-    const base = [/** @type {Record<string, string>} */ (names)[a.tool] ?? a.tool, id].filter(Boolean).join(" ");
+    const base = a.id === a.tool + "-default" ? toolName(a.tool) : accountName(a.tool, a.id);
     for (const part of a.pools.length ? a.pools : [{ label: "", ...a }]) {
       const name = [base, part.label].filter(Boolean).join(" · ");
       const found = [limit(name, "5 hours", 5 * 3600, part.fiveHour, a.saved, now), limit(name, "week", 7 * DAY, part.week, a.saved, now)]
@@ -280,6 +259,7 @@ export function limitRows(tsv, tool, now) {
 export class Limits {
   /** @type {string | null} */
   tsv = null;
+  /** Why the last read failed. */
   error = "";
   loading = false;
 
@@ -291,11 +271,11 @@ export class Limits {
       try {
         // The Accounts dialog reads them in the same way. Without --refresh, no account is asked.
         const r = await exec(workbenchPath(appHome()), ["--list", "accounts"]);
-        if (r.code !== 0) throw Error();
+        if (r.code !== 0) throw new Problem(sentence(r.stderr.trim().split("\n").pop().replace(/^workbench: /, "")) || "Workbench gave no reason.");
         this.tsv = r.stdout;
         this.error = "";
-      } catch {
-        this.error = "Could not read the saved limits.";
+      } catch (error) {
+        this.error = error instanceof Problem ? error.message : "Workbench cannot run.";
       }
       this.loading = false;
       cx.notify();

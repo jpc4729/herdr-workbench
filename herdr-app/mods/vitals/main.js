@@ -7,14 +7,18 @@
 
 import { View, div } from "gpui-kit";
 import { Button, v_flex } from "gpui-base";
-import { exec, props, theme, window, checking } from "herdr";
+import { checking, props, theme, window } from "herdr";
+import { ICON, icon } from "../../shared/ui/icon.js";
+import { SMALL, focusRing } from "../../shared/ui/look.js";
 import { ProcessDialog, openProcesses } from "./dialog.js";
-import { SCRIPT, parse, parts, tip } from "./model.js";
+import { LABELS, parts, tip } from "./model.js";
+import { readVitals } from "./read.js";
 
-/** @import { Color, Context } from "gpui-kit" */
+/** @import { Context } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { Reading } from "./model.js" */
 
 const EVERY = 15_000;
-const TIMEOUT = 5000;
 
 export default class Vitals extends View {
   /** @param {unknown} _props @param {Context} cx */
@@ -22,11 +26,12 @@ export default class Vitals extends View {
     /** @type {ProcessDialog | null} */
     this.dialog = props()?.overlay ? new ProcessDialog(cx) : null;
     if (this.dialog) return;
+    /** @type {Reading | null} */
     this.vitals = null;
-    this.error = null;
+    this.error = "";
     this.running = false;
-    /** @type {{ look: string, vitals: ReturnType<typeof parse> }} */
-    this.drawn = { look: "", vitals: this.vitals };
+    /** @type {{ look: string, vitals: Reading | null }} */
+    this.drawn = { look: "", vitals: null };
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(EVERY, (cx) => this.refresh(cx));
@@ -38,7 +43,7 @@ export default class Vitals extends View {
 
   // What the bar shows, to compare with what is drawn.
   look() {
-    return this.vitals ? JSON.stringify(parts(this.vitals)) : this.error ?? "";
+    return this.vitals ? JSON.stringify(parts(this.vitals)) : this.error;
   }
 
   // Reads the vitals again, unless a read is still running or the window is hidden.
@@ -47,35 +52,30 @@ export default class Vitals extends View {
     if (this.running || window()?.visible === false) return;
     this.running = true;
     cx.spawn(async (cx) => {
-      try {
-        const r = await exec("/bin/sh", ["-c", SCRIPT], { timeout: TIMEOUT });
-        this.vitals = r.code === 0 ? parse(r.stdout) : null;
-        this.error = this.vitals ? null : `The vitals command failed: ${r.code === 0 ? "unexpected output" : r.stderr.trim() || `exit ${r.code}`}`;
-      } catch (e) {
-        this.vitals = null;
-        const message = e && typeof e === "object" && "message" in e ? e.message : null;
-        this.error = `The vitals command failed: ${message ?? e}`;
-      } finally {
-        this.running = false;
-      }
+      ({ vitals: this.vitals, error: this.error } = await readVitals());
+      this.running = false;
       if (this.look() !== this.drawn.look) cx.notify();
     });
+  }
+
+  tip() {
+    if (this.vitals) return tip(this.vitals);
+    return this.error ? `Cannot read CPU, RAM and disk: ${this.error}. Tries again every ${EVERY / 1000} s.` : "Reading CPU, RAM and disk";
   }
 
   /** @param {Context} cx */
   render(cx) {
     if (this.dialog) return this.dialog.render(cx);
-    const t = /** @type {Record<string, Color>} */ (theme());
+    const t = /** @type {Theme} */ (theme()), about = `${this.tip()}\nClick to see the top processes`;
     this.drawn = { look: this.look(), vitals: this.vitals };
-    const name = this.vitals ? tip(this.vitals) : this.error ?? "Reading CPU, RAM and disk";
-    const more = `${name}\nClick to see the top processes`;
-    return Button.new("workbench-vitals").size_full().flex().flex_col().items_center().justify_center().gap(5).rounded(4).cursor_pointer()
-      .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover))
-      .tooltip(more).accessibility_label(more).on_click(() => { openProcesses(); })
+    const shown = this.vitals ? parts(this.vitals) : LABELS.map((label) => ({ label, value: this.error ? "–" : "", warn: false }));
+    const button = focusRing(Button.new("workbench-vitals"), t).w(36).h_full().flex().flex_col().flex_none().items_center().justify_center().gap(4).rounded(4).cursor_pointer()
+      .text_size(SMALL).line_height("13px").hover((s) => s.bg(t.hover)).tooltip(about).accessibility_label(about).on_click(() => { openProcesses(); })
       // The tooltip's exact numbers can be older than the last read.
       .on_hover((over, cx) => { if (over && this.vitals !== this.drawn.vitals) cx.notify(); })
-      .children(this.vitals ? parts(this.vitals).map(({ label, value, warn }) => v_flex().items_center().text_color(warn ? t.blocked : t.muted)
-        .child(div().text_size(11).line_height("13px").text_color(t.dim).child(label))
-        .child(div().text_size(12).line_height("13px").child(value))) : [div().text_size(12).text_color(t.dim).child(this.error ? "–" : "")]);
+      .when(Boolean(this.error), (el) => el.child(icon(ICON.warning).text_color(t.blocked)))
+      .children(shown.map(({ label, value, warn }) => v_flex().items_center().text_color(warn ? t.blocked : t.muted).child(div().text_color(t.muted).child(label)).child(div().h(13).child(value))));
+    // Each button of the bar has space at its sides.
+    return v_flex().size_full().items_center().child(button);
   }
 }

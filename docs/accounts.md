@@ -2,11 +2,13 @@
 
 [Connect an account](../README.md#connect-an-account) first. This page explains the names of the accounts, what is private, your own settings and options, and the removal.
 
-Repeat the same steps for another account. The first Claude account is `claude-default`, followed by `claude-1`, `claude-2` and so on. Codex, Antigravity (`agy`) and Grok each have their own sequence. If a sign-in does not finish, Accounts shows the account with “Retry”, and `--list not-ready` lists it. Connecting the tool again without a name goes on with that account and keeps its ID and settings, unless it has imported sessions.
+Repeat the same steps for another account. The first Claude account is `claude-default`, followed by `claude-1`, `claude-2` and so on. Codex, Antigravity (`agy`) and Grok each have their own sequence. If a sign-in does not finish, Accounts shows the account with “Try again”, and `--list not-ready` lists it. Connecting the tool again without a name goes on with that account and keeps its ID and settings, unless it has imported sessions.
 
-For a named Claude or Codex account, click the people button at the bottom of the bar at the left edge or choose “Accounts: Show usage…” in the command palette. Select the provider's connect row and enter a name such as `team`. Start with a lowercase letter or digit. Use up to 32 lowercase letters, digits, hyphens or underscores. Workbench reserves `default` for the first automatic login. The resulting account is `claude-team` or `codex-team`. If the first sign-in failed, choose “Retry” on the account in Accounts or use the `--relogin` command shown in the terminal.
+For a named Claude or Codex account, click the people button at the bottom of the bar at the left edge or choose “Accounts: Show usage…” in the command palette. Select the provider's connect row and enter a name such as `team`. Start with a lowercase letter or digit. Use up to 32 lowercase letters, digits, hyphens or underscores. Workbench reserves `default` for the first automatic login. The resulting account is `claude-team` or `codex-team`. That is its ID for commands. The window calls it “Claude Code · team” or “Codex · team”, and the ID is in the tooltip. If the first sign-in failed, choose “Try again” on the account in Accounts or use the `--relogin` command shown in the terminal.
 
-Accounts shows the plan, usage, reset times and age of the data when the provider reports them. In a narrow dialog, usage appears below each account or pool. Opening the dialog or pressing Ctrl-R requests updates for accounts that are due. Workbench waits at least five minutes between usage checks for an account.
+Accounts shows the plan, usage, reset times and age of the data when the provider reports them. In a narrow dialog, usage appears below each account or pool. Opening the dialog or pressing Ctrl-R requests updates for accounts that are due. Workbench waits at least five minutes between usage checks for an account. If the list cannot load, Accounts says why and has a “Try again” button.
+
+If Antigravity lost its login in the shared Keychain, point at its account and choose “Log in again”. The button shows all the time only if the login expired.
 
 Workbench keeps the settings, login and history of each account that you connect in a private folder under `<root>/accounts/`. The tool runs with your own `HOME`, so Git, SSH and your other programs work as in your terminal. Only Antigravity gets a private `HOME`, because it has no other way to separate two logins. If a repeat sign-in fails or stops partway through, Workbench hides that account from the session picker. Open Accounts and choose “Log in” or use `--relogin` with the same ID. Workbench checks the new login before it allows another session.
 
@@ -132,7 +134,7 @@ Import creates a new profile. It copies Claude conversation files or Codex rollo
 
 ## Remove an account
 
-Workbench can remove Claude Code and Codex accounts, including the `default` ones, and [some others](#antigravity-and-grok). Close the sessions of the account first. In Accounts, select the account and choose “Remove” or press Delete. You can also use its ID in this command.
+Workbench can remove Claude Code and Codex accounts, including the `default` ones, and [some others](#antigravity-and-grok). Close the sessions of the account first. In Accounts, select the account and choose “Remove…” or press Delete. You can also use its ID in this command.
 
 ```sh
 "$workbench" --remove-account claude-team
@@ -142,10 +144,10 @@ Workbench shows the email, the number of sessions and the size of the folder, th
 
 An account that you added with `--use` is different. Workbench only removes its own record and its links in the Codex folder. It logs nothing out, and your folder and its history stay.
 
-- “Keep history” leaves the account folder in place. Accounts lists it under “Kept history” with “Reconnect” and “Delete history”. `--relogin` with the same ID also connects it again.
+- “Keep history” leaves the account folder in place. Accounts lists it under “Kept history” with “Reconnect” and “Delete history…”. `--relogin` with the same ID also connects it again.
 - “Delete history” moves the account folder to the Trash and deletes the handoffs that new sessions got from that account. A transcript that a fork copied to another Claude account stays there. This needs a `trash` command on your PATH, such as `/usr/bin/trash` on macOS. Without it, only “Keep history” is available.
 
-The removal stops an idle Codex background server of the account. It refuses an account that a program has open and then changes nothing. If it stops after the logout starts, no session can start in the account. Choose “Finish” in Accounts or run the same command to finish it with your first answer. If you close Accounts, the removal goes on.
+The removal stops an idle Codex background server of the account. It refuses an account that a program has open, names the programs and changes nothing. If it stops after the logout starts, no session can start in the account. Choose “Finish” in Accounts or run the same command to finish it with your first answer. If you close Accounts, the removal goes on.
 
 Scripts can add `--history keep` or `--history delete`. `--show` changes nothing. It prints the ID, status, email, number of sessions, size, possible answers and the programs that have the account open, separated by tabs. `"$workbench" --list not-ready` prints the first four fields for each account with an unfinished setup, an unfinished removal or kept history.
 

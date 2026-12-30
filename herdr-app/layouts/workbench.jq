@@ -22,9 +22,11 @@ def spaces($part): {mod: "workbench-spaces", props: {part: $part}};
 def editor_text:
   {kind: "choice", label: "Editor text", description: "Text size of open files, before the zoom.", default: "terminal",
    choices: [{value: "terminal", label: "As the terminal"}, ("9", "10", "11", "12", "13" | {value: ., label: .})]};
-# The bar at the left edge always shows, also while the sidebar is closed.
+# The width of the bar at the left edge and of the rail at the right one.
+def edge: {px: 44};
+# The bar always shows, also while the sidebar is closed.
 def bar:
-  {id: "workbench-bar", type: "column", size: {px: 44}, resizable: false, children: [
+  {id: "workbench-bar", type: "column", size: edge, resizable: false, children: [
     {id: "bar-top", type: "row", size: {px: 40}, window_drag: true, children: []},
     {id: "bar-views", type: "block", size: {weight: 1}, content: spaces("bar")},
     {id: "workbench-vitals", type: "block", size: {px: 104}, content: {mod: "workbench-vitals"}},
@@ -70,6 +72,8 @@ else
   | (node("tabs", "sidebar-top") | select(.size.px?) | .size.px) = 40
   | (select(.traffic_lights?) | .traffic_lights) = [12, 13]
   | (terminal | .content.pane.header | select(.height?) | .height) = 26
+  # The sheet is the main content, so the side views give way first: see mods/tabs/room.js.
+  | (terminal | .min) = 320
   | (node("work-bottom") | select(.size.px?) | .size.px) = 4
   # Spaces and Sessions are one block, and the Explorer takes its place.
   | node("spaces") |= {id: "sidebar-view", type: "stack", active: "spaces"} + (if .size then {size} else {} end) + (if .min then {min} else {} end)
@@ -80,7 +84,7 @@ else
       {id: "repo-tools", type: "block", size: {px: 92}, window_drag: true,
        content: {mod: "workbench-notes", props: {part: "tools"}}}
     ]}
-  | margin |= {id: "rail", type: "block", size: {px: 36}, content: {mod: "workbench-notes", props: {part: "rail"}}}
+  | margin |= {id: "rail", type: "block", size: edge, content: {mod: "workbench-notes", props: {part: "rail"}}}
   # Checks can stay open above any one panel in the stack.
   | (node("panel") | .children) |= [{id: "checks", type: "block", hidden: true, content: {mod: "workbench-checks"}}] + .
   | (node("panel") | .divider) = {width: 1, color: "border"}

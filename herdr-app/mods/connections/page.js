@@ -1,165 +1,150 @@
 // The page of one service in the Connections panel: each account with its state, its switch and its other changes.
-import { div, svg } from "gpui-kit";
-import { Button, Switch, h_flex, v_flex } from "gpui-base";
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import { home } from "herdr";
-import { clock } from "../../shared/record.js";
-import { openFile } from "../../shared/open.js";
 import { tilde } from "../../shared/paths.js";
+import { clock } from "../../shared/time.js";
+import { toolName } from "../../shared/tools.js";
+import { textButton } from "../../shared/ui/button.js";
+import { toggle } from "../../shared/ui/choice.js";
+import { chevron } from "../../shared/ui/icon.js";
+import { BUTTON_ROW, PAD, SMALL, TWO_LINES, faint } from "../../shared/ui/look.js";
+import { stateLine } from "../../shared/ui/state.js";
+import { openFile } from "../../shared/window/open.js";
 import { logo, toolBrand } from "./brands.js";
-import { accountName, actions, advice, checkAbout, draft, owner, question, reasons, wantsUser } from "./model.js";
-import { CLEAR, INSET, button, buttons, caption, copying, edge, note, quiet, warned } from "./parts.js";
+import { actions, advice, checkAbout, draft, inFile, names, reasons, serversOf, toolOf, waits, who } from "./model.js";
+import { SIDE, buttons, copyCommand, heading, indented, note, opener, reached, warned } from "./parts.js";
 import { unchecked, unreadable } from "./table.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Line, Stop } from "../../shared/lines.js" */
-/** @import { Account, Action, Connections, Group, Place, Server } from "./model.js" */
-/** @import { Press, Theme } from "./parts.js" */
+/** @import { TextButton } from "../../shared/ui/button.js" */
+/** @import { Line, Stop } from "../../shared/ui/lines.js" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { Account, Connections, Group, Place, Server } from "./model.js" */
 /** @import ConnectionsPanel from "./main.js" */
-/** How the page shows an account. `own` is the name of the server, if the page does not say it. @typedef {{ alone: boolean, own: string, file: boolean, slot: boolean }} How */
+/** How the page shows its accounts. `alone`: there is one, with its details open. `file`: they load a server of the repository. `slot`: an account without a switch has its room. @typedef {{ alone: boolean, file: boolean, slot: boolean }} How */
 
-const SWITCH = 36; // the px of a switch with its border
+const SWITCH = 36, RIM = 4; // px of a switch, and of the space around its track
+const ARROW = 18; // px of the chevron and the space after it
+const INSET = PAD + ARROW; // of the details of an account, below its logo
 
-/**
- * The open question, the running change or the error of a place, then its other changes.
- * @param {ConnectionsPanel} panel @param {Place} place @param {Theme} t @param {Action[]} list @param {number} [inset] @returns {Line[]}
- */
-function changes(panel, place, t, list, inset = INSET) {
-  const { asking } = panel, { id, account, server } = place;
-  if (panel.busy === id) return [note(`busy-${id}`, "Changing…", t, { inset })];
-  const failed = panel.failed.id === id ? [note(`failed-${id}`, panel.failed.text, t, { wrong: true, inset }), ...copying(id, panel.failed.text, t, inset)] : [];
-  if (asking?.place.id !== id) return list.length ? [...failed, buttons(list.map((action) => panel.act(place, action)), t, { inset })] : failed;
-  const { action } = asking, said = question(action.act, server, panel.who(account));
-  return [...failed, buttons([
-    { id: `yes-${id}`, text: action.text, about: said, press: (cx) => panel.press(place, action, cx) },
-    { id: `no-${id}`, text: "Cancel", about: "Change nothing", press: (cx) => panel.cancel(cx) },
-  ], t, { before: said, inset, wide: true })];
+/** The running change or the error of a place, and its other changes. @param {ConnectionsPanel} panel @param {string} id @param {TextButton[]} list @param {number} inset @param {Theme} t @returns {Line[]} */
+function changes({ changes: { busy, failed } }, id, list, inset, t) {
+  if (busy === id) return [indented(stateLine({ title: "Changing…", kind: "loading" }, t), inset)];
+  if (failed.id !== id) return list.length ? [buttons(list, t, { inset })] : [];
+  const copy = copyCommand(id, failed.text), all = copy ? [copy, ...list] : list;
+  return [indented(stateLine({ ...failed, kind: "failed" }, t), inset), ...all.length ? [buttons(all, t, { inset })] : []];
 }
 
-/** Where a server is. @param {string} id @param {Server} server @param {Theme} t @param {{ opens?: boolean, inset?: number, more?: Press[] }} [how] @returns {Line} */
-function source(id, server, t, { opens = false, inset = INSET, more = [] } = {}) {
-  // The file of an account can have keys in it, so the panel gives only its name.
-  const path = server.managed || (opens ? server.source : "");
-  const told = `Defined in ${server.shown}${server.managed ? `, from ${tilde(server.managed, home())}` : ""}`;
-  const open = { id: `open-${id}`, text: server.managed ? "Open source" : "Open file", about: path, press: (/** @type {Context} */ cx) => { cx.spawn((cx) => openFile({ path }, cx)); } };
-  const list = path ? [open, ...more] : more;
-  return list.length ? buttons(list, t, { before: told, inset }) : note(`open-${id}`, told, t, { inset });
+/** Where a server is, with a button for its file. That of an account can have keys in it, so the panel gives only its name. @param {string} id @param {Server} server @param {boolean} opens @param {number} inset @param {Theme} t @returns {Line} */
+function source(id, server, opens, inset, t) {
+  const path = server.managed || (opens ? server.source : ""), told = `Defined in ${server.shown}${server.managed ? `, from ${tilde(server.managed, home())}` : ""}`;
+  if (!path) return note(`open-${id}`, told, t, { inset });
+  const press = (/** @type {Context} */ cx) => { cx.spawn((cx) => openFile({ path }, cx)); };
+  return buttons([{ id: `open-${id}`, text: server.managed ? "Open source" : "Open file", about: path, press }], t, { before: told, inset });
 }
 
-/** @param {ConnectionsPanel} panel @param {Place} place @param {Action} turn @param {Theme} t @param {string} chosen */
-function toggle(panel, place, turn, t, chosen) {
-  const { id, account, server } = place, key = `switch-${id}`, off = Boolean(panel.busy);
-  const knob = div().size(12).rounded(6).bg(server.on ? t.accent_foreground : t.muted);
-  // A switch shows no tooltip of its own.
-  return h_flex().id(`about-${key}`).flex_none().tooltip(turn.about)
-    .child(Switch.new(key).checked(server.on).disabled(off).flex().flex_none().w(SWITCH).p(3).rounded(12).border_1().border_color(edge(chosen === key, t))
-      .accessibility_label(`${server.name} in ${panel.who(account)}`).when(!off, (el) => el.cursor_pointer()).on_change((_on, cx) => panel.press(place, turn, cx))
-      .child(div().w(28).h(16).p(2).flex().rounded(8).bg(server.on ? off ? t.dim : t.accent : t.hover).when(server.on, (el) => el.justify_end()).child(knob)));
-}
+/** The address or the command of a server, and what else tells it from others. @param {string} id @param {Server} server @param {string} more @param {number} inset @param {Theme} t */
+const target = (id, { remote, target }, more, inset, t) => remote ? note(id, `${target} · ${more}`, t, { inset }) : note(id, more, t, { code: target, inset });
 
 /** One account that has the service, with what it can do here. @param {ConnectionsPanel} panel @param {Place} place @param {How} how @param {Theme} t @returns {Line[]} */
-function member(panel, place, { alone, own, file, slot }, t) {
-  const { id, account, server } = place, name = panel.who(account), tool = panel.toolOf(account), state = panel.said(place), off = Boolean(panel.busy);
-  const checked = panel.checked(account, server.name), wants = wantsUser(server, checked), open = alone || panel.open === id;
-  const list = actions(server, name, checked), first = panel.loginOf(place), login = first && panel.act(place, first, true);
-  const turn = list.find(({ act }) => act === "on" || act === "off");
-  const rest = list.filter((action) => action.act !== first?.act && action !== turn && !(file && action.act === "remove"));
+function member(panel, place, { alone, file, slot }, t) {
+  const { checks } = panel, { id, account, server, own = "" } = place, name = who(account), tool = toolOf(account), checked = checks.state(place), state = checks.said(place), wants = checks.wants(place);
+  const open = alone || panel.open === id, off = Boolean(panel.changes.busy), inset = alone ? PAD : INSET, turnId = `switch-${id}`;
+  const list = actions(server, name, checked), login = panel.changes.login(place), turn = list.find(({ act }) => act === "on" || act === "off");
+  const rest = list.filter(({ act }) => !(login && act === "login") && act !== turn?.act && !(file && act === "remove"));
   /** @param {Context} cx */
   const fold = (cx) => {
     panel.open = open ? "" : id;
-    panel.asking = null;
+    panel.lines.choose(id);
     cx.notify();
   };
+  /** @param {Context} cx */
+  const change = (cx) => panel.changes.press(place, turn.act, cx);
   /** @type {Stop[]} */
   const stops = [{ id, press: alone ? undefined : fold }];
   if (login) stops.push({ id: login.id, press: off ? undefined : login.press });
-  if (turn) stops.push({ id: `switch-${id}`, press: off ? undefined : (cx) => panel.press(place, turn, cx) });
+  if (turn) stops.push({ id: turnId, press: off ? undefined : change });
   /** @param {string} chosen */
   const draw = (chosen) => {
+    const second = faint(chosen === id, t);
     // The names wrap: a change for another account than the user thinks is wrong.
-    const words = v_flex().flex_1().min_w(0).line_height("17px")
-      .child(h_flex().flex_wrap().gap_x(6).child(div().max_w("100%").child(name))
-        .when(Boolean(own), (el) => el.child(div().max_w("100%").text_size(13).text_color(quiet(chosen === id, t)).child(own))))
-      .child(wants ? warned(state, t) : div().text_size(12).line_height("17px").text_color(quiet(chosen === id, t)).child(state));
-    const said = `${name}${own ? `, ${own}` : ""}. ${state}`;
-    const main = alone ? h_flex().id(id).role("list_item").accessibility_label(said)
-      : Button.new(id).flex().items_center().cursor_pointer().accessibility_label(`${said}. ${open ? "Open" : "Closed"}`)
-        .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).on_click((_e, cx) => fold(cx));
-    return h_flex().flex_none().min_h(42).pl(8).pr(14).gap(8).items_center()
-      .child(main.flex_1().min_w(0).px(5).py(4).gap(8).rounded(4).border_1().border_color(edge(chosen === id, t)).tooltip(`${server.target}\n${server.where}`)
-        .child(logo(toolBrand(tool), t)).child(words)
-        .when(!alone, (el) => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.muted))))
-      .when(Boolean(login), (el) => el.child(button(/** @type {Press} */ (login), t, chosen)))
-      .when(slot && !turn, (el) => el.child(div().w(SWITCH).flex_none()))
-      .when(Boolean(turn), (el) => el.child(toggle(panel, place, /** @type {Action} */ (turn), t, chosen)));
+    const words = v_flex().flex_1().min_w(0).line_height("18px")
+      .child(h_flex().flex_wrap().gap_x(6).child(div().max_w("100%").child(name)).when(Boolean(own), (el) => el.child(div().max_w("100%").text_color(second).child(own))))
+      .child(wants ? warned(state, t) : div().text_size(SMALL).text_color(second).child(state));
+    const about = [own ? `${name}, ${own}` : name, state], tip = [server.target, server.where];
+    const main = alone ? reached(h_flex().id(id), chosen === id, t).role("list_item").accessibility_label(about.join(". ")).tooltip(tip.join("\n")).px(PAD - 1)
+      : opener({ id, about: [...about, open ? "Open" : "Closed"], tip, press: fold }, chosen, t).pl(PAD - 1).pr(4);
+    return h_flex().flex_none().min_h(TWO_LINES).pr(turn ? SIDE - RIM : SIDE).gap(8).items_center()
+      .child(main.flex_1().min_w(0).py(4).gap(8).when(!alone, (el) => el.child(h_flex().w(ARROW - 8).flex_none().text_color(t.muted).child(chevron(open)))).child(logo(toolBrand(tool), t)).child(words))
+      .when(Boolean(login), (el) => el.child(textButton({ ...login, ring: chosen === login?.id }, t)))
+      .when(slot && !turn, (el) => el.child(div().w(SWITCH - RIM).flex_none()))
+      .when(Boolean(turn), (el) => el.child(toggle({ id: turnId, on: server.on, label: `${server.name} in ${name}`, about: turn.about, off, ring: chosen === turnId, change: (_on, cx) => change(cx) }, t)));
   };
-  const last = panel.last.get(panel.lastKey(account, panel.result.found?.repo.root ?? "", server));
+  const next = advice(server, tool, checked), last = checks.lastOf(place);
   const details = !open ? [] : [
-    ...checked === "failed" && server.on ? [note(`advice-${id}`, advice(server, tool), t, { inset: INSET })] : [],
-    ...file ? [] : [note(`about-${id}`, `${server.target} · ${server.where}`, t, { inset: INSET }), source(id, server, t)],
-    ...last ? [note(`last-${id}`, `Last check, ${clock(last.at, Date.now())}: ${last.text}`, t, { inset: INSET })] : [],
+    ...next ? [note(`advice-${id}`, next, t, { inset })] : [],
+    ...file ? [] : [target(`about-${id}`, server, server.where, inset, t), source(id, server, false, inset, t)],
+    ...last ? [note(`last-${id}`, `Last check, ${clock(last.at, Date.now())}: ${last.text}`, t, { inset })] : [],
   ];
-  return [{ stops, draw }, ...details, ...changes(panel, place, t, open ? rest : [])];
+  return [{ stops, draw }, ...details, ...changes(panel, id, open ? rest.map((action) => panel.changes.button(place, action)) : [], inset, t)];
 }
 
 /** Each reason why a change is not possible, once, with the accounts that it is for. @param {ConnectionsPanel} panel @param {Place[]} places @param {Theme} t @param {string[]} [whole] the reasons that are for each account @returns {Line[]} */
 function limits(panel, places, t, whole = []) {
   /** @type {Map<string, Set<string>>} */
-  const said = new Map(), { found } = panel.result;
+  const said = new Map(), { found } = panel.reads;
   /** @param {string} why @param {string} account */
   const say = (why, account) => { said.set(why, (said.get(why) ?? new Set()).add(account)); };
-  for (const { account, server } of places) {
-    const tool = panel.toolOf(account), { name } = server;
-    for (const why of reasons(server, [server.why])) if (!whole.includes(why)) say(why, account);
+  for (const place of places) {
+    const { account, server } = place, tool = toolOf(account), { name } = server;
+    // Its row says already that the server waits, and what to do.
+    const why = waits(server, panel.checks.state(place)) ? { ...server.why, login: undefined } : server.why;
+    for (const one of reasons(server, [why])) if (!whole.includes(one)) say(one, account);
     // Grok keeps one list of the names that are off.
-    const twins = tool === "grok" && !server.why.switch && found && panel.serversOf(account, found).filter((other) => other.name === name).length > 1;
+    const twins = tool === "grok" && !server.why.switch && found && serversOf(account, found).filter((other) => other.name === name).length > 1;
     if (twins) say(`Grok turns all servers with the name ${name} on or off together.`, account);
     if (!checkAbout(tool)) say("Antigravity has no command that checks a connection. See /mcp in a session.", account);
   }
   const all = [...new Set(places.map(({ account }) => account))];
   /** The accounts, if the reason is not for all of them and does not name the tool itself. @param {string} why @param {string[]} mine */
   const whose = (why, mine) => {
-    const tool = panel.toolOf(mine[0]), named = why.includes(panel.who(mine[0]).split(" · ")[0]);
-    return mine.length === all.length || named && all.every((id) => mine.includes(id) || panel.toolOf(id) !== tool) ? "" : panel.names(mine);
+    const tool = toolOf(mine[0]), named = why.includes(toolName(tool));
+    return mine.length === all.length || named && all.every((id) => mine.includes(id) || toolOf(id) !== tool) ? "" : names(mine);
   };
   const lines = [...whole, ...[...said].map(([why, accounts]) => [whose(why, [...accounts]), why].filter(Boolean).join(": "))];
-  return lines.length ? [caption("Good to know", t), ...lines.map((why, i) => note(`why-${i}`, why, t))] : [];
+  return lines.length ? [heading("Good to know", t), ...lines.map((why, i) => note(`why-${i}`, why, t))] : [];
 }
 
 /** An account without the service. @param {ConnectionsPanel} panel @param {Account} account @param {{ name: string, target: string }} filled @param {Theme} t @returns {Line} */
-function spare(panel, account, filled, t) {
-  const name = accountName(account), off = Boolean(panel.busy);
-  const add = { id: `add-${account.id}`, text: "Add…", about: `Add it to ${name}`, off, press: (/** @type {Context} */ cx) => panel.openForm(cx, account.id, filled) };
+function spare({ changes: { busy }, form }, { id, tool, add: stop }, filled, t) {
+  /** @type {TextButton} */
+  const add = { id: `add-${id}`, text: "Add…", about: `Add it to ${who(id)}`, off: Boolean(busy), press: (cx) => form.show(id, filled, cx) };
   return {
-    stops: account.add ? [] : [{ id: add.id, press: off ? undefined : add.press }],
-    draw: (chosen) => h_flex().flex_none().min_h(32).px(14).py(3).gap(8).items_center().child(logo(toolBrand(account.tool), t))
-      .child(v_flex().flex_1().min_w(0).child(div().child(name))
-        .when(Boolean(account.add), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.muted).child(account.add))))
-      .when(!account.add, (el) => el.child(button(add, t, chosen).border_color(chosen === add.id ? t.accent : CLEAR))),
+    stops: stop ? [] : [{ id: add.id, press: add.off ? undefined : add.press }],
+    draw: (chosen) => h_flex().flex_none().min_h(stop ? TWO_LINES : BUTTON_ROW).pl(PAD).pr(SIDE).py(3).gap(8).items_center().line_height("18px").child(logo(toolBrand(tool), t))
+      .child(v_flex().flex_1().min_w(0).child(div().child(who(id))).when(Boolean(stop), (el) => el.child(div().text_size(SMALL).text_color(t.muted).child(stop))))
+      .when(!stop, (el) => el.child(textButton({ ...add, ring: chosen === add.id }, t))),
   };
 }
 
 /** @param {ConnectionsPanel} panel @param {Group} group @param {Connections} found @param {Theme} t @returns {Line[]} */
 export function service(panel, group, { accounts }, t) {
   const { key, file, server, places } = group, mine = new Set(places.map(({ account }) => account));
-  const others = accounts.filter(({ id, error }) => !error && !mine.has(id)), names = panel.names(others.map(({ id }) => id));
+  const others = accounts.filter(({ id, error }) => !error && !mine.has(id)), without = names(others.map(({ id }) => id));
   const how = { alone: places.length === 1 && !file, file: Boolean(file), slot: places.some(({ server }) => !server.why.switch) };
-  const lines = [
-    ...accounts.filter(({ id }) => mine.has(id)).flatMap((account) => unchecked(panel, account, t)),
-    ...places.flatMap((place) => member(panel, place, { ...how, own: place.own ?? "" }, t)),
-  ];
-  const unknown = unreadable(accounts.filter(({ id }) => !mine.has(id)), t);
+  const lines = [...accounts.filter(({ id }) => mine.has(id)).flatMap((account) => unchecked(panel, account, t)), ...places.flatMap((place) => member(panel, place, how, t))];
+  const unknown = unreadable(panel, accounts.filter(({ id }) => !mine.has(id)), t);
   if (file && server) {
-    const remover = owner(file.tool, accounts), place = { id: key, account: remover, server: { ...server, where: file.file } };
-    const can = remover ? actions({ ...server, remote: false, why: { ...server.why, switch: "No" } }, panel.who(remover)) : [];
-    const alone = remover || server.why.remove ? [] : [`Only ${file.tool} can remove it here, and it has no connected account. You can edit the file.`];
-    const more = panel.busy !== key && panel.asking?.place.id !== key ? can.map((action) => panel.act(place, action)) : [];
+    const place = inFile(group, accounts), can = place.account ? actions({ ...server, remote: false, why: { ...server.why, switch: "No" } }, who(place.account)) : [];
+    const alone = place.account || server.why.remove ? [] : [`Only ${file.tool} can remove it here, and it has no connected account. You can edit the file.`];
     return [
-      note(`about-${key}`, `${server.name} · ${server.target}`, t), source(key, server, t, { opens: true, inset: 14, more }), ...changes(panel, place, t, [], 14),
-      ...lines, ...others.length ? [note("others", `Not loaded by ${names}.`, t)] : [], ...unknown, ...limits(panel, places, t, [...reasons(server, [server.why]), ...alone]),
+      target(`about-${key}`, server, server.name, PAD, t), source(key, server, true, PAD, t), ...changes(panel, key, can.map((action) => panel.changes.button(place, action)), PAD, t),
+      ...lines, ...others.length ? [note("others", `Not loaded by ${without}.`, t)] : [], ...unknown, ...limits(panel, places, t, [...reasons(server, [server.why]), ...alone]),
     ];
   }
   const filled = draft(group);
-  const missing = !others.length ? [] : filled ? [caption("Not added", t), ...others.map((account) => spare(panel, account, filled, t))]
-    : [note("others", `Not in ${names}. The panel does not know its whole address or command, so Add… cannot fill it in.`, t)];
+  const missing = !others.length ? [] : filled ? [heading("Not added", t, { count: others.length }), ...others.map((account) => spare(panel, account, filled, t))]
+    : [note("others", `Not in ${without}. The panel does not know its whole address or command, so Add… cannot fill it in.`, t)];
   return [...lines, ...missing, ...unknown, ...limits(panel, places, t)];
 }

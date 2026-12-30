@@ -89,10 +89,10 @@ await withWt("a merged remote branch goes with a lease on the commit seen, and s
   assert.equal(onRemote("feat/u"), "");
   assert.deepEqual(notes(), [
     ["Deleted origin/feat/x", "success"],
-    ["Delete failed in origin/feat/m", "error"],
-    ["Can't delete origin/feat/p: PR #7 is open", "warning"],
-    ["Can't delete origin/feat/p: couldn't check its pull requests", "warning"],
-    ["Can't delete origin/feat/u: it is not merged and has no closed PR at its commit", "warning"],
+    ["Cannot delete origin/feat/m", "error"],
+    ["Cannot delete origin/feat/p: PR #7 is open", "warning"],
+    ["Cannot delete origin/feat/p: cannot check its pull requests", "warning"],
+    ["Cannot delete origin/feat/u: it is not merged and has no closed PR at its commit", "warning"],
     ["Deleted origin/feat/u", "success"],
   ]);
   assert.equal(logged().length, 3, "one line per push, none for a refusal");

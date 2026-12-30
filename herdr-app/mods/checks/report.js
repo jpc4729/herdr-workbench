@@ -1,12 +1,12 @@
 // The report that checks.py of the report-checks skill saved for a session. Its `--help` describes the file.
 // But each program of this user can write in that folder, so `readReport` checks all of it once, and the rest
 // of the mod can trust it.
-import { tilde } from "../../shared/paths.js";
-import { reasonOf } from "../../shared/record.js";
+import { unknownNote } from "../../shared/sessions/record.js";
 import { savedSets } from "../../shared/saved-sets.js";
 import { visible } from "./text.js";
 
-/** @import { Shown } from "../../shared/session.js" */
+/** @import { Shown } from "../../shared/sessions/session.js" */
+/** @import { State } from "../../shared/ui/state.js" */
 /** @typedef {{ tool: string, profile: string, id: string }} Owner */
 /** `image` is a name in the folder of the report, or null if the file is gone. @typedef {{ image: string | null, width: number, height: number, at: number }} Picture */
 /** `folder` is null if the record does not tell where it ran, and `here` says if that is in the checkout of the report. @typedef {{ text: string, step: string, at: number, end: number | null, folder: string | null, here: boolean, exit: number }} Command */
@@ -124,46 +124,25 @@ export const SavedReports = savedSets("checks", readReport);
 
 /** @typedef {{ id: string, at: number, report: Report }} Current */
 
+const ASK = "ask in the session: “update the checks”.";
+
 /**
  * The report of the shown session, or why there is none. `again`: another read can help.
- * @param {{ sets: Saved[] | null, failed: boolean }} saved @param {Pick<Shown, "target" | "work">} shown @returns {{ current: Current | null, why: string[], again?: boolean }}
+ * @param {{ sets: Saved[] | null, failed: boolean }} saved @param {Pick<Shown, "target" | "work">} shown @param {string} folder of the reports, as a person reads it
+ * @returns {{ current: Current, why?: undefined, again?: undefined } | { current: null, why: State, again?: boolean }}
  */
-export function currentOf({ sets, failed }, { target, work }) {
-  /** @param {string[]} why @returns {{ current: Current | null, why: string[] }} */
-  const none = (...why) => ({ current: null, why });
-  if (!target) return none("The terminal of this space has no agent. Checks shows what a Claude Code or Codex session checked.");
-  if (target.machine) return none(`This session runs on ${target.machine}. Checks shows only what a session on this computer saved.`);
-  if (!work || !sets && !failed) return none("Reading the session…");
-  if (work.status !== "ok") return { ...none(reasonOf(work)), again: work.reason !== "tool" };
-  if (failed) return none("The folder of the saved checks cannot be read.");
+export function currentOf({ sets, failed }, { target, work }, folder) {
+  /** @param {string} title @param {string} [text] @param {State["kind"]} [kind] @returns {{ current: null, why: State }} */
+  const none = (title, text, kind) => ({ current: null, why: { title, text, kind } });
+  if (!target) return none("No session beside this", "Checks shows what a Claude Code or Codex session checked.");
+  if (target.machine) return none(`This session runs on ${target.machine}`, "Checks shows only what a session on this computer saved.");
+  if (!work || !sets && !failed) return none("Loading the checks…", "", "loading");
+  if (work.status !== "ok") return { current: null, why: unknownNote(work), again: work.reason !== "tool" };
+  if (failed) return none("Cannot read the saved checks", `Check the permissions of the folder ${folder}.`, "failed");
   const { tool, profile, id } = work.session;
   const own = sets.find(({ owner }) => owner && owner.tool === tool && owner.profile === profile && owner.id === id);
-  if (!own) return none("This session has saved no checks yet.", "The agent saves them when it finishes work that is not trivial. To get them now, ask in the session: “update the checks”.");
-  if (own.report) return { current: { id: own.id, at: own.at, report: own.report }, why: [] };
-  return none(own.known ? "The saved checks are damaged. Ask in the session: “update the checks”." : "A newer version of Workbench saved these checks. Install that version to read them.");
-}
-
-/** @param {number} count @param {string} one */
-export const counted = (count, one) => `${count.toLocaleString("en")} ${count === 1 ? one : `${one}s`}`;
-
-/** How many checks passed, failed and are missing, in words. @param {Report} report */
-export function summaryOf({ groups, missing }) {
-  const checks = groups.flatMap(({ checks }) => checks), failed = checks.filter((check) => check.failed).length;
-  const done = !checks.length ? "Nothing checked" : failed ? `${failed} of ${counted(checks.length, "check")} failed` : `${counted(checks.length, "check")} passed`;
-  return `${done}${missing.length ? `, ${missing.length} missing` : ""}.`;
-}
-
-/** Where a command ran, in words, or "" for the top folder of the checkout. @param {Command} command @param {string | null} checkout @param {string} home */
-export function placeText({ folder, here }, checkout, home) {
-  if (folder === null) return ". The record does not tell in which folder";
-  if (here && folder === (checkout ?? folder)) return "";
-  return ` in ${here && folder.startsWith(`${checkout}/`) ? folder.slice(checkout.length + 1) : tilde(folder, home)}`;
-}
-
-/** The files that changed after the checks, in words. @param {string[]} paths */
-export function changedText(paths) {
-  const names = [...new Set(paths.map((path) => visible(path.slice(path.lastIndexOf("/") + 1))))], shown = names.slice(0, 2), more = paths.length - shown.length;
-  if (!shown.length) return "";
-  const last = more ? `${more} more` : shown.length > 1 ? shown.pop() : "";
-  return `${counted(paths.length, "file")} changed after these checks: ${shown.join(", ")}${last ? ` and ${last}` : ""}.`;
+  if (!own) return none("No checks yet", `The agent saves them when it finishes work that is not trivial. To get them now, ${ASK}`);
+  if (own.report) return { current: { id: own.id, at: own.at, report: own.report } };
+  if (!own.known) return none("Cannot read these checks", "A newer version of Workbench saved them. Install that version to read them.", "failed");
+  return none("Cannot read these checks", `The saved file is damaged. To get a new one, ${ASK}`, "failed");
 }

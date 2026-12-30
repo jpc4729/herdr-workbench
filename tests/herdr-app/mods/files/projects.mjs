@@ -28,7 +28,7 @@ async function go(ui, cwd) {
 }
 const press = (ui, key) => ui.tree().$on_key_down({ key, keystroke: key }, cx);
 const row = (ui, name) => ui.items().find((item) => item.$id === "project" && item.$accessibility_label.startsWith(name));
-const point = (ui, y) => ui.tree().$on_window_mouse_move({ local_position: { x: 9, y }, bounds: { width: 300, height: 400 } }, cx);
+const point = (ui, y) => ui.tree().$on_window_mouse_move({ position: { x: 9, y: y + 100 }, local_position: { x: 9, y }, bounds: { width: 300, height: 400 } }, cx);
 /** The popup that is open now: its labels, its icons and what a choice runs. */
 function popup() {
   app.props = { ...app.overlays.pop().props, overlay: "o1" };
@@ -44,6 +44,16 @@ function popup() {
   } };
 }
 
+/** What the open popup draws. */
+function menuShown() {
+  app.props = { ...app.overlays.at(-1).props, overlay: "o1" };
+  const view = new RepoFiles();
+  view.init({}, cx);
+  const drawn = view.render(cx);
+  app.props = {};
+  return drawn;
+}
+
 test("each project has one row with its branch and changes, and only that of the terminal is open", async () => {
   const [a, b] = [repository("d/x", "same"), repository("same", "z")];
   writeFileSync(join(b, "z"), "changed");
@@ -51,7 +61,7 @@ test("each project has one row with its branch and changes, and only that of the
   const ui = await startWith([project("beta", place(b, "feat/z")), project("alpha", place(a))], join(a, "d"));
   assert.deepEqual(ui.projects(), ["beta, feat/z, 2 changed files, Contains modified files, closed", "alpha, main, open"]);
   assert.deepEqual(ui.names(), ["d", "same"], "the tree starts at the checkout and not at the folder of the terminal");
-  assert.deepEqual([row(ui, "beta"), row(ui, "alpha")].map((item) => [item.$aria_level, item.kids[1].$text_color]), [[1, MODIFIED], [1, TEXT]]);
+  assert.deepEqual([row(ui, "beta"), row(ui, "alpha")].map((item) => [item.$aria_level, item.kids[1].kids[0].$text_color]), [[1, MODIFIED], [1, TEXT]]);
   // The same path in two projects: the fake list refuses rows with the same key.
   await ui.click("", "beta");
   assert.deepEqual(ui.names(), ["new", "same", "z", "d", "same"]);
@@ -101,8 +111,9 @@ test("a project with several checkouts shows that of the terminal, or the one th
   assert.match(button.$accessibility_label, /Choose the checkout of alpha/);
   button.$on_mouse_down.left({}, cx);
   button.$on_click({}, cx);
+  assert.match(JSON.stringify(menuShown()), /Show checkout/, "it changes no branch in Git");
   const menu = popup();
-  assert.deepEqual([menu.labels, menu.icons], [["main, chosen", "checkout"], ["check.svg", "git-branch.svg"]]);
+  assert.deepEqual([menu.labels, menu.icons], [["main, chosen", "checkout"], ["git-branch.svg", "git-branch.svg"]]);
   await ui.send(menu.choose("checkout"));
   assert.match(ui.projects()[0], /^alpha, checkout,.*closed$/);
   point(ui, 25);
@@ -222,7 +233,7 @@ test("all other repos come after the projects of Spaces, and each repo once", as
   const [a, b, c, d] = [repository("a"), repository("b"), repository("c"), repository("d")];
   const ui = await startWith([{ key: "me/beta", name: "beta", places: [place(b)] }], b);
   app.repos = async (...command) => { app.asked = command; return listed(["me/alpha", a], ["me/beta", b], ["me/tool", c], ["you/tool", d]); };
-  ui.view.readRepos(cx);
+  ui.view.projects.readRepos(cx);
   await settle();
   assert.deepEqual(app.asked, ["/root dir/bin/workbench", ["--list", "repos"]]);
   const names = () => ui.projects().map((said) => said.split(",")[0]);
@@ -284,7 +295,7 @@ test("reveal opens the project of the shown file, also another checkout of it", 
   assert.deepEqual([ui.names(), app.notices], [["a", "b", "b/x", "b/y"], []]);
   assert.match(ui.projects()[1], /^beta, feat,/);
   assert.equal(ui.row("b/x").$aria_active_descendant, true);
-  assert.equal(ui.row("b/x").$bg, "#2C2D2E");
+  assert.equal(ui.row("b/x").$bg, "#chosen");
 });
 
 test("a new file goes to its own project, also a closed one", async () => {
@@ -297,21 +308,43 @@ test("a new file goes to its own project, also a closed one", async () => {
 
 test("the filter command opens and closes the filter, which finds projects by name too", async () => {
   const [a, b] = [repository("fig", "pear"), repository("x")], ui = await startWith([project("alpha", place(a)), project("beta", place(b))], a);
+  // The title row of the sidebar shows it on its button.
+  const shared = () => app.shared["workbench-files.filtering"];
   await ui.send("filter");
-  assert.ok(ui.view.filter.open);
+  assert.deepEqual([ui.view.filter.open, shared()], [true, true]);
   ui.view.filter.input.type("bet", cx);
   assert.deepEqual([ui.projects().length, ui.names()], [1, []]);
   ui.view.filter.input.type("fig", cx);
   assert.deepEqual([ui.projects().map((said) => said.split(",")[0]), ui.names()], [["alpha"], ["fig"]]);
   await ui.send("filter");
-  assert.deepEqual([ui.view.filter.open, ui.projects().length], [false, 2]);
+  assert.deepEqual([ui.view.filter.open, ui.projects().length, shared()], [false, 2, false]);
+  ui.view.filter.show(cx, "x");
+  ui.view.filter.typing = false;
+  focusFile(join(a, "fig"));
+  await ui.send("reveal");
+  assert.deepEqual([ui.view.filter.open, shared()], [false, false], "a row that must show closes it");
+  app.shared["workbench-files.filtering"] = true;
+  open();
+  assert.equal(shared(), false, "a new panel starts without it");
 });
 
-test("without a project the view says how to get one", async () => {
+test("without a project the view has the button for one", async () => {
   reset(null);
   Object.assign(app, { spaces: [], focused: null });
   const ui = open();
-  assert.match(ui.text(), /No projects yet.*Start a session with \+ and its files show here\./);
+  assert.match(ui.text(), /No projects yet.*The files of your projects show here\./);
+  find(ui.draw(), "files-start").$on_click({}, cx);
+  assert.deepEqual(app.runs, [["workbench-spaces.new"]]);
+});
+
+test("a project that nobody looked at yet has its whole menu", async () => {
+  const [a, b] = [repository("a"), repository("b")];
+  reset(a);
+  app.shared["workbench-spaces.projects"] = [project("alpha", place(a)), project("beta", place(b))];
+  app.layout = panel(false, "changes"); // the scan of a closed project waits
+  const ui = open();
+  assert.deepEqual(ui.menu("", "beta").labels, ["New terminal here", "New file…", "New folder…", "Copy path", "Reveal in Finder"]);
+  await settle();
 });
 
 test("a checkout that is gone offers nothing that makes it again", async () => {

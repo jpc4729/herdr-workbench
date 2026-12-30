@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { all, drawsAsHerdr, fakeHerdr, fakeStorage, find as findIn, focusHandle, text } from "../../support/herdr.mjs";
+import { all, drawsAsHerdr, fakeHerdr, fakeStorage, find as findIn, focusHandle, picture, text } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
 const app = {};
@@ -25,8 +25,8 @@ fakeHerdr(app, {
 fakeStorage();
 const { default: Pane } = await import("../../../../herdr-app/mods/artifacts/main.js");
 const { artifactsOf, readArtifact } = await import("../../../../herdr-app/mods/artifacts/store.js");
-const { artifactPane, toggleArtifacts } = await import("../../../../herdr-app/shared/artifact-pane.js");
-const { shownTerminal } = await import("../../../../herdr-app/shared/last-terminal.js");
+const { artifactPane, toggleArtifacts } = await import("../../../../herdr-app/shared/window/artifact-pane.js");
+const { shownTerminal } = await import("../../../../herdr-app/shared/sessions/last-terminal.js");
 drawsAsHerdr(Pane);
 
 const store = globalThis[Symbol.for("workbench-checks.session.v1")], terminals = globalThis[Symbol.for("workbench-files.terminals")];
@@ -77,6 +77,8 @@ const find = (view, id) => findIn(draw(view).root, id);
 const click = (view, id) => find(view, id).$on_click({}, cx);
 const says = (view, id) => text(id ? find(view, id) : draw(view).root);
 const pictures = (view) => draw(view).map(({ $image }) => $image).filter(Boolean);
+/** The sign on the video. */
+const sign = (view) => all(find(view, spot("video"))).map(picture).find((path) => path?.endsWith(".svg"))?.split("/").at(-1);
 const spot = (kind) => `artifact-spot-${SPOTS.findIndex((one) => one.kind === kind)}`;
 const drawn = () => app.calls.filter(([, args]) => args[2] === "draw");
 const measure = (view, width, height = 600) => find(view, "artifact-room").$on_size_change({ width, height }, cx);
@@ -206,7 +208,7 @@ describe("the pane", () => {
     assert.equal(pick(pane), "pb");
     app.panes = [c, pane];
     assert.equal(shownTerminal(), null, "no session of another tab");
-    assert.match(says(view), /has no agent/);
+    assert.match(says(view), /No session beside this/);
   });
 
   test("a zoomed terminal hides the pane, which then does nothing", async () => {
@@ -227,7 +229,7 @@ describe("the pane", () => {
   test("a document whose read failed is read again, later and later, and then once", async () => {
     save(31, content("plan"));
     const view = await open({ unreadable: true }), tries = () => app.files.length;
-    assert.match(says(view), /no artifact yet/);
+    assert.match(says(view), /No artifacts yet/);
     assert.equal(tries(), 1);
     await pass(120, view);
     assert.ok(tries() >= 4 && tries() <= 6, `${tries()} reads in 2 minutes`);
@@ -277,7 +279,7 @@ describe("the pane", () => {
     assert.deepEqual(args.slice(0, 5), ["-I", join(temp, "skills/artifact/scripts/artifact.py"), "draw", idOf(1), "500"]);
     assert.deepEqual(JSON.parse(args[5]), { font: "Menlo", size: 11, line: 1, scale: 2, colors: { background: "background", foreground: "terminal_foreground", muted: "muted", border: "border", raised: "raised", accent: "accent", green: "ansi2", red: "ansi9", yellow: "ansi3" } });
     assert.deepEqual(pictures(view), ["view-500-1.png", "view-500-2.png"].map((name) => `data/artifacts/${idOf(1)}/${name}`));
-    assert.equal(says(view), "▶", "only the mark of the video is no part of the page");
+    assert.deepEqual([says(view), sign(view)], ["", "play.svg"], "only the mark of the video is no part of the page");
     assert.equal(find(view, "artifact").$accessibility_label, "The plan. The plan\nAll words");
     assert.equal(app.panes.find(({ pane }) => pane === "v").name, "The plan");
     assert.equal(drawn().length, 1);
@@ -329,6 +331,11 @@ describe("the pane", () => {
     view.keyPressed({ key: "left" }, cx);
     await pass(1, view);
     assert.match(find(view, "artifact").$accessibility_label, /^The report/);
+    view.command("next", cx);
+    await pass(1, view);
+    assert.match(find(view, "artifact").$accessibility_label, /^The new plan/, "as the menu does");
+    view.command("menu", cx);
+    assert.deepEqual(app.overlays.at(-1).props, { menu: true, several: true }, "as the button in the header of the pane does");
   });
 
   test("a click opens a link in the browser and a picture in its app", async () => {
@@ -351,10 +358,14 @@ describe("the pane", () => {
     save(1, content("plan", { videos: ["2.mp4"] }));
     const view = await open();
     click(view, spot("video"));
-    assert.match(says(view), /Preparing the video/);
+    assert.deepEqual([find(view, spot("video")).$tooltip, sign(view)], ["Preparing the video…", "spinner.svg"]);
     await settle();
     const clip = draw(view).find(({ $image }) => $image?.endsWith("clip-2.gif"));
     assert.equal(clip.$id, "artifact-clip-2", "Herdr plays only a picture with an ID");
+    assert.equal(sign(view), undefined);
+    find(view, "artifact-place-2").$on_hover(true, cx);
+    assert.equal(sign(view), "circle-stop.svg", "it says how to stop");
+    assert.equal(says(view, "artifact-open-2"), "Open in its app");
     click(view, "artifact-open-2");
     await settle();
     assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [join(folder(idOf(1)), "2.mp4")]]);
@@ -362,12 +373,12 @@ describe("the pane", () => {
     click(view, spot("video"));
     await settle();
     click(view, spot("video"));
-    assert.equal(says(view), "▶");
+    assert.equal(sign(view), "play.svg");
     app.clip = null;
     click(view, spot("video"));
     await settle();
     assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [join(folder(idOf(1)), "2.mp4")]]);
-    assert.equal(says(view), "▶");
+    assert.equal(sign(view), "play.svg");
   });
 
   test("the keys scroll, copy the text and go back to the terminal", async () => {
@@ -388,7 +399,7 @@ describe("the pane", () => {
     press("c");
     assert.equal(app.copied, "");
     press("c", { modifiers: { platform: true } });
-    assert.equal(app.copied, "The plan\nAll words");
+    assert.deepEqual([app.copied, app.notices.map(({ title }) => title)], ["The plan\nAll words", ["Text copied"]]);
     press("o", { modifiers: { platform: true } });
     await settle();
     assert.equal(app.calls.at(-1)[1].at(-1), join(folder(idOf(1)), "index.html"));
@@ -407,8 +418,10 @@ describe("the pane", () => {
     app.props = { ...props, overlay: "o" };
     const menu = new Pane();
     menu.init({}, cx);
-    const labels = all(menu.render(cx)).filter(({ $role }) => $role === "menu_item").map(({ $accessibility_label }) => $accessibility_label);
-    assert.deepEqual(labels, ["Copy the text", "Open in the browser"]);
+    const labels = () => all(menu.render(cx)).filter(({ $role }) => $role === "menu_item").map(({ $accessibility_label }) => $accessibility_label);
+    assert.deepEqual(labels(), ["Copy the text, ⌘C", "Open in the browser, ⌘O"]);
+    app.props = { ...app.props, several: true };
+    assert.deepEqual(labels().slice(2), ["Previous artifact, ←", "Next artifact, →"]);
     send("copy");
     await settle();
     assert.equal(app.copied, "The plan\nAll words");
@@ -420,7 +433,7 @@ describe("the pane", () => {
   test("a drawing that fails says why, and can be tried again", async () => {
     save(1, content("plan"));
     const view = await open({ failure: "macOS could not draw the page." });
-    assert.equal(says(view), "macOS could not draw the page. Try again");
+    assert.equal(says(view), "Cannot draw the page macOS could not draw the page. Try again");
     find(view, "artifact-room").$on_mouse_down.right({}, cx);
     assert.equal(app.overlays.length, 1);
     view.keyPressed({ key: "c", modifiers: { platform: true } }, cx);
@@ -454,7 +467,7 @@ describe("the pane", () => {
     app.agents = [{ address: "t1", since: 9, status: "idle" }];
     await pass(6, view);
     assert.equal(pictures(view).length, 0);
-    assert.match(says(view), /This session has no artifact yet/);
+    assert.match(says(view), /No artifacts yet/);
     assert.equal(app.panes.find(({ pane }) => pane === "v").name, "Artifacts");
   });
 
@@ -506,14 +519,14 @@ describe("the pane", () => {
 });
 
 test("why a session has no document", () => {
-  const target = { machine: "" }, work = { status: "ok", session: SESSION }, why = (sets, shown = { target, work }, failed = false) => artifactsOf({ sets, failed }, shown).why;
-  assert.match(why([], { target: null, work: null }), /has no agent/);
+  const target = { machine: "" }, work = { status: "ok", session: SESSION }, why = (sets, shown = { target, work }, failed = false) => Object.values(artifactsOf({ sets, failed }, shown).why).join(" ");
+  assert.match(why([], { target: null, work: null }), /No session beside this/);
   assert.match(why([], { target: { machine: "box" }, work }), /runs on box/);
   assert.match(why(null), /Reading/);
-  assert.match(why(null, undefined, true), /cannot be read/);
+  assert.match(why(null, undefined, true), /Cannot read the saved artifacts/);
   assert.match(why([], { target, work: { status: "unknown", reason: "Gone." } }), /Gone/);
   assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { schema: 2 })))]), /newer version/);
   assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { title: "" })))]), /damaged/);
-  for (const other of [{ tool: "codex" }, { profile: "x" }, { id: "x" }]) assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { session: { ...SESSION, ...other } })))]), /no artifact yet/);
+  for (const other of [{ tool: "codex" }, { profile: "x" }, { id: "x" }]) assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { session: { ...SESSION, ...other } })))]), /No artifacts yet/);
   for (const bad of ["", "[]", "null", "{}"]) assert.equal(readArtifact(idOf(1), bad).owner, null);
 });

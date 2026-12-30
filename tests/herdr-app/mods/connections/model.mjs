@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { actions, addsInTerminal, advice, authOf, checkAbout, commandOf, draft, formError, groups, labels, lastText, markOf, owner, ownName, question, reasons, safeText, scopes, split, stateText, wantsUser } from "../../../../herdr-app/mods/connections/model.js";
+import { actions, addsInTerminal, advice, authOf, checkAbout, commandOf, draft, formError, groups, inFile, labels, lastText, markOf, names, ownName, question, reasons, safeText, scopes, sharers, split, stateText, waits, wantsUser } from "../../../../herdr-app/mods/connections/model.js";
 import { server, sid, small } from "../../support/connections.mjs";
 import { fakeHerdr, picture } from "../../support/herdr.mjs";
 
@@ -23,6 +23,15 @@ test("a switch that is off counts before an old check, and a check before the sa
   assert.ok(wantsUser(server("a", { auth: "needed" })) && wantsUser(server("a"), "failed") && !wantsUser(server("a", { auth: "needed", on: false })) && !wantsUser(server("a", { auth: "needed" }), "connected"));
 });
 
+test("a server that waits for approval needs the user, whether the file or the check says it", () => {
+  const byFile = [server("a", { on: false, note: "Waits for your approval in a session" })], byCheck = [server("a"), "pending"];
+  for (const one of [byFile, byCheck]) {
+    assert.ok(waits(...one) && wantsUser(...one) && stateText(...one) === "Waits for your approval");
+    assert.match(advice(one[0], "claude", one[1]), /Claude Code asks there/);
+  }
+  for (const one of [[server("a", { on: false, note: "Rejected" })], [server("a", { on: false }), "pending"], [server("a"), "rejected"]]) assert.ok(!waits(...one) && !wantsUser(...one) && !advice(one[0], "claude", one[1]));
+});
+
 test("each server has only the actions that its account and file allow, with a reason for the others", () => {
   assert.deepEqual(acts(server("a"), "codex-1"), ["login", "logout", "off", "remove"]);
   assert.deepEqual(acts(server("a", { auth: "saved" }), "codex-1"), ["logout", "off", "remove"]);
@@ -35,15 +44,16 @@ test("each server has only the actions that its account and file allow, with a r
 });
 
 test("a removal and a sign-out ask first, with who loses the server", () => {
-  assert.match(question("remove", server("a", { scope: "project", shown: "~/r/.mcp.json" }), "claude-1"), /~\/r\/\.mcp\.json.*each account and person/);
-  assert.ok(question("logout", server("a"), "x") && !question("off", server("a"), "x") && !question("login", server("a"), "x"));
-  assert.match(question("logout", server("a", { shared: true }), "codex-1"), /all Codex accounts/, "the accounts share a Keychain entry");
+  const removed = question("remove", server("a", { scope: "project", shown: "~/r/.mcp.json" }), "Claude Code · one");
+  assert.ok(removed.title === "Remove a from ~/r/.mcp.json?" && /each account and person/.test(removed.detail) && removed.destructive);
+  assert.ok(!question("logout", server("a"), "x").destructive && !question("off", server("a"), "x") && !question("login", server("a"), "x"));
+  assert.match(question("logout", server("a", { shared: true }), "Codex · one").title, /all Codex accounts/, "the accounts share a Keychain entry");
 });
 
 test("each tool has its own places for a server", () => {
-  assert.match(advice(server("a", { remote: false, target: "npx pkg" }), "codex"), /^The program did not start, or it stopped\. See if npx is installed/);
-  assert.equal(owner("Grok", [{ id: "claude-1", name: "Claude Code" }, { id: "grok-1", name: "Grok" }]), "grok-1");
-  assert.equal(owner("Cursor", []), "");
+  assert.match(advice(server("a", { remote: false, target: "npx pkg" }), "codex", "failed"), /^The program did not start, or it stopped\. See if npx is installed/);
+  const remover = (tool, accounts) => inFile({ key: "k", file: { file: "f", tool }, server: server("a") }, accounts).account;
+  assert.deepEqual([remover("Grok", [small("claude-1", []), small("grok-1", [])]), remover("Cursor", [])], ["grok-1", ""]);
   assert.deepEqual(["claude", "grok", "codex", "agy"].map((tool) => scopes(tool).map(({ scope }) => scope)), [["user", "local", "project"], ["user", "project"], ["user"], ["user"]]);
   assert.ok(!checkAbout("agy") && checkAbout("claude").includes("can start them"));
 });
@@ -164,11 +174,18 @@ test("the table has what several accounts can have, and tiles what only one has"
 
 test("the mark of a service in an account, and a short label for each account", () => {
   const has = (...list) => markOf(list.map(([more, checked]) => ({ server: server("a", more), checked })));
-  assert.deepEqual([has(), has([{ on: false }]), has([{}]), has([{}, "connected"]), has([{}, "connected"], [{}]), has([{}, "connected"], [{ on: false }]), has([{}, "connected"], [{}, "failed"]), has([{ auth: "needed" }]), has([{}, "off"]), has([{}, "rejected"]), has([{}, "pending"])], ["none", "off", "on", "ok", "on", "ok", "wants", "wants", "off", "off", "off"]);
-  assert.deepEqual([...labels(["claude-default", "claude-mode", "claude-work-us", "claude-work-eu", "claude-abcdxyz", "claude-abcxxyz", "codex-default"].map((id) => ({ id, tool: id.split("-")[0] }))).values()], ["def.", "mode", ".-us", ".-eu", "#5", "#6", "def."]);
-  const narrow = (text) => !/m.*m|mode/.test(text);
-  assert.deepEqual([...labels(["claude-mode", "claude-mammogram", "claude-work"].map((id) => ({ id, tool: "claude" })), 4, narrow).values()], ["mod.", "ma.", "work"], "wide letters need more room");
-  assert.deepEqual([...labels(["claude-mode", "claude-modern"].map((id) => ({ id, tool: "claude" })), 4, narrow).values()], [".ode", ".ern"], "a shorter cut still tells two accounts apart");
+  assert.deepEqual([has(), has([{ on: false }]), has([{}]), has([{}, "connected"]), has([{}, "connected"], [{}]), has([{}, "connected"], [{ on: false }]), has([{}, "connected"], [{}, "failed"]), has([{ auth: "needed" }]), has([{}, "off"]), has([{}, "rejected"]), has([{}, "pending"])], ["none", "off", "on", "ok", "on", "ok", "wants", "wants", "off", "off", "wants"]);
+  const said = (ids, fits) => [...labels(ids.map((id) => ({ id, tool: id.split("-")[0] })), fits).values()], four = (text) => text.length <= 4;
+  assert.deepEqual(said(["claude-default", "claude-mode", "claude-work-us", "claude-work-eu", "claude-abcdxyz", "claude-abcxxyz", "codex-default"], four), ["def.", "mode", ".-us", ".-eu", "#5", "#6", ""], "one account of a tool needs only its logo");
+  const narrow = (text) => four(text) && !/m.*m|mode/.test(text);
+  assert.deepEqual(said(["claude-mode", "claude-mammogram", "claude-work"], narrow), ["mod.", "ma.", "work"], "wide letters need more room");
+  assert.deepEqual(said(["claude-mode", "claude-modern"], narrow), [".ode", ".ern"], "a shorter cut still tells two accounts apart");
+});
+
+test("several accounts have a short name, and Codex accounts share a sign-in for one whole address", () => {
+  assert.equal(names(["codex-default", "codex-work", "grok-default"]), "Codex · default, work; Grok · default");
+  const place = { id: "", account: "codex-a", server: server("tv") }, others = (...links) => [small("codex-a", [server("tv")]), ...links.map((link, i) => small(`codex-${i}`, [server("tv", { link })]))];
+  assert.deepEqual([sharers(place, others(1)), sharers(place, others(1, 2))], ["all Codex accounts", "a, 0"]);
 });
 
 test("the form gets the same server for another account, or nothing if its address is not whole", () => {

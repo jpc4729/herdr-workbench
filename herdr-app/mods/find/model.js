@@ -25,6 +25,7 @@ function letters(word, text, lower, from) {
     if (at < 0) return null;
   }
   // Back from the last letter: this drops a first letter that stands far away.
+  /** @type {number[]} */
   const hits = [];
   for (let i = word.length - 1; i >= 0; i--, at--) {
     at = lower.lastIndexOf(word[i], at);

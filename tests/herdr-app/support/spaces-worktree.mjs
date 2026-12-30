@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { app, engineRepos, space, withSpaces, withStandIn } from "./spaces-host.mjs";
 
-const { runWorktreeRequest } = await import("../../../herdr-app/mods/spaces/worktree-run.js");
+const { runWorktreeRequest } = await import("../../../herdr-app/mods/spaces/git/worktree-run.js");
 
 // The worktree engine runs real wt; without it on PATH its tests skip.
 const hasWt = (() => {

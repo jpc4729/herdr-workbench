@@ -1,18 +1,13 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { confirmView, primaryColors, confirmKey } from "../../../../herdr-app/mods/confirm/model.js";
+import { confirmView, confirmKey } from "../../../../herdr-app/mods/confirm/model.js";
 import { app, getRow } from "../../support/spaces-host.mjs";
 
 const { default: Confirm } = await import("../../../../herdr-app/mods/confirm/main.js");
 
-const theme = { solid: "#eeeeee", solid_foreground: "#111111", blocked: "#e06c75" };
-
-test("only a destructive confirm colors its primary in the blocked color", () => {
-  assert.equal(confirmView({ destructive: true }).destructive, true);
-  assert.equal(confirmView({ destructive: "yes" }).destructive, false);
-  assert.equal(primaryColors(theme, true).bg, "#e06c75");
-  assert.deepEqual(primaryColors(theme, false), { bg: "#eeeeee", fg: "#111111" });
+test("only a true `destructive` makes the main button one of danger", () => {
+  assert.deepEqual([true, "yes", undefined].map((destructive) => confirmView({ destructive }).destructive), [true, false, false]);
 });
 
 test("Enter confirms only on its first press, so a held Enter cannot run an abort", () => {

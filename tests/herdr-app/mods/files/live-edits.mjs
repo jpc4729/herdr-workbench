@@ -62,6 +62,8 @@ test("a file that two sessions edit comes first with a warning", async () => {
   assert.deepEqual(ui.edited().map(text), ["b.js alpha 2 sessions", "a.js alpha just now"]);
   assert.equal(ui.edited()[0].$accessibility_label, "b.js in alpha. 2 sessions edit this file. Docs (Codex), 2 min ago. Parser (Claude Code), 4 min ago");
   assert.deepEqual(all(ui.edited()[0]).map((one) => one.$id).filter((id) => /^(claude|codex)\.svg$/.test(id)), ["codex.svg", "claude.svg"], "one logo for each tool");
+  const drawn = ui.edited().map((row) => row.kids.map((kid) => kid.$id ?? "").filter((id) => id.endsWith(".svg")).length);
+  assert.deepEqual([drawn, ui.edited().every((row) => row.kids[0].$id.endsWith("javascript.svg"))], [[1, 1], true], "the icons and the names stand in one column");
   assert.equal(ui.row("b.js").$accessibility_label, "b.js · Changing now: Docs and Parser");
 });
 
@@ -75,10 +77,15 @@ test("a fork and a second terminal of one session are no second editor", async (
   assert.deepEqual(ui.edited().map(text), ["a.js alpha just now"]);
 });
 
-test("it shows 3 files and the number of the others, and nothing without edits", async () => {
+test("it shows 3 files, all of them on a click, and nothing without edits", async () => {
   const root = repository("a.js"), edits = [1, 2, 3, 4].map((at) => [join(root, `${at}.js`), at]);
   const ui = await startWith(root, [{ name: "Parser", edits: [...edits, [join(root, "0.js"), 0]] }]);
-  assert.deepEqual([ui.edited().length, text(ui.live()).endsWith("and 2 more files")], [3, true]);
+  const more = () => find(ui.live(), "files-live-more"), press = () => { more().$on_mouse_down.left({}, cx); more().$on_click({}, cx); };
+  assert.deepEqual([ui.edited().length, text(more())], [3, "and 2 more files"]);
+  press();
+  assert.deepEqual([ui.edited().length, text(more())], [5, "Show fewer files"]);
+  press();
+  assert.equal(ui.edited().length, 3);
   app.sessions = [{ edits: [] }];
   await ui.look();
   assert.equal(ui.live(), undefined);

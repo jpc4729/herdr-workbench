@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  TABS, tabAfter, configChange,
-  fieldWrites, strategyOf, otherStrategy, fieldValue, writeArgs, writeFailed, parseConfig,
-  settings, originLabel, checkoutCount, logEntries, shownEntries, commandLine, duration, ago, outputMarkdown,
+  configChange,
+  fieldWrites, strategyOf, strategyNote, fieldValue, writeArgs, writeFailed, parseConfig,
+  settings, originLabel, checkoutCount, logEntries, shownEntries, commandLine, shortCommand, duration, outputMarkdown,
 } from "../../../../herdr-app/mods/git/model.js";
 import { logPath, repoLabel } from "../../../../herdr-app/shared/paths.js";
 // Read the log in the same format as the sidebar writes it.
-import { logLine, appendLog, gitArgv, fetchArgs } from "../../../../herdr-app/mods/spaces/git-commands.js";
+import { logLine, appendLog, gitArgv, fetchArgs } from "../../../../herdr-app/mods/spaces/git/commands.js";
 import { app, appDir, aspen, getRow, main } from "../../support/spaces-host.mjs";
 
 test("a settings write identifies its repository even when two saves share a timestamp", () => {
@@ -16,15 +16,6 @@ test("a settings write identifies its repository even when two saves share a tim
   assert.deepEqual(first, { scope: "repo", commonDir: "/r/.git", previous: 123, at: 124 });
   assert.deepEqual(configChange("/s/.git", first, 124), { scope: "repo", commonDir: "/s/.git", previous: 124, at: 125 });
   assert.deepEqual(configChange("/s/.git", undefined, 126), { scope: "repo", commonDir: "/s/.git", previous: null, at: 126 });
-});
-
-test("left and right wrap between Settings and Output", () => {
-  assert.deepEqual(TABS.map(([id]) => id), ["settings", "output"]);
-  assert.equal(tabAfter("settings", "right"), "output");
-  assert.equal(tabAfter("output", "right"), "settings");
-  assert.equal(tabAfter("settings", "left"), "output");
-  assert.equal(tabAfter("output", "left"), "settings");
-  assert.equal(tabAfter("settings", "down"), null);
 });
 
 test("only pull and prune choices produce Git writes", () => {
@@ -47,8 +38,9 @@ test("git's values map back to a strategy, and any other pair shows as it is", (
   for (const [rebase, ff] of [["merges", "true"], ["true", "only"], ["false", "false"], [undefined, undefined]]) {
     assert.equal(strategyOf(rebase, ff), null, `${rebase} ${ff}`);
   }
-  assert.equal(otherStrategy("merges", "true"), "pull.rebase=merges, pull.ff=true");
-  assert.equal(otherStrategy(undefined, undefined), "not set");
+  assert.equal(strategyNote("merges", "true"), "Other: pull.rebase=merges, pull.ff=true, set outside this window");
+  assert.match(strategyNote(undefined, undefined), /^Not set: Git pulls only if it can fast-forward/);
+  assert.equal(strategyNote("true", "true"), "");
 });
 
 test("only Workbench preferences can opt in to auto-fetch or change the 10 minute interval", () => {
@@ -124,12 +116,10 @@ test("Output lists the log newest first, skips a cut line and filters by checkou
 test("Output shows each command as typed, its duration and age, and its text in a fence it cannot close", () => {
   assert.equal(commandLine(["env", "GIT_TERMINAL_PROMPT=0", "git", "fetch", "--all"]), "git fetch --all");
   assert.equal(commandLine(["git", "-c", "core.sshCommand=ssh -o BatchMode=yes", "fetch"]), "git -c 'core.sshCommand=ssh -o BatchMode=yes' fetch");
+  assert.equal(shortCommand(["env", "A=1", "git", "-c", "core.sshCommand=ssh -o BatchMode=yes", "-c", "a=b", "fetch", "--all"]), "git fetch --all", "the row shows what ran");
   assert.equal(duration(850), "850 ms");
   assert.equal(duration(1530), "1.5 s");
   assert.equal(duration(65000), "1 min 5 s");
-  assert.equal(ago(0, 12 * 60000), "12 min ago");
-  assert.equal(ago("2026-12-18T10:00:00Z", Date.parse("2026-12-18T13:30:00Z")), "3 h ago");
-  assert.equal(ago(5000, 20000), "just now");
   assert.equal(outputMarkdown({ stdout: "Updating a..b\n", stderr: "x ``` y\n" }), "````\nUpdating a..b\nx ``` y\n````");
   assert.equal(outputMarkdown({ stdout: "", stderr: " \n" }), null);
 });

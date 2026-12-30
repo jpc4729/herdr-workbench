@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { parse, parts } from "../../../../herdr-app/mods/vitals/model.js";
+import { SCRIPT, parse, parts } from "../../../../herdr-app/mods/vitals/model.js";
 import { LIST, memoryText, processes, signalArgs, signalError, sorted } from "../../../../herdr-app/mods/vitals/processes.js";
 import { all, fakeHerdr, find, focusHandle, text } from "../../support/herdr.mjs";
 import { scratch } from "../../support/scratch.mjs";
@@ -74,13 +74,13 @@ const PS = [
 const listed = (lines) => ["501", "31", ...lines, ""].join("\n");
 
 test("the list blocks what the system, Herdr and other users need, and leaves out itself and zombies", () => {
-  const found = processes(listed(PS), "/opt/my core"), blocks = Object.fromEntries(found.map(({ pid, block }) => [pid, block]));
+  const found = processes(listed(PS), "/opt/my core"), blocks = Object.fromEntries(found.map(({ pid, block }) => [pid, block?.why]));
   assert.deepEqual(Object.keys(blocks), ["1", "20", "21", "22", "30", "40", "41", "50", "51"]);
   assert.match(blocks[1], /system/);
   for (const pid of [20, 21, 22, 30]) assert.match(blocks[pid], /Herdr needs it/, `${pid}`);
   assert.match(blocks[40], /signed in/);
   assert.match(blocks[41], /another user/);
-  assert.deepEqual([blocks[50], blocks[51]], ["", ""]);
+  assert.deepEqual([blocks[50], blocks[51]], [undefined, undefined]);
   assert.deepEqual(sorted(found, "cpu").slice(0, 2).map(({ name }) => name), ["Slow Tool", "node"]);
   assert.equal(sorted(found, "memory")[0].name, "node");
   assert.deepEqual([memoryText(1024 * 1024), memoryText(300 * 2 ** 20), memoryText(3 * GiB)], ["1.0 MB", "300 MB", "3.0 GB"]);
@@ -128,7 +128,7 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 describe("the vitals in the bar", () => {
   let redraws, reads, poll, row, result, view;
   const cx = {
-    notify() { redraws++; row = view.render(); }, spawn(fn) { fn(cx); },
+    notify() { redraws++; row = find(view.render(), "workbench-vitals"); }, spawn(fn) { fn(cx); },
     timer: { every(ms, fn) { assert.equal(ms, 15_000); poll = fn; } },
   };
   /** Reads the sample with other numbers, and gives how many redraws that made. */
@@ -139,14 +139,14 @@ describe("the vitals in the bar", () => {
     await settled();
     return redraws - before;
   }
-  const shown = () => row.kids.map(text), warns = () => row.kids[0].$text_color === "blocked";
+  const shown = () => row.kids.filter(({ kids }) => kids.length).map(text), warns = () => row.kids[0].$text_color === "blocked";
   beforeEach(async () => {
     [redraws, reads] = [0, 0];
     Object.assign(app, { visible: true, overlays: [], exec: async (_command, _args, { timeout }) => { assert.equal(timeout, 5000); reads++; return result; } });
     result = { code: 0, stdout: SAMPLE, stderr: "" };
     view = new Vitals();
     view.init({}, cx);
-    row = view.render();
+    row = find(view.render(), "workbench-vitals");
     await settled();
   });
 
@@ -173,7 +173,8 @@ describe("the vitals in the bar", () => {
 
   test("an error shows once, and the data after it shows again", async () => {
     assert.equal(await read({ code: 1, stderr: "no df" }), 1);
-    assert.deepEqual([text(row), row.$tooltip], ["–", "The vitals command failed: no df\nClick to see the top processes"]);
+    assert.deepEqual(shown(), ["CPU –", "RAM –", "Disk –"], "a part that failed keeps its name");
+    assert.equal(row.$tooltip, "Cannot read CPU, RAM and disk: no df. Tries again every 15 s.\nClick to see the top processes");
     assert.equal(await read({ code: 1, stderr: "no df" }), 0);
     assert.equal(await read({ code: 1, stderr: "no ps" }), 1);
     assert.equal(await read(), 1);
@@ -195,7 +196,7 @@ describe("the vitals in the bar", () => {
 
 describe("the processes", () => {
   const clock = Date.now;
-  let now, lines, tick, answer, signals, view;
+  let now, lines, tick, answer, signals, view, listCode, vitals;
   const cx = {
     notify() {}, stop_propagation() {}, spawn: (fn) => { fn(cx); }, sleep: async () => {}, focus_handle: () => focusHandle(app),
     timer: { every(ms, fn) { assert.equal(ms, 3000); tick = fn; }, after: () => ({ cancel() {} }) },
@@ -208,25 +209,26 @@ describe("the processes", () => {
   beforeEach(async () => {
     now = clock();
     Date.now = () => now;
-    [lines, answer, signals] = [PS, 0, []];
+    [lines, answer, signals, listCode, vitals] = [PS, 0, [], 0, SAMPLE];
     Object.assign(app, {
       visible: true, props: { overlay: "o" }, closed: [], keyboard: null,
       exec: async (command, args) => {
         assert.equal(command, "/bin/sh");
-        if (args[1] === LIST) return { code: 0, stderr: "", stdout: listed(lines) };
+        if (args[1] === LIST) return { code: listCode, stderr: "", stdout: listed(lines) };
+        if (args[1] === SCRIPT) return { code: 0, stderr: "", stdout: vitals };
         signals.push([args[3], args.at(-1)]);
         return { code: answer, stdout: "", stderr: "" };
       },
     });
-    view = new Vitals();
-    view.init({}, cx);
-    await settled();
+    await opened();
   });
+  const opened = async () => { view = new Vitals(); view.init({}, cx); await settled(); };
   afterEach(() => { view.close(); Date.now = clock; });
 
   test("the largest use of the CPU or memory comes first, and a process that Herdr needs has no button", async () => {
     assert.deepEqual(rows().slice(0, 2), ["process-50", "process-51"]);
     for (const pid of [1, 20, 21, 30, 40, 41]) assert.equal(get(`end-${pid}`), undefined, `${pid} has no button`);
+    assert.match(words("process-20"), /Herdr$/, "and says why");
     await click("sort-memory");
     assert.equal(rows()[0], "process-51");
   });
@@ -256,7 +258,7 @@ describe("the processes", () => {
     await again();
     assert.match(words("end-50"), /Force end…/);
     await click("end-50");
-    assert.match(words("processes-question"), /Force end Slow Tool.*no chance to save/);
+    assert.match(words("processes-question"), /Force end Slow Tool.*cannot save/);
     await click("processes-end");
     assert.deepEqual(signals[1], ["50", "KILL"]);
   });
@@ -280,6 +282,40 @@ describe("the processes", () => {
     lines = lines.filter((line) => !line.startsWith("51 "));
     await again();
     assert.ok(!get("processes-question") && /node has already ended/.test(words("processes-said")));
+  });
+
+  test("the question keeps the rows in place and marks its own", async () => {
+    await click("end-51");
+    lines = PS.map((line) => line.startsWith("51 ") ? ps(51, 1, "node", { cpu: "900.0", start: "Mon Dec  7 09:00:00 2026" }) : line);
+    await again();
+    assert.deepEqual(rows().slice(0, 2), ["process-50", "process-51"]);
+    assert.deepEqual(all(draw()).filter(({ $id, $bg }) => /^process-/.test($id) && $bg).map(({ $id }) => $id), ["process-51"]);
+    await key("escape");
+    await again();
+    assert.equal(rows()[0], "process-51");
+  });
+
+  test("the totals stand above the list, which starts with memory if only the RAM is high", async () => {
+    assert.match(words("processes-totals"), /CPU 30\.0% of 12 cores .*Disk 492\.32 GB free of 994\.66 GB/);
+    vitals = SAMPLE.replace("462547.", "662547.");
+    await opened();
+    assert.equal(rows()[0], "process-51");
+    // Only the first reading chooses.
+    vitals = SAMPLE;
+    await again();
+    assert.equal(rows()[0], "process-51");
+  });
+
+  test("a list that cannot be read says so in its place, and an old list stays", async () => {
+    listCode = 1;
+    await again();
+    assert.ok(rows().includes("process-50"));
+    assert.match(words("processes-said"), /this list is old/);
+    await opened();
+    assert.match(words("processes-list"), /Cannot read the processes Trying again/);
+    listCode = 0;
+    await again();
+    assert.ok(rows().includes("process-50") && !get("processes-said"));
   });
 
   test("the filter takes the first Escape and the dialog the second", async () => {

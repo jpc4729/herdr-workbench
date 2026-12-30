@@ -46,6 +46,7 @@ transform <<< "$layout" | jq -e '
     {"id":"repo-tools","type":"block","size":{"px":92},"window_drag":true,"content":{"mod":"workbench-notes","props":{"part":"tools"}}}
   ]} and
   .children[1].children[2].content.pane.header.content == {"mod":"workbench-pane","props":{"custom":true}} and
+  .children[1].children[2].min == 320 and
   .children[1].children[2].floating == [{"id":"original"},{"id":"stickies","edge":"right","align":"start",
     "content":{"mod":"workbench-notes","props":{"part":"stickies"}}}] and
   .children[1].children[3].divider == {"width":1,"color":"border"} and
@@ -59,7 +60,7 @@ transform <<< "$layout" | jq -e '
       {"id":"connections","type":"block","content":{"mod":"workbench-connections"}}
     ]}
   ] and
-  .children[1].children[4] == {"id":"rail","type":"block","size":{"px":36},"content":{"mod":"workbench-notes","props":{"part":"rail"}}} and
+  .children[1].children[4] == {"id":"rail","type":"block","size":{"px":44},"content":{"mod":"workbench-notes","props":{"part":"rail"}}} and
   .terminal_menu == "workbench-tabs" and .link_handlers == ["workbench-editor"]' > /dev/null
 jq '.terminal_menu = "mine"' <<< "$layout" | transform | jq -e '.terminal_menu == "mine"' > /dev/null
 # Each choice of pane gaps has the corners of the cards.

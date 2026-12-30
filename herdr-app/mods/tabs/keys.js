@@ -4,9 +4,9 @@
 // asks first, and takes only keys that are free or still as Herdr ships them.
 // The tab bar answers most of them, so they hold only while the layout of
 // Workbench shows. In another layout Herdr's own keys work as before.
-import { appHome, checking, keys, notify, openOverlay, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
-import { tall } from "../../shared/close.js";
-import { formatShortcut } from "../../shared/shortcut.js";
+import { appHome, checking, keys, notify, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
+import { askFirst, firstLines } from "../../shared/ask.js";
+import { formatShortcut } from "../../shared/window/shortcut.js";
 
 /** @typedef {Record<string, unknown>} Section */
 /** `text` is the new file. `kept` are the keys that already do something else. @typedef {{ text: string, added: string[], kept: string[] }} Plan */
@@ -60,8 +60,8 @@ export function planKeys(text, wanted = KEYS) {
   const next = /** @type {Section} */ ({ ...file[SECTION] });
   // The section of the layout wins over the global one, and the one of the terminal over both.
   const own = new Map([file.global ?? {}, next, file.terminal ?? {}].flatMap((section, i) => Object.entries(section).map(([keys, action]) => [plain(keys), { keys, action, shared: !i }])));
-  /** @type {string[]} */
-  const added = [], kept = [];
+  /** @type {{ added: string[], kept: string[] }} */
+  const { added, kept } = { added: [], kept: [] };
   for (const [keys, action, shipped] of wanted) {
     // A key that acts at once hides each two-step key that starts with it.
     const first = keys.includes(" ") ? own.get(keys.split(" ")[0]) : undefined, same = own.get(plain(keys));
@@ -105,25 +105,15 @@ async function save(text, plan, start) {
   await writeTextFile(path(), plan.text, text);
 }
 
-const LINES = 6;
-
 /** @param {{ title: string, detail: string, kept: string[], copy: string, command: string }} question */
-function ask({ title, detail, kept, copy, command }) {
-  const lines = [...kept.slice(0, LINES).map((line) => `Stays yours: ${line}`), ...(kept.length > LINES ? [`and ${kept.length - LINES} more`] : [])];
-  const all = `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`;
-  openOverlay({
-    mod: "workbench-confirm", kind: "dialog", width: 460, height: tall(all, lines),
-    props: {
-      title, lines, verb: "Set keys", destructive: false,
-      detail: all,
-      command: { name: command },
-    },
-  });
-}
+const ask = ({ title, detail, kept, copy, command }) => askFirst({
+  title, verb: "Set keys", command: { name: command }, lines: firstLines(kept.map((line) => `Stays yours: ${line}`)),
+  detail: `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`,
+});
 
 const VSCODE_COPY = "keys.json.before-vscode";
 
-/** Asks. The answer runs `useKeys`. */
+/** Asks. The answer runs `useKeys`. @returns {Promise<void>} */
 export async function askKeys() {
   const { plan: { added, kept } } = await read(KEYS), copy = await freeCopy(VSCODE_COPY);
   if (!added.length) return void notify({ title: "The VS Code keys are on", body: kept.length ? `Yours stay: ${kept.join(", ")}` : undefined });
@@ -149,7 +139,7 @@ const closers = (keys) => keys.filter((one) => CLOSING.includes(one)).map((one) 
 // Shared: how often the offer showed. It stops at OFFERS, and once the question opened.
 const OFFERED = "workbench-tabs.close-keys-offers", OFFERS = 3;
 
-/** Asks. The answer runs `useCloseKeys`. */
+/** Asks. The answer runs `useCloseKeys`. @returns {Promise<void>} */
 export async function askCloseKeys() {
   setShared(OFFERED, OFFERS);
   const { text, plan: { added, kept } } = await read(CLOSE_KEYS), names = closers(added);
@@ -175,7 +165,7 @@ export async function useCloseKeys() {
 const VOICE_KEYS = [["ctrl-space", "workbench-notes.voice"]];
 const VOICE_COPY = "keys.json.before-voice", VOICE = formatShortcut(VOICE_KEYS[0][0], true);
 
-/** Asks. The answer runs `useVoiceKey`. */
+/** Asks. The answer runs `useVoiceKey`. @returns {Promise<void>} */
 export async function askVoiceKey() {
   const { plan: { added, kept } } = await read(VOICE_KEYS);
   if (!added.length) return void notify(kept.length ? { title: "Your own key stays", body: kept.join(", ") } : { title: `${VOICE} already talks to the agent` });

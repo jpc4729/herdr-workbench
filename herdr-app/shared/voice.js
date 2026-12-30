@@ -1,6 +1,6 @@
 // The Voice card and the button that opens it, which are in two mods. All mods share one memory of the open card.
 import { closeOverlay, notify, openOverlay, run, settings } from "herdr";
-import { shownTerminal } from "./last-terminal.js";
+import { shownTerminal } from "./sessions/last-terminal.js";
 
 /** `given`: a terminal or the user has the words. `pasting`: the terminal got the keyboard for them.
  * @typedef {{ folder: string, over: boolean, given: boolean, pasting: boolean }} Recording */
@@ -16,8 +16,9 @@ import { shownTerminal } from "./last-terminal.js";
 export const voice = (/** @type {any} */ (globalThis))[Symbol.for("workbench-voice")] ??= { card: null, press: { from: 0, last: 0, gap: 0, used: false }, recording: null };
 
 export const MOD = "workbench-voice";
-const SIZE = { width: 580, height: 148 };
-const ABOVE = 28; // px between the card and the lower edge of the window
+// The card starts with one line of words and grows down to this height.
+const SIZE = { width: 580, height: 160 };
+const ABOVE = 28; // px between a full card and the lower edge of the window
 const LOADS = 3000; // a card that does not run after this will not come
 /** A key that is down repeats for the first time sooner than `FIRST`, and then each time sooner than `NEXT`, or two gaps. */
 const FIRST = 1000, NEXT = 250;
@@ -49,5 +50,5 @@ export function press(held) {
   const at = { x: (view.width - width * zoom) / 2, y: Math.max(0, view.height - (SIZE.height + ABOVE) * zoom) };
   // A window and no popup: a click beside it must not end the recording.
   voice.card = { id: "", at: now, ready: false };
-  voice.card.id = openOverlay({ mod: MOD, kind: "window", frame: "none", width, height: SIZE.height, at, props: { held, pane: to.pane.pane, name: to.name } });
+  voice.card.id = openOverlay({ mod: MOD, kind: "window", frame: "none", width, at, props: { held, pane: to.pane.pane, name: to.name } });
 }

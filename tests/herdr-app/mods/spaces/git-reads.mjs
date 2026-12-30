@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { menuRows } from "../../../../herdr-app/mods/spaces/menus.js";
 import {
-  GitEngine, agent, app, context, duringFirstScan, engineRepos, frameContext, layoutTree, panelOf, refreshSidebar, run, sidebar,
+  GitEngine, agent, app, context, duringFirstScan, engineRepos, frameContext, itemOf, layoutTree, panelOf, refreshSidebar, run, sidebar,
   withStandIn,
 } from "../../support/spaces-host.mjs";
 
-const { gitOf } = await import("../../../../herdr-app/mods/spaces/git-io.js");
+const { placeGroups } = await import("../../../../herdr-app/mods/spaces/list/menus.js");
+const { placeRow } = await import("../../../../herdr-app/mods/spaces/list/spaces.js");
+const { gitOf } = await import("../../../../herdr-app/mods/spaces/git/io.js");
+const { autoFetch, fetchRepo } = await import("../../../../herdr-app/mods/spaces/git/operations.js");
 
 await test("render only publishes paths, and the next timer reads the latest set unless the panel closed", async () => {
   const engine = new GitEngine(), events = context(), calls = [];
@@ -212,7 +214,7 @@ await test("slow status scans back off without freezing tracking, action checks 
       assert.equal(engine.git.get(a).ahead, 1);
       assert.equal(statuses, 1, "watch reads still track the branch during backoff");
       app.requests[`workbench-git.autofetch:${engine.git.get(a).common}`] = { autofetch: true };
-      await engine.fetchRepo(engine.git.get(a).common, a, cx, true);
+      await fetchRepo(engine, engine.git.get(a).common, a, cx, true);
       await cx.settle();
       assert.equal(statuses, 1, "auto-fetch must respect the same two-minute backoff");
       assert.equal(engine.git.get(a).dirty, true, "keep the last pencil until status answers");
@@ -264,27 +266,27 @@ await test("background fetch requires a current Workbench preference and the sam
   const key = `workbench-git.autofetch:${common}`;
   git(a, ["config", "--local", "herdr.autofetch", "true"]);
   await engine.configOf(a, Infinity);
-  engine.autoFetch(cx);
+  autoFetch(engine, cx);
   await cx.settle();
   assert.equal(engine.fetched.has(common), false);
   app.requests[key] = { autofetch: true, minutes: 30 };
-  engine.autoFetch(cx);
+  autoFetch(engine, cx);
   delete app.requests[key];
   await cx.settle();
   assert.equal(engine.fetched.has(common), false, "a queued fetch rechecks the preference");
   app.requests[key] = { autofetch: true, minutes: 30 };
-  engine.autoFetch(cx);
+  autoFetch(engine, cx);
   await cx.settle();
   const last = engine.fetched.get(common);
   assert.equal(last.error, null);
   last.started -= 20 * 60_000;
-  engine.autoFetch(cx);
+  autoFetch(engine, cx);
   await cx.settle();
   assert.equal(engine.fetched.get(common), last);
   last.started -= 20 * 60_000;
   renameSync(a, join(dir, "moved"));
   git(b, ["worktree", "add", "-q", "-b", "replacement", a]);
-  engine.autoFetch(cx);
+  autoFetch(engine, cx);
   await cx.settle();
   assert.equal(engine.fetched.get(common), last, "a replacement checkout must not inherit the preference");
   assert.equal(engine.git.get(a).common, join(b, ".git"));
@@ -344,7 +346,7 @@ await test("Fetch all remotes says when it worked, and an auto-fetch stays quiet
   app.requests[`workbench-git.autofetch:${common}`] = { autofetch: true };
   const previous = engine.fetched.get(common);
   previous.started = 0;
-  await engine.fetchRepo(common, a, cx, true);
+  await fetchRepo(engine, common, a, cx, true);
   assert.notEqual(engine.fetched.get(common), previous);
   await cx.settle();
   assert.deepEqual(app.notes.map((n) => [n.title, n.level]), [["Fetched a", "success"]]);
@@ -371,44 +373,42 @@ await test("a dirty linked checkout keeps its open PR on hover and opens that PR
   };
   await refresh();
   await refresh();
-  const panel = Object.assign(panelOf(), { folded: new Set(), eyes: new Set() });
+  const panel = Object.assign(panelOf(), { folded: new Set() });
   panel.host.engine = engine;
   const [{ place }] = run([agent("Review", root, { named: true, branch })]);
-  const menu = (x) => menuRows(panel.menuItems(x, engine.git.get(x.path)));
-  const item = menu(place).find((row) => row?.key === "pr");
-  assert.deepEqual([item?.label, item?.action.hint, item?.said], ["View PR on GitHub", "#131", "View PR on GitHub, #131"]);
-  assert.equal(menu({ path: a, entries: [] }).some((row) => row?.key === "pr"), false, "a fork's main is not this repo's main");
+  const item = (x) => itemOf(placeGroups(panel, x, engine.git.get(x.path), engine.prOf(x.path), null), "pr"), pull = item(place);
+  assert.deepEqual([pull?.label, pull?.hint], ["View PR on GitHub", "#131"]);
+  assert.equal(item({ path: a, entries: [] }), undefined, "a fork's main is not this repo's main");
   for (const hovered of [null, place.id]) {
     panel.hovered = hovered;
-    const row = panel.placeRow(place, 1, null, true, {});
+    const row = placeRow(panel, place, 1, null, {});
     assert.ok(row.flat(Infinity).includes("#131"));
     assert.match(row.label, /PR #131, uncommitted changes/);
     assert.match(row.tip, /PR #131\nHold to copy path$/);
   }
   assert.equal(args().length, 1, "one PR read serves both checkouts and repeated git reads");
   assert.match(args()[0], /^pr list .*--state open .*--repo github\.com\/kit\/aspen/);
-  const selected = engine.prOf(root);
-  panel.choosePlace(item.key, place, {}, cx, selected);
+  pull.run(cx);
   await cx.settle();
   assert.equal(args()[1], "pr view 131 --web --repo github.com/kit/aspen");
   git(root, ["switch", "-q", "--detach"]);
-  panel.choosePlace(item.key, place, {}, cx, selected);
+  pull.run(cx);
   await cx.settle();
   assert.match(app.notes.at(-1).title, /checkout or PR changed/, "a stale menu cannot open a PR after a branch change");
   await refresh();
-  assert.equal(menu(place).some((row) => row?.key === "pr"), false);
-  assert.ok(!panel.placeRow(place, 1, null, true, {}).flat(Infinity).includes("#131"), "a detached HEAD has no PR");
+  assert.equal(item(place), undefined);
+  assert.ok(!placeRow(panel, place, 1, null, {}).flat(Infinity).includes("#131"), "a detached HEAD has no PR");
   assert.equal(args().length, 2);
 }));
 
 await test("the checkout loses its PR when the remote or branch changes, GitHub fails or the PR closes", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
-  const panel = Object.assign(panelOf(), { eyes: new Set() });
+  const panel = panelOf();
   panel.host.engine = engine;
   const file = join(dir, "prs.json"), open = '[{"headRefName":"main","number":9,"state":"OPEN","isCrossRepository":false}]';
   const now = Date.now;
   let elapsed = 0;
   Date.now = () => now() + elapsed;
-  const hint = () => panel.menuItems({ path: a, entries: [] }, engine.git.get(a)).find((item) => item?.[0] === "pr")?.[3].hint;
+  const hint = () => itemOf(placeGroups(panel, { path: a, entries: [] }, engine.git.get(a), engine.prOf(a), null), "pr")?.hint;
   const read = async (json, advance = 0) => {
     elapsed += advance;
     if (json === null) rmSync(file, { force: true });

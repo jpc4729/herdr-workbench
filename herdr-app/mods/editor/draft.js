@@ -2,8 +2,10 @@
 // JSON per value and 8 MiB per store, so a text goes in as parts. The head
 // names the parts in use and changes last: a crash or a full store halfway
 // leaves the earlier draft whole.
+import { errorMessage } from "../../shared/window/open.js";
 
-/** @typedef {{ base: string, text: string }} Draft */
+/** @import { AsyncContext, Context } from "gpui-kit" */
+/** `base` is the text on disk that the edits are based on. @typedef {{ base: string, text: string }} Draft */
 /** The number of a write and how many parts it has. @typedef {[number, number]} Slot */
 /** @typedef {{ base?: Slot, text?: Slot }} Head */
 
@@ -75,3 +77,58 @@ export function writeDraft({ base, text }, stored) {
 }
 
 export const removeDraft = () => localStorage.clear();
+
+// Quitting Herdr ends the app before the tab can store text, so keep this short.
+const DELAY = 100;
+
+/** The draft of the file in a tab. */
+export class Drafts {
+  /** What is in the store, or null if nobody knows. @type {Draft | null} */
+  stored = null;
+  waits = false;
+  error = "";
+
+  /** @param {Draft} draft */
+  keep(draft) {
+    writeDraft(draft, this.stored);
+    this.stored = draft;
+  }
+
+  /** `current` gives the edits when their time comes, or null if there are none any more. @param {Draft} draft @param {() => Draft | null} current @param {(cx: AsyncContext) => void} done @param {Context} cx */
+  keepSoon({ base, text }, current, done, cx) {
+    if (this.waits || (this.stored?.text === text && this.stored.base === base)) return;
+    this.waits = true;
+    cx.timer.after(DELAY, (cx) => { cx.spawn((cx) => this.keepNow(current, done, cx)); });
+  }
+
+  /** @param {() => Draft | null} current @param {(cx: AsyncContext) => void} done @param {AsyncContext} cx */
+  async keepNow(current, done, cx) {
+    this.waits = false;
+    const draft = current();
+    if (!draft) return;
+    let error = "";
+    try {
+      this.keep(draft);
+      await localStorage.flush();
+    } catch (e) {
+      this.stored = null; // the next poll tries again
+      error = storageError(e);
+    }
+    this.error = error;
+    done(cx);
+  }
+
+  /** @param {Context} cx */
+  drop(cx) {
+    this.error = "";
+    if (!localStorage.length) return; // `stored` is also null after a failed write
+    removeDraft();
+    this.stored = null;
+    // Without a flush, a crash would bring back a draft that was saved. If it
+    // fails, that is still the only harm.
+    cx.spawn(() => localStorage.flush().catch(() => {}));
+  }
+}
+
+/** @param {unknown} error */
+export const storageError = (error) => errorMessage(error) || "Storage failed";

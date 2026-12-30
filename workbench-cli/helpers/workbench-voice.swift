@@ -24,6 +24,7 @@ struct Live: Codable {
   var level: Float = 0
   var language = ""
   var languages: [String] = []
+  var names: [String] = [] // of the languages, in English as the card
   var error = ""
   var note = "" // why the recording ended by itself
 }
@@ -110,6 +111,7 @@ func listen(_ board: Board, language: String, audio: String?) async throws -> St
   board.change {
     $0.language = locale.identifier(.bcp47)
     $0.languages = all.map { $0.identifier(.bcp47) }
+    $0.names = all.map { Locale(identifier: "en-US").localizedString(forLanguageCode: $0.language.languageCode?.identifier ?? "") ?? $0.identifier(.bcp47) }
   }
   if board.dropped { return "" }
   let access = audio == nil ? await AVCaptureDevice.requestAccess(for: .audio) : true

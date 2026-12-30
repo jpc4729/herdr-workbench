@@ -71,14 +71,14 @@ The first command lists the folders that it finds, such as `~/.claude` as `claud
 
 ## Use the sidebar
 
-The [bar at the left edge](docs/sessions.md#use-the-bar) opens Spaces, Sessions, the [Explorer](docs/files.md) and “Go to file…”, and closes the sidebar. While the sidebar is closed, the bar shows the agents that work or need you.
+The [bar at the left edge](docs/sessions.md#use-the-bar) opens Spaces, Sessions, the [Explorer](docs/files.md) and “Go to file, tab or text”, and closes the sidebar. While the sidebar is closed, the bar shows the agents that work or need you.
 
 Click `+` in the sidebar header to start in any accessible folder, including one without Git. Use the [optional repository tree](docs/projects.md) to discover projects and branches automatically. In Spaces, open `…` on a row for its actions.
 
-- [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions, [find an earlier one of any repository](docs/sessions.md#find-a-session-to-resume) and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
+- [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions, [find an earlier one of any repository](docs/sessions.md#find-a-session-to-resume) and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. [Check several](docs/sessions.md#select-several-sessions) to close them, copy their IDs or start one session from all of them. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see the agents of all projects by state, such as “Needs you” or “Done”, including sub-agents in folded groups.
 - [See the files of all your repositories](docs/files.md) in the Explorer, in the colors of Git. “Changing now” shows which files the agents edit, and warns if two sessions edit the same one.
-- [Search conversations](docs/sessions.md#search-conversations). Use “Search or run” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
+- [Search conversations](docs/sessions.md#search-conversations). Use “Search sessions or go to a view” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
 - [Work with Git and worktrees](docs/git.md). In the Git panel, stage files, commit and push, and see the open pull request with its CI. “Commit and push…” there reviews the files and can also move changes to a new worktree for a pull request.
 
 Press `Cmd Shift P` to open the command palette. The bar also shows CPU use, RAM use and free disk space. They update every 15 seconds while the window is visible. Click them, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
@@ -94,7 +94,7 @@ Open [Git](docs/git.md) beside the tabs. Click a file in the Explorer to see it 
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
 - [Voice](docs/voice.md) writes what you say into the input box of any agent while you hold a key. It works on your Mac, without quota, and never presses Enter. It needs macOS 27, and you [turn on the key](docs/voice.md) first.
-- [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
+- [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions.
 
 Sharpen and a new session from a summary or a transcript can use provider quota. The skills that Checks and Artifacts need, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
 

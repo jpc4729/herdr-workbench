@@ -2,15 +2,16 @@
 // The sidebar's rows, order, popups and pins.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pinnedRepos, moves, sessionsIn, sessionCounts, savedSessions, liveSessionKey } from "../../../../herdr-app/mods/spaces/model.js";
-import { orderedRows } from "../../../../herdr-app/mods/spaces/outline.js";
-import { roomForActions } from "../../../../herdr-app/mods/spaces/menus.js";
 import {
   home, appDir, src, bin, aspen, main, space, agent, sidebar, run, app, storage, RepoSpaces, context, withStandIn,
   panelOf, nodes, getRow, frameContext, setup, images, drawPanel, assertSpacesIcon, aspenPin, withSpaces,
 } from "../../support/spaces-host.mjs";
 
-const { StartData } = await import("../../../../herdr-app/mods/spaces/start-data.js");
+const { StartData } = await import("../../../../herdr-app/mods/spaces/list/start-data.js");
+const { pinnedRepos, moves, sessionsIn, sessionCounts } = await import("../../../../herdr-app/mods/spaces/list/model.js");
+const { orderedRows } = await import("../../../../herdr-app/mods/spaces/list/outline.js");
+const { kidRow, placeRow, repoRow, sessionRow } = await import("../../../../herdr-app/mods/spaces/list/spaces.js");
+const { toggleKept } = await import("../../../../herdr-app/mods/spaces/list/actions.js");
 const { ACCOUNTS } = await import("../../../../herdr-app/mods/spaces/host.js");
 
 await test("a long sidebar draws only the rows near the screen, and keeps the tab stop, label and menu of each other one", async () => {
@@ -69,22 +70,26 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
   })));
 });
 
-test("each session state has its own icon and dot, and a folded checkout or repo shows the same ones", () => {
+test("each session state has its own icon, and a folded checkout or repo shows the most urgent one with its count", () => {
   const states = [
-    [agent("Review", main, { status: "blocked" }), "message-square-warning", "blocked"], [agent("Review", main, { status: "done" }), "circle-check", "done"],
-    [agent("Review", main, { status: "working" }), "activity", "working"], [agent("Review", main, { status: "idle" }), "moon", "idle"],
-    [agent("Review", main), "circle-help", "unreported"], [space("Shell", [[{ cwd: main }]]), "square-terminal", "unreported"],
+    ["blocked", "message-square-warning"], ["done", "circle-check"], ["working", "activity"], ["idle", "moon"], [null, "circle-help"],
   ];
-  for (const [s, glyph, dot] of states) {
-    const panel = drawPanel(), [{ group }] = run([s]), [place] = group.places;
+  const folders = (list) => {
+    const panel = drawPanel(), [{ group }] = run(list), [place] = group.places;
     panel.folded = new Set([group.key, place.key]);
-    for (const row of [panel.sessionRow(place.entries[0], place, 2, true, null, {}), panel.repoRow(group, false, {}), panel.placeRow(place, 1, group.key, false, {})]) {
-      const state = [...nodes(row)].filter((x) => typeof x.file === "string" && images(x).some((n) => n === glyph || n === `dot-${dot}`));
-      assert.deepEqual(state.flatMap(images), [glyph, `dot-${dot}`]);
-      for (const x of state) assertSpacesIcon(x.file);
-      assert.equal(row.tip.includes("Done, unread"), dot === "done");
+    return { panel, place, rows: [repoRow(panel, group, {}), placeRow(panel, place, 1, group.key, {})] };
+  };
+  const STATES = new Set(states.map(([, glyph]) => glyph)), shown = (row) => images(row).filter((name) => STATES.has(name));
+  for (const [status, glyph] of states) {
+    const { panel, place, rows } = folders([agent("Review", main, { status })]);
+    for (const row of [sessionRow(panel, place.entries[0], place, 2, true, null, {}), ...rows]) {
+      assert.deepEqual(shown(row), [glyph]);
+      for (const x of [...nodes(row)].filter((x) => typeof x.file === "string" && x.file.includes("workbench-spaces"))) assertSpacesIcon(x.file);
+      assert.equal(row.tip.includes("Done, unread"), status === "done");
     }
   }
+  const { rows } = folders([agent("A", main, { status: "blocked" }), agent("B", main, { status: "blocked" }), ...["C", "D", "E"].map((id) => agent(id, main, { status: "working" }))]);
+  for (const row of rows) assert.deepEqual([shown(row), row.flat(Infinity).filter((x) => /^\d+$/.test(x))], [["message-square-warning"], ["2"]], "of the ones that need the user");
 });
 
 test("a row keeps its full title and counts in its tooltip and label, however narrow the sidebar is", () => {
@@ -96,22 +101,21 @@ test("a row keeps its full title and counts in its tooltip and label, however na
   const [place] = group.places, [e] = place.entries;
   const panel = drawPanel();
   panel.engine.git.set(main, { branch: "main", upstream: "origin/main", ahead: 3, behind: 2, dirty: true });
-  Object.assign(panel.engine, { prOf: () => null, net: new Map(), busy: new Set(),
+  Object.assign(panel.engine, { prOf: () => null, net: new Map(), busy: new Map(), failed: new Map([[main, { op: "fetch", error: "no route" }]]), fetched: new Map(),
     actionsOf: () => assert.fail("an idle checkout does not build menu actions during redraw") });
-  panel.alertTip = () => "Fetch failed";
   panel.folded.add(place.key);
   panel.focus.handles.set(e.id, { is_focused: () => true });
   panel.focus.keyboard = true;
   for (const width of [200, 400]) {
     globalThis.sidebarWidth = width;
     panel.render({ timer: { after() {} } });
-    const row = panel.placeRow(place, 1, group.key, roomForActions(width), {});
+    const row = placeRow(panel, place, 1, group.key, {});
     assert.ok(images(row).includes("triangle-alert"), "a failed fetch shows");
-    assert.ok(row.flat(Infinity).includes("99+") && row.tip.includes("100 sessions") && row.label.includes("100 sub-agents"));
-    const session = panel.sessionRow(e, place, 2, true, null, {});
+    assert.ok(row.flat(Infinity).includes("1") && row.tip.includes("100 sessions") && row.label.includes("100 sub-agents"));
+    const session = sessionRow(panel, e, place, 2, true, null, {});
     assert.ok(session.tip.includes(title) && session.label.includes("100 sub-agents"));
     assert.ok([...nodes(session)].some((el) => Array.isArray(el.popup) && el.popup.flat(Infinity).includes(session.tip)), "the keyboard shows the full detail too");
-    const deep = panel.kidRow(e.kids.at(-1), 2, false, {});
+    const deep = kidRow(panel, e.kids.at(-1), 2, false, {});
     assert.ok(deep.tip.includes("Error") && deep.tip.includes(main));
     assert.ok([...nodes(deep)].length < 24, "only the last few tree lines fit");
   }
@@ -171,7 +175,7 @@ await test("the list uses the reports on ready machines and never infers reasons
           assert.doesNotMatch(getRow(tree, "session-Install-p0").label, /47m|<1m/);
           const machine = getRow(tree, "machine-dev");
           assert.equal(Boolean(machine), layout !== "ready");
-          if (machine) assert.match(machine.label, layout === "loading" ? /dev.*Loading/ : /dev.*Unavailable/);
+          if (machine) assert.match(machine.label, layout === "loading" ? /dev.*Loading/ : /^dev, Offline\. .*Settings/);
           assert.equal(Boolean(getRow(tree, "session-dev/t-p0")), layout === "ready");
           assert.ok(getRow(tree, "waiting").flat(Infinity).join(" ").includes(waits));
           assert.ok(getRow(tree, "waiting").tip.includes(waits));
@@ -180,8 +184,46 @@ await test("the list uses the reports on ready machines and never infers reasons
         raw.report.kind = "question";
         const full = draw(300);
         assert.doesNotMatch(getRow(full, "session-Install-p0").label, /Question/);
-        assert.deepEqual(images(getRow(full, "waiting")), ["dot-blocked", "dot-done", "arrow-right"]);
+        assert.deepEqual(images(getRow(full, "waiting")), ["message-square-warning", "circle-check", "arrow-right"]);
       })))));
+});
+
+await test("a click on a computer that is offline opens the computers in Settings", () =>
+  withStandIn("machines", () => [{ name: null, layout: "ready" }, { name: "dev", layout: "unavailable" }], () => withSpaces([agent("A", main)], [], () => {
+    const panel = drawPanel();
+    panel.sessions.refresh = () => {};
+    app.runs = [];
+    const row = getRow(panel.render({ timer: { after() {} } }), "machine-dev");
+    row.click({}, {});
+    panel.focus.handles.set("machine-dev", { is_focused: () => true });
+    getRow(panel.render({ timer: { after() {} } }), "machine-dev").keyDown({ keystroke: "enter" }, { stop_propagation() {} });
+    assert.deepEqual(app.runs, Array(2).fill(["app.settings", { section: "machines" }]));
+  })));
+
+await test("an empty Spaces says how to start, and only once this computer is known", () => {
+  const slots = [{ name: null, layout: "loading" }];
+  return withStandIn("machines", () => slots, () => withSpaces([], [], () => {
+    const panel = drawPanel(), draw = () => getRow(panel.render({ timer: { after() {} } }), "spaces-empty");
+    panel.sessions.refresh = () => {};
+    app.runs = [];
+    assert.equal(draw(), undefined);
+    slots[0].layout = "ready";
+    assert.deepEqual(draw().flat(Infinity), ["No spaces open", "Start a session in a repo or a folder.", "New session…"]);
+    getRow(draw(), "first-session").click({}, {});
+    assert.deepEqual(app.runs.map(([name]) => name), ["workbench-spaces.new"]);
+  }));
+});
+
+await test("the last row comes into view with the space below it", () => {
+  const list = [agent("A", main), agent("B", main, { active: true })];
+  return withSpaces(list, [], () => {
+    const panel = drawPanel();
+    panel.sessions.refresh = () => {};
+    panel.scroll.scroll_to_item = (at) => { panel.scroll.at = at; };
+    const rows = getRow(panel.render({ timer: { after() {} } }), "spaces-list").kids;
+    assert.equal(rows.at(-2).id, "session-B-p0");
+    assert.equal(panel.scroll.at, rows.length - 1);
+  });
 });
 
 test("four sessions and three sub-agents stay counted at every fold, even with history open", () => {
@@ -213,24 +255,22 @@ test("four sessions and three sub-agents stay counted at every fold, even with h
     const lead = primary.entries[0];
     assert.deepEqual(lead.kids.map((k) => [k.title, k.depth]), [["Check fixtures", 0], ["Approve migration", 1], ["Check type names", 0]]);
     assert.deepEqual([lead.status, lead.kidStatus], ["working", raw === "error" ? "blocked" : "working"]);
-    const panel = Object.assign(panelOf(), { agents: [], eyes: new Set([primary.key]) });
+    const panel = Object.assign(panelOf(), { agents: [] });
     panel.host.engine = { git: new Map() };
-    const list = savedSessions(`x\t0194\tcodex\tcodex-default\t5m\t${main}\tHistory`);
-    panel.sessions.saved.set(primary.key, { list, at: Date.now(), live: liveSessionKey(primary.entries) });
-    for (const [folded, hidden, length] of [[[], [], 11], [[], [lead.id], 8], [[primary.key, other.key], [], 3], [[group.key], [], 1]]) {
+    for (const [folded, hidden, length] of [[[], [], 10], [[], [lead.id], 7], [[primary.key, other.key], [], 3], [[group.key], [], 1]]) {
       panel.folded = new Set(folded);
       panel.herds = new Set(hidden);
-      const { out } = orderedRows(items, panel, null, (x) => panel.sessions.loadSaved(x, context()));
+      const { out } = orderedRows(items, panel, null);
       assert.equal(out.length, length);
       assert.deepEqual([group.count, group.subagents, group.status], [4, 3, winner]);
       assert.deepEqual(group.places.map((p) => [p.count, p.subagents, p.status]), [[2, 3, winner], [2, 0, "working"]]);
       assert.deepEqual(group.totals, { blocked, done, working, idle, unreported: 0 });
       assert.deepEqual(waiting, [["blocked", blocked], ["done", done]].filter(([, n]) => n));
       const choices = sessionsIn(items);
-      assert.deepEqual(sessionCounts(choices), { all: 7, blocked, running: working, completed: 1 });
+      assert.deepEqual(sessionCounts(choices), { all: 7, blocked, running: working, completed: done, idle });
       assert.deepEqual(choices.map(({ row, state }) => [row.title, state]), [
         ["Restore search", "running"], ["Check fixtures", "running"], ["Approve migration", raw === "error" ? "blocked" : "running"],
-        ["Check type names", "completed"], ["Review settings", "idle"], ["Fix keyboard focus", "idle"], ["Add pinned filters", "running"],
+        ["Check type names", "idle"], ["Review settings", done ? "completed" : "idle"], ["Fix keyboard focus", "idle"], ["Add pinned filters", "running"],
       ]);
     }
   }
@@ -239,7 +279,7 @@ test("four sessions and three sub-agents stay counted at every fold, even with h
 test("a chip counts the sub-agents in the state of its icon and names the others", () => {
   const chip = (...statuses) => {
     const [place] = run([agent("Lead", main)], statuses.map((status, i) => ({ address: `w${i}`, parent: "Lead-t0", state: "live", status })))[0].group.places;
-    const row = panelOf().herdChip(place.entries[0], true, null, {});
+    const row = getRow(sessionRow(panelOf(), place.entries[0], place, 0, true, null, {}), "kids-session-Lead-p0");
     assert.equal(row.tip, row.label);
     return [images(row)[0], row.flat(Infinity).filter((x) => typeof x === "string"), row.label];
   };
@@ -247,27 +287,28 @@ test("a chip counts the sub-agents in the state of its icon and names the others
   assert.deepEqual(chip("working", "working", undefined), ["activity", ["2"], "Hide 3 sub-agents: 2 working, 1 unreported"]);
 });
 
-test("a pinned repo shows one pin, with sessions after its name and without them at the left", () => {
+test("a repo that stays in the list shows one pin, with sessions and without them", () => {
   const panel = drawPanel(), pins = (row) => images(row).filter((name) => name === "pin").length;
   const live = run([agent("A", main)])[0].group, idle = sidebar([], [], [], [aspenPin]).items[0].group;
   panel.focus.keyboard = false;
-  assert.equal(pins(panel.repoRow(live, false, {})), 0);
-  assert.doesNotMatch(panel.repoRow(live, false, {}).label, /Pinned/);
+  assert.equal(pins(repoRow(panel, live, {})), 0);
+  assert.doesNotMatch(repoRow(panel, live, {}).label, /Stays in the list/);
   panel.startData.pins = [aspenPin];
-  assert.deepEqual([pins(panel.repoRow(live, false, {})), pins(panel.repoRow(idle, false, {}))], [1, 1]);
-  for (const visible of [true, false]) assert.match(panel.repoRow(live, false, {}, visible).label, /Pinned/);
+  assert.deepEqual([pins(repoRow(panel, live, {})), pins(repoRow(panel, idle, {}))], [1, 1]);
+  for (const visible of [true, false]) assert.match(repoRow(panel, live, {}, visible).label, /Stays in the list/);
 });
 
 test("a session hides a matching branch suffix but keeps its full title on hover", () => {
   const title = "Review | feature | main";
   const [place] = run([agent(title, main)])[0].group.places;
-  const row = panelOf().sessionRow(place.entries[0], place, 0, false, null, {});
+  const row = sessionRow(panelOf(), place.entries[0], place, 0, false, null, {});
   assert.equal(row.flat(Infinity).at(-1), "Review | feature");
   assert.ok(row.tip.includes(title) && row.tip.includes(main) && row.tip.includes("Claude Code") && row.tip.includes("Unreported"));
 });
 
 test("Spaces fits the start picker and dialogs to the zoomed window without stretching smaller dialogs", () => {
   const panel = drawPanel();
+  panel.host.engine.questions = { copyId: "c1" };
   app.viewport = { width: 780, height: 620 };
   app.zoom = 2;
   app.overlays = [];
@@ -312,7 +353,7 @@ await test("every popup the sidebar opens gets the open folders, the sessions, t
   const list = [agent("Lead", main, { status: "working" })];
   await withStandIn("spaces", () => list.map((x) => x.s), () => withStandIn("panes", () => list.flatMap((x) => x.ps), () => {
     const panel = panelOf();
-    panel.host.engine = { copyId: "c1" };
+    panel.host.engine = { questions: { copyId: "c1" } };
     panel.openStart({ repo: "kit/aspen", path: main, step: "branch" });
   }));
   assert.deepEqual(app.overlays, [{
@@ -320,7 +361,7 @@ await test("every popup the sidebar opens gets the open folders, the sessions, t
     props: {
       repo: "kit/aspen", path: main, step: "branch", open: [main],
       sessions: [{ path: main, title: "Lead", status: "working", pane: "Lead-p0", space: "Lead" }],
-      busy: [{ path: main, cwd: main, status: "working", title: "Lead" }],
+      busy: [{ path: main, cwd: main, status: "working", title: "Lead", program: "Claude Code", terminal: "Lead-t0" }],
       engine: "c1",
     },
   }]);
@@ -328,6 +369,7 @@ await test("every popup the sidebar opens gets the open folders, the sessions, t
 
 await test("Start and Spaces use the same pin commands under the private root", async () => {
   const { default: RepoStart } = await import("../../../../herdr-app/mods/start/main.js");
+  const { togglePin } = await import("../../../../herdr-app/mods/start/marks.js");
   const previous = { ...app };
   const repo = { key: "kit/aspen", label: "aspen", path: main, pinned: false };
   const calls = [];
@@ -342,17 +384,17 @@ await test("Start and Spaces use the same pin commands under the private root", 
     const cx = context(), panel = new RepoSpaces();
     panel.host = { startData: new StartData() };
     const popup = Object.assign(new RepoStart(), {
-      step: "repos", filters: { repos: { focus() {}, value: () => "" } }, pendingPins: new Set(), branchList: {},
+      step: "repos", filters: { repos: { focus() {}, value: () => "" } }, pendingPins: new Set(), branchList: {}, failures: {},
       repoOrder: [repo], lists: { repos: [repo] }, rows: [{ repo }], at: 0,
     });
-    popup.togglePin(repo, cx);
+    togglePin(popup, repo, cx);
     await cx.settle();
     assert.equal(popup.rows[0].repo.pinned, true);
     assert.ok(app.requests["workbench-start.pinsChanged"]);
     panel.startData.refreshPins(cx);
     await cx.settle();
     assert.deepEqual(panel.startData.pins, [{ key: repo.key, path: repo.path }]);
-    panel.togglePin(repo.key, true, cx);
+    toggleKept(panel, repo.key, true, cx);
     await cx.settle();
     assert.deepEqual(app.notes, []);
     assert.deepEqual(panel.startData.pins, []);

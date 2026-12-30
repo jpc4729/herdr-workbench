@@ -8,8 +8,8 @@ import {
   sidebar, space, src, storage,
 } from "../../support/spaces-host.mjs";
 
-const { projectsOf } = await import("../../../../herdr-app/mods/spaces/bar.js");
-const { projectList } = await import("../../../../herdr-app/shared/views.js");
+const { projectsOf } = await import("../../../../herdr-app/mods/spaces/bar/bar.js");
+const { projectList } = await import("../../../../herdr-app/shared/window/views.js");
 
 const PINS = `kit/aspen\taspen\t${main}\t1\nkit/setup\tsetup\t${setup}\t1\n`;
 const part = new AsyncLocalStorage(); // which copy waits for the command
@@ -20,7 +20,7 @@ async function desktop(list, names, check, terminals = [], old = {}) {
   const local = new Map([["list", new Map(Object.entries(old).map(([key, value]) => [key, JSON.stringify(value)]))]]), one = globalThis.localStorage;
   const mine = () => local.get(part.getStore()) ?? local.set(part.getStore(), new Map()).get(part.getStore());
   globalThis.localStorage = { getItem: (key) => mine().get(key) ?? null, setItem: (key, value) => { mine().set(key, String(value)); }, removeItem: (key) => { mine().delete(key); } };
-  const waiting = new Map(), every = [], cx = context(), look = { hidden: false, active: "spaces" };
+  const waiting = new Map(), every = [], cx = context(), look = { hidden: false, active: "spaces", noAgents: true };
   let after = [], keyboard = null, pins = PINS;
   Object.assign(app, { home, notes: [], overlays: [], runs: [], requests: {} });
   Object.assign(cx, {
@@ -36,7 +36,7 @@ async function desktop(list, names, check, terminals = [], old = {}) {
   };
   const run = (name, args) => {
     app.runs.push(args === undefined ? [name] : [name, args]);
-    if (name === "layout.hide" || name === "layout.show") look.hidden = name === "layout.hide";
+    if (name === "layout.hide" || name === "layout.show") look[args.id === "agents" ? "noAgents" : "hidden"] = name === "layout.hide";
     if (name === "layout.select") look.active = args.child;
   };
   // What it needs of the computer: only the pins.
@@ -56,7 +56,7 @@ async function desktop(list, names, check, terminals = [], old = {}) {
   const start = (name) => part.run(name, () => {
     const view = new RepoSpaces();
     view.init({}, cx);
-    if (name === "list") Object.assign(view, { folded: new Set(), herds: new Set(), eyes: new Set() });
+    if (name === "list") Object.assign(view, { folded: new Set(), herds: new Set() });
     open.push(view);
     return view;
   });
@@ -106,7 +106,7 @@ await test("each view has a button, which opens it, and closes the sidebar if th
   desktop([], ["bar"], async ({ draw, click, look }) => {
     const bar = async () => (await draw()).bar, on = async () => buttons(await bar()).filter((el) => el.selected).map((el) => el.id);
     assert.deepEqual(buttons(await bar()).map((el) => [el.id, el.label]), [
-      ["view-spaces", "Close Spaces (⌘1)"], ["view-sessions", "Sessions"], ["view-files", "Explorer"], ["go-to-file", "Go to file"],
+      ["view-spaces", "Close Spaces (⌘1)"], ["view-sessions", "Sessions"], ["view-files", "Explorer"], ["go-to-file", "Go to file, tab or text"],
     ]);
     for (const el of buttons(await bar())) assert.equal(el.tip, el.label);
     assert.deepEqual(await on(), ["view-spaces"]);
@@ -135,6 +135,20 @@ await test("the view that shows has a filled icon on a gray tile, and nothing el
         assert.deepEqual(el.flat(Infinity).filter((x) => typeof x === "string"), [], "no text and no line");
       }
     }
+  }));
+
+await test("Sessions hides the Agents block below it, and the other views show it again", () =>
+  desktop([], ["bar"], async ({ draw, look }) => {
+    look.noAgents = false;
+    for (const [view, active, hidden] of [["sessions", "spaces", true], ["sessions", "files", false], ["sessions", "spaces", true], ["spaces", "spaces", false]]) {
+      setView(view);
+      look.active = active;
+      await draw();
+      assert.equal(look.noAgents, hidden, `${view} ${active}`);
+    }
+    look.noAgents = true;
+    await draw();
+    assert.equal(look.noAgents, true, "a block that the user hid stays hidden");
   }));
 
 await test("Spaces has a red mark and says how many agents need you, also while the sidebar is closed", async () => {
@@ -205,6 +219,20 @@ await test("a command runs once: in the list while it shows, and in the bar whil
   });
 });
 
+await test("the worktrees of a project open in the start popup, and those of another repository in Herdr's dialog", async () => {
+  const list = [agent("Here", main, { active: true })];
+  await desktop(list, ["bar"], async ({ send }) => {
+    const opened = async (command) => {
+      await send(command);
+      return app.overlays.splice(0).map(({ mod, props: { repo, path, step, space, folder, action } }) => [mod, step ?? action, repo ?? space, path ?? folder]);
+    };
+    assert.deepEqual(await opened("new-worktree"), [["workbench-start", "branch", "kit/aspen", main]]);
+    assert.deepEqual(await opened("open-worktree"), [["workbench-start", undefined, "kit/aspen", main]]);
+    list[0] = agent("Far", "/r/app", { active: true, machine: "dev" });
+    assert.deepEqual([await opened("new-worktree"), await opened("open-worktree")], [[["worktree", "new", "Far", "/r/app"]], [["worktree", "open", "Far", "/r/app"]]]);
+  });
+});
+
 await test("a command right after the sidebar opens or closes runs once, before the bar draws again", () =>
   desktop([], ["bar", "list"], async ({ views, send, look }) => {
     const calls = [];
@@ -220,7 +248,7 @@ await test("the background work runs in one part only, and a Git popup opens fro
   await desktop([agent("A", main)], ["bar", "list"], async ({ views, draw, tick, look }) => {
     const { host } = views.list, calls = { ids: 0, fetch: 0 };
     host.sessions.resolveIds = () => { calls.ids++; };
-    host.engine.autoFetch = () => { calls.fetch++; };
+    host.engine.questions.expire = () => { calls.fetch++; };
     host.engine.refreshDue = () => {};
     for (const hidden of [false, true]) {
       look.hidden = hidden;
@@ -277,8 +305,7 @@ await test("what a part leaves half done when it closes does not hold the parts 
     Object.assign(sessions, { resolving: true, saving: true });
     host.accounts.asking = host.startData.loadingPins = true;
     const pins = host.startData.pins = [{ key: "kit/aspen" }];
-    const command = engine.confirmation("pull");
-    engine.pending = { command, op: "pull", path: main, expires: now + 60_000 };
+    const { command } = engine.ask("pull", { op: "pull", path: main });
     views.list.close();
     const list = start("list");
     assert.deepEqual([list.host, list.engine === engine, host.engine.reads.closed], [host, false, false]);
@@ -294,8 +321,8 @@ await test("what a part leaves half done when it closes does not hold the parts 
     host.engine.request = async (op, path) => { ran.push([op, path]); };
     for (let i = 0; i < 2; i++) host.command(command, list, cx);
     await cx.sleep();
-    assert.deepEqual([ran, host.engine.confirmation("pull") === command], [[["pull", main]], false]);
-    assert.throws(() => engine.confirmation("pull"), /The sidebar closed/, "a late question of the old engine would have the ID of a new one");
+    assert.deepEqual([ran, host.engine.ask("pull", {}).command === command], [[["pull", main]], false]);
+    assert.throws(() => engine.ask("pull", {}), /The sidebar closed/, "a late question of the old engine would have the ID of a new one");
     list.render(cx);
   }));
 
@@ -353,7 +380,7 @@ await test("the foot has Accounts, the computer and Settings, and says when an u
   const list = [agent("A", main, { active: true })];
   await desktop(list, ["foot"], async ({ draw, click }) => {
     const foot = async () => (await draw()).foot;
-    assert.deepEqual(buttons(await foot()).map((el) => [el.id, el.label]), [["bar-accounts", "Accounts and usage"], ["bar-computer", "Computer: this one"], ["bar-settings", "Settings"]]);
+    assert.deepEqual(buttons(await foot()).map((el) => [el.id, el.label]), [["bar-accounts", "Accounts"], ["bar-computer", "Computer: this one"], ["bar-settings", "Settings"]]);
     await click(await foot(), "bar-accounts");
     await click(await foot(), "bar-computer");
     assert.deepEqual(app.overlays.map((x) => x.mod), ["workbench-accounts", "sheet-side"]);
@@ -389,7 +416,7 @@ await test("a closed sidebar leaves a mark for each session that works or waits,
     assert.deepEqual([asks, works].map((el) => "fillColor" in el && el.fillColor), [false, "selected"], "the session on screen has the tile");
     for (const el of [asks, leads, works]) assert.equal(el.tabIndex, 0);
     assert.match(asks.label, /^Asks · .*feat\/x.*Needs you/);
-    assert.match(leads.label, /^Choose a name · .*Needs you · Question\n2 sub-agents: 1 needs you, 1 working$/);
+    assert.match(leads.label, /^Choose a name · .*Needs you · Question\nSub-agent of Leads$/);
     assert.deepEqual([idle.label, idle.flat(Infinity)], ["1 other idle session. Show all sessions", ["1"]]);
     assert.deepEqual(await click(await bar(), "mark-session-Asks-p0"), [["pane.focus", { pane: "Asks-p0" }]]);
     assert.deepEqual(await click(await bar(), "mark-session-Leads-p0"), [["terminal.peek", { terminal: "h1" }]], "the sub-agent that asks, not its session");
@@ -404,7 +431,7 @@ await test("the card of a mark has the title, the state with its reason, the pla
     look.hidden = true;
     const { bar } = await draw(), cardOf = (id) => [...nodes(bar)].find((el) => el.id === `card-${id}`).popup.flat(Infinity).filter((x) => typeof x === "string");
     assert.deepEqual(cardOf("session-Asks-p0"), ["Asks", "Needs you", "aspen › feat/x"]);
-    assert.deepEqual(cardOf("session-Leads-p0"), ["Choose a name", "Needs you · Question", "setup › main", "Sub-agent of Leads", "2 sub-agents: 1 needs you, 1 working"]);
+    assert.deepEqual(cardOf("session-Leads-p0"), ["Choose a name", "Needs you · Question", "setup › main", "Sub-agent of Leads"]);
     assert.deepEqual(cardOf("session-Read me-p0"), ["Read me", "Done, unread", "setup › main"]);
   }, helpers);
 });

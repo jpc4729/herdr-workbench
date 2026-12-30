@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { all, fakeHerdr, find, text } from "../../support/herdr.mjs";
+import { all, fakeHerdr, text } from "../../support/herdr.mjs";
 
 // Draw the + menu, and use its rows and keys.
 const app = {};
@@ -13,21 +13,21 @@ fakeHerdr(app, {
     app.listed.push(args);
     return args[1][1] === "accounts" ? { code: 0, stdout: app.accounts, stderr: "" } : { code: 0, stdout: "", stderr: "", ...await app.project };
   },
-  run: (...args) => { app.log.push(args); }, closeOverlay: (id) => { app.log.push(["close", id]); }, openOverlay: (spec) => { app.log.push(["overlay", spec.props.action]); },
+  run: (...args) => { app.log.push(args.filter((arg) => arg !== undefined)); }, closeOverlay: (id) => { app.log.push(["close", id]); },
 });
 const { default: NewMenu } = await import("../../../../herdr-app/mods/menu/main.js");
 
 const agent = (n, installed = true) => ({ key: `agent${n}`, name: `Agent ${n}`, icon: "icons/agent.svg", tint: true, run: [`agent${n}`], installed });
 const rows = (menu) => all(menu).filter((el) => el.$on_click);
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 const none = { control: false, platform: false, alt: false };
-async function start(agents, shared = {}, machine = null, accounts = "", project = {}, panes = [{ focused: true, cwd: "/repo" }]) {
+async function start(agents, shared = {}, machine = null, accounts = "", project = {}, panes = [{ focused: true, cwd: "/repo", branch: "main" }]) {
   Object.assign(app, { log: [], listed: [], shared, machine, agents, accounts, project, panes });
   const view = new NewMenu(), cx = { focus_handle: () => ({ focus() {} }), notify() {}, stop_propagation() {}, spawn: (fn) => fn(cx) };
   view.init(null, cx);
   const first = view.render();
-  await new Promise((resolve) => setImmediate(resolve));
-  const menu = view.render();
-  return { first, menu, press: (key, more = {}) => menu.$on_key_down({ key, modifiers: none, ...more }, cx) };
+  await settled();
+  return { first, menu: view.render(), draw: () => view.render(), cx, press: (key, more = {}) => view.render().$on_key_down({ key, modifiers: none, ...more }, cx) };
 }
 /** What a click or a key did, after it closed the menu. */
 function did() {
@@ -36,11 +36,16 @@ function did() {
   return rest;
 }
 
-test("the menu has the shipped rows, with Open file after Terminal", async () => {
-  const { menu } = await start([agent(1), agent(2), agent(3, false)]);
-  assert.deepEqual(rows(menu).map(text), ["Terminal ⌘T", "Open file…", "Agent 1 1", "Agent 2 2", "Agent 3 not installed", "+ New space", "New worktree…", "Open worktree…"]);
-  const does = rows(menu).filter((row) => !text(row).startsWith("Agent")).map((row) => { row.$on_click(); return did(); });
-  assert.deepEqual(does, [[["tab.new", { space: "s1" }]], [["workbench-tabs.open-file"]], [["space.new"]], [["overlay", "new"]], [["overlay", "open"]]]);
+/** The text of each item, also of one that cannot run. */
+const items = (menu) => all(menu).filter((el) => String(el.$id).startsWith("item-")).map(text);
+
+test("the menu starts a terminal, a file, an agent, a space or a worktree", async () => {
+  const { menu, cx } = await start([agent(1), agent(2), agent(3, false)]);
+  assert.deepEqual(items(menu), ["New terminal ⌘T", "Open file…", "Agent 1 1", "Agent 2 2", "Agent 3 Not installed", "New space", "New worktree…", "Open worktree…"]);
+  const does = rows(menu).filter((row) => !text(row).startsWith("Agent")).map((row) => { row.$on_click({}, cx); return did(); });
+  assert.deepEqual(does, [[["tab.new", { space: "s1" }]], [["workbench-tabs.open-file"]], [["space.new"]], [["workbench-spaces.new-worktree"]], [["workbench-spaces.open-worktree"]]]);
+  const outside = await start([agent(1)], {}, null, "", {}, [{ focused: true, cwd: "/tmp" }]);
+  assert.deepEqual(rows(outside.menu).map(text), ["New terminal ⌘T", "Open file…", "Agent 1 1", "New space"], "a folder without a repository has no worktrees");
 });
 
 test("keys 1 to 9 start the installed agents", async () => {
@@ -60,44 +65,45 @@ test("the arrows go through the rows that can run, and Enter runs the marked one
   press("enter");
   assert.deepEqual(did(), [["tab.new", { space: "s1" }]]);
   for (let i = 0; i < 4; i++) press("down");
-  assert.equal(app.revealed, 1);
+  press("enter");
+  assert.deepEqual(app.log, [], "an agent that is not installed stays in the menu");
+  press("down");
   press("enter", { is_held: true });
   assert.deepEqual(app.log, [], "a held Enter runs nothing");
   press("enter");
-  assert.deepEqual(did(), [["space.new"]], "the agent that is not installed has no stop");
+  assert.deepEqual(did(), [["space.new"]]);
+  press("up");
   press("up");
   press("enter");
   assert.deepEqual(did(), [["tab.new", { space: "s1", argv: ["agent2"] }]]);
   press("home");
   press("up");
   press("enter");
-  assert.deepEqual(did(), [["overlay", "open"]]);
-});
-
-test("the height has room for each agent, up to a limit", async () => {
-  const height = async (count) => (await start(Array.from({ length: count }, (_, i) => agent(i + 1)))).menu.$h;
-  const empty = await height(0);
-  assert.equal(await height(3), empty + 2 * 24, "a line about no agents takes the place of the first one");
-  assert.equal(await height(20), await height(12));
+  assert.deepEqual(did(), [["workbench-spaces.open-worktree"]]);
 });
 
 test("the saved list shows at once, and the new one replaces it for this machine", async () => {
   const saved = await start([agent(2)], { "new-menu.agents": { "": [agent(1)], vps: [agent(9)] } });
-  assert.ok(find(saved.first, "agent1") && find(saved.menu, "agent2"));
+  assert.deepEqual([saved.first, saved.menu].map((menu) => items(menu)[2]), ["Agent 1 1", "Agent 2 1"]);
   assert.deepEqual(app.shared["new-menu.agents"], { "": [agent(2)], vps: [agent(9)] });
   const failed = await start(Promise.reject(Error("offline")));
-  assert.match(text(failed.menu), /Could not check installed agents/);
+  assert.match(text(failed.menu), /Cannot check which agents are installed Try again/);
+  app.agents = [agent(4)];
+  rows(failed.menu).find((row) => text(row) === "Try again").$on_click({}, failed.cx);
+  assert.deepEqual(app.log, [], "the menu stays open");
+  await settled();
+  assert.deepEqual(items(failed.draw()).filter((row) => /Agent|again/.test(row)), ["Agent 4 1"]);
 });
 
 test("Codex starts through Workbench, with a row for each other account", async () => {
   for (const machine of [null, "vps"]) {
     const launcher = machine ? "workbench" : "/private/root/bin/workbench", codex = { ...agent(1), key: "codex", run: ["codex"] };
-    const { first, menu } = await start([codex], { "new-menu.agents": { [machine ?? ""]: [codex] } }, machine, "codex\tcodex-home\ncodex\tcodex-work\n");
+    const { first, draw, cx } = await start([codex], { "new-menu.agents": { [machine ?? ""]: [codex] } }, machine, "codex\tcodex-home\ncodex\tcodex-work\n");
     const at = { on: machine, cwd: "/repo" };
     assert.deepEqual(app.listed, [[launcher, ["--list", "accounts"], at], [launcher, ["--list", "project-accounts"], at]]);
-    first.$on_key_down({ key: "1", modifiers: none });
+    first.$on_key_down({ key: "1", modifiers: none }, cx);
     assert.deepEqual(did(), [["tab.new", { space: "s1", argv: [launcher, "--here"], folder: "/repo" }]]);
-    find(menu, "codex-work").$on_click();
+    rows(draw()).find((row) => /work/.test(text(row)) && /Codex/.test(text(row))).$on_click({}, cx);
     assert.deepEqual(did(), [["tab.new", { space: "s1", argv: [launcher, "--here", "--start", "codex-work"], folder: "/repo" }]]);
   }
 });
@@ -109,13 +115,13 @@ const started = (id) => [["tab.new", { space: "s1", argv: ["/private/root/bin/wo
 
 test("the account of the project comes first, and an older launcher has none", async () => {
   const { menu, press } = await start([claude, codex], {}, null, list, { stdout: "claude\tclaude-team\tready\n" });
-  assert.deepEqual(agents(menu), ["Claude · team This project · 1", "Claude · 1 2", "Codex · default 3"]);
+  assert.deepEqual(agents(menu), ["Claude Code · team This project · 1", "Claude Code · 1 2", "Codex · default 3"]);
   press("1");
   assert.deepEqual(did(), started("claude-team"));
   press("2");
   assert.deepEqual(did(), started("claude-1"), "another account is one key away");
   const old = await start([claude], {}, null, list, { code: 1, stderr: "workbench: cannot use --list project-accounts. See workbench --help\n" });
-  assert.deepEqual(agents(old.menu), ["Claude · 1 1", "Claude · team 2"]);
+  assert.deepEqual(agents(old.menu), ["Claude Code · 1 1", "Claude Code · team 2"]);
 });
 
 test("only a ready account of the project starts at once while another one has a problem", async () => {
@@ -138,6 +144,15 @@ test("only a ready account of the project starts at once while another one has a
     assert.deepEqual(agents((await start([claude], {}, null, list, project)).menu), ["Claude… 1"]);
   }
   assert.deepEqual(agents((await start([claude], {}, null, list, new Promise(() => {}))).menu), ["Claude… 1"], "while it loads");
+});
+
+test("an account that is not logged in says so and opens the list of accounts", async () => {
+  const { menu, press } = await start([codex], {}, null, "codex\tcodex-a\t\t/h\tout\ncodex\tcodex-b\t\t/h\tok\n");
+  assert.deepEqual(agents(menu), ["Codex · a Not logged in · 1", "Codex · b 2"]);
+  press("1");
+  assert.deepEqual(did(), started(null));
+  press("2");
+  assert.deepEqual(did(), started("codex-b"));
 });
 
 test("the setting and the start use one folder: a pane of the tab if a mod has the keyboard, and the picker if there is none", async () => {

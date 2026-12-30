@@ -1,17 +1,16 @@
-// Group agents by checkout and format their rows.
+// The agents with their sub-agents, the checkout of each one, and what a row says.
 
-import { emptySummary, liveKids, liveTree, stateDetail, tally, topStatus } from "../../shared/live.js";
-import { addSpaceRoot, folderLabel, placeOf, withoutPlace } from "../../shared/place.js";
+import { emptySummary, liveKids, liveTree, rowName, tally, topStatus } from "../../shared/sessions/live.js";
+import { addSpaceRoot, checkoutName, folderLabel, placeOf, sessionName, withoutPlace } from "../../shared/sessions/place.js";
 import { projects } from "../../shared/paths.js";
 
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
-/** @import { Helper, Terminal } from "../../shared/live.js" */
-/** @import { Workers } from "../../shared/runs.js" */
-/** @typedef {Record<string, import("gpui-kit").Color>} Palette */
-/** @typedef {{ key: string, label: string, short: string, names: (string | null)[], isCheckout: boolean }} Checkout */
-/** @typedef {import("../../shared/place.js").Space} AgentSpace */
-/** @typedef {{ agent: AgentInfo, state: Status | null, kids: Helper[] }} Item */
-/** @typedef {{ id: string, label: string, members: Item[], state?: Status | null, isCheckout?: boolean }} Group */
+/** @import { Helper, Terminal } from "../../shared/sessions/live.js" */
+/** @import { Workers } from "../../shared/sessions/runs.js" */
+/** `label` is its full name, and `short` what a row has room for. `names` are what the title of a session need not repeat. @typedef {{ key: string, label: string, short: string, names: (string | null)[] }} Checkout */
+/** @typedef {import("../../shared/sessions/place.js").Space} AgentSpace */
+/** `state` is the most urgent one of the agent and its sub-agents. @typedef {{ agent: AgentInfo, state: Status | null, kids: Helper[] }} Item */
+/** `live` is the terminal's own title. @typedef {{ label: string, live: string }} Name */
 
 // Each space's first terminal pane, by the order of `ps`.
 /** @param {SpaceInfo[]} sp @param {PaneInfo[]} ps */
@@ -26,16 +25,29 @@ function firstTerminals(sp, ps) {
   return first;
 }
 
-// Agents shows the repo and branch together in one checkout header. A row has
-// room only for `short`, the repo, folder or remote space.
-/** @param {ReturnType<typeof placeOf>} place @param {string | null} branch @returns {Checkout} */
-function checkoutOf(place, branch) {
-  const folder = folderLabel(place);
-  const names = folder ? [branch, folder] : [branch];
-  let label = place.label;
-  if (place.repo) label = `${place.name} › ${branch || folder}`;
-  else if (folder && branch) label = `${folder} ${branch}`;
-  return { key: place.key, label, short: place.repo ? place.name : place.label, names, isCheckout: Boolean(place.repo || branch) };
+/** @template K, V @param {Map<K, Set<V>>} sets @param {K} key @param {V} value */
+function addTo(sets, key, value) {
+  if (!sets.has(key)) sets.set(key, new Set());
+  sets.get(key).add(value);
+}
+
+// A row has room only for the repo, the folder or the remote space. If agents work in several checkouts
+// of it, only its full name tells them apart. Two repos with one name also need their owners.
+/** @param {Map<string, { place: ReturnType<typeof placeOf>, branch: string | null }>} found @returns {Map<string, Checkout>} */
+function named(found) {
+  /** @type {Map<string, Set<string>>} */
+  const repos = new Map(), checkouts = new Map();
+  for (const { place } of found.values()) if (place.repo) addTo(repos, place.name, place.repo);
+  /** @type {Map<string, Checkout>} */
+  const at = new Map();
+  for (const [address, { place, branch }] of found) {
+    const repo = repos.get(place.name)?.size > 1 ? place.repo : place.name, label = checkoutName(place, branch, repo);
+    const short = place.repo ? repo : place.label, folder = folderLabel(place);
+    at.set(address, { key: place.key, label, short, names: folder ? [branch, folder] : [branch] });
+    addTo(checkouts, short, label);
+  }
+  for (const one of at.values()) if (checkouts.get(one.short).size > 1) one.short = one.label;
+  return at;
 }
 
 // Each agent's checkout or folder by its address.
@@ -51,8 +63,8 @@ export function checkoutsOf(list, sp, ps, home, appDir) {
   /** @type {Map<string, string | null>} */
   const rootOfSpace = new Map();
   for (const s of sp) rootOfSpace.set(s.id, addSpaceRoot(s, first.get(s.id) ?? null, roots, home));
-  /** @type {Map<string, Checkout>} */
-  const at = new Map();
+  /** @type {Parameters<typeof named>[0]} */
+  const found = new Map();
   for (const agent of list) {
     /** @type {AgentSpace} */
     const space = spaceOf.get(agent.space) ?? { id: agent.space, name: agent.space_name };
@@ -62,61 +74,47 @@ export function checkoutsOf(list, sp, ps, home, appDir) {
       branch: pane ? pane.branch ?? null : space.branch ?? null,
       root: pane === (first.get(space.id) ?? null) ? rootOfSpace.get(space.id) ?? null : null,
     };
-    const place = placeOf(e, space, { src, home, roots });
-    at.set(agent.address, checkoutOf(place, e.branch));
+    found.set(agent.address, { place: placeOf(e, space, { src, home, roots }), branch: e.branch });
   }
-  return at;
+  return named(found);
 }
 
-// The Agents section's groups for `items` ({ agent, state }, in list order): one
-// per checkout of `checkouts` (checkoutsOf), merged across spaces, in the order
-// of each one's first agent.
-/** @param {Item[]} items @param {Map<string, Checkout>} checkouts */
-export function checkoutGroups(items, checkouts) {
-  /** @type {Map<string, Group>} */
-  const groups = new Map();
-  for (const item of items) {
-    const at = checkouts.get(item.agent.address);
-    const id = `checkout-${at.key}`;
-    const group = groups.get(id);
-    if (group) group.members.push(item);
-    else groups.set(id, { id, label: at.label, members: [item], state: null, isCheckout: at.isCheckout });
-  }
-  return [...groups.values()];
-}
-
-// The rail links to each agent pane. Only roots contribute sessions to the
-// totals, even when a pinned child also has a pane.
-/** @param {AgentInfo[]} list @param {PaneInfo[]} ps @param {Terminal[]} ts @param {boolean} rail @param {Workers} [workers] */
-export function agentTree(list, ps, ts, rail, workers) {
+// Only roots count as sessions, even when a sub-agent also has a pane.
+/** @param {AgentInfo[]} list @param {PaneInfo[]} ps @param {Terminal[]} ts @param {Workers} [workers] */
+export function agentTree(list, ps, ts, workers) {
   const paneOf = new Map(ps.map((p) => [p.terminal, p]));
   const { nested, kidsOf } = liveTree(list.map((a) => a.address), ts, paneOf, workers);
   const summary = emptySummary();
+  /** @type {Item[]} */
   const items = [];
   for (const agent of list) {
-    const child = nested.has(agent.address);
-    if (child && !rail) continue;
+    if (nested.has(agent.address)) continue;
     const kids = kidsOf(agent.address);
     items.push({ agent, kids, state: topStatus(kids, agent.status) });
-    if (child) continue;
     tally(summary, agent.status, false);
     for (const k of liveKids(kids)) tally(summary, k.status, true);
   }
   return { items, summary };
 }
 
-// What an agent's row says: `title`, its label without its checkout's branch
-// or folder, or the program's name for a bare number; `secondary`, the repo or
-// folder at its right, null for a row under its checkout's header (`grouped`);
-// `tip`, the full name, the `live` title that a given name hides, app, checkout and report.
-/** @param {{ label: string, live?: string, programName?: string, status: Status, ageText: string, reason?: string, place: Checkout, grouped: boolean, pinned?: boolean }} row */
-export function rowText({ label, live = "", programName, status, ageText, reason, place, grouped, pinned = false }) {
+/** The name of each agent by its address. @param {AgentInfo[]} list @param {SpaceInfo[]} sp @param {PaneInfo[]} ps @param {Terminal[]} ts */
+export function namesOf(list, sp, ps, ts) {
+  const paneOf = new Map(ps.map((pane) => [pane.pane, pane]));
+  return new Map(list.map(/** @returns {[string, Name]} */ (a) => {
+    const pane = paneOf.get(a.pane);
+    return [a.address, pane ? { label: rowName(pane, sp, ps, ts), live: sessionName(pane, sp, ps).live } : { label: a.title || a.program?.name || "", live: "" }];
+  }));
+}
+
+/**
+ * What the row of an agent says. `title` is its name without the branch or folder of its checkout, or that of the program for a bare number. `about` has the full name, the live title
+ * that a given name hides, the program, the checkout and the `detail` of its state.
+ * @param {Name & { program?: string, detail: string, place: Checkout, pinned?: boolean }} row
+ */
+export function rowText({ label, live, program, detail, place, pinned = false }) {
   const short = withoutPlace(label, place.names);
-  const title = /^\d+$/.test(short) ? programName || short : short;
-  const tip = [label, live !== label && live !== programName && live, programName !== label && programName, place.label, stateDetail(status, ageText, reason), pinned && "Pinned"].filter(Boolean).join(" · ");
   return {
-    title,
-    secondary: grouped ? null : place.short,
-    tip,
+    title: /^\d+$/.test(short) ? program || short : short,
+    about: [label, live !== label && live !== program && live, program !== label && program, place.label, detail, pinned && "Pinned"].filter(Boolean).join(" · "),
   };
 }

@@ -19,6 +19,12 @@ const WARNING_ICON = spacesIcon("toast-warning");
 /** @param {Toast} n */
 export const withWarningIcon = (n) => (n.level === "warning" ? { ...n, icon: WARNING_ICON } : n);
 
-// The toast after a copy of `what`, such as "path", gave `text`.
-/** @param {string} what @param {string} text @returns {Toast} */
-export const copiedToast = (what, text) => ({ title: `Copied ${what}`, body: text, level: "success" });
+/** Why a request runs nothing. `reason` ends the title of the warning, `body` is its text and `action` what a click on it runs. */
+export class Refusal extends Error {
+  /** @param {string} reason @param {string} [body] @param {Toast["action"]} [action] */
+  constructor(reason, body, action) {
+    super(reason);
+    this.body = body;
+    this.action = action;
+  }
+}

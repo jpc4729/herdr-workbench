@@ -2,16 +2,19 @@
 // back and reopen. Each command can name its tabs after a colon, as one ID or
 // as a JSON list, and else means the shown tab.
 import { exec, layout, notify, openOverlay, panes, run, setShared, settings, shared, spaces, terminals } from "herdr";
-import { PINNED, ask, closePane, endings } from "../../shared/close.js";
-import { label, leadOf, tabFiles } from "../../shared/label.js";
-import { findNode } from "../../shared/layout.js";
-import { rowName } from "../../shared/live.js";
-import { AUTOSAVE, DIFFS, DIRTY, EDITOR, TITLES, baseName, errorMessage, isKey, keepOpen, keyPath, openFile, saveAll } from "../../shared/open.js";
-import { openPanels, panelShown, showPanels } from "../../shared/panels.js";
-import { FIND_SIZE, popupSize } from "../../shared/popup.js";
-import { reveal } from "../../shared/reveal.js";
-import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/sidebar.js";
-import { openView } from "../../shared/views.js";
+import { copyText } from "../../shared/copy.js";
+import { PINNED, ask, closePane, endings } from "../../shared/sessions/close.js";
+import { label, leadOf, tabFiles } from "../../shared/sessions/label.js";
+import { findNode } from "../../shared/window/layout.js";
+import { rowName } from "../../shared/sessions/live.js";
+import { errorMessage, keepOpen, openFile } from "../../shared/window/open.js";
+import { openPanels, panelShown, showPanels } from "../../shared/window/panels.js";
+import { FIND_SIZE, popupSize } from "../../shared/ui/popup.js";
+import { total } from "../../shared/ui/status.js";
+import { reveal } from "../../shared/window/reveal.js";
+import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/window/sidebar.js";
+import { openView } from "../../shared/window/views.js";
+import { fileOf, inTab, pinned, savedFiles } from "./facts.js";
 import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
@@ -25,46 +28,12 @@ const FOCUS = "workbench-tabs.focus";
 const MOVE_LOOKS = 500;
 
 const pins = () => /** @type {Record<string, boolean>} */ (shared(PINNED)) ?? {};
-/** @param {string} tab */
-export const pinned = (tab) => Boolean(pins()[tab]);
-
-/** @param {string} tab */
-export const inTab = (tab) => panes().filter((p) => p.tab === tab);
-
-/** Whether a tab has only files, all without unsaved edits. @param {string} tab */
-export function savedFiles(tab) {
-  const dirty = /** @type {Record<string, boolean>} */ (shared(DIRTY)) ?? {}, inside = inTab(tab);
-  return inside.length > 0 && inside.every((p) => p.mod === EDITOR && !dirty[p.name]);
-}
-
-/** The machine and path of a file pane. @param {PaneInfo | undefined} pane @returns {{ path: string, on: string | null } | null} */
-export function fileOf(pane) {
-  if (pane?.mod !== EDITOR || !pane.name || !isKey(pane.name)) return null;
-  const path = keyPath(pane.name), rest = pane.name.slice(0, -path.length), on = rest.slice(rest.lastIndexOf(" · ") + 3);
-  return { path, on: on ? on.replace(/:$/, "") : null };
-}
 
 /** Whether a plain close of this tab would stop work or take a pin away. @param {string | undefined} id */
 const losesWork = (id) => Boolean(id) && (pinned(id) || endings(inTab(id)).some((e) => e.busy));
 
 /** The name of a pane in the lists. @param {PaneInfo} pane */
-const nameOf = (pane) => rowName(pane, spaces(), panes(), /** @type {import("../../shared/live.js").Terminal[]} */ (terminals()));
-
-/** The names that a tab gets from the file, the note or the diff in `pane`. @param {PaneInfo} pane @param {string} space @returns {string[]} */
-export function openerNames(pane, space) {
-  const diff = pane.mod === "workbench-changes" && /** @type {Record<string, { name: string }>} */ (shared(DIFFS))?.[space];
-  const file = fileOf(pane), title = file && /** @type {Record<string, string>} */ (shared(TITLES))?.[pane.name];
-  return [diff && diff.name, file && baseName(file.path), title].filter(Boolean);
-}
-
-/** What a closed tab was, or null when it cannot come back. @param {PaneInfo} pane @returns {import("./history.js").What | null} */
-export function whatOf(pane) {
-  const file = fileOf(pane);
-  if (file) return { kind: "file", ...file };
-  if (!pane.terminal) return null;
-  if (pane.program?.agent) return { kind: "agent", tool: pane.program.key, title: pane.title };
-  return { kind: "shell", folder: pane.cwd };
-}
+const nameOf = (pane) => rowName(pane, spaces(), panes(), /** @type {import("../../shared/sessions/live.js").Terminal[]} */ (terminals()));
 
 /** @param {string} id @returns {{ space: SpaceInfo, tab: TabInfo } | null} */
 function find(id) {
@@ -83,9 +52,6 @@ function targets(arg) {
   const ids = arg.startsWith("[") ? JSON.parse(arg) : arg ? [arg] : shown ? [shown] : [];
   return ids.filter((/** @type {string} */ id) => find(id));
 }
-
-/** @param {number} n @param {string} what */
-const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 export class TabActions {
   /** @param {TabHistory} history */
@@ -147,12 +113,12 @@ export class TabActions {
     // Herdr has its own question for the last tab of a space.
     if (!ends.length && closing.length === 1) return void run("tab.close", { id: closing[0].id });
     const lead = leadOf(closing[0], panes()), file = tabFiles(space.tabs, (tab) => leadOf(tab, panes())).get(closing[0].id);
-    const what = closing.length === 1 ? `“${label(closing[0], lead, file)}”` : count(closing.length, "tab");
-    const idle = ends.some((e) => !e.busy) ? " “Saved sessions” can resume an idle Claude Code, Codex or Antigravity agent." : "";
+    const what = closing.length === 1 ? `“${label(closing[0], lead, file)}”` : total(closing.length, "tab");
+    const idle = ends.some((e) => !e.busy) ? " “Resume a session…” can reopen an idle Claude Code, Codex or Antigravity agent." : "";
     ask({
       title: whole ? `Close ${what} and the space “${space.name}”?` : `Close ${what}?`,
       detail: `${ends.length ? "This stops what runs there." : "These are all the tabs of the space."}${idle}`,
-      ends, verb: closing.length === 1 ? "Close" : `Close ${count(closing.length, "tab")}`,
+      ends, verb: closing.length === 1 ? "Close tab" : `Close ${total(closing.length, "tab")}`,
       command: { name: `workbench-tabs.close-now:${JSON.stringify({ ids: closing.map((t) => t.id), named: ends.filter((e) => e.busy).map((e) => e.terminal), ...(whole ? { space: space.id } : {}) })}` },
     });
   }
@@ -296,12 +262,11 @@ export class TabActions {
     let text = path;
     if (relative) {
       const folder = file ? path.replace(/\/[^/]*$/, "") || "/" : path;
-      const root = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => r.code === 0 ? r.stdout.replace(/\n$/, "") : null, () => null);
+      const root = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => r.code === 0 ? r.stdout.replace(/\n$/, "") : null, /** @returns {null} */ () => null);
       if (root && path.startsWith(`${root}/`)) text = path.slice(root.length + 1);
       else if (root === path) text = ".";
     }
-    cx.write_to_clipboard(text);
-    notify({ title: "Path copied", body: text, level: "success", timeout: 2500 });
+    copyText(cx, "path", text);
   }
 
   /** @param {string} id */
@@ -346,7 +311,7 @@ export class TabActions {
   find(start) {
     const size = popupSize(FIND_SIZE.width, FIND_SIZE.height), zoom = Number(settings().zoom) || 1;
     // At the top, as in VS Code: a dialog would stand in the middle.
-    openOverlay({ mod: "workbench-find", kind: "popup", at: { x: (window.viewport_size().width - size.width * zoom) / 2, y: 40 }, ...size, props: { start } });
+    openOverlay({ mod: "workbench-find", kind: "popup", at: { x: (window.viewport_size().width - size.width * zoom) / 2, y: 40 }, ...size, props: { start, recent: this.history.recent } });
   }
 
   /** @param {number} step */
@@ -410,18 +375,12 @@ export class TabActions {
       "find": () => this.find(arg),
       "find-text": () => this.find(`%${arg}`),
       "focus-mode": () => this.focus(),
-      "save-all": saveAll,
       "use-keys": () => later(askKeys),
       "use-keys-now": () => later(useKeys),
       "use-close-keys": () => later(askCloseKeys),
       "use-close-keys-now": () => later(useCloseKeys),
       "use-voice-key": () => later(askVoiceKey),
       "use-voice-key-now": () => later(useVoiceKey),
-      "autosave": () => {
-        const on = !shared(AUTOSAVE);
-        setShared(AUTOSAVE, on);
-        notify({ title: on ? "Files save by themselves" : "Files save only when you ask", timeout: 3000 });
-      },
     };
     if (!name || !Object.hasOwn(commands, name)) return false;
     try {

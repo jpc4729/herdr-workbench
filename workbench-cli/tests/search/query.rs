@@ -41,6 +41,11 @@ fn role_boundaries_prefix_phrase_rank_count_page_and_exact_anchor() {
     assert!(home.query("excluded").is_empty());
     assert!(home.query("tool:codex").is_empty());
     assert!(home.query("repo:nosuchfolder").is_empty());
+    let cwd = rows[0]["cwd"].as_str().unwrap();
+    let part = &cwd[..cwd.len() - 1];
+    assert_eq!(home.query(&format!("repo:\"{cwd}/\"")).len(), 3);
+    assert_eq!(home.query(&format!("repo:\"{part}\"")).len(), 3);
+    assert!(home.query(&format!("repo:\"{part}/\"")).is_empty());
     assert_eq!(home.query("after:7d tool:claude is:saved").len(), 3);
     let page = home.run(json!({"op":"query","sort":"name","limit":1,"offset":1}));
     assert_eq!(page["rows"][0]["name"], "Quick selection");
@@ -173,7 +178,7 @@ fn live_overlay_counts_identity_and_recovery() {
     let page = home.run(json!({"op":"query","state":"blocked","live":live,"limit":1}));
     assert_eq!(
         page["counts"],
-        json!({"all":2,"blocked":1,"completed":0,"running":0})
+        json!({"all":2,"blocked":1,"completed":0,"running":0,"idle":0})
     );
     assert_eq!(page["rows"][0]["profile"], "claude-team1");
     assert_eq!(page["rows"][0]["terminal"], "studio/t2");
@@ -241,6 +246,6 @@ fn two_terminals_on_one_session_keep_their_own_rows() {
     let page = home.run(json!({"op":"query","live":live}));
     assert_eq!(
         page["counts"],
-        json!({"all":2,"blocked":1,"completed":0,"running":1})
+        json!({"all":2,"blocked":1,"completed":0,"running":1,"idle":0})
     );
 }

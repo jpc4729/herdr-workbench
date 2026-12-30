@@ -6,7 +6,7 @@ import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmS
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build } from "../../../herdr-app/mods/spaces/model.js";
+import { build } from "../../../herdr-app/mods/spaces/list/model.js";
 import { fakeHerdr, realExec } from "./herdr.mjs";
 
 export const home = "/Users/me";
@@ -65,7 +65,7 @@ export const run = (list, ts) => sidebar(list, ts).items;
 export const warningIcon = "mods/workbench-spaces/icons/toast-warning.svg";
 
 // A sidebar row at `path` with one working agent, whose live folder is `cwd`.
-export const working = (path, cwd = path) => ({ place: { path, machine: "", label: "main", entries: [{ status: "working", title: "Fix", kids: [], cwd }] } });
+export const working = (path, cwd = path) => ({ place: { path, machine: "", label: "main", entries: [{ status: "working", title: "Fix", terminal: "fix", program: { name: "Claude Code" }, kids: [], cwd }] } });
 
 export const app = { env: null, home: null, notes: [], overlays: [], runs: [], starts: [], requests: {} };
 globalThis.window = { viewport_size: () => app.viewport ?? { width: 1200, height: 900 } };
@@ -141,6 +141,7 @@ globalThis.herdrStandIn = fakeHerdr(app, {
   notify: (n) => { app.notes.push(n); },
   openOverlay: (spec) => { app.overlays.push(spec); return "overlay"; },
   run: (command, args) => { app.runs.push([command, args]); },
+  setAgentOrder: (list) => { app.order = list; },
   home: () => app.home,
   appHome: () => app.home && app.home !== home ? join(app.home, "herdr-app") : `${root}/test-app`,
   layout: () => layoutTree(),
@@ -148,10 +149,10 @@ globalThis.herdrStandIn = fakeHerdr(app, {
   setShared: (key, value) => { if (KEPT.includes(key)) storage.set(key, JSON.stringify(value)); else app.requests[key] = value; },
 });
 
-/** The bar and the sidebar, as in the layout of Workbench. `active`: the block that the sidebar shows. */
-export const layoutTree = ({ hidden = false, active = "spaces" } = {}) => ({ id: "root", children: [
+/** The bar and the sidebar, as in the layout of Workbench. `active`: the block that the sidebar shows. `noAgents`: whether the Agents block below it is hidden. */
+export const layoutTree = ({ hidden = false, active = "spaces", noAgents = true } = {}) => ({ id: "root", children: [
   { id: "workbench-bar", size: { px: 44 }, children: [{ id: "bar-views" }] },
-  { id: "sidebar", hidden, size: { px: globalThis.sidebarWidth }, children: [{ id: "sidebar-view", active, children: [{ id: "spaces" }, { id: "files" }] }] },
+  { id: "sidebar", hidden, size: { px: globalThis.sidebarWidth }, children: [{ id: "sidebar-view", active, children: [{ id: "spaces" }, { id: "files" }] }, { id: "agents", hidden: noAgents }] },
 ] });
 
 /** Shows Spaces or Sessions in the list, as the bar does. */
@@ -164,8 +165,8 @@ const KEPT = ["workbench-spaces.order", "workbench-spaces.closed", "workbench-sp
 
 globalThis.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)), removeItem: (key) => storage.delete(key) };
 
-export const { GitEngine } = await import("../../../herdr-app/mods/spaces/git.js");
-export const { SessionHistory } = await import("../../../herdr-app/mods/spaces/sessions.js");
+export const { GitEngine } = await import("../../../herdr-app/mods/spaces/git/engine.js");
+export const { SessionHistory } = await import("../../../herdr-app/mods/spaces/list/sessions.js");
 export const { default: RepoSpaces } = await import("../../../herdr-app/mods/spaces/main.js");
 
 // The view's cx as the engine uses it; settle waits until every task, also
@@ -219,7 +220,7 @@ export function drawPanel() {
   const panel = panelOf();
   Object.assign(panel.host, { startData: { pins: [], refreshPins() {} }, engine: { git: new Map(), show() {} } });
   return Object.assign(panel, {
-    folded: new Set(), herds: new Set(), eyes: new Set(),
+    folded: new Set(), herds: new Set(),
     scroll: { scroll_to_item() {}, offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }) },
   });
 }
@@ -237,6 +238,9 @@ export function assertSpacesIcon(path) {
   assert.match(path, /^mods\/workbench-spaces\/icons\/[^/]+\.svg$/);
   assert.ok(existsSync(new URL(`../../../herdr-app/${path.replace("workbench-", "")}`, import.meta.url)), path);
 }
+
+/** The item of a menu, which an element test finds as a row of the drawn menu. */
+export const itemOf = (groups, id) => groups.flat().find((item) => item.id === id);
 
 export const getRow = (tree, id) => [...nodes(tree)].find((r) => r.id === id);
 

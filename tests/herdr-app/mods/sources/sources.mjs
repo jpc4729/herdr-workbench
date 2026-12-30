@@ -1,8 +1,16 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import { KIND, banner, count, isLoaded, ordered, switchArgs } from "../../../../herdr-app/mods/sources/model.js";
 import { fakeHerdr, fakeStorage, find, text } from "../../support/herdr.mjs";
+
+const app = {};
+fakeHerdr(app, {
+  spaces: () => [{ id: "s", active: true, tabs: [{ id: "t", active: true }] }], focused: () => ({ pane: "p" }),
+  layout: () => ({ id: "root", children: [{ id: "panel", hidden: !app.panel, children: [{ id: "panel-body", active: "sources", children: [{ id: "sources" }] }] }] }),
+});
+fakeStorage();
+const { KIND, banner, count, isLoaded, kindOf, ordered, switchArgs } = await import("../../../../herdr-app/mods/sources/model.js");
+const { default: SourcesPanel } = await import("../../../../herdr-app/mods/sources/main.js");
 
 const item = (kind, name, more = {}) => ({ kind, name, source: `/x/${name}`, note: "", about: "", ...more });
 const group = (id, ...items) => ({ id, name: id, folder: `/${id}`, shown: `~/${id}`, items });
@@ -24,6 +32,7 @@ test("what is on comes first, and only a loaded group counts it", () => {
   assert.equal(count(answer("not"), workbench), "Not loaded");
   assert.equal(count(answer("not"), group("tool", item("skill", "a"))), "1");
   assert.ok(isLoaded(answer("old"), workbench) && !isLoaded(answer("none"), group("profile")) && isLoaded(answer("none"), group("folder")));
+  assert.deepEqual([kindOf(item("options", "Options")), kindOf(item("options", "o"))], ["", "Options"], "a row does not say its name twice");
   assert.deepEqual(switchArgs(workbench.items[0]), ["--setup", "off", "skill", "demo"]);
   assert.deepEqual(switchArgs(workbench.items[2]), ["--setup", "on", "skill", "off"]);
   assert.deepEqual(switchArgs(item("rules", "rules.md", { on: true })), ["--setup", "off", "rules"]);
@@ -31,14 +40,6 @@ test("what is on comes first, and only a loaded group counts it", () => {
 });
 
 // ---- The panel, with a fake helper ---------------------------------------------
-
-const app = {};
-fakeHerdr(app, {
-  spaces: () => [{ id: "s", active: true, tabs: [{ id: "t", active: true }] }], focused: () => ({ pane: "p" }),
-  layout: () => ({ id: "root", children: [{ id: "panel", hidden: !app.panel, children: [{ id: "panel-body", active: "sources", children: [{ id: "sources" }] }] }] }),
-});
-fakeStorage();
-const { default: SourcesPanel } = await import("../../../../herdr-app/mods/sources/main.js");
 
 describe("the panel", () => {
   let panel, reply;
@@ -50,7 +51,7 @@ describe("the panel", () => {
     app.terminals = [{ address: "t1", foreground: { pid } }];
   };
   const tick = async () => { app.tick(cx); await settle(); }, draw = () => panel.render(cx), get = (id) => find(draw(), id);
-  const press = async (id) => { get(id).$on_click({}, cx); await settle(); };
+  const press = async (id) => { get(id).$on_click({}, cx); await settle(); }, turn = (id) => get(id).$on_change(true, cx);
   /** What the helper read last. */
   const asked = () => { const [helper, args] = [app.calls.at(-1).slice(0, 3), app.calls.at(-1).slice(3)]; assert.deepEqual(helper, ["python3", "-I", "/root dir/bin/workbench-sources.py"]); return args; };
   beforeEach(async () => {
@@ -62,7 +63,7 @@ describe("the panel", () => {
     session("claude");
     panel = new SourcesPanel();
     panel.init(undefined, cx);
-    assert.match(text(draw()), /Reading/);
+    assert.match(text(draw()), /Loading rules and skills…/);
     await tick();
   });
 
@@ -82,13 +83,13 @@ describe("the panel", () => {
     await tick();
     assert.equal(app.calls.length, calls);
     app.visible = true;
-    assert.match(text(draw()), /Reading/, "the list of another session never shows");
+    assert.match(text(draw()), /Loading rules and skills…/, "the list of another session never shows");
     await tick();
     assert.deepEqual(asked(), ["codex", "/home/me/repo", "8"]);
   });
 
   test("the user can look at a new session of another tool, until the shown session changes", async () => {
-    await press("sources-grok");
+    await press("sources-tools-3");
     assert.deepEqual(asked(), ["grok", "/home/me/repo"]);
     assert.match(text(get("sources-session")), /New session/);
     session("agy", 9);
@@ -100,14 +101,17 @@ describe("the panel", () => {
   });
 
   test("a switch changes the setup once, and reads the list again", async () => {
-    get(id).$on_click({}, cx);
-    get(id).$on_click({}, cx);
+    assert.equal(get(id).$checked, true);
+    turn(id);
+    turn(id);
     assert.equal(get(id).$disabled, true);
     await settle();
     assert.deepEqual(app.calls.slice(-2).map((call) => call.slice(0, 5)), [["/root dir/bin/workbench", "--setup", "off", "skill", "demo"], ["python3", "-I", "/root dir/bin/workbench-sources.py", "claude", "/home/me/repo"]]);
     app.reply = (args) => args[0] === "--setup" ? { code: 1, stdout: "", stderr: "workbench: no skill has the name demo\n" } : undefined;
-    await press(id);
-    assert.ok(text(draw()).includes("no skill has the name demo") && get(id), "an error leaves the list");
+    turn(id);
+    await settle();
+    assert.match(text(draw()), /Cannot turn demo off no skill has the name demo/);
+    assert.ok(get(id) && !get("try-again"), "an error leaves the list, with the switch to try it again");
   });
 
   test("a group folds, and what a session does not have starts folded", async () => {
@@ -133,13 +137,17 @@ describe("the panel", () => {
     app.reply = () => ({ code: 1, stdout: "", stderr: "Traceback\nbroken\n" });
     session("claude", 12);
     await tick();
-    assert.match(text(draw()), /broken/);
+    assert.match(text(draw()), /Cannot read the rules and skills broken/);
+    const calls = app.calls.length;
+    app.reply = null;
+    await press("try-again");
+    assert.ok(app.calls.length > calls && get("group-workbench"));
     session("claude", 13);
     app.panes[0].terminal = "box/t1";
     const before = app.calls.length;
     await tick();
     assert.equal(app.calls.length, before);
-    assert.match(text(draw()), /only this computer/);
+    assert.match(text(draw()), /runs on box .* only the folders of this computer/);
   });
 
   test("the filter finds each word in any order, also in a folded group, and Escape clears and closes it", async () => {

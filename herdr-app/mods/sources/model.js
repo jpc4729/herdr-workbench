@@ -1,4 +1,5 @@
 // What the Rules & skills panel says, without the native parts. workbench-sources.py finds the data.
+import { errorMessage } from "../../shared/window/open.js";
 
 /** `on` is set only for what the setup of Workbench gives, and `switch` says if the user can turn it off. @typedef {{ kind: "flow" | "rules" | "skill" | "role" | "plugin" | "options" | "theme" | "branches", name: string, source: string, note: string, about: string, missing?: boolean, on?: boolean, switch?: boolean }} Item */
 /** `shown` is the folder as a person reads it. @typedef {{ id: "workbench" | "profile" | "tool" | "shared" | "folder" | "managed", name: string, folder: string, shown: string, items: Item[] }} Group */
@@ -8,8 +9,8 @@
 
 export const POLL = 10_000; // for changes of the files, as the Explorer and Git do
 
-/** @param {unknown} error */
-export const message = (error) => (error instanceof Error ? error.message : String(error)).replace(/^workbench: /, "");
+/** Why a helper failed, in words. @param {unknown} error */
+export const message = (error) => errorMessage(error).replace(/^workbench: /, "");
 
 export const TOOLS = [
   { id: "claude", name: "Claude", full: "Claude Code" }, { id: "codex", name: "Codex", full: "Codex" },
@@ -22,6 +23,8 @@ export const isTool = (tool) => TOOLS.some(({ id }) => id === tool);
 const KINDS = ["flow", "rules", "options", "theme", "branches", "role", "skill", "plugin"];
 /** @type {Record<Item["kind"], string>} */
 export const KIND = { flow: "Flow", rules: "Rules", options: "Options", theme: "Theme", branches: "Branch names", role: "Role", skill: "Skill", plugin: "Plugin" };
+/** What a row says of the kind of its item: nothing if that is also its name. @param {Item} item */
+export const kindOf = ({ kind, name }) => KIND[kind] === name ? "" : KIND[kind];
 
 /** What the user must know before the list, or null. @param {Sources} sources @returns {Banner | null} */
 export function banner({ tool, state, stale }) {

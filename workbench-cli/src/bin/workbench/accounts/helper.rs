@@ -2,7 +2,7 @@
 //! with the login of one account. The actions and who calls them:
 //!
 //! - `recover ID` resumes a session: workbench-recovery.py, workbench-search and
-//!   herdr-app/shared/search.js.
+//!   herdr-app/shared/sessions/search.js.
 //! - `export ID` prints a Grok session: workbench-search and workbench-handoff.py.
 //! - `sharpen ARGS` rewrites a prompt: workbench-sharpen.py.
 //! - `mcp ARGS` and `app-server` read and change the MCP servers: workbench-mcp.py.

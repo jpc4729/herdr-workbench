@@ -7,12 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  liveSessions, trackSessions, toolTerminals, sessionIds, SESSION_IDS, closedRow, closedItems,
-} from "../../../../herdr-app/mods/spaces/closed.js";
-import {
   home, root, appDir, bin, main, space, run, app, storage, SessionHistory, context, withStandIn, feat, claudeIn,
   codexIn, closedRec,
 } from "../../support/spaces-host.mjs";
+
+const {
+  liveSessions, trackSessions, toolTerminals, sessionIds, SESSION_IDS, closedRow, historyKey,
+} = await import("../../../../herdr-app/mods/spaces/list/closed.js");
 
 test("a Claude's session ID is read again after each change of its state, as after a /clear", () => {
   const live = (at) => liveSessions(run([claudeIn("Fix", feat, "t1"), codexIn("Audit", feat, "t2")]), new Map([["t1", at], ["t2", at]]));
@@ -231,9 +232,8 @@ await test("recovery resolves equal IDs by account through closing, menu selecti
     await cx.settle();
     const list = records();
     assert.deepEqual(list.map((s) => s.profile), ["codex-default", "codex-regular", "claude-default"]);
-    const items = closedItems(list, { now: Date.now() });
-    assert.equal(new Set(items.map(([id]) => id)).size, 3);
-    panel.chooseClosed(items[1][0], list, cx);
+    assert.equal(new Set(list.map(historyKey)).size, 3);
+    panel.reopen(list[1], cx);
     assert.deepEqual(app.runs, [["space.new", { folder: feat, machine: "", argv: [bin, "--here", "--session", "shared", "--account", "codex-regular"] }]]);
     assert.deepEqual(records().map((s) => Boolean(s.reopened)), [false, true, false]);
     raw.push(terminals[1]);
@@ -604,7 +604,7 @@ await test("the sidebar keeps a closed Claude session once workbench lists it, n
     const [kept] = JSON.parse(storage.get("workbench-spaces.closed"));
     assert.deepEqual([kept.id, kept.target, kept.title, kept.folder, kept.path, kept.repo, kept.checkout], ["s1", target, "Fix login", feat, feat, "kit/aspen", "feat-x"]);
     app.runs = [];
-    panel.chooseClosed("closed:claude-default:s1", [kept], cx);
+    panel.reopen(kept, cx);
     panel.followClosed(open, cx);
     await cx.settle();
     assert.deepEqual(JSON.parse(storage.get("workbench-spaces.closed")), [], "live again, it leaves the list");

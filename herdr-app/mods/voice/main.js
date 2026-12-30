@@ -1,40 +1,32 @@
 // The Voice card: it shows what you say while you say it, and then pastes it into the terminal, without Enter.
 // workbench-voice.py does the listening on this Mac. The two talk through the files of a folder: see workbench-voice.swift.
-import { View, div, svg } from "gpui-kit";
-import { Button, h_flex, v_flex } from "gpui-base";
+import { View } from "gpui-kit";
 import { appHome, checking, closeOverlay, exec, focused, nextCommand, notify, panes, props, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
-import { giveKeyboardBack } from "../../shared/focus.js";
-import { amber, spoken } from "../../shared/look.js";
 import { helperPath, workbenchRoot } from "../../shared/paths.js";
-import { shortcut } from "../../shared/shortcut.js";
+import { shortcut } from "../../shared/window/shortcut.js";
+import { giveKeyboardBack } from "../../shared/ui/focus.js";
+import { Menu } from "../../shared/ui/menu.js";
 import { MOD, isDown, voice } from "../../shared/voice.js";
+import { drawCard } from "./card.js";
 
-/** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { AsyncContext, Context, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Recording } from "../../shared/voice.js" */
-/** What workbench-voice.swift writes. @typedef {{ state: string, text: string, level: number, language: string, languages: string[], error: string, note?: string }} Live */
+/** @import { Action, Name } from "./card.js" */
+/** What workbench-voice.swift writes. `names` are those of the `languages`. @typedef {{ state: string, text: string, level: number, language: string, languages: string[], names: string[], error: string, note?: string }} Live */
 
 const LANGUAGE = `${MOD}.language`; // the last choice
 const TALK = "workbench-notes.voice"; // what the key does
 const HOLD = 400; // a shorter press is a tap: the card then listens until the next one
 const POLL = 60, LONGEST = 600_000;
-const BARS = [0.45, 0.75, 1, 0.75, 0.45];
+/** @type {Name[]} */
+const BUTTONS = ["language", "key", "cancel", "paste", "again", "close", "copy"];
 
 /** @type {Record<string, string>} */
 const SAYS = {
   starting: "Starting…", building: "Preparing Voice…", downloading: "macOS downloads this language, once…",
   listening: "Listening", finishing: "Writing your words…", paste: "Writing your words…", done: "Writing your words…",
 };
-
-/** The name of a language in its short form, such as "EN". @param {string} id */
-const short = (id) => id.split("-")[0].toUpperCase();
-/** A quiet button of the card. While Control is down, macOS makes a click a right click. @param {string} id @param {FocusHandle} handle @param {string} said @param {Record<string, Color>} t @param {(cx: Context) => void} press */
-const button = (id, handle, said, t, press) => Button.new(id).track_focus(handle).flex_none().h(18).px(5).rounded(4).text_size(12).cursor_pointer().text_color(t.foreground)
-  .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover)).accessibility_label(said)
-  .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-  .on_mouse_down("right", (_e, cx) => {
-    cx.stop_propagation(); // else the button takes the keyboard after this
-    press(cx);
-  }).on_click((_e, cx) => press(cx));
 
 export default class Voice extends View {
   /** @param {unknown} _props @param {Context} cx */
@@ -53,7 +45,7 @@ export default class Voice extends View {
     this.typing = true;
     /** The key that is down in the card. In the terminal, Enter would send the text, and Escape would stop the agent. */
     this.holding = "";
-    /** The buttons that show. @type {Set<string>} */
+    /** The buttons that can be pressed. @type {Set<string>} */
     this.shown = new Set();
     /** The terminal waits for an answer, so nothing is pasted there. */
     this.blocked = false;
@@ -63,9 +55,14 @@ export default class Voice extends View {
     this.recording = null;
     this.count = 0;
     /** @type {Live} */
-    this.live = { state: "starting", text: "", level: 0, language: "", languages: [], error: "" };
+    this.live = { state: "starting", text: "", level: 0, language: "", languages: [], names: [], error: "" };
     this.handle = cx.focus_handle();
-    this.buttons = { language: cx.focus_handle(), key: cx.focus_handle(), copy: cx.focus_handle(), close: cx.focus_handle() };
+    this.buttons = /** @type {Record<Name, FocusHandle>} */ (Object.fromEntries(BUTTONS.map((name) => [name, cx.focus_handle()])));
+    /** The list of languages is open in the card. */
+    this.choosing = false;
+    this.menu = new Menu(cx.focus_handle(), () => [this.live.languages.map((id) => ({
+      id, label: this.languageName(id), chosen: id === this.live.language, run: (cx) => this.speak(id, cx),
+    }))], (cx) => this.endChoice(cx));
     if (checking()) return;
     if (voice.card) voice.card.ready = true;
     this.handle.focus(); // the release of the key comes here
@@ -84,7 +81,7 @@ export default class Voice extends View {
     voice.card = null;
     // The key can still be down and repeat, as after 5 minutes. That opens no new card.
     if (this.down && voice.press.from === this.from) voice.press.used = true;
-    for (const handle of [this.handle, ...Object.values(this.buttons)]) handle.release();
+    for (const handle of this.handles()) handle.release();
     await this.answer("cancel"); // else the microphone stays on
   }
 
@@ -102,7 +99,9 @@ export default class Voice extends View {
     });
   }
 
-  typingHere() { return [this.handle, ...Object.values(this.buttons)].some((handle) => handle.is_focused()); }
+  handles() { return [this.handle, this.menu.handle, ...Object.values(this.buttons)]; }
+
+  typingHere() { return this.handles().some((handle) => handle.is_focused()); }
 
   /** Wait until the key in the card is up, but not for ever. @param {AsyncContext} cx */
   async keyUp(cx) {
@@ -180,6 +179,7 @@ export default class Voice extends View {
   watch(cx) {
     // A button that had the keyboard can go away, as after the first word.
     if (Object.entries(this.buttons).some(([name, handle]) => handle.is_focused() && !this.shown.has(name))) this.handle.focus();
+    if (this.choosing && !this.canChoose()) this.endChoice(cx);
     const typing = this.typingHere();
     if (!typing) this.holding = "";
     if (this.down && !this.problem && window()?.active === false) this.finish(cx);
@@ -262,20 +262,50 @@ export default class Voice extends View {
     this.leave(cx);
   }
 
-  /** Start again in the next language of the user. @param {Context} cx */
-  switch(cx) {
-    const { language, languages } = this.live;
-    if (this.ending || languages.length < 2) return;
-    setShared(LANGUAGE, languages[(languages.indexOf(language) + 1) % languages.length]);
-    this.start(cx);
-    this.holding = ""; // the button can keep the release of Enter
+  /** After an error without words. @param {Context} cx */
+  again(cx) {
+    this.ending = this.down = false;
     this.handle.focus();
+    this.start(cx);
+    cx.notify();
+  }
+
+  // ---- The language ------------------------------------------------------------
+
+  /** @param {string} id */
+  languageName(id) { return this.live.names?.[this.live.languages.indexOf(id)] || id; }
+
+  /** macOS listens for one language from the start, so after the first word a change would lose words. */
+  canChoose() { return !this.live.text && !this.writing && !this.problem; }
+
+  /** @param {Context} cx */
+  choose(cx) {
+    this.choosing = true;
+    this.menu.on = this.live.language;
+    this.menu.handle.focus();
+    cx.notify();
+  }
+
+  /** @param {Context} cx */
+  endChoice(cx) {
+    this.choosing = false;
+    this.handle.focus();
+    cx.notify();
+  }
+
+  /** Start again in this language, which stays the choice. @param {string} id @param {Context} cx */
+  speak(id, cx) {
+    if (id === this.live.language || !this.canChoose()) return;
+    setShared(LANGUAGE, id);
+    this.start(cx);
     cx.notify();
   }
 
   /** @param {KeyEvent} e @param {Context} cx */
   key(e, cx) {
     if (e.keystroke === "tab" || e.keystroke === "shift-tab") return;
+    // It closed the list of languages, and is still down.
+    if (e.key === "escape" && e.is_held && this.holding !== "escape") return cx.stop_propagation();
     if (e.key === "escape" || e.key === "enter") this.holding = e.key;
     if (e.key === "escape") this.leave(cx);
     else if (!this.handle.is_focused()) return; // a button takes its own Enter and Space
@@ -289,54 +319,58 @@ export default class Voice extends View {
   get writing() { return this.ending || SAYS[this.live.state] === SAYS.finishing; }
 
   hint() {
-    if (this.problem) return !this.typing ? "" : this.live.text ? "Enter copies your words · Esc drops them" : "Esc closes";
-    if (this.writing) return this.typing ? "Esc cancels" : "";
+    const { typing } = this, { state, text } = this.live;
+    if (this.problem) return !typing ? "" : text ? "Enter copies your words · Esc drops them" : "Esc closes";
+    if (this.writing) return typing ? "Esc cancels" : "";
+    if (this.choosing) return "Voice starts again in the language that you choose";
+    if (state !== "listening") return `Not listening yet${this.down ? ", keep holding" : ""}${typing ? " · Esc cancels" : ""}`;
     const key = shortcut(TALK);
-    if (!this.typing) return key ? `${key} to paste` : "Click this card, then press Enter to paste";
-    if (this.live.state !== "listening") return `Not listening yet${this.down ? ", keep holding" : ""} · Esc cancels`;
+    if (!typing) return key ? `${key} pastes` : "Click Paste when you are done";
     // Before the first repeat, a quick release can have come before the card had the keyboard.
     if (this.down) return `Release ${voice.press.gap ? "" : "or press Enter "}to paste · Esc cancels`;
-    return "Enter to paste · Esc cancels";
+    return "Enter pastes · Esc cancels";
+  }
+
+  /** What can be done now, the main one last. @returns {Action[]} */
+  actions() {
+    const { text, state } = this.live, key = (/** @type {string} */ name) => this.typing ? ` (${name})` : "";
+    if (this.problem) return [
+      ...text ? [] : [/** @type {Action} */ ({ name: "again", text: "Talk again", press: (cx) => this.again(cx) })],
+      { name: "close", text: text ? "Drop words" : "Close", about: text ? `Closes the card without them${key("Esc")}` : "", press: (cx) => this.leave(cx) },
+      ...text ? [/** @type {Action} */ ({ name: "copy", text: "Copy your words", about: `Puts them on the clipboard${key("Enter")}`, main: true, press: (cx) => this.take(cx) })] : [],
+    ];
+    /** @type {Action} */
+    const cancel = { name: "cancel", text: "Cancel", about: `${text ? "Drops your words" : "Closes the card"}${key("Esc")}`, press: (cx) => this.leave(cx) };
+    if (this.writing) return [cancel];
+    const listens = state === "listening";
+    return [
+      // It closes the card, so not after the first word.
+      ...text || shortcut(TALK) ? [] : [/** @type {Action} */ ({ name: "key", text: "Set a key…", about: "A key to hold while you talk", press: (cx) => this.leave(cx, "workbench-tabs.use-voice-key") })],
+      cancel,
+      { name: "paste", text: "Paste", about: listens ? `Puts your words into ${this.name || "the terminal"}${key("Enter")}` : "Voice does not listen yet", main: true, off: !listens, press: (cx) => this.finish(cx) },
+    ];
+  }
+
+  /** @returns {Action | null} */
+  language() {
+    if (this.live.languages.length < 2 || this.writing || this.problem) return null;
+    const off = !this.canChoose();
+    return { name: "language", text: this.languageName(this.live.language), about: off ? "You can change the language only before your first word" : "The language that you talk", off, press: (cx) => this.choosing ? this.endChoice(cx) : this.choose(cx) };
   }
 
   render() {
-    const t = /** @type {Record<string, Color>} */ (theme()), { state, text, level, language, languages } = this.live;
-    this.shown = new Set();
-    /** @param {"language" | "key" | "copy" | "close"} name @param {string} said @param {(cx: Context) => void} press */
-    const show = (name, said, press) => {
-      this.shown.add(name);
-      return button(`voice-${name}`, this.buttons[name], said, t, press);
-    };
-    const on = state === "listening" && !this.ending && !this.problem, hint = this.hint();
-    const to = this.blocked ? `to the clipboard, the terminal waits for you · ${this.name}` : this.name ? `to ${this.name}` : "";
-    const says = this.problem ? "Voice stopped" : this.ending && this.heard ? SAYS.finishing : SAYS[state] ?? SAYS.starting;
-    return v_flex().id("voice").role("group").accessibility_label(spoken("Voice", this.problem || says, to, hint)).track_focus(this.handle).size_full().px(14).py(10).gap(6)
-      .rounded(8).bg(t.raised).border_1().border_color(on ? t.accent : t.border).shadow_lg().text_color(t.foreground).text_size(13)
+    const { problem, choosing, ending } = this, { state, text, level } = this.live, language = this.language(), actions = this.actions();
+    this.shown = new Set([...language ? [language] : [], ...actions].filter(({ off }) => !off).map(({ name }) => name));
+    return drawCard({
+      says: problem ? "Voice stopped" : ending && this.heard ? SAYS.finishing : SAYS[state] ?? SAYS.starting, listens: state === "listening" && !ending && !problem, level,
+      to: problem || !this.name ? "" : this.blocked ? `the clipboard, because ${this.name} waits for you` : this.name,
+      problem, text, hint: this.hint(), language, menu: choosing ? this.menu : null, actions,
+    }, this.buttons, /** @type {Theme} */ (theme())).track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => this.key(e, cx))
       .on_key_up((e, cx) => {
         if (e.key === this.holding) this.holding = "";
         if (e.key === "space") this.release(cx);
-      })
-      .child(h_flex().h(20).flex_none().gap(8).items_center()
-        .child(svg("mods/workbench-voice/mic.svg").size(14).flex_none().text_color(on ? t.accent : t.muted))
-        .child(h_flex().h(14).gap(2).items_center().flex_none()
-          .children(BARS.map((part) => div().w(2).rounded(1).h(Math.round(2 + 12 * part * (on ? level : 0))).bg(on ? t.accent : t.dim))))
-        .child(div().min_w(0).truncate().role("status").child(says))
-        .child(div().flex_1().min_w(0).truncate().child(to))
-        .when(languages.length > 1 && !this.writing && !this.problem, (el) => el.child(show("language", `Language ${language}. Drop these words and start again in your next language`, (cx) => this.switch(cx))
-          .bg(t.hover).tooltip("Drop these words and start again in your next language").child(short(language)))))
-      // The card has room for four lines of words, or for two and a problem of two lines.
-      .when(Boolean(this.problem), (el) => el.child(div().id("voice-problem").role("alert").flex_none().h(32).overflow_hidden().line_height("16px").text_color(amber()).child(this.problem)))
-      // The newest words stay in view: the text grows from the lower edge.
-      .child(v_flex().id("voice-words").role("group").accessibility_label(text ? `Your words: ${text}` : "No words yet").flex_1().min_h(0).justify_end().overflow_hidden().text_size(13).line_height("19px")
-        .when(!text, (el) => el.italic()).child(div().w_full().flex_none().child(text || (on ? "Say something…" : ""))))
-      .child(h_flex().h(18).flex_none().items_center().text_size(12).child(div().flex_1().min_w(0).truncate().child(hint))
-        .when(Boolean(this.problem && text), (el) => el.child(show("copy", "Copy your words", (cx) => this.take(cx)).child("Copy your words")))
-        .when(Boolean(this.problem), (el) => el.child(show("close", text ? "Close and drop your words" : "Close", (cx) => this.leave(cx)).child("Close")))
-        // It closes the card, so not after the first word.
-        .when(!this.problem && !this.writing && !text && !shortcut(TALK), (el) => el.child(show("key", "Set a key to hold while you talk", (cx) => {
-          this.leave(cx, "workbench-tabs.use-voice-key");
-        }).child("Set a key to hold…"))));
+      });
   }
 }

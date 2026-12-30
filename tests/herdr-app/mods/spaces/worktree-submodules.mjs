@@ -29,7 +29,7 @@ await withWt("a failed submodule configuration read refuses removal before closi
   assert.deepEqual(app.runs, [], "the session stays open on a failed read");
   assert.deepEqual(logged(), []);
   assert.equal(existsSync(path), true);
-  assert.match(app.notes.at(-1).title, /couldn't check its submodules/);
+  assert.match(app.notes.at(-1).title, /cannot check its submodules/);
 });
 
 await withWt("git rm leaves a retained submodule with local commits that removal must protect", async ({ a, dir, git, worktree, removal, logged, run }) => {
@@ -94,7 +94,7 @@ await withWt("a submodule commit on no remote is a loss: Remove runs only when t
       ? Promise.resolve({ code: 128, stdout: "", stderr: "I/O error" })
       : exec(cmd, args, opts), () => run(removal("feat/s", path)));
     assert.deepEqual(logged(), [], `a failed ${probe} must not hide the unpushed commits`);
-    assert.match(app.notes.at(-1).title, /couldn't check submodule lib/);
+    assert.match(app.notes.at(-1).title, /cannot check submodule lib/);
     assert.equal(app.notes.at(-1).body, "I/O error");
   }
   await run(approved(second));

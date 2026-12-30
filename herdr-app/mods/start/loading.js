@@ -2,7 +2,8 @@
 import { appHome, exec } from "herdr";
 import { projectAccounts } from "../../shared/accounts.js";
 import { workbenchPath } from "../../shared/paths.js";
-import { forkProfiles, otherClaudeProfiles, profiles, repos, targetsBranch, withProject } from "./model.js";
+import { repos, targetsBranch } from "./model.js";
+import { forkProfiles, otherClaudeProfiles, profiles, withProject } from "./profiles.js";
 import {
   actionFacts, branchesOf, cleanupFacts, errorMessage, failure, HINT_READS, primaryCheckout, readPrs, worktrees,
 } from "./git.js";
@@ -47,7 +48,7 @@ function cached(read, freshMs) {
 }
 
 /** @type {{[K in Source]: (primary: string, cx: Context) => Promise<Hints[K] | null>}} */
-const hintReads = { wt: cached(HINT_READS.wt, 5_000), prs: cached(HINT_READS.prs, 60_000) };
+const hintReads = { wt: cached(HINT_READS.wt, 5_000), prs: cached(HINT_READS.prs, 60_000), prune: cached(HINT_READS.prune, 5_000) };
 
 /** @returns {Hints & {loads: Partial<Record<Source, number>>}} */
 export const newHints = () => ({ done: new Set(), loads: {} });
@@ -111,7 +112,7 @@ export function loadStep(view, cx) {
   const { step, repo, open, target, session } = view;
   if (step === "branch" || step === "loss" || step === "providers") return view.updateChoices();
   if (step === "repos") return load(view, cx, step, () => workbench("repos").then(repos));
-  if (step === "profiles") return load(view, cx, step, () => profilesOf(target, view));
+  if (step === "profiles" || step === "combine") return load(view, cx, step, () => profilesOf(target, view));
   if (step === "continue") return load(view, cx, step, () => profilesOf(target, view).then((list) => otherClaudeProfiles(list, session.profile)));
   if (step === "fork" || step === "summary") return load(view, cx, step, () => profilesOf(target, view).then((list) => forkProfiles(list, session.profile)));
 
@@ -122,6 +123,7 @@ export function loadStep(view, cx) {
     if (step === "actions") return actionFacts(repo.path, view.subject, trees);
     readHint(view, cx, trees, "prs");
     if (step === "cleanup") return cleanupFacts(repo.path, trees);
+    readHint(view, cx, trees, "prune");
     return branchesOf(repo, open, trees);
   });
 }

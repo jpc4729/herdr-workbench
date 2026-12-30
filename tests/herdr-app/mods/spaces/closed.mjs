@@ -2,16 +2,20 @@
 // The saved sessions and the recently closed ones in the menus.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { savedSessions, resumeArgs } from "../../../../herdr-app/mods/spaces/model.js";
-import { repoMenu, checkoutItems, menuRows, withActions } from "../../../../herdr-app/mods/spaces/menus.js";
-import {
-  liveSessions, trackSessions, closedRow as matchClosed, closedRecord, keptClosed, addClosed, closedIn, closedItems, withClosed,
-  CLOSED_HEADER,
-} from "../../../../herdr-app/mods/spaces/closed.js";
 import {
   home, root, bin, main, space, agent, run, warningIcon, app, storage, SessionHistory, context, withStandIn, getRow,
-  setup, feat, drawPanel, pressContext, claudeIn, codexIn, closedRec,
+  setup, feat, drawPanel, pressContext, claudeIn, codexIn, closedRec, itemOf, nodes,
 } from "../../support/spaces-host.mjs";
+
+const { savedSessions, resumeArgs } = await import("../../../../herdr-app/mods/spaces/list/model.js");
+const {
+  liveSessions, trackSessions, closedRow: matchClosed, closedRecord, keptClosed, addClosed, closedIn, closedHit,
+} = await import("../../../../herdr-app/mods/spaces/list/closed.js");
+const { placeGroups, repoGroups } = await import("../../../../herdr-app/mods/spaces/list/menus.js");
+const { placeRow, repoRow } = await import("../../../../herdr-app/mods/spaces/list/spaces.js");
+
+/** The item with this title in the open menu of a row. */
+const itemIn = (tree, id, title) => [...nodes(getRow(tree, `menu-${id}`))].find((el) => typeof el.label === "string" && el.label.startsWith(`${title}, `));
 
 const DAY = 24 * 60 * 60_000;
 
@@ -33,7 +37,7 @@ test("a session closes when its terminal runs its agent in no space, not when it
   assert.deepEqual(trackSessions(tracked, liveSessions(run([space("Fix", [[{ cwd: feat, terminal: "t1" }]])]))).gone.map((s) => [s.terminal, s.id]), [["t1", "s1"]], "its agent exited, its shell stays");
 });
 
-const closedRow = (listing, ...args) => matchClosed(savedSessions(listing, Infinity), ...args);
+const closedRow = (listing, ...args) => matchClosed(savedSessions(listing), ...args);
 
 test("a closed Claude session is kept as the saved session workbench lists in its own Claude home", () => {
   const older = Array.from({ length: 11 }, (_, i) => `r\t${root}/accounts/claude-default/.claude/projects/x/o${i}.jsonl\tclaude\tclaude-default\t1h\t${feat}\tOld ${i}`);
@@ -88,8 +92,8 @@ test("recently closed keeps one record per session, 30 per repo, for 7 days", ()
   assert.deepEqual(keptClosed({ not: "a list" }, now), []);
 });
 
-test("a checkout's and a repo's menu show their recently closed sessions after the starts, a removed folder's off", () => {
-  const now = 100 * DAY, h = 60 * 60_000;
+test("a checkout's and a repo's menu show their recently closed sessions after the starts, and one with a removed folder to read", () => {
+  const now = Date.now(), h = 60 * 60_000;
   const list = keptClosed([
     ...Array.from({ length: 6 }, (_, i) => ({ ...closedRec(`f${i}`, now - (i + 2) * h, { path: feat }), title: `Feat ${i}` })),
     { ...closedRec("m", now - 90 * 60_000), title: "Fix login" },
@@ -97,20 +101,24 @@ test("a checkout's and a repo's menu show their recently closed sessions after t
   assert.deepEqual(closedIn(list, { path: feat }).map((r) => r.id), ["f0", "f1", "f2", "f3", "f4"], "the 5 newest of the folder");
   assert.deepEqual(closedIn(list, { repo: "kit/aspen" }).map((r) => r.id), ["m", "f0", "f1", "f2", "f3"], "the 5 newest of the repo");
   assert.deepEqual(closedIn(list, { repo: "kit/setup" }), []);
-  const checkout = menuRows(withClosed(checkoutItems(null, null, false), closedItems(closedIn(list, { path: main }), { now })));
-  assert.deepEqual(checkout.map((row) => row && (row.header ?? [row.key, row.said, row.action.hint, row.stop])), [
-    ["new", "New session…", "", 0], ["terminal", "New terminal here", "", 1], ["saved", "Saved sessions", "", 2], null,
-    CLOSED_HEADER, ["closed:claude-default:m", "Fix login", "1h", 3], null,
-    ["copy-path", "Copy path", "", 4], ["copy-name", "Copy name", "", 5],
-  ]);
-  assert.equal(checkout[5].icon, "mods/workbench-spaces/icons/history.svg");
-  const repo = withClosed(withActions(repoMenu({ pinned: false })), closedItems(closedIn(list, { repo: "kit/aspen" }).slice(0, 2), { now, repo: true, missing: new Set([feat]) }));
-  assert.deepEqual(repo.slice(0, 9).map((item) => (typeof item === "string" ? item : item?.[1] ?? "|")), ["New session in a checkout…", "All recent sessions…", "New worktree…", "Clean up merged…", "|", "Recently closed", "Fix login", "Feat 0", "|"]);
-  const [fix, removed] = menuRows(repo).filter((row) => row?.key?.startsWith("closed:"));
-  assert.deepEqual([fix.action.enabled, fix.action.hint], [true, "main · 1h"], "a repo's names the checkout");
-  assert.deepEqual([removed.action.enabled, removed.action.hint, removed.said], [false, "folder removed", "Feat 0, folder removed"]);
-  const plain = checkoutItems(null, null, false);
-  assert.equal(withClosed(plain, []), plain, "no group without closed sessions");
+  const panel = drawPanel(), opened = [], { group } = run([agent("Fix", main)])[0], [place] = group.places;
+  const shown = (groups) => groups.map((items) => items.map((item) => item.heading ?? item.label));
+  panel.sessions.history = { records: closedIn(list, { path: main }) };
+  const groups = placeGroups(panel, place, null, null, group.key);
+  assert.deepEqual(shown(groups), [["New session…", "New terminal here", "Resume a session…"], ["Recently closed", "Fix login"], ["Copy path", "Copy name"]]);
+  assert.equal(itemOf(groups, "closed:claude-default:m").hint, "1h");
+  panel.sessions.history = { records: closedIn(list, { repo: "kit/aspen" }).slice(0, 2) };
+  panel.sessions.missing = new Set([feat]);
+  panel.openSearch = (hit) => opened.push(hit);
+  const [fix, removed] = repoGroups(panel, group, false)[1].slice(1);
+  assert.deepEqual([fix.label, fix.hint], ["Fix login", "main · 1h"], "that of a repo names the checkout");
+  assert.deepEqual([removed.label, removed.hint, Boolean(removed.off)], ["Feat 0", "folder removed", false]);
+  removed.run({});
+  const record = list.find((r) => r.id === "f0");
+  assert.deepEqual(opened, [closedHit(record)]);
+  assert.deepEqual([opened[0].id, opened[0].profile, opened[0].name], ["f0", "claude-default", "Feat 0"]);
+  panel.sessions.history = null;
+  assert.equal(shown(placeGroups(panel, place, null, null, null)).length, 2, "no group without closed sessions");
 });
 
 test("every saved session names its owner even when accounts share a thread", () => {
@@ -157,32 +165,13 @@ test("a removed account loses its recently closed sessions, and an account with 
   localStorage.setItem("workbench-spaces.closed", "[]");
 });
 
-await test("ten due Saved lists share one batch and each has its own ten newest results", async () => {
-  const history = new SessionHistory("one"), cx = context(), calls = [];
-  const paths = Array.from({ length: 10 }, (_, i) => `/repo ${i}`);
-  const output = paths.slice(1).flatMap((path, i) => Array.from({ length: 12 }, (_, j) =>
-    `x\t${i}-${j}\tcodex\tcodex-default\t${j}m\t${path}\tTitle`)).join("\n");
-  await withStandIn("home", () => home, () => withStandIn("exec", async (cmd, args) => {
-    calls.push([cmd, ...args]);
-    return { code: 0, stdout: output };
-  }, async () => {
-    const states = paths.map((path) => history.loadSaved({ key: path, path, entries: [] }, cx));
-    await cx.settle();
-    assert.deepEqual(calls, [[bin, "--sessions-batch", ...paths]]);
-    assert.deepEqual(states[0].list, []);
-    for (const [i, state] of states.slice(1).entries()) {
-      assert.deepEqual(state.list.map((r) => r.target), Array.from({ length: 10 }, (_, j) => `${i}-${j}`));
-    }
-  }));
-});
-
 await test("an open repo or checkout menu shows closed sessions, including changes from other windows", async () => {
   const panel = drawPanel(), cx = { ...context(), ...pressContext() };
   const items = run([agent("Fix", main)]), { group } = items[0], [place] = group.places;
   panel.engine.git.set(main, null);
   const draw = () => {
     panel.sessions.refresh(items, cx);
-    return [panel.repoRow(group, false, {}), panel.placeRow(place, 1, group.key, false, {})];
+    return [repoRow(panel, group, {}), placeRow(panel, place, 1, group.key, {})];
   };
   const now = Date.now(), fix = closedRec("fix", now), gone = closedRec("gone", now, { path: feat });
   const folders = [];
@@ -199,17 +188,17 @@ await test("an open repo or checkout menu shows closed sessions, including chang
       await cx.settle();
       assert.deepEqual(folders, [[feat]]);
       const [menu, checkout] = draw();
-      assert.match(getRow(menu, `menu-closed:claude-default:gone-${group.id}`).tip, /was removed/);
-      assert.equal(getRow(menu, `menu-closed:claude-default:fix-${group.id}`), undefined);
+      assert.match(itemIn(menu, group.id, "gone").tip, /was removed/);
+      assert.equal(itemIn(menu, group.id, "fix"), undefined);
       storage.set("workbench-spaces.closed", JSON.stringify([gone, fix]));
       for (const handler of checkout.presses.right) handler(null, cx);
       await cx.settle();
       assert.deepEqual(folders, [[feat], [main]]);
-      assert.equal(getRow(draw()[1], `menu-closed:claude-default:gone-${place.id}`), undefined);
+      assert.equal(itemIn(draw()[1], place.id, "gone"), undefined);
       storage.set("workbench-spaces.closed", JSON.stringify([{ ...fix, reopened: { by: "c2", at: now } }]));
-      assert.equal(getRow(draw()[1], `menu-closed:claude-default:fix-${place.id}`), undefined);
+      assert.equal(itemIn(draw()[1], place.id, "fix"), undefined);
       storage.set("workbench-spaces.closed", JSON.stringify([{ ...fix, reopened: { by: "c2", at: now - 301_000 } }]));
-      const shown = getRow(draw()[1], `menu-closed:claude-default:fix-${place.id}`);
+      const shown = itemIn(draw()[1], place.id, "fix");
       storage.set("workbench-spaces.closed", JSON.stringify([gone]));
       shown.click(null, cx);
       assert.deepEqual(app.runs, [["space.new", { folder: main, machine: "", argv: [bin, "--here", "--session", fix.target, "--account", fix.profile] }]]);
@@ -218,7 +207,7 @@ await test("an open repo or checkout menu shows closed sessions, including chang
       await withStandIn("exec", async () => { throw new Error("spawn zsh ENOENT"); }, async () => {
         getRow(closed, `more-${group.id}`).click(null, cx);
         await cx.settle();
-        assert.ok("click" in getRow(draw()[0], `menu-closed:claude-default:gone-${group.id}`), "a failed check leaves the item on");
+        assert.doesNotMatch(itemIn(draw()[0], group.id, "gone").tip, /was removed/, "a failed check leaves the item as it was");
       });
     });
   } finally {
@@ -231,7 +220,7 @@ await test("a repo menu checks sessions hidden at open and ignores late results 
   const items = run([agent("Fix", main)]), { group } = items[0];
   const draw = (context = cx) => {
     panel.sessions.refresh(items, context);
-    return panel.repoRow(group, false, {});
+    return repoRow(panel, group, {});
   };
   const now = Date.now(), gone = closedRec("gone", now, { path: feat });
   const folders = [], slow = Promise.withResolvers();
@@ -247,9 +236,7 @@ await test("a repo menu checks sessions hidden at open and ignores late results 
     storage.set("workbench-spaces.closed", JSON.stringify([gone]));
     draw();
     await cx.settle();
-    const row = getRow(draw(), `menu-closed:claude-default:gone-${group.id}`);
-    assert.match(row.tip, /was removed/);
-    assert.equal("click" in row, false);
+    assert.match(itemIn(draw(), group.id, "gone").tip, /was removed/);
     await cx.settle();
     assert.deepEqual(folders, [[feat]]);
 
@@ -262,12 +249,12 @@ await test("a repo menu checks sessions hidden at open and ignores late results 
     slow.resolve();
     await old.settle();
     assert.deepEqual(folders, [[feat], [main], [feat]]);
-    assert.match(getRow(draw(), `menu-closed:claude-default:gone-${group.id}`).tip, /was removed/);
+    assert.match(itemIn(draw(), group.id, "gone").tip, /was removed/);
   });
   storage.clear();
 });
 
-await test("a closed session reopens as a saved session does, from its menu item or the palette, unless its folder is gone", async () => {
+await test("a closed session reopens as a saved session does, from its menu or the palette, unless its folder is gone", async () => {
   storage.clear();
   app.runs = [];
   app.notes = [];
@@ -286,8 +273,7 @@ await test("a closed session reopens as a saved session does, from its menu item
     const older = { ...closedRec("s0", Date.now() - 120_000, { path: feat }), title: "Older" };
     const resume = (r) => ["space.new", { folder: feat, machine: "", argv: [bin, "--here", "--session", r.target, "--account", r.profile] }];
     localStorage.setItem("workbench-spaces.closed", JSON.stringify([record]));
-    assert.equal(panel.chooseClosed("copy-path", [record], cx), false, "another item is the menu's own");
-    assert.equal(panel.chooseClosed("closed:claude-default:s1", [record], cx), true);
+    panel.reopen(record, cx);
     assert.deepEqual(app.runs, [resume(record)]);
     panel.reopenLast(cx);
     await cx.settle();
@@ -315,13 +301,13 @@ await test("a closed session reopens as a saved session does, from its menu item
     gone = `${feat}\n`;
     later("c5").reopenLast(cx);
     await cx.settle();
-    assert.deepEqual(app.notes.at(-1), { title: "Can't reopen “Fix login”: folder removed", body: feat, level: "warning", icon: warningIcon });
+    assert.deepEqual(app.notes.at(-1), { title: "Cannot reopen “Fix login”: folder removed", body: feat, level: "warning", icon: warningIcon });
     assert.deepEqual([app.runs.length, JSON.parse(storage.get("workbench-spaces.closed"))], [1, [record]], "a removed folder leaves the record offered");
     await withStandIn("exec", async () => { throw new Error("spawn zsh ENOENT"); }, async () => {
       later("c8").reopenLast(cx);
       await cx.settle();
     });
-    assert.deepEqual(app.notes.at(-1), { title: "Couldn't reopen “Fix login”", body: "spawn zsh ENOENT", level: "error" }, "a folder check that fails says so");
+    assert.deepEqual(app.notes.at(-1), { title: "Cannot reopen “Fix login”", body: "spawn zsh ENOENT", level: "error" }, "a folder check that fails says so");
     // The session of one closed tab: not a newer one, and not one that had the same terminal ID long ago.
     gone = "";
     app.runs = [];

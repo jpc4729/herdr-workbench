@@ -1,4 +1,5 @@
 // What the Connections panel says and offers, without the native parts. workbench-mcp.py finds the data.
+import { accountName, toolName } from "../../shared/tools.js";
 
 /** What the tool saved about the sign-in. `none` is a local program and `key` a header or variable of the file. @typedef {"none" | "key" | "saved" | "needed" | "unknown"} Auth */
 /** Why an action is not possible. An action without a reason is possible. @typedef {Partial<Record<"remove" | "switch" | "login" | "logout", string>>} Why */
@@ -18,13 +19,44 @@
 /** A server as one account has it, and the ID of its row. `own` is what `ownName` says. @typedef {{ id: string, account: string, server: Server, own?: string }} Place */
 /** One line of the list: a service with the accounts that have it, or a server in a file of the repository. `under` tells it from another line with the same name, and `words` is what the filter reads. @typedef {{ key: string, name: string, brand: string, places: Place[], under: string, file?: RepoFile, server?: Server, words?: string }} Group */
 /** What a cell of the table says. `ok` is a check that connected. @typedef {"none" | "off" | "on" | "ok" | "wants"} Mark */
+/** @import { Question } from "../../shared/ask.js" */
 /** @typedef {"login" | "logout" | "on" | "off" | "remove"} Act */
 /** @typedef {{ act: Act, text: string, about: string }} Action */
 
+// ---- The names of the accounts --------------------------------------------------
+
+/** The tool of an account ID, such as "codex" for `codex-work`. @param {string} id */
+export const toolOf = (id) => id.split("-", 1)[0];
+
+/** “Codex · work”. @param {string} id of an account */
+export const who = (id) => accountName(toolOf(id), id);
+
+/** The name of an account beside the logo of its tool. @param {string} id */
+export const short = (id) => id.slice(toolOf(id).length + 1);
+
+/** Several accounts in few words, such as “Codex · default, work; Grok · default”. @param {string[]} ids */
+export const names = (ids) => [...grouped(ids, toolOf).values()].map(([first, ...rest]) => [who(first), ...rest.map(short)].join(", ")).join("; ");
+
+/** The Codex accounts that share a sign-in: those with the same name and whole address. @param {Place} place @param {Account[]} accounts */
+export function sharers({ server: { name, link, uses } }, accounts) {
+  const codex = accounts.filter(({ tool }) => tool === "codex");
+  const same = codex.filter(({ id, servers }) => uses ? uses.some(({ account }) => account === id) : servers.some((server) => server.name === name && server.link === link));
+  return same.length === codex.length ? "all Codex accounts" : same.map(({ id }) => short(id)).join(", ") || "Codex";
+}
+
+/** The servers that an account has or loads from the repository. @param {string} id @param {Connections} found @returns {Server[]} */
+export function serversOf(id, { repo, accounts }) {
+  const shared = repo.files.flatMap(({ servers }) => servers), uses = shared.flatMap((server) => (server.uses ?? []).filter(({ account }) => account === id).map((use) => ({ ...server, ...use })));
+  return [...accounts.find((account) => account.id === id)?.servers ?? [], ...uses];
+}
+
+// ---- What a server is and what it needs -----------------------------------------
+
+const WAITS = "Waits for your approval"; // the note of the helper starts with it too
 // What the check of a tool found, when it is more than the sign-in.
 /** @type {Record<string, string>} */
 const HEALTH = {
-  connected: "Connected", failed: "Does not connect", pending: "Waits for your approval", rejected: "Rejected", off: "Off",
+  connected: "Connected", failed: "Does not connect", pending: WAITS, rejected: "Rejected", off: "Off",
   unchecked: "Not checked, the folder is not trusted", untrusted: "Not checked, the folder is not trusted",
 };
 /** @type {Record<Auth, string>} */
@@ -34,14 +66,18 @@ const AUTHS = Object.keys(AUTH);
 /** The sign-in after a check, which knows more than the files. @param {Pick<Server, "auth">} server @param {string} [checked] @returns {Auth} */
 export const authOf = ({ auth }, checked = "") => checked !== "unknown" && AUTHS.includes(checked) ? /** @type {Auth} */ (checked) : auth;
 
+/** Whether the tool asks the user before it loads the server, as Claude Code does for `.mcp.json`. The files say it, or the last check. @param {Pick<Server, "on" | "note">} server @param {string} [checked] */
+export const waits = ({ on, note }, checked = "") => on ? checked === "pending" : note.startsWith(WAITS);
+
 /** @param {Pick<Server, "on" | "note" | "auth">} server @param {string} [checked] the state of the last check */
 export function stateText(server, checked = "") {
+  if (waits(server, checked)) return WAITS;
   if (!server.on) return server.note || "Off";
   return HEALTH[checked] ?? AUTH[authOf(server, checked)];
 }
 
 /** Whether the user must do something. @param {Pick<Server, "on" | "note" | "auth">} server @param {string} [checked] */
-export const wantsUser = (server, checked = "") => server.on && (checked === "failed" || !HEALTH[checked] && authOf(server, checked) === "needed");
+export const wantsUser = (server, checked = "") => waits(server, checked) || server.on && (checked === "failed" || !HEALTH[checked] && authOf(server, checked) === "needed");
 
 /** Whether sessions load the server, as far as the files and the last check say. @param {Pick<Server, "on">} server @param {string} [checked] */
 export const runs = ({ on }, checked = "") => on && !["off", "rejected", "pending"].includes(checked);
@@ -62,10 +98,10 @@ export function actions(server, account, checked = "") {
   const list = [];
   if (signs(remote, auth)) {
     if (!why.login && auth !== "saved" && checked !== "connected") list.push({ act: "login", text: "Sign in…", about: `Opens a terminal and signs ${account} in to ${name}.` });
-    if (!why.logout && auth !== "needed") list.push({ act: "logout", text: "Sign out", about: `Removes the sign-in of ${shared ? "all Codex accounts with this address" : account} to ${name}.` });
+    if (!why.logout && auth !== "needed") list.push({ act: "logout", text: "Sign out…", about: `Removes the sign-in of ${shared ? "all Codex accounts with this address" : account} to ${name}.` });
   }
   if (!why.switch) list.push({ act: turn, text: `Turn ${turn}`, about: `Turns ${name} ${turn} for new sessions of ${account}.` });
-  if (!why.remove) list.push({ act: "remove", text: "Remove", about: scope === "project" ? `Removes ${name} from ${shown}, ${EACH}.` : `Removes ${name} from ${account}.` });
+  if (!why.remove) list.push({ act: "remove", text: "Remove…", about: scope === "project" ? `Removes ${name} from ${shown}, ${EACH}.` : `Removes ${name} from ${account}.` });
   return list;
 }
 
@@ -75,32 +111,40 @@ export function reasons({ remote, auth }, whys) {
   return [...new Set(said.filter((reason) => reason !== undefined && reason !== ""))];
 }
 
-/** The question before a change that takes something away. @param {Act} act @param {Pick<Server, "name" | "shown" | "scope" | "shared">} server @param {string} account */
+/** The question before a change that takes something away, or null. @param {Act} act @param {Pick<Server, "name" | "shown" | "scope" | "shared">} server @param {string} account @returns {Pick<Question, "title" | "detail" | "verb" | "destructive"> | null} */
 export function question(act, { name, shown, scope, shared }, account) {
-  if (act === "logout" && shared) return `Sign all Codex accounts with this address out of ${name}? On this Mac they share the sign-in.`;
-  if (act === "logout") return `Sign ${account} out of ${name}?`;
-  if (act !== "remove") return "";
-  if (scope === "project") return `Remove ${name} from ${shown}? This changes it ${EACH}.`;
-  return `Remove ${name} from ${account}, ${scope === "local" ? "only for this repository" : "for all repositories"}?`;
+  if (act === "logout" && shared) return { title: `Sign all Codex accounts with this address out of ${name}?`, detail: "On this Mac they share the sign-in. You can sign in again later.", verb: "Sign out" };
+  if (act === "logout") return { title: `Sign ${account} out of ${name}?`, detail: `New sessions of this account cannot use ${name} until you sign in again.`, verb: "Sign out" };
+  if (act !== "remove") return null;
+  if (scope === "project") return { title: `Remove ${name} from ${shown}?`, detail: `This changes the file ${EACH}. Workbench keeps no copy of the settings.`, verb: "Remove server", destructive: true };
+  return { title: `Remove ${name} from ${account}?`, detail: `It goes away ${scope === "local" ? "only for this repository" : "for all repositories"}. Workbench keeps no copy of its settings.`, verb: "Remove server", destructive: true };
 }
 
-/** What to try if a check says that a server does not connect. The tools give no reason that is sure to have no key in it. @param {Pick<Server, "remote" | "target">} server @param {string} tool */
-export function advice({ remote, target }, tool) {
-  const first = remote ? "The address did not answer, or did not accept the sign-in or the key. See if it is right in the file, and if the service works."
-    : `The program did not start, or it stopped. See if ${target.split(" ")[0] === "a" ? "it" : target.split(" ")[0]} is installed, and if the package and the arguments in the file are right.`;
+const VERBS = { add: "add", remove: "remove", on: "turn on", off: "turn off", logout: "sign out of" };
+/** What did not work, above the reason. A sign-in runs in a terminal, which shows its own. @param {keyof typeof VERBS} act @param {string} name */
+export const cannot = (act, name) => `Cannot ${VERBS[act]} ${name}`;
+
+/** What to try if a server does not connect or waits for the user, or "". The tools give no reason that is sure to have no key in it. @param {Pick<Server, "on" | "note" | "remote" | "target">} server @param {string} tool @param {string} [checked] */
+export function advice(server, tool, checked = "") {
+  if (waits(server, checked)) return `Start a session of this account in this repository. ${toolName(tool)} asks there if it can use the server.`;
+  if (!server.on || checked !== "failed") return "";
+  const [program] = server.target.split(" ");
+  const first = server.remote ? "The address did not answer, or did not accept the sign-in or the key. See if it is right in the file, and if the service works."
+    : `The program did not start, or it stopped. See if ${program === "a" ? "it" : program} is installed, and if the package and the arguments in the file are right.`;
   const screen = { claude: "/mcp", grok: "/mcps" }[tool];
   return screen ? `${first} The ${screen} screen in a session of this account can show more.` : first;
 }
 
-/** The account whose tool can remove a server of a repository file, or "". @param {string} tool the name of the tool @param {Account[]} accounts */
-export const owner = (tool, accounts) => accounts.find(({ name }) => name === tool)?.id ?? "";
+/** A server in a file of the repository, with the account whose tool can remove it there, or "". @param {Group} group @param {Account[]} accounts @returns {Place} */
+export const inFile = ({ key, file, server }, accounts) => ({ id: key, account: accounts.find(({ name }) => name === file.tool)?.id ?? "", server: { ...server, where: file.file } });
 
 /** Where each tool can add a server with its own command. @param {string} tool @returns {{ scope: string, text: string, about: string }[]} */
 export function scopes(tool) {
-  const all = { scope: "user", text: "All repositories", about: "For each session of this account" };
-  if (tool === "claude") return [all, { scope: "local", text: "Only here", about: "For this account in this repository" }, { scope: "project", text: ".mcp.json", about: "In a file of the repository, for each person who uses it" }];
-  if (tool === "grok") return [all, { scope: "project", text: ".grok/config.toml", about: "In a file of the repository, for each person who uses it" }];
-  return [all];
+  const all = { scope: "user", text: "All repositories", about: "For each session of this account." };
+  /** @param {string} file */
+  const shared = (file) => ({ scope: "project", text: "This repository, shared", about: `In ${file}, for each person who uses the repository.` });
+  if (tool === "claude") return [all, { scope: "local", text: "This repository, only you", about: "For the sessions of this account here." }, shared(".mcp.json")];
+  return tool === "grok" ? [all, shared(".grok/config.toml")] : [all];
 }
 
 const SECRET = /key|token|secret|pass|\bpwd\b|credential|auth(?!or\b)|bearer|signature|\b(sig|pat|code)\b/i;
@@ -186,9 +230,6 @@ export function ownName({ name, places }, place) {
   return mine.length || other ? server.name : "";
 }
 
-/** @param {Pick<Account, "id" | "tool" | "name">} account */
-export const accountName = ({ id, tool, name }) => `${name} · ${id.slice(tool.length + 1)}`;
-
 /** @template T @param {T[]} list @param {(item: T) => string} keyOf */
 export function grouped(list, keyOf) {
   /** @type {Map<string, T[]>} */
@@ -258,26 +299,24 @@ export function markOf(servers) {
 }
 
 /**
- * A name for the column of each account, not the same for two accounts of a tool.
- * @param {Pick<Account, "id" | "tool">[]} accounts @param {number} [most] letters of a name @param {(text: string) => boolean} [fits] whether the column has room for a text, because an m needs more than an i
- * @returns {Map<string, string>}
+ * A name for the column of each account, not the same for two accounts of a tool. The logo is enough for a tool with one account.
+ * @param {Pick<Account, "id" | "tool">[]} accounts @param {(text: string) => boolean} fits whether the column has room for a text @returns {Map<string, string>}
  */
-export function labels(accounts, most = 4, fits = () => true) {
-  const named = accounts.map(({ id, tool }) => ({ id, tool, name: id.slice(tool.length + 1) }));
+export function labels(accounts, fits) {
   /** The whole name, or the longest cut that fits. @param {string} name @param {(letters: number) => string} cut */
   const longest = (name, cut) => {
-    if (name.length <= most && fits(name)) return name;
-    let letters = Math.min(most, name.length) - 1;
+    if (fits(name)) return name;
+    let letters = name.length - 1;
     while (letters > 1 && !fits(cut(letters))) letters--;
     return cut(letters);
   };
   /** @type {((name: string) => string)[]} */
-  const short = [(name) => longest(name, (letters) => `${name.slice(0, letters)}.`), (name) => longest(name, (letters) => `.${name.slice(-letters)}`)];
-  return new Map(named.map(({ id, tool, name }) => {
-    const mine = named.filter((other) => other.tool === tool);
-    const cut = short.find((cut) => mine.every((other) => other.id === id || cut(other.name) !== cut(name)));
-    return [id, cut ? cut(name) : `#${mine.findIndex((other) => other.id === id) + 1}`]; // no account has a # in its name
-  }));
+  const cuts = [(name) => longest(name, (letters) => `${name.slice(0, letters)}.`), (name) => longest(name, (letters) => `.${name.slice(-letters)}`)];
+  return new Map([...grouped(accounts, ({ tool }) => tool).values()].flatMap((mine) => mine.map(({ id }, i) => {
+    if (mine.length === 1) return [id, ""];
+    const cut = cuts.find((cut) => mine.every((other) => other.id === id || cut(short(other.id)) !== cut(short(id))));
+    return [id, cut ? cut(short(id)) : `#${i + 1}`]; // no account has a # in its name
+  })));
 }
 
 const WHOLE = /^(npx|bunx|pnpx|uvx) \S/; // others, such as pnpm, need a word that the helper leaves out

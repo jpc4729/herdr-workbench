@@ -168,7 +168,7 @@ code=$(cd "$code" && pwd -P)
 apply normal --projects "$code" || fail 'install with a projects folder failed'
 for _ in 1 2; do
   [[ $(jq -r .projects "$root/setup.json") == "$code" && -z $(find "$root/setup.json" ! -perm 600) ]] || fail 'lost the projects folder'
-  grep -Fxq "const PROJECTS = $(jq .projects "$root/setup.json");" "$app/mods/workbench-spaces/paths.js" || fail 'the mods read another folder'
+  grep -Fxq "const PROJECTS = $(jq .projects "$root/setup.json");" "$app/mods/workbench-spaces/shared/paths.js" || fail 'the mods read another folder'
   apply normal || fail 'repeat install with a projects folder failed'
 done
 mkdir -p "$tmp/profile"

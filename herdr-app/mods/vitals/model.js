@@ -1,5 +1,5 @@
-// The data of the vitals sidebar line, with no UI and no herdr import, so that
-// node can test it.
+// The data of CPU, RAM and disk, with no UI and no herdr import, so that node can
+// test it.
 
 // One cheap command for all three: the cores and RAM size, the page counts,
 // each process's recent CPU share, and the Data volume's space, in sections
@@ -62,12 +62,15 @@ const diskGB = (bytes) => (bytes < 10 * GB ? (bytes / GB).toFixed(1) : String(Ma
 
 /** @typedef {NonNullable<ReturnType<typeof parse>>} Reading */
 
+/** The parts in their order, also when nobody can read them. */
+export const LABELS = ["CPU", "RAM", "Disk"];
+
 /** @param {number} x */
 const pct = (x) => `${Math.round(x * 100)}%`;
 
 // What the bar shows: the use of CPU and RAM, and the free disk space. `warn` at high use: CPU or
 // RAM at 90% and up, disk with less than 10% or 20 GB free.
-/** @param {Reading} v */
+/** @param {Reading} v @returns {{ key: "cpu" | "ram" | "disk", label: string, value: string, warn: boolean }[]} */
 export function parts(v) {
   const ram = v.ram.used / v.ram.total;
   return [
@@ -77,10 +80,17 @@ export function parts(v) {
   ];
 }
 
-// The tooltip: the exact numbers, one line each.
+// The exact numbers, for the dialog: each value and what it is a part of.
 /** @param {Reading} v */
-export const tip = (v) => [
-  `CPU ${v.cpu.toFixed(1)}% of ${v.cores} cores`,
-  `RAM ${(v.ram.used / GiB).toFixed(2)} of ${(v.ram.total / GiB).toFixed(2)} GB used (${pct(v.ram.used / v.ram.total)}): app, wired and compressed`,
-  `Disk ${(v.disk.free / GB).toFixed(2)} of ${(v.disk.total / GB).toFixed(2)} GB free (${pct(v.disk.free / v.disk.total)})`,
-].join("\n");
+export function details(v) {
+  const exact = {
+    cpu: { value: `${v.cpu.toFixed(1)}%`, of: `of ${v.cores} cores` },
+    ram: { value: `${(v.ram.used / GiB).toFixed(2)} GB used`, of: `of ${(v.ram.total / GiB).toFixed(2)} GB (${pct(v.ram.used / v.ram.total)})` },
+    disk: { value: `${(v.disk.free / GB).toFixed(2)} GB free`, of: `of ${(v.disk.total / GB).toFixed(2)} GB (${pct(v.disk.free / v.disk.total)})` },
+  };
+  return parts(v).map(({ key, label, warn }) => ({ key, label, warn, ...exact[key] }));
+}
+
+// The same for the tooltip, one line each.
+/** @param {Reading} v */
+export const tip = (v) => details(v).map(({ label, value, of }) => `${label} ${value} ${of}`).join("\n");

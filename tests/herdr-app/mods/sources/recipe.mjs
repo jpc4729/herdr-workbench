@@ -64,6 +64,15 @@ const find = (view, id) => findIn(view.render(cx), id);
 const row = (view) => text(find(view, "recipe"));
 const click = (view, id) => { const node = find(view, id); if (!node.$disabled) node.$on_click({}, cx); };
 const press = (view, key, more = {}) => view.render(cx).$on_key_down({ key, ...more }, cx);
+/** Asks to drop the edits of the window that started last, and says yes. */
+async function discard(view) {
+  click(view, "recipe-discard");
+  const { title, detail, destructive, command } = app.overlays.at(-1).props;
+  assert.deepEqual([title, destructive], ["Discard your edits?", true]);
+  assert.match(detail, /Workbench keeps no copy/);
+  app.send(command.name.replace("workbench-sources.", ""));
+  await new Promise(setImmediate);
+}
 const ended = (view) => until(() => !reading(view));
 const drafts = () => [...kept.values()].map((raw) => JSON.parse(raw).text).sort();
 
@@ -88,7 +97,7 @@ beforeEach(() => {
 
 test("an agent writes the first recipe with the script, and the user edits it here", async () => {
   const root = folder(), view = await open(root);
-  assert.match(row(view), /^Verify recipe None for this repository Ask a session for one, such as “write a verify recipe”\. Edit$/);
+  assert.match(row(view), /^Verify recipe None for this repository Write one, or ask a session: “write a verify recipe”\. Write…$/);
   assert.deepEqual(all(find(view, "recipe")).filter((one) => one.$on_click).map((one) => one.$id), ["recipe-edit"], "no button writes to the session");
   const script = join(app.home, "../skills/verify-recipe/scripts/recipe.py");
   mkdirSync(dirname(script), { recursive: true });
@@ -99,7 +108,7 @@ test("an agent writes the first recipe with the script, and the user edits it he
   await pass(view, 5);
   assert.match(row(view), /None/, "the last read is good for some seconds");
   await pass(view, 6);
-  assert.match(row(view), /Saved for this repository Agents follow it when they try a change\. Edit$/);
+  assert.match(row(view), /Saved for this repository Agents follow it when they try a change\. Edit…$/);
   click(view, "recipe-edit");
   const input = app.keyboard;
   assert.equal(input.value(), "1. Start it.\n");
@@ -137,7 +146,8 @@ test("two windows keep their own edits", async () => {
   // A window with no edits closes, and the other one keeps its own.
   edit(two);
   edit(one, "one");
-  click(two, "recipe-close");
+  assert.ok(find(two, "recipe-discard").$disabled, "nothing to discard");
+  click(two, "panel-back");
   assert.deepEqual(drafts(), ["one"]);
   // The second window starts from that draft, and drops its copy. The first one still has its text.
   await ended(two);
@@ -148,13 +158,14 @@ test("two windows keep their own edits", async () => {
   assert.deepEqual(app.flushed, kept, "a quit waits for the disk");
   // A save takes only its own edits, and nobody can discard them while it runs.
   click(two, "recipe-save");
-  assert.ok(find(two, "recipe-close").$disabled);
+  assert.ok(find(two, "recipe-discard").$disabled);
+  assert.deepEqual([text(find(two, "recipe-save")), find(two, "recipe-save").$disabled], ["Saving…", true]);
   await ended(two);
   assert.deepEqual(drafts(), ["one"]);
   assert.match(row(two), /Saved for this repository .* Your last edits are not saved/);
   assert.equal(edit(two).value(), "one");
-  click(two, "recipe-close");
-  assert.deepEqual(drafts(), []);
+  await discard(two);
+  assert.deepEqual([drafts(), find(two, "recipe-editor")], [[], undefined]);
 });
 
 test("no edit gets lost, and a change by an agent is named before anything is replaced", async () => {
@@ -184,7 +195,11 @@ test("no edit gets lost, and a change by an agent is named before anything is re
   assert.deepEqual([readFileSync(fileOf(root), "utf8"), kept.size], ["mine", 0]);
   click(next, "recipe-edit");
   app.keyboard.type("bad", cx);
-  click(next, "recipe-close");
+  click(next, "recipe-discard");
+  app.send("discard-recipe:\"another editor\"");
+  await new Promise(setImmediate);
+  assert.equal(app.keyboard.value(), "bad", "it asks first, and a yes for another editor does nothing");
+  await discard(next);
   assert.deepEqual([readFileSync(fileOf(root), "utf8"), kept.size], ["mine", 0]);
 });
 
@@ -195,7 +210,7 @@ test("another folder during an edit does not change the editor, and then its own
   app.keyboard.type("mine", cx);
   show(other);
   await pass(view);
-  assert.ok(text(find(view, "recipe-editor")).includes(`Verify recipe for ${name}`));
+  assert.match(text(view.render(cx)), new RegExp(`^Verify recipe For ${name} `));
   click(view, "recipe-save");
   await ended(view);
   assert.deepEqual([readFileSync(fileOf(root), "utf8"), readFileSync(fileOf(other), "utf8")], ["mine", "of the other one"]);
@@ -205,7 +220,7 @@ test("another folder during an edit does not change the editor, and then its own
   press(view, "escape");
   // Until the next read, the row says nothing of the last folder.
   show(root);
-  assert.match(row(view), /^Verify recipe Reading…$/);
+  assert.match(row(view), /^Verify recipe Loading…$/);
   // An answer for a folder that is no longer shown does not count.
   const { exec } = app;
   let late;
@@ -238,7 +253,7 @@ test("a folder with no repository and one that is gone say why, with no button",
   assert.match(row(view), /None for this repository/, "a new repository shows after some seconds");
   show(join(temp, "gone"));
   await pass(view);
-  assert.match(row(view), /^Verify recipe Cannot be read .*cannot change to/);
+  assert.match(row(view), /^Verify recipe Cannot read it The folder of this terminal is gone\.$/);
   assert.equal(find(view, "recipe-edit"), undefined);
 });
 
@@ -252,7 +267,7 @@ test("a session on another machine has no recipe here, but an open edit stays", 
   assert.ok(find(view, "recipe-editor"));
   press(view, "escape");
   await pass(view);
-  assert.ok(!find(view, "recipe") && /only this computer/.test(text(view.render(cx))));
+  assert.ok(!find(view, "recipe") && /Rules & skills reads only the folders of this computer/.test(text(view.render(cx))));
   assert.deepEqual([app.calls, drafts()], [[], ["mine"]]);
 });
 
@@ -264,7 +279,7 @@ test("the list and the recipe do not wait for each other", async () => {
   const view = start();
   view.follow(cx);
   await until(() => view.result.sources);
-  assert.ok(find(view, "group-tool") && /Reading…/.test(row(view)));
+  assert.ok(find(view, "group-tool") && /Loading…/.test(row(view)));
   answer({ code: 0, stdout: "/x/.git\n", stderr: "" });
   await ended(view);
   assert.match(row(view), /None/);
@@ -291,7 +306,7 @@ test("a save that ends after Escape shows, also if a read came before it", async
   go();
   await ended(view);
   await pass(view, 0.5);
-  assert.match(row(view), /Saved for this repository Agents follow it when they try a change\. Edit$/);
+  assert.match(row(view), /Saved for this repository Agents follow it when they try a change\. Edit…$/);
   assert.equal(kept.size, 0);
 });
 
@@ -314,9 +329,9 @@ test("the keys and the filter find the row, and Enter on its button opens the ed
   assert.ok(find(view, "sources-list") && app.keyboard === view.handle);
   press(view, "v", { key_char: "v" });
   view.filter.input.type("recipe verify", cx);
-  assert.ok(find(view, "recipe") && !find(view, "group-tool") && !find(view, "nothing"));
+  assert.ok(find(view, "recipe") && !find(view, "group-tool") && !/Nothing here/.test(text(view.render(cx))));
   view.filter.input.type("claude.md", cx);
   assert.ok(!find(view, "recipe") && find(view, "group-tool"));
   view.filter.input.type("nowhere", cx);
-  assert.ok(find(view, "nothing"));
+  assert.match(text(find(view, "sources-list")), /^Nothing here has “nowhere”\.$/);
 });

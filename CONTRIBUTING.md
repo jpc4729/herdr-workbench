@@ -42,7 +42,7 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | `start`                                                                 | The popup that starts a session: folder, branch and account                                |
 | `finish`, `confirm`, `git`                                              | The dialogs of the sidebar: commit, a question before a risky action, Git settings         |
 | `accounts`                                                              | The Accounts dialog                                                                        |
-| `tabs`, `menu`, `pane`, `find`                                          | The row of tabs, its `+` menu, the header of each terminal and “Go to file”                |
+| `tabs`, `menu`, `pane`, `find`                                          | The row of tabs, its `+` menu, the header of each terminal and “Go to file, tab or text”                |
 | `editor`                                                                | A file in its own tab                                                                      |
 | `notes`                                                                 | Notes, Stickies, the button at the top right and the rail that opens the panels below      |
 | `changes`, `checks`, `sources`, `connections`, `sharpen`                | The panels at the right                                                                    |
@@ -50,7 +50,22 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | `artifacts`                                                             | The pane beside a terminal for the documents of its session                                |
 | `prompt-insights`                                                       | The Insights tab                                                                           |
 
-A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. When you add, split or delete a file of a mod, change its line in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
+A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. The installer follows the imports from `main.js`, so a new JS file needs no other change. Name a new picture in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
+
+`shared/` has a folder for each subject: `sessions/` for agents, their state, menu and transcripts, `git/` for checkouts, branches and pull requests, `window/` for the layout, panels, tabs and keys, and `ui/`. A module that belongs to none of them, such as `time.js`, is beside them. The code of `spaces` has the folders `list/`, `git/` and `bar/`.
+
+What the mods draw alike is in `shared/ui/`, so that the window looks like one program. Use it before you draw a control yourself, and extend it if it lacks something that two mods need:
+
+| File                                                      | What it has                                                                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `look.js`                                                 | Sizes, row heights, the ring of the keyboard, the second text of a selected row, and the font for code and output |
+| `icon.js`                                                 | `ICON`, where one icon has one meaning, and the spinner                                                          |
+| `button.js`, `field.js`, `choice.js`, `tabs.js`           | Buttons, text fields, switches and options, tabs and segments                                                    |
+| `dialog.js`, `panel.js`, `menu.js`, `state.js`            | The frame and title of a dialog, the title and headings of a panel, a menu, and what an empty, loading or failed view says |
+| `filter.js`, `lines.js`, `focus.js`, `viewport.js`        | The filter of a list, a panel whose keys go from line to line, the keyboard on the rows of a list, and only the rows in view |
+| `status.js`, `file-icons.js`, `message.js`, `popup.js`    | The state of an agent, the icon of a file, a text area that sends, and the size of a popup                       |
+
+In words, a failure is “Cannot <verb> <object>” with the reason after it, the button after it is “Try again”, and `shared/time.js` and `shared/tools.js` write dates and the names of tools. `shared/ask.js` asks before a loss, and `shared/copy.js` copies a text and says so.
 
 ## Tests
 

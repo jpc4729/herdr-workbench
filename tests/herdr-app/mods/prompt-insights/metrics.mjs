@@ -296,7 +296,7 @@ test("a missing continuation cannot silently end a list or hide repeated turn ID
   await cx.settle();
   assert.equal(model.known, false);
   assert.deepEqual(model.rows, []);
-  assert.match(model.warnings.join(), /invalid/i);
+  assert.match(model.warnings.join(), /no valid answer/);
   incomplete = false;
   model.retry(cx);
   await cx.settle();
@@ -304,7 +304,7 @@ test("a missing continuation cannot silently end a list or hide repeated turn ID
   assert.notEqual(model.rows[0].key, model.rows[1].key);
 });
 
-test("restart a changed revision once, then require Retry if the new snapshot also changed", async () => {
+test("restart a changed revision once, then ask to try again if the new snapshot also changed", async () => {
   const data = Array.from({ length: 64 }, (_, i) => prompt(String(i), 100 - i));
   let revision = "old", unstable = false;
   const { model, cx, calls } = setup((input) => unstable && input.cursor ? changed : page(input, data, revision));
@@ -321,7 +321,7 @@ test("restart a changed revision once, then require Retry if the new snapshot al
   model.page(cx, 1);
   await cx.settle();
   assert.deepEqual(calls.filter((c) => c.cursor).map((c) => c.cursor.offset), [30, 30, 60, 30]);
-  assert.match(model.warnings.join(), /changed.*retry/i);
+  assert.match(model.warnings.join(), /changed\. Try again/);
   unstable = false;
   model.retry(cx);
   await cx.settle();
@@ -557,8 +557,8 @@ test("show cached history through both refresh stages, plus explicit partial, st
   assert.equal(model.coverage.stale, 1);
   assert.equal(model.counts.sessions, 1);
   assert.match(model.warnings.join(), /air.*upgrade/i);
-  assert.match(model.warnings.join(), /studio.*upgrade/i);
-  assert.match(model.warnings.join(), /local.*stale/i);
+  assert.match(model.warnings.join(), /studio.*Cannot read the saved history/);
+  assert.match(model.warnings.join(), /This Mac.*out of date/);
 });
 
 test("a project sends all its folders on each page, and a row of any of them is inside the scope", async () => {

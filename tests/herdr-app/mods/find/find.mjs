@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { all, fakeHerdr, realExec, until } from "../../support/herdr.mjs";
+import { all, fakeHerdr, find, realExec, text, until } from "../../support/herdr.mjs";
 import { scratch } from "../../support/scratch.mjs";
 
 // Find files, tabs and text in a real repository, through a fake Herdr.
@@ -77,15 +77,15 @@ async function settle() {
 }
 const none = { control: false, platform: false, alt: false, shift: false };
 
-async function open(query = "", { cwd = join(repo, "src"), props = {}, wait = true } = {}) {
+async function open(query = "", { cwd = join(repo, "src"), props = {}, wait = true, spaces, panes } = {}) {
   const claude = { key: "claude", name: "Claude Code", icon: "claude.svg", agent: true };
   Object.assign(app, {
     log: [], work: [], execs: [], props, crash: null,
-    spaces: [
+    spaces: spaces ?? [
       { id: "s1", name: "repo", active: true, machine: null, tabs: [{ id: "a", name: "Claude Code", active: true, named: false, status: "working" }] },
       { id: "s2", name: "docs", active: false, machine: null, tabs: [{ id: "b", name: "Notes main", active: false, named: true, status: null }] },
     ],
-    panes: [
+    panes: panes ?? [
       { pane: "p1", tab: "a", terminal: "t1", focused: true, cwd, program: claude, title: "✳ Fix the login page" },
       { pane: "p2", tab: "b", terminal: "t2", cwd, program: { key: "zsh", name: "zsh", icon: "zsh.svg" }, title: "" },
     ],
@@ -96,22 +96,37 @@ async function open(query = "", { cwd = join(repo, "src"), props = {}, wait = tr
   if (wait) await settle();
   const view = () => {
     const root = finder.render(), els = all(root);
-    return { root, rows: els.filter((el) => el.$role === "list_box_option"), note: els.find((el) => el.$role === "status").kids[0], list: els.find((el) => el.$on_item_click) };
+    const note = els.find((el) => ["status", "alert"].includes(el.$role));
+    return { root, rows: els.filter((el) => el.$role === "list_box_option"), note: note && (note.$accessibility_label ?? text(note)), list: els.find((el) => el.$on_item_click) };
   };
   return { finder, view, said: () => view().rows.map((row) => row.$accessibility_label), key: (key, modifiers = {}) => view().root.$on_key_down({ key, modifiers: { ...none, ...modifiers } }, cx) };
 }
 const opened = () => { const [close, [command]] = app.log.splice(0); assert.deepEqual(close, ["close", "o1"]); return JSON.parse(command.replace("workbench-tabs.open:", "")); };
 
-test("with no words it lists the open tabs of all spaces, the shown one first", async () => {
+const shell = (id, index, cwd, more = {}) => ({ tab: { id, index, name: "zsh", active: false, named: false, status: null, ...more }, pane: { pane: `p-${id}`, tab: id, terminal: `t-${id}`, cwd, program: { key: "zsh", name: "zsh", icon: "zsh.svg" }, title: "" } });
+const editor = (id, index, path, more = {}) => ({ tab: { id, index, name: path.split("/").at(-1), active: false, named: true, status: null, ...more }, pane: { pane: `p-${id}`, tab: id, mod: "workbench-editor", name: `${path.split("/").at(-1)} · ${path}` } });
+/** One space with these tabs. */
+const inSpace = (...list) => ({ spaces: [{ id: "s", name: "shop", active: true, machine: null, tabs: list.map(({ tab }) => tab) }], panes: list.map(({ pane }) => pane) });
+
+test("with no words it lists the open tabs of all spaces, the last used first and the shown one last", async () => {
   const { said, finder } = await open();
-  assert.deepEqual(said(), ["Tab Fix the login page, repo · Claude Code", "Tab Notes main, docs · zsh"]);
+  assert.deepEqual(said(), ["Tab Notes main, docs · zsh · ~/me/repo/src", "Tab Fix the login page, repo · Claude Code · ~/me/repo/src"]);
   finder.close();
   assert.equal(finder.input.released, true);
+  const tabs = inSpace(shell("a", 1, "/a"), shell("b", 2, "/b"), shell("c", 3, "/c", { active: true }), shell("d", 4, "/d"));
+  const { view } = await open("", { ...tabs, props: { recent: ["c", "d", "b"] } });
+  assert.deepEqual(view().rows.map((row) => row.$id), ["tab-d", "tab-b", "tab-a", "tab-c"]);
+  assert.equal(view().rows[0].$aria_selected, true);
+});
+
+test("terminals with one name show their folder, and those in one folder their tab", async () => {
+  const { said } = await open("", { ...inSpace(shell("a", 1, join(repo, "src")), shell("b", 2, repo), shell("c", 3, repo)) });
+  assert.deepEqual(said(), ["Tab zsh, shop · ~/me/repo/src", "Tab zsh, shop · ~/me/repo · tab 2", "Tab zsh, shop · ~/me/repo · tab 3"]);
 });
 
 test("an agent is found by its live title, and Enter goes to its tab", async () => {
   const { said, finder } = await open("login");
-  assert.equal(said()[0], "Tab Fix the login page, repo · Claude Code");
+  assert.equal(said()[0], "Tab Fix the login page, repo · Claude Code · ~/me/repo/src");
   finder.input.emit("submit", cx);
   assert.deepEqual(app.log, [["close", "o1"], ["tab.select", { id: "a" }]]);
 });
@@ -136,6 +151,28 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     assert.equal(opened().path, join(repo, "src/deep/tabs.js"));
   });
 
+  test("a file that is open is one row, with the folder as a file has it", async () => {
+    const path = join(repo, "src/deep/tabs.js"), tabs = inSpace(editor("a", 1, path), editor("b", 2, "/elsewhere/tabs.js"), shell("c", 3, repo, { active: true }));
+    const { said, finder, view } = await open("tabs.js", tabs);
+    assert.deepEqual(said(), ["Tab tabs.js, shop · src/deep", "Tab tabs.js, shop · /elsewhere"]);
+    assert.match(text(view().rows[0]), /open$/);
+    finder.input.emit("submit", cx);
+    assert.deepEqual(app.log, [["close", "o1"], ["tab.select", { id: "a" }]]);
+    const line = await open("tabs.js:2", tabs);
+    line.finder.input.emit("submit", cx);
+    assert.deepEqual(opened(), { path, on: null, line: 2, preview: true }, "a line of an open file");
+    const word = await open("needle", tabs);
+    assert.deepEqual(word.said(), [], "only the names count");
+  });
+
+  test("Enter on the first row is never for the tab in front, but a line of its file is", async () => {
+    const tabs = inSpace(editor("a", 1, join(repo, "src/main.js"), { active: true }), shell("b", 2, repo));
+    writeFileSync(join(repo, "src/domain.js"), "");
+    assert.deepEqual((await open("main.js", tabs)).said(), ["File src/domain.js", "Tab main.js, shop · src"]);
+    assert.deepEqual((await open("main.js:2", tabs)).said(), ["Tab main.js, shop · src", "File src/domain.js"]);
+    rmSync(join(repo, "src/domain.js"));
+  });
+
   test("the next start shows the last list at once", async () => {
     const { said } = await open("tabs.js", { wait: false });
     await until(() => said().length);
@@ -152,13 +189,17 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     await settle();
     assert.equal(said().length, 3, "small letters find each case");
     const hit = all(view().rows[0]).filter((el) => el.$text_color === "#hit").map((el) => el.kids[0]);
-    assert.deepEqual(hit.map((s) => s.toLowerCase()), ["needle"]);
+    assert.deepEqual(hit.map((s) => s.toLowerCase()), [], "the chosen row has no accent");
+    const marks = (row) => all(row).filter((el) => el.$font_semibold || el.$underline).map((el) => el.kids[0].toLowerCase());
+    assert.deepEqual(view().rows.map(marks), [["needle"], ["needle"], ["needle"]]);
+    assert.deepEqual(all(view().rows[1]).filter((el) => el.$text_color === "#hit").map((el) => el.kids[0].toLowerCase()), ["needle"]);
+    assert.match(text(view().rows.find((row) => /tabs\.js, line 1/.test(row.$accessibility_label))), /^tabs\.js src\/deep 1/, "the first line of a file has its folder");
     finder.input.type("%Needle", cx);
     await settle();
     assert.equal(said().length, 1);
     finder.input.type("%-e nothing-here", cx);
     await settle();
-    assert.equal(view().note, "No file has this text.");
+    assert.equal(view().note, "Nothing here has “-e nothing-here”.");
   });
 
   test("an old search does not replace a newer one", async () => {
@@ -191,10 +232,10 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     for (const limit of [30, "src/deep/tabs.js".length + 1]) {
       app.limit = limit;
       const { finder, view } = await open("zzz");
-      assert.equal(view().note, `This folder has too many files. The list has only ${finder.files.length} of them.`);
+      assert.equal(view().note, `Nothing here has “zzz”. This folder has too many files. The list has only ${finder.files.length} of them. Start with % to look in the text of files.`);
     }
     app.limit = 0;
-    assert.equal((await open("zzz")).view().note, "Nothing has this name.");
+    assert.equal((await open("zzz")).view().note, "Nothing here has “zzz”. Start with % to look in the text of files.");
   });
 
   test("the arrows go round, and the row stays in view", async () => {
@@ -234,15 +275,24 @@ test("an error of the text search does not stay with the names", async () => {
   app.exec = (command, args, options) => args.at(-1) === "broken" ? Promise.resolve({ code: 1, stdout: "", stderr: "no pipe" }) : exec(command, args, options);
   finder.input.type("%broken", cx);
   await settle();
-  assert.equal(view().note, "no pipe");
+  assert.equal(view().note, "Cannot search the files. no pipe.");
   app.exec = exec;
   finder.input.type("zzz", cx);
   await settle();
   assert.doesNotMatch(view().note, /pipe/);
 });
 
+test("the × empties the field and the keyboard stays there", async () => {
+  const { view, finder } = await open("zzz");
+  find(view().root, "find-field-clear").$on_click({}, cx);
+  assert.deepEqual([finder.input.value(), finder.typing], ["", true]);
+  assert.equal(view().rows.length, 2);
+  assert.equal(find(view().root, "find-field-clear"), undefined);
+});
+
 test("a folder that is gone is not a missing rg", async () => {
   const gone = join(scratch, "me/gone"), { view, finder } = await open("zzz", { cwd: gone });
+  assert.match(text((await open("", { cwd: gone })).view().root), /This folder does not open/, "also below the tabs, before the first letter");
   assert.match(view().note, /This folder does not open/);
   finder.input.type("%zzz", cx);
   await settle();

@@ -9,6 +9,8 @@ import { POLL, message } from "./model.js";
 /** @import { Context } from "gpui-kit" */
 /** Edits that are not saved, and the file's text when they started. `raw` is the draft as stored under `key`. @typedef {{ base: string | null, text: string, key: string, raw: string }} Draft */
 
+/** What the panel says of it. `action` is the name of the button that opens the editor, if there is one. @typedef {{ title: string, details: string[], action?: string, failed?: boolean }} RecipeState */
+
 const CHANGED = "The recipe changed on disk after you opened it. Save again to replace it, or discard your edits to see it.";
 
 const folder = () => `${appHome()}/data/verify-recipes`;
@@ -21,6 +23,7 @@ async function repoOf(folder) {
   const { code, stdout, stderr } = await exec("env", ["LC_ALL=C", "git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"], { timeout: 10_000 });
   if (code === 0) return stdout.replace(/\n$/, "");
   if (stderr.includes("not a git repository")) return "";
+  if (stderr.includes("No such file or directory")) throw Error("The folder of this terminal is gone.");
   throw Error(stderr.trim() || "Git gave no answer.");
 }
 
@@ -52,6 +55,8 @@ export class Recipe {
   busy = false;
   /** The open editor. It stays on its repository, also if the user looks at another one. @type {TextareaState | null} */
   input = null;
+  /** Whether it has the keyboard. */
+  typing = false;
   /** The text that the next save replaces. @type {string | null} */
   base = null;
   /** Where this editor keeps its edits. Each one has its own place, because two windows share the storage. */
@@ -80,6 +85,17 @@ export class Recipe {
   /** An empty file is no recipe. */
   exists() {
     return Boolean(this.text?.trim());
+  }
+
+  /** @param {string} folder that the panel shows now @param {string} [said] an error that the panel shows already @returns {RecipeState} */
+  state(folder, said) {
+    if (this.folder === folder && this.error) return { title: "Cannot read it", details: this.error === said ? [] : [this.error], failed: true };
+    if (this.folder !== folder || this.text === undefined) return { title: "Loading…", details: [] };
+    if (!this.path) return { title: "Only for a folder in a Git repository", details: [] };
+    const exists = this.exists(), about = exists ? "Agents follow it when they try a change." : "Write one, or ask a session: “write a verify recipe”.";
+    return {
+      title: exists ? "Saved for this repository" : "None for this repository", details: [about, ...this.draft() ? ["Your last edits are not saved."] : []], action: exists ? "Edit…" : "Write…",
+    };
   }
 
   /** The drafts of a file, from all editors. @param {string} path @returns {Draft[]} */
@@ -129,6 +145,11 @@ export class Recipe {
       this.keep();
       cx.notify();
     });
+    for (const [event, typing] of /** @type {const} */ ([["focus", true], ["blur", false]])) input.on(event, (_e, cx) => {
+      if (this.input !== input) return;
+      this.typing = typing;
+      cx.notify();
+    });
     input.focus();
   }
 
@@ -145,6 +166,7 @@ export class Recipe {
     this.input?.blur();
     this.input?.release();
     this.input = null;
+    this.typing = false;
   }
 
   /** @param {Context} cx @param {(cx: Context) => void} saved runs when the editor closes */
@@ -161,7 +183,7 @@ export class Recipe {
         await writeTextFile(path, text, base);
       } catch (e) {
         now = await readTextFile(path).catch(() => base);
-        error = now === base ? message(e) : CHANGED;
+        error = now === base ? `Cannot save the recipe. ${message(e)}` : CHANGED;
       }
       await cx.sleep(0); // Herdr gives this view its own localStorage when a task resumes
       this.busy = false;

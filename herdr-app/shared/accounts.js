@@ -1,6 +1,7 @@
 // The accounts of each tool as `workbench --list accounts` gives them, with their
 // login state and the usage Workbench saved, of any age. Times are in seconds.
 // It has no UI and no herdr import, so that node can test it.
+import { accountName } from "./tools.js";
 
 /**
  * @typedef {ReturnType<typeof usage>} Usage
@@ -11,15 +12,6 @@
  *   shares: string, pools: (Windows & {label: string})[], sessions?: number
  * }} Account
  */
-
-// Claude Code and Codex accept a name, and `placeholder` is the one that their
-// name step suggests. Workbench numbers the other accounts.
-export const TOOLS = [
-  { tool: "claude", name: "Claude Code", connect: { placeholder: "work" } },
-  { tool: "codex", name: "Codex", connect: { placeholder: "work" } },
-  { tool: "agy", name: "Antigravity" },
-  { tool: "grok", name: "Grok" },
-];
 
 /** @param {string} s */
 const number = (s) => (s && Number.isFinite(parseFloat(s)) ? parseFloat(s) : null);
@@ -80,12 +72,18 @@ export function projectAccounts({ code, stdout, stderr }) {
   }
   const problems = [];
   for (const line of stdout.split("\n")) {
-    const [, id, state] = line.split("\t");
+    const [tool, id, state] = line.split("\t");
     if (state === "ready") ready.push(id);
-    else if (id) problems.push(`${id} is the account of this project, but it cannot start: ${state}.`);
+    else if (id) problems.push(`${accountName(tool, id)} is the account of this project, but it cannot start: ${state}.`);
   }
   return { ready, problem: problems.join(" ") || null };
 }
+
+// How much of a limit is used, and whether little of it is left.
+/** @param {number | null} used */
+export const percentText = (used) => (used == null ? "–" : `${Math.round(used)}%`);
+/** @param {number | null} used */
+export const nearLimit = (used) => used != null && used >= 90;
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const DAY = 86400;

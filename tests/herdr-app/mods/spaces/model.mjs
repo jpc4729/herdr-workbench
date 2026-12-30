@@ -2,14 +2,14 @@
 // How the sidebar groups spaces, checkouts, sessions and workers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reorder, moves, liveAgents, liveSessionKey, nextWaiting, sessionsIn, waitingIn, placeAt, startContext } from "../../../../herdr-app/mods/spaces/model.js";
-import { idleSessions } from "../../../../herdr-app/mods/spaces/idle.js";
 import {
   home, src, aspen, main, space, agent, sidebar, run, setup, aspenPin, setupPin,
 } from "../../support/spaces-host.mjs";
 
-const { counts } = await import("../../../../herdr-app/shared/live.js");
-const { herdLabel } = await import("../../../../herdr-app/mods/spaces/rows.js");
+const { counts } = await import("../../../../herdr-app/shared/sessions/live.js");
+const { kidsLabel } = await import("../../../../herdr-app/shared/ui/session-row.js");
+const { reorder, moves, liveAgents, nextWaiting, sessionsIn, waitingIn, placeAt, startContext } = await import("../../../../herdr-app/mods/spaces/list/model.js");
+const { idleSessions } = await import("../../../../herdr-app/mods/spaces/list/idle.js");
 
 const titles = (items) => items.flatMap(({ group, place }) =>
   (group?.places ?? [place]).map((x) => [group?.label ?? null, x.label, x.entries.map((e) => e.title)]));
@@ -26,7 +26,10 @@ test("the popup gets each session in a local folder and each working or blocked 
       { path: main, title: "Lead", status: "working", pane: "Lead-p0", space: "Lead" },
       { path: `${aspen}/feat-x`, title: "Idle", status: "idle", pane: "Idle-p0", space: "Idle" },
     ],
-    busy: [{ path: main, cwd: main, status: "working", title: "Lead" }, { path: main, cwd: null, status: "blocked", title: "worker" }],
+    busy: [
+      { path: main, cwd: main, status: "working", title: "Lead", program: "Claude Code", terminal: "Lead-t0" },
+      { path: main, cwd: null, status: "blocked", title: "worker", program: null, terminal: "K" },
+    ],
   });
   assert.deepEqual(startContext([]), { sessions: [], busy: [] });
 });
@@ -181,17 +184,6 @@ test("a kept descendant counts once, even before its parent, with a missing pane
   assert.deepEqual(sessionsIn(items).map(({ row, state }) => [row.terminal, state]), ["B-t0", "A-t0", "child", "Kept-t0"].map((t) => [t, "idle"]), "a kept pane with no report overrides its terminal");
 });
 
-test("another session that resumes in a pane with a given name loads the saved sessions again", () => {
-  const one = agent("A", main);
-  one.ps[0].name = "Mine";
-  const key = () => liveSessionKey(run([one])[0].group.places[0].entries);
-  const before = key();
-  one.ps[0].name = "Yours";
-  assert.equal(key(), before);
-  one.ps[0].title = "Another session";
-  assert.notEqual(key(), before);
-});
-
 // A row of `herd.py view`, 133 minutes in its state.
 const fact = (name, over = {}) => ({
   parent: "Lead-t0", labels: { herd: "/tmp/run", name, role: "worker" }, state: "live", exit_code: null, status: "done",
@@ -213,11 +205,11 @@ test("a worker says what its report needs, how long it is in its state, and what
   });
   const view = sidebar([agent("Lead", main, { status: "working" })], ts, [], [], workers), kids = kidsIn(view);
   const words = [
-    ["Not checked", "Report not checked for 2h"], ["Needs answer", "Needs an answer for 2h"], ["Waits for job", "Waits for its own job for 2h"],
+    ["Not checked", "Report not checked for 2h"], ["Waits for coordinator", "Waits for its coordinator for 2h"], ["Waits for job", "Waits for its own job for 2h"],
     ["No report", "No report for 2h"], ["Yours", "Idle for 2h · Yours"], [null, "Working for 2h"], [null, "Idle for 2h"],
   ];
   words.forEach(([short, full], i) => {
-    assert.equal(kids[i].short, short);
+    assert.equal(kids[i].mark?.text ?? null, short);
     assert.ok(kids[i].detail.split("\n")[0].endsWith(` · ${full}`), kids[i].detail);
   });
   assert.deepEqual(kids[0].detail.split("\n").slice(1), ["Report: Done: it works.", "Owns: /r/a, /r/b, /r/c and 1 more"]);
@@ -228,7 +220,7 @@ test("a fact from before the worker's last change says nothing", () => {
   const { ts, workers } = herd({ a: fact("verify", { needs: "verify", report: "Done: it works." }) });
   ts[0].status = "working";
   const [kid] = kidsIn(sidebar([agent("Lead", main)], ts, [], [], workers));
-  assert.equal(kid.short, null);
+  assert.equal(kid.mark, null);
   assert.match(kid.detail, / · Working$/);
 });
 
@@ -240,8 +232,8 @@ test("an exited worker has a row under a visible parent, and no total, list or c
   });
   const lead = [agent("Lead", main, { status: "idle" })];
   const view = sidebar(lead, ts, [], [], workers), kids = kidsIn(view), [{ group }] = view.items;
-  assert.deepEqual(kids.map((k) => [k.title, k.short, k.exited, k.lines]), [
-    ["busy", null, false, ["├"]], ["crashed", "Exited (1)", true, ["├"]], ["killed", "Exited", true, ["└"]],
+  assert.deepEqual(kids.map((k) => [k.title, k.mark?.text ?? null, k.failed, k.exited, k.lines]), [
+    ["busy", null, false, false, ["├"]], ["crashed", "Exited (1)", true, true, ["├"]], ["killed", "Exited", false, true, ["└"]],
   ]);
   assert.equal(kids[1].detail, "crashed · worker · Exited (1) 2h ago\nFolder: /r/site");
   assert.deepEqual([kids[1].place, kids[1].cwd], [undefined, undefined], "the folder of a worker that is gone moves nothing");
@@ -249,8 +241,8 @@ test("an exited worker has a row under a visible parent, and no total, list or c
   const without = sidebar(lead, ts);
   assert.deepEqual([group.subagents, group.totals, view.rows.length], [1, without.items[0].group.totals, without.rows.length]);
   assert.deepEqual(counts(kids), [["working", 1]]);
-  assert.equal(herdLabel(kids, true), "Hide 1 sub-agent: 1 working, and 2 exited");
-  assert.equal(herdLabel(kids.slice(1), false), "Show 2 exited");
+  assert.equal(kidsLabel(kids, true), "Hide 1 sub-agent: 1 working, and 2 exited");
+  assert.equal(kidsLabel(kids.slice(1), false), "Show 2 exited");
   assert.deepEqual([sessionsIn(view.items).length, waitingIn(group), nextWaiting(view).row], [2, [], null]);
   assert.equal(liveAgents(group.places[0]).length, 1);
   const alone = sidebar(lead, [], [], [], new Map([["b", workers.get("b")]]));

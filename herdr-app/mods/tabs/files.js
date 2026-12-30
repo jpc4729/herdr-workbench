@@ -1,27 +1,35 @@
-// What the tab bar adds for files: the mark of unsaved edits, and the commands
-// open-file, open and reopen-file.
-import { div } from "gpui-kit";
-import { nextCommand, notify, pickFiles, shared, spaces } from "herdr";
-import { DIRTY, EDITOR, errorMessage, openFile } from "../../shared/open.js";
+// The commands of the tab bar for files: open-file, open and reopen-file, and those for the text of the shown tab or of all
+// files, which an editor runs.
+import { nextCommand, notify, pickFiles, run, setShared, shared, spaces } from "herdr";
+import { AUTOSAVE, EDITOR, errorMessage, openFile, saveAll } from "../../shared/window/open.js";
+import { fileOf, inTab } from "./facts.js";
 
-/** @import { AsyncContext, Color } from "gpui-kit" */
-/** @import { PaneInfo } from "herdr" */
+/** @import { AsyncContext } from "gpui-kit" */
 
-// A split tab counts each of its files: closing the tab closes them all.
-/** @param {PaneInfo[]} onTab */
-export function unsaved(onTab) {
-  const files = /** @type {Record<string, boolean>} */ (shared(DIRTY));
-  return onTab.some((p) => p.mod === EDITOR && files?.[p.name]);
+/** Sends a command to the editor of the shown tab. Of two, the one with the keyboard takes it, else the first. @param {string} command @param {RegExp} [only] the files that it is for @param {string} [other] what to say about another file */
+function toEditor(command, only, other) {
+  const shown = spaces().find((s) => s.active)?.tabs.find((t) => t.active), editors = inTab(shown?.id).filter((p) => p.mod === EDITOR);
+  const pane = editors.find((p) => p.focused) ?? editors[0];
+  if (!pane) notify({ title: "No file is open in this tab", timeout: 3000 });
+  else if (only && !only.test(fileOf(pane)?.path ?? "")) notify({ title: other, timeout: 3000 });
+  else run(`${EDITOR}.${command}`);
 }
 
-// Larger than an agent's 6 px status dot, and never in a status color.
-/** @param {Color} ink */
-export const unsavedDot = (ink) => div().size(8).rounded(4).flex_none().bg(ink);
-/** @param {string} id @param {Color} ink */
-export const unsavedMark = (id, ink) => unsavedDot(ink).id(`unsaved-${id}`).accessibility_label("Unsaved edits").tooltip("Unsaved edits");
+/** @type {Record<string, () => void>} */
+const TEXT_COMMANDS = {
+  "save": () => toEditor("save"),
+  "go-to-line": () => toEditor("go-to-line"),
+  "preview-markdown": () => toEditor("preview-markdown", /\.(md|markdown)$/i, "This file is not Markdown"),
+  "save-all": saveAll,
+  "autosave": () => {
+    const on = !shared(AUTOSAVE);
+    setShared(AUTOSAVE, on);
+    notify({ title: on ? "Files save by themselves" : "Files save only when you ask", timeout: 3000 });
+  },
+};
 
-/** Runs open-file, reopen-file and the commands that `other` knows, for as long as the tab bar is there. @param {AsyncContext} cx @param {(command: string, cx: AsyncContext) => boolean} [other] */
-export async function fileCommands(cx, other = () => false) {
+/** Runs them, and the commands that `other` knows, for as long as the tab bar is there. @param {AsyncContext} cx @param {(command: string, cx: AsyncContext) => boolean} other */
+export async function fileCommands(cx, other) {
   let picking = false;
   /** @param {string | null} space @param {AsyncContext} cx */
   async function pickFile(space, cx) {
@@ -39,12 +47,13 @@ export async function fileCommands(cx, other = () => false) {
   for (;;) {
     const command = await nextCommand();
     if (other(command, cx)) continue;
+    if (Object.hasOwn(TEXT_COMMANDS, command)) TEXT_COMMANDS[command]();
     // The person can go to another space while the picker is open.
     const space = spaces().find((s) => s.active)?.id ?? null;
     if (command === "open-file") cx.spawn((cx) => pickFile(space, cx));
-    // From a popup, whose own tasks stop when it closes.
-    if (command.startsWith("open:")) cx.spawn((cx) => openFile({ space, ...JSON.parse(command.slice(5)) }, cx));
+    // From a popup, whose own tasks stop when it closes. Async, so that a bad argument does not end this loop.
+    if (command.startsWith("open:")) cx.spawn(async (cx) => openFile({ space, ...JSON.parse(command.slice(5)) }, cx));
     const [, path] = /^reopen-file:(.+)/.exec(command) ?? [];
-    if (path) cx.spawn((cx) => openFile({ path: JSON.parse(path), space }, cx));
+    if (path) cx.spawn(async (cx) => openFile({ path: JSON.parse(path), space }, cx));
   }
 }

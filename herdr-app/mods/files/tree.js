@@ -1,7 +1,7 @@
 // What Git's status means for the tree of files, and the order of its rows.
-import { gitLetter } from "../../shared/git-letters.js";
+import { gitLetter } from "../../shared/git/letters.js";
 
-/** @import { Letter } from "../../shared/git-letters.js" */
+/** @import { Letter } from "../../shared/git/letters.js" */
 
 // A folder shows the highest one below it. As in VS Code, a deleted file does
 // not color the folders above it.

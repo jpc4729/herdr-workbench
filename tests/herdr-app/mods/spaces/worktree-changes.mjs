@@ -103,7 +103,7 @@ await withWt("an agent that starts working after the check refuses before any sp
   assert.deepEqual(app.runs, [["space.close", { id: "Idle", confirmed: true }]]);
   assert.equal(existsSync(path), true);
   assert.deepEqual(logged(), [], "wt never ran");
-  assert.deepEqual(notes(), [["Can't remove feat-x: an agent works there", "warning"], ["Can't remove feat-x: an agent works there", "warning"]]);
+  assert.deepEqual(notes(), [["Cannot remove feat-x: an agent works or waits there", "warning"], ["Cannot remove feat-x: an agent works or waits there", "warning"]]);
 });
 
 await withWt("a second sidebar cannot stash in a checkout during cleanup", async ({ a, git, write, worktree, head, run, view, cx }) => {

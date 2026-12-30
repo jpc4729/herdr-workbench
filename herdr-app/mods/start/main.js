@@ -1,29 +1,31 @@
 // A popup that starts an agent session in a new space. Enter a folder or
 // pick a repo and one of its checkouts, a remote branch or a new branch.
-// Then pick a workbench profile or, for an existing folder, a terminal or its saved
-// sessions. ↑/↓ move, Enter picks, typing filters the repos and branches, Ctrl-S
+// Then pick a workbench account or, for an existing folder, a terminal or its saved
+// sessions. ↑/↓ move, Enter picks, typing filters the repos and branches, ⌃S
 // pins or unpins a repo and sets or clears the account of a project, ⌘K, a right-click or a row's "…" opens the actions
-// of a worktree or local branch, Esc goes back or closes. The branch list
+// of a worktree or local branch, Esc clears the filter, goes back or closes. The branch list
 // has "Clean up N merged…". That step lists wt's prune preview, checked unless
 // skipped. Space unchecks, ⌘↵ sends one request for the checked ones.
 //
 // workbench-spaces opens it with these props, which say where it starts:
 // - {}: the repos, from the "+" of the sidebar's header.
-// - { repo, path }: the checkouts of a repo, from a repo row's "+". With
+// - { repo, path }: the checkouts of a repo, from a repo row's "+" or "Open worktree…". With
 //   step: "branch" as well: the branch name of a new worktree.
-// - { folder, label, repo?, profileTsv?, agents? }: the profiles, from a checkout row.
+// - { folder, label, repo?, profileTsv?, agents? }: the accounts, from a checkout row.
 // - { step: "continue", folder, session: { target, title, profile } }: the other
-//   Claude profiles, in which a saved Claude session continues.
+//   Claude accounts, in which a saved Claude session continues.
 // - { step: "fork" | "summary", folder, session: { id, title, profile } }: the
-//   profiles for a new session from a live or saved one (see shared/fork.js).
+//   accounts for a new session from a live or saved one (see shared/sessions/fork.js).
+// - { step: "combine", folder, session: { title, profile, from: [{ id, profile, folder }] } }: the
+//   accounts for one new session that starts from several live ones.
 // - { step: "actions", repo, path, worktree, branch? }: a worktree's actions:
 //   `path` is the primary checkout, `worktree` the folder to act on, else null
 //   for the local `branch`.
 // - { step: "cleanup", repo, path }: the merged worktrees and branches of a repo.
-// - { step: "search", hit? }: Search or run, or a session that it found, which
+// - { step: "search", hit? }: the search of the sidebar, or a session that it found, which
 //   the separate picker in finder.js shows. With recent: true, only the sessions
-//   that are not open, the last closed first, where Enter resumes one. `agents`
-//   has their logos.
+//   that are not open, the last closed first, where Enter resumes one. `query`
+//   is the first text of the search field, and `agents` has the logos.
 // `repo` is owner/repo (null for an actions or cleanup step outside
 // <root>/projects), `path` any checkout of it, and `label` the folder's branch or
 // name. Each of them but a search also gets `open`, the local folders where
@@ -31,38 +33,40 @@
 // pane, space }, `busy`, the working and blocked agents as { path, title, status },
 // and `engine`, the copyId of the workbench-spaces engine that runs removals.
 //
-// model.js has the lists and cursor rules, loading.js reads them, and rows.js draws the rows.
-
-import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify, readTextFile, shared, setShared } from "herdr";
-import { branchError, readBranchRule } from "../../shared/branch-name.js";
-import { tilde, workbenchRoot, workbenchPath, worktreeFolder } from "../../shared/paths.js";
-import { overlaySize, START_SIZE } from "../../shared/popup.js";
-import {
-  firstStep, enterAt, hasActions, targetsBranch, startAt, keyHints, ACTIONS_KEY, RUN_KEY,
-  profiles, withProject, cursorAt, withPins, expandHome, choices, loadingText, failedText, listsProfiles,
-} from "./model.js";
-import { actionHints, mergedCount, mergedWithChanges, newWorktreeArgs } from "./branches.js";
-import { sessionsAt, sessionsIn, busyIn, lossOf, lossText, worktreeRequest, cleanupRequest } from "./actions.js";
-import { repoDir, dropStale, openPr, errorMessage, newBranchProblem } from "./git.js";
-import { loadStep, newHints, projectOf } from "./loading.js";
+// This file has the state and the keys. model.js has the rows and the cursor rules, steps.js the words of each step, loading.js
+// reads the lists, list.js draws them, and choose.js does what the user chose, with launch.js, marks.js and removals.js.
+import { View } from "gpui-kit";
+import { InputState, ScrollHandle } from "gpui-base";
+import { checking, closeOverlay, knownAgents, props, theme } from "herdr";
+import { ICON } from "../../shared/ui/icon.js";
+import { textField } from "../../shared/ui/field.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
+import { DIALOG_ROW } from "../../shared/ui/look.js";
+import { START_SIZE, overlaySize } from "../../shared/ui/popup.js";
+import { sessionsAt } from "./actions.js";
+import { BranchList } from "./branch-list.js";
+import { chooseRow, toggle } from "./choose.js";
 import { SearchPopup } from "./finder.js";
-import {
-  ROW_HEIGHT, SECTION_HEIGHT, BranchList, actionsNote, agentOf, branchField, cleanupNote, icon, listRow, lossNote, pinButton, poolRow, projectButton,
-  rowKey, rowSizes, sectionHeader,
-} from "./rows.js";
+import { FOOTER_HEIGHT, footer } from "../../shared/ui/footer.js";
+import { drawList } from "./list.js";
+import { loadStep, newHints, projectOf } from "./loading.js";
+import { togglePin, toggleProject } from "./marks.js";
+import { cursorAt, enters, hasActions, moved, startAt, targetsBranch } from "./model.js";
+import { NewBranch } from "./new-branch.js";
+import { profiles, withProject } from "./profiles.js";
+import { runCleanup, runRow } from "./removals.js";
+import { rowKey, rowSizes } from "./rows.js";
+import { stepRows } from "./step-rows.js";
+import { ACTIONS_KEY, RUN_KEY, firstStep, keyHints, listsProfiles, titleOf } from "./steps.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { StartProps, KnownAgent, Step, Lists, Row, Target, Repo, Profile } from "./model.js" */
+/** @import { InputState as Field } from "gpui-base" */
+/** @import { StartProps, KnownAgent, Step, Lists, Row, Target, Repo } from "./model.js" */
 /** @import { WorktreeChoice, Subject } from "./branches.js" */
-/** @import { ActionRow, Session, PendingLoss } from "./actions.js" */
-/** @import { Theme } from "./rows.js" */
+/** @import { PendingLoss } from "./actions.js" */
+/** @import { Theme } from "../../shared/ui/look.js" */
 
-/** @param {string} key */
-const repoName = (key) => key.split("/").pop();
-/** @param {...string} parts */
-const crumbs = (...parts) => parts.join(" › ");
+const GAP = 4, EDGES = 2 + 12, FIELD = 34, TITLE = 24; // in px: between the parts, the border and the space around them, and two parts
 
 export default class RepoStart extends View {
   /** @param {unknown} _props @param {Context} cx */
@@ -91,19 +95,19 @@ export default class RepoStart extends View {
     this.pendingLoss = null;
     /** @type {Set<string>} */
     this.unchecked = new Set(); // the branches the cleanup step leaves alone
-    this.actionMessage = null;
+    this.unsent = false; // a removal that found no engine to run it
     this.acted = false; // whether the popup started a space or sent a request, which it does once
     this.branchList = new BranchList();
     // Use one snapshot for the first paint and Enter. Never replace a list
-    // after the user has started choosing a profile.
+    // after the user has started choosing an account.
     const initial = this.step === "profiles" && p.profileTsv ? profiles(p.profileTsv) : null;
-    /** @type {number} */
+    /** The row with the cursor, or -1 when Enter must not run one by surprise. @type {number} */
     this.at = initial?.picked ?? 0;
     this.moved = false; // the arrows moved the cursor since the step or filter changed
     /** @type {{step: Step, at: number, row?: Row}[]} */
     this.trail = []; // steps and cursor positions for Esc
     /** @type {Lists} */
-    this.lists = { repos: null, checkouts: null, profiles: initial, continue: null, fork: null, summary: null, actions: null, cleanup: null };
+    this.lists = { repos: null, checkouts: null, profiles: initial, continue: null, fork: null, summary: null, combine: null, actions: null, cleanup: null };
     /** @type {Partial<Record<keyof Lists, string>>} */
     this.failures = {};
     this.hints = newHints();
@@ -112,16 +116,26 @@ export default class RepoStart extends View {
     this.repoOrder = null;
     /** @type {Set<string>} */
     this.pendingPins = new Set();
+    /** @type {string | null} */
+    this.savingProject = null; // the account whose choice for the project is being written
+    this.readingProject = false;
     this.loads = 0;
     /** @type {KnownAgent[]} */
     this.agents = p.agents ?? [];
     /** @type {Target} */
     this.target = p.folder ? { folder: p.folder, label: p.label, sessions: sessionsAt(this.sessions, p.folder) } : null;
     this.session = p.session ?? null;
+    /** @type {{path: string, folder: string} | null} */
+    this.checkingFolder = null;
+    /** @type {string | null} */
+    this.folderError = null;
+    /** What the list last brought into view. @type {string | null} */
+    this.shown = null;
     this.filters = {
       repos: InputState.new({ placeholder: "Filter repos or enter a folder (~/… or /…)" }),
       checkouts: InputState.new({ placeholder: "Filter worktrees and branches" }),
     };
+    this.newBranch = new NewBranch(this);
     this.updateChoices();
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
@@ -133,16 +147,10 @@ export default class RepoStart extends View {
       });
       input.on("submit", (_e, cx) => { if (input === this.filterInput) this.enter(cx); });
     }
-    this.branchInput = InputState.new({ placeholder: "Branch name" });
-    this.branchHelp = "Any name that Git takes, then Enter for a profile";
-    this.branchInput.on("change", (_e, cx) => {
-      if (this.branchInput.value() !== this.branchChecked) this.branchMessage = null;
-      cx.notify();
-    });
-    this.branchInput.on("submit", (_e, cx) => this.submitBranch(cx));
     // An input's border takes the accent only while it holds the keyboard.
+    /** @type {Field | null} */
     this.focusedInput = null;
-    for (const input of [...Object.values(this.filters), this.branchInput]) {
+    for (const input of this.inputs()) {
       input.on("focus", (_e, cx) => { this.focusedInput = input; cx.notify(); });
       input.on("blur", (_e, cx) => {
         if (this.focusedInput === input) this.focusedInput = null;
@@ -157,14 +165,18 @@ export default class RepoStart extends View {
       try { this.agents = await knownAgents(); } catch { this.agents = []; }
       cx.notify();
     });
-    this.branchRule = readBranchRule(readTextFile, workbenchRoot(appHome()));
-    cx.spawn(async (cx) => {
-      const rule = await this.branchRule;
-      if (rule?.help) this.branchHelp = rule.help;
-      cx.notify();
-    });
+    this.newBranch.readRule(cx);
     if (initial) this.readProject(cx);
     else loadStep(this, cx);
+  }
+
+  inputs() {
+    return [...Object.values(this.filters), this.newBranch.input];
+  }
+
+  /** Whether `input` has the keyboard. @param {Field} input */
+  typing(input) {
+    return this.focusedInput === input;
   }
 
   // The folder whose project has the accounts of the profiles step.
@@ -186,35 +198,21 @@ export default class RepoStart extends View {
       this.lists.profiles = withProject(this.lists.profiles, project);
       if (this.step !== "profiles") return;
       this.updateChoices();
-      if (!stays && !this.moved) this.at = this.lists.profiles.picked;
+      if (!this.moved && (!stays || this.projectProblem())) this.at = this.firstAccount();
       cx.notify();
     });
   }
 
-  // Makes `profile` the account of the project for its tool, or clears that.
-  /** @param {Profile} profile @param {Context} cx */
-  toggleProject({ id, tool, project }, cx) {
-    if (this.savingProject || this.readingProject) return;
-    this.savingProject = id;
-    this.focus();
-    cx.notify();
-    const args = project ? ["--project-account", tool, "--clear"] : ["--project-account", id];
-    const write = exec(workbenchPath(appHome()), args, { cwd: this.projectFolder });
-    // The write can finish after Esc. Only the list update belongs to this popup.
-    cx.spawn(async () => {
-      try {
-        const r = await write;
-        if (r.code !== 0) throw new Error(r.stderr.trim() || `workbench exited with ${r.code}`);
-      } catch (e) {
-        notify({ title: project ? "Couldn't clear the account of this project" : `Couldn't use ${id} for this project`, body: errorMessage(e), level: "error" });
-      }
-    }, { owner: null });
-    cx.spawn(async (cx) => {
-      const r = await write.catch(/** @returns {null} */ () => null);
-      this.savingProject = null;
-      if (r?.code === 0 && !this.closed) this.readProject(cx, true);
-      cx.notify();
-    });
+  // Why the account of the project cannot start. Then no other one starts before the user chooses it.
+  projectProblem() {
+    return (this.step === "profiles" || this.step === "combine") && this.lists[this.step]?.problem || null;
+  }
+
+  /** The row of the account that workbench would pick, or -1 with a problem that the user must see first. */
+  firstAccount() {
+    const list = listsProfiles(this.step) ? this.lists[this.step] : null;
+    if (!list) return 0;
+    return this.projectProblem() && !list.rows[list.picked]?.project ? -1 : list.picked;
   }
 
   get filterInput() {
@@ -223,26 +221,6 @@ export default class RepoStart extends View {
 
   get query() {
     return this.filterInput?.value() ?? "";
-  }
-
-  // The input of actionRows for the actions step, as the reads are now.
-  actionInput() {
-    const facts = this.lists.actions;
-    const path = facts ? facts.path : this.subject.path;
-    const branch = facts ? facts.branch : this.subject.branch;
-    return {
-      subject: this.subject, facts, failed: this.failures.actions,
-      sessions: path ? sessionsIn(this.sessions, path) : [],
-      busy: path ? busyIn(this.busy, path) : [],
-      ...actionHints(this.hints, branch, facts?.gone, facts),
-    };
-  }
-
-  // The input of cleanupRows for the cleanup step, as the reads are now.
-  cleanupInput() {
-    const preview = this.lists.cleanup;
-    const facts = preview && { ...preview, changed: mergedWithChanges(preview.local, this.hints.wt, preview.candidates) };
-    return { facts, sessions: this.sessions, busy: this.busy, prs: this.hints.prs, unchecked: this.unchecked };
   }
 
   // Builds the rows again after a hint lands: the actions step's as
@@ -255,7 +233,6 @@ export default class RepoStart extends View {
   // Cleanup may insert skipped rows before the selected action. Actions
   // starts on the safest row until the user moves the cursor.
   refreshActions() {
-    if (this.step !== "actions" && this.step !== "cleanup") return;
     const key = this.rows[this.at] ? rowKey(this.rows[this.at]) : null;
     this.updateChoices();
     const keep = this.moved || this.step === "cleanup";
@@ -267,7 +244,6 @@ export default class RepoStart extends View {
     if (this.query === this.rowsQuery) return;
     this.checkingFolder = null;
     this.folderError = null;
-    /** @type {string | null} */
     this.shown = null;
     this.branchList.hovered = null;
     this.moved = false;
@@ -278,42 +254,28 @@ export default class RepoStart extends View {
   /** @param {string} [repoKey] */
   updateChoices(repoKey) {
     this.rowsQuery = this.query;
-    const { step, lists, rowsQuery, target } = this;
-    /** @type {Row[]} */
-    let rows;
-    if (step === "repos") rows = choices(step, lists.repos, rowsQuery);
-    else if (step === "checkouts") rows = choices(step, lists.checkouts, rowsQuery, target, mergedCount(lists.checkouts, this.hints.wt));
-    else if (step === "actions") rows = choices(step, this.actionInput());
-    else if (step === "cleanup") rows = choices(step, this.cleanupInput());
-    else if (step === "loss") rows = choices(step, this.pendingLoss.text);
-    else if (step === "branch" || step === "providers") rows = choices(step);
-    else if (step === "fork" || step === "summary") rows = choices(step, lists[step]);
-    else rows = choices(step, lists[step], rowsQuery, target);
-    this.rows = rows;
+    this.rows = stepRows(this);
     this.branchList.layout = null;
     if (repoKey) this.at = Math.max(0, this.rows.findIndex((r) => r.repo?.key === repoKey));
   }
 
-  // Keep a moved cursor. A new profile list starts on workbench's selection.
+  // Keep a cursor that the user moved to an action. A new list of accounts starts on workbench's selection.
   listLoaded() {
     const { step } = this;
     if (step === "actions") return this.refreshActions();
-    const selected = this.moved && this.rows[this.at]?.action === "connect" ? this.rows[this.at] : null;
+    const kept = this.moved && this.rows[this.at]?.action ? this.rows[this.at] : null;
     this.updateChoices();
-    if (selected) this.at = cursorAt(this.rows, selected, 0);
-    else if (listsProfiles(step)) this.at = this.lists[step]?.picked ?? 0;
-    else if ((step === "checkouts" || step === "cleanup") && !this.moved) this.at = startAt(this.rows);
+    if (kept) this.at = cursorAt(this.rows, kept, 0);
+    else if (listsProfiles(step)) this.at = this.firstAccount();
+    else if (!this.moved) this.at = startAt(this.rows);
   }
 
   focus() {
-    const input = this.filterInput ?? (this.step === "branch" ? this.branchInput : null);
+    const input = this.filterInput ?? (this.step === "branch" ? this.newBranch.input : null);
     this.focusedInput = input;
-    if (input) input.focus();
-    else {
-      for (const input of Object.values(this.filters)) input.blur();
-      this.branchInput.blur();
-      this.handle.focus();
-    }
+    if (input) return input.focus();
+    for (const input of this.inputs()) input.blur();
+    this.handle.focus();
   }
 
   close() {
@@ -334,75 +296,8 @@ export default class RepoStart extends View {
     return true;
   }
 
-  // Opens a new space on this computer, where the lists come from, in `folder`
-  // running `argv`, else a shell, and closes the popup.
-  /** @param {string} folder @param {string[]} [argv] */
-  start(folder, argv = null) {
-    if (!this.firstAct()) return;
-    this.dismiss();
-    run("space.new", argv ? { folder, machine: "", argv } : { folder, machine: "" });
-  }
-
   title() {
-    if (this.step === "providers") return "Connect account · Choose a provider";
-    if (this.step === "repos") return "Start in a repo or folder";
-    if (this.step === "checkouts") return this.repo.key;
-    if (this.step === "branch") return crumbs(repoName(this.repo.key), "New worktree");
-    if (this.step === "continue") return `Continue “${this.session.title}”`;
-    if (this.step === "fork") return `Fork “${this.session.title}”`;
-    if (this.step === "summary") return `New session from “${this.session.title}”`;
-    if (this.step === "actions") return crumbs(repoName(this.repo.key), this.subjectLabel());
-    if (this.step === "cleanup") return crumbs(repoName(this.repo.key), "Clean up merged");
-    if (this.step === "loss") return crumbs(repoName(this.repo.key), this.subjectLabel(), this.lists.actions.path ? "Remove" : "Delete");
-    const target = this.target;
-    const shown = targetsBranch(target) ? target.base ?? (target.existing ? target.branch : `new ${target.branch}`) : target.label;
-    return this.repo ? crumbs(repoName(this.repo.key), shown) : shown;
-  }
-
-  // The branch of the actions step's subject, else its folder's name.
-  subjectLabel() {
-    const { path, branch } = this.lists.actions ?? this.subject;
-    return branch ?? path.split("/").pop();
-  }
-
-  // Who writes the summary that a new session starts from.
-  summaryNote() {
-    if (this.step !== "summary" || !this.lists.summary?.rows.length) return "";
-    return `${this.session.profile} writes a summary with its quota. The new session can also read the transcript.`;
-  }
-
-  // An optional first line above the rows the cursor can pick.
-  /** @param {Theme} t */
-  note(t) {
-    if (this.step === "branch") return this.branchField(t);
-    if (this.step === "actions") return actionsNote(this.actionInput(), this.actionMessage, t);
-    if (this.step === "loss") return lossNote(this.pendingLoss.text, this.actionMessage, t);
-    if (this.step === "cleanup") return this.cleanupNote(t);
-    const list = this.lists[this.step];
-    const line = h_flex().h(ROW_HEIGHT).px(8).gap(9).items_center();
-    if (this.step === "providers") return line.text_color(t.muted).child("Finish sign-in in the new terminal, then reopen this picker.");
-    if (this.rows[0]?.folder) return this.folderError ? line.text_color(t.blocked).child(this.folderError) : null;
-    if (list && "warning" in list && list.warning) {
-      return line.id("rs-warning").text_color(t.blocked).tooltip(list.warning)
-        .child(div().flex_1().min_w(0).truncate().child(`Couldn't read remote branches: ${list.warning}`));
-    }
-    if (this.step === "checkouts" && list && this.rows[0]?.action) return line.text_color(t.dim).child("No matching branches");
-    if (this.step === "profiles" && this.lists.profiles?.problem && this.lists.profiles.rows.length) {
-      return div().id("rs-project-problem").flex_none().px(8).py(6).text_size(12).text_color(t.blocked)
-        .child(`${this.lists.profiles.problem} Repair it, or move to another account and press Enter.`);
-    }
-    if (this.step === "profiles" && list && !this.lists.profiles.rows.length) {
-      return line.text_color(t.dim).child(icon("x")).child("No accounts connected");
-    }
-    if (list && (this.step === "fork" || this.step === "summary")) {
-      if (!this.lists[this.step].rows.length) return line.text_color(t.dim).child(icon("x")).child(`${this.session.profile} is not connected. Reconnect it in Accounts.`);
-      const text = this.summaryNote();
-      return text ? div().flex_none().px(8).pb(4).text_size(12).text_color(t.muted).child(text) : null;
-    }
-    if (list) return this.step === "continue" && !this.lists.continue.rows.length ? line.text_color(t.dim).child(icon("x")).child("No other Claude account") : null;
-    const failed = this.failures[this.step];
-    if (failed) return line.text_color(t.blocked).child(icon("x")).child(div().flex_1().min_w(0).child(failedText(this.step, failed)));
-    return line.text_color(t.dim).child(icon("spinner").spin(900)).child(loadingText(this.step));
+    return titleOf({ step: this.step, repo: this.repo, session: this.session, target: this.target, subject: this.lists.actions ?? this.subject });
   }
 
   // The actions of the branch list's row `i`: a linked worktree's, or a
@@ -413,233 +308,14 @@ export default class RepoStart extends View {
     if (!hasActions(r)) return;
     this.at = i;
     this.subject = r.checkout ? { path: r.checkout.path, branch: r.checkout.branch } : { path: null, branch: r.branch.branch };
-    this.actionMessage = null;
     this.go("actions", cx);
     cx.notify();
-  }
-
-  // Runs the actions row `row`: a PR in the browser, else a removal, which
-  // first asks in the loss step when it would lose work. Each needs git's
-  // read, as its row's `off` says.
-  /** @param {ActionRow} row @param {Context} cx */
-  runAction(row, cx) {
-    const facts = this.lists.actions;
-    if (!facts) return;
-    if (row.act === "pr" || row.act === "create-pr") {
-      if (!facts.repo) return;
-      const repo = `github.com/${facts.repo}`;
-      if (row.act === "pr") return this.browsePr(["pr", "view", String(row.pr.number), "--web", "--repo", repo], `open PR #${row.pr.number}`, facts.primary, cx);
-      return this.browsePr(["pr", "create", "--web", "--head", facts.branch, "--repo", repo], "create a PR", facts.primary, cx);
-    }
-    const loss = lossOf(row, facts);
-    if (!loss) return this.send(worktreeRequest(row, facts, null, Date.now()));
-    this.pendingLoss = { row, loss, text: lossText(row, loss, facts) };
-    this.go("loss", cx);
-  }
-
-  // The cleanup step of the repo, from the branch list's pinned row.
-  /** @param {Context} cx */
-  openCleanup(cx) {
-    this.unchecked = new Set();
-    this.actionMessage = null;
-    this.go("cleanup", cx);
-  }
-
-  // Checks or unchecks the cleanup's row `row`; the cursor stays on it.
-  /** @param {ActionRow} row */
-  toggle(row) {
-    const { branch } = row.prune;
-    if (this.unchecked.has(branch)) this.unchecked.delete(branch);
-    else this.unchecked.add(branch);
-    this.updateChoices();
-  }
-
-  // Sends the cleanup of the checked rows while its run row is on.
-  runCleanup() {
-    const runRow = this.rows.find((r) => r.act === "cleanup");
-    if (runRow && !runRow.off) this.send(cleanupRequest(this.cleanupInput().facts, this.rows, Date.now()));
-  }
-
-  // Runs gh with `args` in `cwd`, closes the popup, and says when gh
-  // couldn't `what`. The run outlives the popup, as a pin's write does.
-  /** @param {string[]} args @param {string} what @param {string} cwd @param {Context} cx */
-  browsePr(args, what, cwd, cx) {
-    if (!this.firstAct()) return;
-    const opening = openPr(args, cwd);
-    cx.spawn(async () => {
-      try {
-        await opening;
-      } catch (e) {
-        notify({ title: `Couldn't ${what}`, body: errorMessage(e), level: "error" });
-      }
-    }, { owner: null });
-    this.dismiss();
-  }
-
-  // Hands `request` to the engine of the sidebar copy that opened the popup
-  // and closes it; the engine's toast reports.
-  /** @param {ReturnType<typeof worktreeRequest> | ReturnType<typeof cleanupRequest>} request */
-  send(request) {
-    if (!this.engine) {
-      this.actionMessage = "Show the Spaces sidebar: it runs removals. Nothing was sent.";
-      return;
-    }
-    if (!this.firstAct()) return;
-    const command = `workbench-spaces.worktree-${this.engine}`;
-    setShared(command, request);
-    run(command);
-    this.dismiss();
-  }
-
-  // Start every write before the popup can close. workbench serializes them on disk.
-  /** @param {Repo} repo @param {Context} cx */
-  togglePin({ key, pinned }, cx) {
-    if (this.pendingPins.has(key)) return;
-    const action = pinned ? "unpin" : "pin";
-    this.pendingPins.add(key);
-    this.focus();
-    cx.notify();
-    const write = exec(workbenchPath(appHome()), [`--${action}`, key]);
-    // The write can finish after Esc. Only the list update belongs to this popup.
-    cx.spawn(async () => {
-      try {
-        const r = await write;
-        if (r.code !== 0) throw new Error(r.stderr.trim() || `workbench exited with ${r.code}`);
-        const stamp = "workbench-start.pinsChanged";
-        setShared(stamp, (shared(stamp) ?? 0) + 1);
-      } catch (e) {
-        notify({ title: `Couldn't ${action} ${key}`, body: errorMessage(e), level: "error" });
-      }
-    }, { owner: null });
-    cx.spawn(async (cx) => {
-      const r = await write.catch(/** @returns {null} */ () => null);
-      // A later snapshot may already include this change.
-      if (r?.code === 0 && this.lists.repos.find((repo) => repo.key === key)?.pinned === pinned) {
-        this.lists.repos = withPins(this.repoOrder, r.stdout);
-        if (this.step === "repos" && !this.rows[0]?.folder) this.updateChoices(this.rows[this.at]?.repo?.key);
-      }
-      this.pendingPins.delete(key);
-      cx.notify();
-    });
-  }
-
-  /** @param {Row} row @param {Context} cx */
-  pickFolder(row, cx) {
-    if (this.checkingFolder) return;
-    const path = expandHome(row.folder, home());
-    const target = { path, folder: row.folder };
-    this.checkingFolder = target;
-    this.folderError = null;
-    cx.spawn(async (cx) => {
-      let failed = "Enter an existing folder you can access.";
-      try {
-        const r = await exec("/bin/test", ["-d", path, "-a", "-r", path, "-a", "-x", path]);
-        if (r.code === 0) failed = null;
-      } catch (e) { failed = errorMessage(e, failed) || failed; }
-      if (this.checkingFolder !== target) return;
-      this.checkingFolder = null;
-      if (this.query !== row.folder) this.syncFilter();
-      else if (failed) this.folderError = failed;
-      else {
-        this.repo = null;
-        this.pickCheckout(target, cx);
-      }
-      cx.notify();
-    });
-  }
-
-  /** @param {Repo} r @param {Context} cx */
-  pickRepo(r, cx) {
-    this.repo = { key: r.key, path: expandHome(r.path, home()) };
-    this.filters.checkouts.set_value("");
-    this.go("checkouts", cx);
-  }
-
-  /** @param {{path: string, branch?: string, folder: string}} c @param {Context} cx */
-  pickCheckout(c, cx) {
-    this.target = { folder: c.path, label: c.branch ?? c.folder, sessions: sessionsAt(this.sessions, c.path) };
-    this.go("profiles", cx);
-  }
-
-  // The branch step with the filter's text filled in and checked.
-  /** @param {string} name @param {Context} cx */
-  createWorktree(name, cx) {
-    this.go("branch");
-    this.branchInput.set_value(name);
-    this.checkBranch(cx, () => {});
-  }
-
-  // A new branch with a good name goes to the profiles, which workbench
-  // lists from the primary clone, where wt makes the worktree.
-  /** @param {Context} cx */
-  submitBranch(cx) {
-    this.checkBranch(cx, (branch, cx) => this.newWorktree({ branch }, cx));
-  }
-
-  // Checks the name in the field, then runs `then` or shows why not until the field changes.
-  // An answer for a name that is no longer there does nothing.
-  /** @param {Context} cx @param {(branch: string, cx: Context) => void} then */
-  checkBranch(cx, then) {
-    const text = this.branchInput.value(), branch = text.trim(), check = this.branchCheck = Symbol();
-    cx.spawn(async (cx) => {
-      const why = branchError(branch, await this.branchRule)
-        ?? await newBranchProblem(this.repo.path, worktreeFolder(repoDir(this.repo.key), branch), branch).catch(errorMessage);
-      if (this.closed || this.step !== "branch" || this.branchCheck !== check || this.branchInput.value() !== text) return;
-      this.branchMessage = why;
-      this.branchChecked = text;
-      if (!why) then(branch, cx);
-      cx.notify();
-    });
-  }
-
-  // Shows a live session: its pane, else its space.
-  /** @param {Session} session */
-  goToSession({ pane, space }) {
-    this.dismiss();
-    if (pane) run("pane.focus", { pane });
-    else run("space.select", { id: space });
   }
 
   /** @param {WorktreeChoice} choice @param {Context} cx */
   newWorktree(choice, cx) {
     this.target = { ...choice, primary: null };
     this.go("profiles", cx);
-  }
-
-  /** @param {Profile} r @param {Context} cx */
-  pickProfile(r, cx) {
-    const target = this.target;
-    if (!targetsBranch(target)) return this.start(target.folder, [workbenchPath(appHome()), "--here", "--start", r.id]);
-    const argv = newWorktreeArgs(target, r.id, repoDir(this.repo.key), workbenchPath(appHome()));
-    if (!target.gone) return this.start(target.primary, argv);
-    if (!this.firstAct()) return;
-    // The stale record must be gone before wt switch runs, even if the popup closes.
-    const dropping = dropStale(target.primary, target.branch);
-    dropping.catch(() => {});
-    cx.spawn(async () => {
-      try {
-        await dropping;
-        run("space.new", { folder: target.primary, machine: "", argv });
-      } catch (e) {
-        notify({ title: `Couldn't open ${target.branch}`, body: errorMessage(e), level: "error" });
-      }
-    }, { owner: null });
-    this.dismiss();
-  }
-
-  // Continues the saved session in the profile `r`, which workbench copies it into.
-  /** @param {Profile} r */
-  continueIn(r) {
-    const argv = [workbenchPath(appHome()), "--here", "--session", this.session.target, "--account", r.id];
-    this.start(this.target.folder, argv);
-  }
-
-  // Starts a new session from this one in the profile `r`. workbench forks it, or gives
-  // the new one its transcript or a summary.
-  /** @param {"fork" | "summary"} how @param {Profile} r */
-  startFrom(how, r) {
-    const { id, profile } = this.session;
-    this.start(this.target.folder, [workbenchPath(appHome()), "--here", `--${how}`, id, "--from", profile, "--account", r.id]);
   }
 
   // Moves to `step` and loads its list. Esc comes back to this step's row.
@@ -649,9 +325,16 @@ export default class RepoStart extends View {
     this.step = step;
     this.at = 0;
     this.moved = false;
-    this.branchMessage = null;
-    this.focus();
+    this.arrive();
     loadStep(this, cx);
+  }
+
+  /** What belongs to the step before goes. */
+  arrive() {
+    this.unsent = false;
+    this.newBranch.message = null;
+    this.branchList.hovered = null;
+    this.focus();
   }
 
   // A click on the row `i` the cursor can pick.
@@ -660,171 +343,78 @@ export default class RepoStart extends View {
     const row = this.rows[i];
     if (!row) return;
     this.at = i;
-    if (row.act === "back") return this.escape(cx);
-    if (row.off) return cx.notify();
-    if (row.act === "loss") this.send(worktreeRequest(this.pendingLoss.row, this.lists.actions, this.pendingLoss.loss, Date.now()));
-    else if (row.act === "cleanup") this.runCleanup();
-    else if (row.prune) this.toggle(row);
-    else if (row.act) this.runAction(row, cx);
-    else if (row.repo) this.pickRepo(row.repo, cx);
-    else if (row.folder) this.pickFolder(row, cx);
-    else if (row.checkout) this.pickCheckout(row.checkout, cx);
-    else if (row.branch) this.newWorktree(row.branch, cx);
-    else if (row.remote) this.newWorktree(row.remote, cx);
-    else if (row.session) this.goToSession(row.session);
-    else if (row.profile && this.step === "continue") this.continueIn(row.profile);
-    else if (row.profile && (this.step === "fork" || this.step === "summary")) this.startFrom(this.step, row.profile);
-    else if (row.profile) this.pickProfile(row.profile, cx);
-    else if (row.action === "connect") this.go("providers", cx);
-    else if (row.provider) this.start(workbenchRoot(appHome()), [workbenchPath(appHome()), "--connect", row.provider]);
-    else if (row.action === "empty") { if (this.firstAct()) { this.dismiss(); run("space.new"); } }
-    else if (row.action === "branch") this.go("branch");
-    else if (row.action === "create") this.createWorktree(row.name, cx);
-    else if (row.action === "cleanup") this.openCleanup(cx);
-    else if (row.action === "terminal") this.start(this.target.folder);
-    else if (row.action === "saved") this.start(this.target.folder, [workbenchPath(appHome()), "--here"]);
+    chooseRow(this, row, cx);
     cx.notify();
   }
 
-  // Enter: the cursor's row, as enterAt allows it. The actions step's rows
+  // Whether the list of the step is still to come, so that Enter waits. The rows of the actions step
   // say themselves when they wait for a read.
+  loading() {
+    const { step } = this;
+    if (step === "actions" || step === "loss" || step === "branch" || step === "providers" || this.rows[0]?.folder) return false;
+    return (!this.lists[step] && !this.failures[step]) || (step === "profiles" && this.readingProject);
+  }
+
+  // Enter: the cursor's row, as `enters` allows it.
   /** @param {Context} cx @param {boolean} [held] */
   enter(cx, held = false) {
     this.syncFilter();
-    const count = this.rows.length;
-    const { step } = this;
-    const waits = step !== "actions" && step !== "loss" && step !== "branch" && step !== "providers";
-    const at = enterAt({
-      at: this.at,
-      count,
-      loading: (waits && this.lists[step] === null && !this.failures[step] && !this.rows[0]?.folder) || (step === "profiles" && this.readingProject),
-      unmatched: (this.step === "repos" && this.query.trim() !== "" && this.rows[0]?.action === "empty")
-        || (step === "profiles" && Boolean(this.lists.profiles?.problem) && !this.rows[this.at]?.profile?.project),
-      moved: this.moved,
-      held,
-      step: this.step,
-    });
-    if (at !== null) this.choose(at, cx);
+    if (enters({ at: this.at, count: this.rows.length, loading: this.loading(), held, step: this.step })) this.choose(this.at, cx);
   }
 
-  // Esc: back to the step before, with its list and row, else closes.
+  /** What Esc does now. */
+  esc() {
+    return this.query ? "clear" : this.trail.length ? "back" : "close";
+  }
+
   /** @param {Context} cx */
   escape(cx) {
-    if (this.checkingFolder) { this.checkingFolder = null; return; }
+    if (this.checkingFolder) this.checkingFolder = null;
+    else if (this.query) this.clearFilter(cx);
+    else this.back(cx);
+  }
+
+  /** @param {Context} cx */
+  clearFilter(cx) {
+    this.filterInput.set_value("");
+    this.syncFilter();
+    this.focus();
+    cx.notify();
+  }
+
+  // Back to the step before, with its list and row, else closes.
+  /** @param {Context} cx */
+  back(cx) {
+    this.checkingFolder = null;
     const back = this.trail.pop();
-    if (!back) { this.dismiss(); return; }
+    if (!back) return this.dismiss();
     // Provider selection does not cancel loading the list underneath it.
     if (this.step !== "providers") this.loads++;
     this.step = back.step;
     this.moved = back.row?.action === "connect";
-    this.branchMessage = null;
     this.updateChoices();
     this.at = cursorAt(this.rows, back.row, back.at);
-    this.focus();
+    this.arrive();
     cx.notify();
   }
 
   /** @param {KeyEvent} e @param {Context} cx */
   onKey(e, cx) {
     this.syncFilter();
-    const count = this.rows.length;
+    // A button takes its own Enter and Space.
+    const row = this.rows[this.at], mine = this.handle.is_focused(), once = !e.is_held;
     if (e.key === "escape") this.escape(cx);
     else if (this.step === "branch") return;
-    else if (e.keystroke === "ctrl-s" && this.rows[this.at]?.repo) {
-      if (!e.is_held) this.togglePin(this.rows[this.at].repo, cx);
-    }
-    else if (e.keystroke === "ctrl-s" && this.step === "profiles" && this.rows[this.at]?.profile) {
-      if (!e.is_held) this.toggleProject(this.rows[this.at].profile, cx);
-    }
-    else if (e.keystroke === ACTIONS_KEY.keystroke && this.step === "checkouts" && hasActions(this.rows[this.at])) {
-      if (!e.is_held) this.openActions(this.at, cx);
-    }
-    else if (this.step === "cleanup" && e.keystroke === RUN_KEY.keystroke) {
-      if (!e.is_held) this.runCleanup();
-    }
-    else if (this.step === "cleanup" && e.keystroke === "space") {
-      const row = this.rows[this.at];
-      if (!e.is_held && row?.prune && !row.off) this.toggle(row);
-    }
-    else if (e.key === "down" && count) [this.at, this.moved] = [(this.at + 1) % count, true];
-    else if (e.key === "up" && count) [this.at, this.moved] = [(this.at + count - 1) % count, true];
-    else if (e.key === "enter" && !this.filterInput) this.enter(cx, Boolean(e.is_held));
+    else if (e.keystroke === "ctrl-s" && row?.repo) { if (once) togglePin(this, row.repo, cx); }
+    else if (e.keystroke === "ctrl-s" && this.step === "profiles" && row?.profile) { if (once) toggleProject(this, row.profile, cx); }
+    else if (e.keystroke === ACTIONS_KEY.keystroke && this.step === "checkouts" && hasActions(row)) { if (once) this.openActions(this.at, cx); }
+    else if (e.keystroke === RUN_KEY.keystroke && this.step === "cleanup") { if (once) runCleanup(this); }
+    else if (e.keystroke === "space" && this.step === "cleanup" && mine) { if (once && row?.prune && !row.off) toggle(this, row); }
+    else if ((e.key === "down" || e.key === "up") && this.rows.length) [this.at, this.moved] = [moved(this.at, this.rows.length, e.key), true];
+    else if (e.key === "enter" && mine) this.enter(cx, Boolean(e.is_held));
     else return;
     cx.stop_propagation();
     cx.notify();
-  }
-
-  // The words above the cleanup's rows.
-  /** @param {Theme} t */
-  cleanupNote(t) {
-    const loaded = Boolean(this.lists.cleanup) && this.hints.done.has("wt");
-    return cleanupNote({ rows: this.rows.length > 0, loaded, failed: this.failures.cleanup }, this.actionMessage, t);
-  }
-
-  // The branch name of a new worktree, with the rule's message, else where
-  // the worktree goes.
-  /** @param {Theme} t */
-  branchField(t) {
-    const branch = this.branchInput.value().trim();
-    const help = branch ? `In ${tilde(worktreeFolder(repoDir(this.repo.key), branch), home())}` : this.branchHelp;
-    return branchField(this.branchInput, this.focusedInput === this.branchInput, this.branchMessage, help, t);
-  }
-
-  // The row `r`, at `i` in the list. A repo's has its pin, and a profile's the button for the project.
-  /** @param {string} id @param {number} i @param {Row} r @param {Theme} t */
-  row(id, i, r, t) {
-    const line = listRow(id, r, { selected: i === this.at, hovered: i === this.branchList.hovered }, {
-      sizes: this.sizes, agent: (tool) => agentOf(this.agents, tool), checkingFolder: Boolean(this.checkingFolder), sessions: this.sessions,
-      upstreams: this.lists.checkouts?.upstreams, wt: this.hints.wt, prs: this.hints.prs,
-    }, t);
-    if (r.profile && this.step === "profiles") return line.child(projectButton(r.profile, this.savingProject === r.profile.id, (cx) => {
-      if (this.rows[i] !== r) return;
-      this.at = i;
-      this.moved = true;
-      this.toggleProject(r.profile, cx);
-    }, t));
-    if (!r.repo) return line;
-    return line.child(pinButton(r.repo, this.pendingPins.has(r.repo.key), (cx) => {
-      if (this.rows[i] !== r) return;
-      this.at = i;
-      this.togglePin(r.repo, cx);
-    }, t));
-  }
-
-  /** @param {Theme} t @param {number} [height] */
-  list(t, height = Infinity) {
-    const note = this.note(t);
-    const count = this.rows.length;
-    this.at = Math.max(0, Math.min(this.at, count - 1));
-    if (this.step === "checkouts" && count && !this.rows[0].action) this.branchList.arrange(this.rows, height, Boolean(note));
-    const { layout } = this.branchList;
-    // Bring the cursor's row into view when it moves. A pinned action is in view.
-    const at = !count ? -1 : layout ? layout.positions[this.at] ?? -1 : this.at + (note ? 1 : 0);
-    const shown = `${this.step}:${at}:${height}:${layout?.pinned.length}`;
-    if (shown !== this.shown) {
-      this.shown = shown;
-      if (at >= 0 && layout) this.branchList.scroll.scroll_to_item(at, "center");
-      else if (at >= 0) this.scroll.scroll_to_item(at);
-    }
-    if (layout) return this.branchList.draw({
-      rows: () => this.rows,
-      label: this.title(),
-      row: (id, i) => this.row(id, i, this.rows[i], t),
-      choose: (i, cx) => this.choose(i, cx),
-      openActions: (i, cx) => this.openActions(i, cx),
-    }, note, t);
-    const children = note ? [note] : [];
-    for (let i = 0; i < count; i++) {
-      const r = this.rows[i];
-      const line = this.row(`rs-${this.step}-${i}`, i, r, t)
-        .on_click((_e, cx) => { if (this.rows[i] === r) this.choose(i, cx); });
-      const pools = (r.profile?.pools ?? []).map((p) => poolRow(p, this.sizes, t));
-      if (r.sep) children.push(v_flex().flex_none().child(div().h(1).mx(8).my(4).bg(t.border)).child(line));
-      else if (r.header) children.push(v_flex().flex_none().child(sectionHeader(`rs-${this.step}-h${i}`, r.header, t)).child(line).children(pools));
-      else children.push(pools.length ? v_flex().flex_none().child(line).children(pools) : line);
-    }
-    return v_flex().id("rs-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
-      .role("list_box").accessibility_label([this.title(), this.summaryNote()].filter(Boolean).join(". ")).children(children);
   }
 
   /** @param {Context} cx */
@@ -832,35 +422,22 @@ export default class RepoStart extends View {
     const t = /** @type {Theme} */ (theme());
     const { width, height } = overlaySize(this.openingSize);
     if (this.finder) return this.finder.render(t, width, height, cx);
-    this.sizes = rowSizes(width, this.step === "profiles");
-    // The frame has a 1 px border. Keep the filter and one option in short windows.
-    const room = height - 2 - 10 - (this.filterInput ? 40 : 0);
-    const minList = this.step === "checkouts" && this.lists.checkouts?.warning ? 2 * ROW_HEIGHT : ROW_HEIGHT;
-    const title = room >= 26 + minList ? 26 : 0;
-    const footer = room >= title + SECTION_HEIGHT + 4 + minList ? SECTION_HEIGHT + 4 : 0;
-    return v_flex().id("workbench-start").track_focus(this.handle).size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(13)
+    this.at = Math.min(this.at, this.rows.length - 1);
+    // Keep the filter and one option in short windows.
+    const input = this.filterInput, room = height - EDGES - (input ? FIELD + GAP : 0);
+    const least = this.step === "checkouts" && this.lists.checkouts?.warning ? 2 * DIALOG_ROW : DIALOG_ROW;
+    const title = room >= TITLE + GAP + least ? TITLE + GAP : 0;
+    const keys = room >= title + FOOTER_HEIGHT + GAP + least ? FOOTER_HEIGHT + GAP : 0;
+    const hints = keyHints({ step: this.step, row: this.loading() ? undefined : this.rows[this.at], esc: this.esc(), runs: Boolean(runRow(this.rows)) });
+    return dialogFrame("workbench-start", t, { tight: true }).track_focus(this.handle).max_w(width - 2).max_h(height - 2)
       .on_key_down((e, cx) => this.onKey(e, cx))
-      .when(title > 0, (root) => root.child(h_flex().h(title).flex_none().px(8).gap(this.sizes.gap).items_center().text_size(12).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(this.title()))
-        .when(listsProfiles(this.step), (el) => el
-          .child(div().w(this.sizes.usage).text_right().child("5h"))
-          .child(div().w(this.sizes.usage).text_right().child("week"))
-          .when(this.sizes.showResets, (line) => line.child(div().w(52).text_right().child("resets")))
-          .when(this.sizes.button > 0, (line) => line.child(div().w(this.sizes.button))))))
-      .when(Boolean(this.filterInput), (el) => el.child(h_flex().h(36).flex_none().mx(3).mb(4).px(8).gap(9).items_center().rounded(4).border_1()
-        .border_color(this.focusedInput === this.filterInput ? t.accent : t.input).bg(t.background)
-        .child(icon("search").text_color(t.dim))
-        .child(Input.new(this.filterInput).flex_1().h_full().text_size(13).text_color(t.foreground))))
-      .child(this.list(t, room - title - footer))
-      .when(footer > 0, (el) => el.child(this.footer(t)));
-  }
-
-  // The keys of this step, right-aligned below the list.
-  /** @param {Theme} t */
-  footer(t) {
-    return h_flex().h(SECTION_HEIGHT).flex_none().mt(4).px(6).gap(14).items_center().justify_end()
-      .border_t_1().border_color(t.border).text_size(12).text_color(t.dim)
-      .children(keyHints(this.step, this.trail.length > 0, this.rows[this.at]).map((k) => div().child(k)));
+      .when(title > 0, (root) => root.child(dialogTitle(this.title(), () => this.dismiss(), t, { back: this.trail.length ? (cx) => this.back(cx) : undefined })
+        .h(TITLE).pl(this.trail.length ? 2 : 8).pr(2)))
+      .when(Boolean(input), (root) => root.child(textField({
+        id: "rs-filter", input, label: this.step === "repos" ? "Filter repos" : "Filter branches", typing: this.typing(input), size: "dialog", icon: ICON.search,
+        clear: this.query ? (cx) => this.clearFilter(cx) : undefined,
+      }, t)))
+      .child(drawList(this, rowSizes(width, this.step === "profiles"), room - title - keys, t))
+      .when(keys > 0, (root) => root.child(footer(hints, t)));
   }
 }
-

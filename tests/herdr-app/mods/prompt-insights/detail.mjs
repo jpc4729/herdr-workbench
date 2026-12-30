@@ -5,7 +5,8 @@ import { fakeHerdr, focusHandle, text } from "../../support/herdr.mjs";
 
 const app = {};
 fakeHerdr(app, { machines: () => [{ name: "studio", layout: app.layout }], appHome: () => "/fixture/herdr-app", exec: (...args) => app.history(...args) });
-const { Detail } = await import("../../../../herdr-app/mods/prompt-insights/detail.js");
+const { Detail } = await import("../../../../herdr-app/mods/prompt-insights/history/detail.js");
+const { drawDetail } = await import("../../../../herdr-app/mods/prompt-insights/history/reader.js");
 const { UI } = await import("../../../../herdr-app/mods/prompt-insights/ui.js");
 
 const row = {
@@ -40,7 +41,7 @@ function setup(read) {
   const ui = new UI(cx), { controls } = ui;
   function draw(width = 380) {
     ui.begin();
-    return text(detail.render(ui, width, 460));
+    return text(drawDetail(detail, ui, width));
   }
   async function settle() {
     while (tasks.length) await Promise.all(tasks.splice(0));
@@ -94,7 +95,7 @@ test("the native reader preserves source, match and selection through resize, ex
   const text = "x".repeat(10_000) + "🐦 bold\n" + code;
   const s = setup(({ offset, at }) => page(offset === undefined ? message(at, text) : message(offset)));
   s.detail.open(s.cx, { ...hit, byte: 10005 }, "prompts");
-  assert.match(await s.settle(), /Unrated/);
+  assert.match(await s.settle(), /Message 115 of 500/);
   const reader = s.reader();
   assert.equal(reader.value(), text);
   assert.equal(reader.options.readonly, true);
@@ -134,11 +135,11 @@ test("a late UTF-8 match reads contiguous fragments with the same verified targe
   const last = { ...message(114, "x".repeat(123) + "🐦 bold"), start: 65412, end: 65544, total: 65544 };
   const s = setup(({ cursor }) => cursor?.reverse ? { ...page(first), next: later } : { ...page(last), prev: earlier });
   s.detail.open(s.cx, { ...hit, byte: 65540 }, "prompts");
-  assert.match(await s.settle(), /Bytes 65413–65544 of 65544/);
+  assert.match(await s.settle(), /63–65 KB of 65 KB/);
   assert.equal(s.reader().selected_range().start, 126);
-  assert.match(await s.click("earlier"), /Bytes 1–65412 of 65544/);
+  assert.match(await s.click("earlier"), /0–64 KB of 65 KB/);
   assert.equal(s.reader().value(), first.text);
-  assert.match(await s.click("later"), /Bytes 65413–65544 of 65544/);
+  assert.match(await s.click("later"), /63–65 KB of 65 KB/);
   assert.equal(s.reader().value(), last.text);
   assert.deepEqual(s.requests.map((r) => r.cursor), [undefined, earlier, later]);
   for (const r of s.requests) {
@@ -213,7 +214,7 @@ test("copy rejects changed sources, roles and identities, missing bytes and fail
     assert.doesNotMatch(s.draw(), /Release notes/);
     assert.match(await s.settle(), /Release notes/);
     const status = await s.click("copy-prompt");
-    assert.match(status, /could not|changed|invalid|missing/i);
+    assert.match(status, /cannot|changed|missing/i);
     assert.doesNotMatch(status, /Release notes/);
     unchanged(s);
   }
@@ -243,7 +244,7 @@ test("copy allows 8 MiB, refuses one more byte before reading and keeps paging a
     } else {
       assert.match(status, /8 MiB/);
       assert.equal(s.requests.length, 1);
-      assert.match(await s.click("later"), /Bytes 65537–131072/);
+      assert.match(await s.click("later"), /64–128 KB/);
       unchanged(s);
     }
   }
@@ -339,15 +340,15 @@ test("a delayed first read cannot clear a newer stale warning", async () => {
   s.detail.verify(s.cx);
   await new Promise(resolve => setImmediate(resolve));
   delayed.resolve(page(message(hit.at)));
-  assert.match(await s.settle(), /Stale history/);
+  assert.match(await s.settle(), /may be out of date/);
 });
 
 test("each verified user turn distinguishes unknown and inherited authorship", async () => {
   const s = setup(({ offset = 0 }) => page({ ...message(offset), origin: [null, "parent", row.sourceKey][offset] }));
   s.detail.open(s.cx, row, "sessions");
-  assert.match(await s.settle(), /Origin unknown/);
+  assert.match(await s.settle(), /not known where/);
   assert.match(await s.jump(2), /Inherited/);
-  assert.doesNotMatch(await s.jump(3), /Origin unknown|Inherited/);
+  assert.doesNotMatch(await s.jump(3), /not known where|Inherited/);
 });
 
 test("invalid or changed fragments never replace a selected message with a neighbor", async () => {
@@ -357,12 +358,12 @@ test("invalid or changed fragments never replace a selected message with a neigh
     }))]) {
     const s = setup(() => ({ ...page(message(114)), ...change }));
     s.detail.open(s.cx, hit, "prompts");
-    assert.match(await s.settle(), /Retry/);
+    assert.match(await s.settle(), /Try again/);
     assert.equal(s.reader(), undefined);
   }
   const s = setup(() => page(message(0)));
   s.detail.open(s.cx, { ...hit, turn: undefined }, "prompts");
-  assert.match(await s.settle(), /Retry/);
+  assert.match(await s.settle(), /Try again/);
   assert.equal(s.requests.length, 0);
 });
 
@@ -380,12 +381,12 @@ test("a changed source or gap on a continuation hides the old body and retries a
   const s = setup(() => replies.shift());
   s.detail.open(s.cx, hit, "prompts");
   await s.settle();
-  assert.match(await s.click("later"), /Retry/);
+  assert.match(await s.click("later"), /Try again/);
   assert.equal(s.reader(), undefined);
   s.controls.get("detail-retry").action(s.cx);
   s.draw();
   assert.equal(s.reader(), undefined);
-  assert.match(await s.settle(), /Retry/);
+  assert.match(await s.settle(), /Try again/);
   assert.equal(s.reader(), undefined);
   await s.click("detail-retry");
   assert.equal(s.reader().value(), last.text);
@@ -399,7 +400,7 @@ test("a failed read can retry and a delayed read cannot replace a new selection 
   s.detail.open(s.cx, hit, "prompts");
   s.detail.open(s.cx, row, "sessions");
   late.resolve(page(message(114)));
-  assert.match(await s.settle(), /Retry/);
+  assert.match(await s.settle(), /Try again/);
   await s.click("detail-retry");
   assert.equal(s.reader().value(), "Turn 1");
   s.controls.get("next").action(s.cx);
@@ -413,5 +414,5 @@ test("missing replies remain explicit", async () => {
   const s = setup(() => page(message(0)));
   s.detail.open(s.cx, row, "sessions");
   const labels = await s.settle();
-  assert.match(labels, /replies.*unavailable/i);
+  assert.match(labels, /replies were not saved/);
 });

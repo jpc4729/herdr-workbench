@@ -1,17 +1,24 @@
-// Asks before the sidebar's git runs something that can surprise, e.g. "Pull
+// Asks before something that can surprise or lose work, e.g. "Pull
 // into main while 1 agent works there?". A clone of Herdr's confirm mod,
-// under the Apache License 2.0 in LICENSE, opened as a dialog with props {
-// title, detail, lines, verb, destructive, command: { name, args } }: see
-// confirmView in model.js. Enter runs the primary button's command, but not
-// while held, and Esc cancels.
+// under the Apache License 2.0 in LICENSE, opened as a dialog with the props of
+// shared/ask.js: see confirmView in model.js. Enter runs the primary button's
+// command, but not while held, and Esc cancels.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
-import { confirmView, primaryColors, confirmKey } from "./model.js";
-import { overlaySize } from "../../shared/popup.js";
+import { confirmView, confirmKey } from "./model.js";
+import { letterColor } from "../../shared/git/letters.js";
+import { spacesIcon } from "../../shared/paths.js";
+import { buttonRow, textButton } from "../../shared/ui/button.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
+import { icon } from "../../shared/ui/icon.js";
+import { SMALL, font } from "../../shared/ui/look.js";
+import { overlaySize } from "../../shared/ui/popup.js";
 
-/** @import { Color, Context } from "gpui-kit" */
+/** @import { Context } from "gpui-kit" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @typedef {ReturnType<typeof confirmView>["lines"][number]} Line */
 
 export default class RepoConfirm extends View {
   /** @param {unknown} _props @param {Context} cx */
@@ -28,35 +35,34 @@ export default class RepoConfirm extends View {
     run(p.command.name, p.command.args ?? {});
   }
 
+  no = () => { closeOverlay(props().overlay); };
+
+  /** @param {Line} line @param {Theme} t */
+  line({ text, as }, t) {
+    const words = div().flex_1().min_w(0).truncate().child(text);
+    const row = h_flex().flex_none().h(18).gap(8).items_center().text_color(t.foreground);
+    if (!as) return row.child(words);
+    if (as === "code") return row.child(words.font_family(font()).text_size(SMALL));
+    if (as === "commit") return row.child(icon(spacesIcon("git-commit"), 14).text_color(t.muted)).child(words);
+    return row.child(div().w(14).flex_none().text_center().text_color(letterColor(as)).child(as)).child(words);
+  }
+
   render() {
-    const t = /** @type {Record<string, Color>} */ (theme());
+    const t = /** @type {Theme} */ (theme());
     const { title, detail, lines, verb, destructive } = confirmView(props());
-    const primary = primaryColors(t, destructive);
     const { width, height } = overlaySize(this.openingSize);
     const compact = height < 180 || width < 300;
-    /** @param {string} id @param {string} label @param {Color} bg @param {Color} fg @param {() => void} onClick */
-    const button = (id, label, bg, fg, onClick) =>
-      h_flex().id(id).h(32).px(compact ? 4 : 14).items_center().rounded(4).border_1().border_color(id === "no" ? t.input : bg).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
-    const heading = h_flex().flex_none().items_center()
-      .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title))
-      .child(div().text_size(12).text_color(t.dim).child("Esc"));
-    return v_flex()
-      .id("workbench-confirm")
+    const heading = dialogTitle(title, this.no, t, { wraps: true });
+    return dialogFrame("workbench-confirm", t, { tight: compact })
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const key = confirmKey(e);
-        if (!key) return;
+        // A button with the keyboard takes Enter itself: Cancel must not confirm.
+        if (!key || (key === "yes" && !this.handle.is_focused())) return;
         if (key === "yes") this.yes();
-        if (key === "no") closeOverlay(props().overlay);
+        if (key === "no") this.no();
         cx.stop_propagation();
       })
-      .size_full()
-      .min_h(0)
-      .p(compact ? 4 : 18)
-      .gap(compact ? 4 : 12)
-      .rounded(8)
-      .bg(t.popover)
-      .text_size(13)
       .when(!compact, (el) => el.child(heading))
       .child(
         v_flex()
@@ -65,19 +71,13 @@ export default class RepoConfirm extends View {
           .min_h(0)
           .gap(6)
           .overflow_y_scrollbar()
-          .text_color(t.muted)
           .when(compact, (el) => el.child(heading))
-          .child(div().flex_none().child(detail))
-          .children(lines.map((line) => div().flex_none().truncate().text_color(t.foreground).child(line))),
+          .child(div().flex_none().line_height("18px").text_color(t.muted).child(detail))
+          .children(lines.map((line) => this.line(line, t))),
       )
-      .child(
-        h_flex()
-          .flex_none()
-          .justify_end()
-          .gap(8)
-          .text_size(13)
-          .child(button("no", "Cancel", t.raised, t.foreground, () => closeOverlay(props().overlay)))
-          .child(button("yes", verb, primary.bg, primary.fg, () => this.yes())),
-      );
+      .child(buttonRow(
+        textButton({ id: "no", text: "Cancel", size: "dialog", press: this.no }, t),
+        textButton({ id: "yes", text: verb, kind: destructive ? "danger" : "primary", size: "dialog", press: () => this.yes() }, t),
+      ));
   }
 }

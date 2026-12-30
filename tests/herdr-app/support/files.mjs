@@ -7,12 +7,14 @@ import { refreshes } from "./clock.mjs";
 import { all, fakeHerdr, find, realExec, until } from "./herdr.mjs";
 import { scratch } from "./scratch.mjs";
 
+/** The theme's color of text. */
+export const TEXT = "#text";
 export const app = {};
-fakeHerdr(app, { theme: () => ({ accent: "#ring" }), layout: () => { app.reads++; return app.layout; },
+fakeHerdr(app, { theme: () => ({ accent: "#ring", foreground: TEXT, selected: "#chosen", blocked: "#blocked" }), layout: () => { app.reads++; return app.layout; },
   // The list of all repos is no command of a tree, so `calls` does not have it.
   exec: (command, args, options) => args[0] === "--list" ? app.repos(command, args) : app.exec(command, args, options) });
 export const { default: RepoFiles } = await import("../../../herdr-app/mods/files/main.js");
-export const { fileKey } = await import("../../../herdr-app/shared/open.js");
+export const { fileKey } = await import("../../../herdr-app/shared/window/open.js");
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const cx = {
@@ -78,7 +80,7 @@ export async function settle() {
 export function open() {
   const view = new RepoFiles();
   view.init({}, cx);
-  app.loads = () => view.readingRepos || [...view.trees.values()].some((tree) => tree.loading || tree.scanning || tree.pending.size > 0);
+  app.loads = () => view.projects.readingRepos || [...view.projects.trees.values()].some((tree) => tree.loading || tree.scanning || tree.pending.size > 0);
   const ui = {
     view,
     draw: () => view.render(cx),
@@ -90,7 +92,7 @@ export function open() {
     /** What a screen reader says of each project. */
     projects: () => ui.items().filter((row) => row.$id === "project").map((row) => row.$accessibility_label),
     /** The tree of the project with the focused terminal. */
-    here: () => view.projectOf(view.current).tree,
+    here: () => view.projects.here(),
     /** The key of the first row with this path, or of a project by its name. */
     key: (path, project) => (ui.draw(), view.rows.find((row) => project ? row.kind === "project" && row.label === project : row.path === path && !row.kind)?.key),
     tree: () => find(ui.draw(), "files-tree"),
@@ -157,7 +159,7 @@ export async function startOnClock(pass, nested) {
   return { ui, runs: refreshes(ui.here()) };
 }
 /** The colors of the names in a dark window. */
-export const TEXT = "#bfbfbf", MODIFIED = "#e5ba7d", ADDED = "#73c991", DELETED = "#f48771";
+export const MODIFIED = "#e5ba7d", ADDED = "#73c991", DELETED = "#f48771";
 /** Forget what the panels remember. */
 export function forget() {
   for (const memory of ["herdr.repoStatus.v2", "workbench-files.terminals"]) globalThis[Symbol.for(memory)].clear();

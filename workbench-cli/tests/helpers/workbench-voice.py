@@ -189,6 +189,7 @@ def speech(home):
     assert states[0] in ("starting", "building") and states[-1] in ("paste", "done"), states
     words, first = result["text"].lower(), result["languages"]
     assert result["state"] == "done" and "run the tests" in words and "request" in words, result
+    assert len(result["names"]) == len(first) and not set(result["names"]) & set(first), "a language has a name"
     assert seen == [result["text"] + " ", None, True]
     assert clipboard(board) == ["mine", "picture", False], "all of the clipboard comes back"
     _, _, result = record("two", ("listening", "cancel"))

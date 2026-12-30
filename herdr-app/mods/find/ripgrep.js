@@ -8,13 +8,14 @@ const LIST_BYTES = 6_000_000, TEXT_LINES = 500, FILE_LINES = 100;
 const LIST_TIME = 20_000, TEXT_TIME = 20_000;
 const GONE = 3; // the exit code when the folder does not open
 
+/** The folder that the finder searches, and its machine. @typedef {{ root: string, on: string | null }} Place */
 /** `cut`: there were more. @typedef {{ names: string[], cut: boolean }} List */
 /** The file names of each folder that the finder listed, for its next start. @type {Map<string, List>} */
 const lists = (/** @type {any} */ (globalThis))[Symbol.for("workbench-find.files")] ??= new Map();
 
-/** @param {{ root: string, on: string | null }} place */
+/** @param {Place} place */
 const key = ({ root, on }) => JSON.stringify([on, root]);
-/** @param {{ root: string, on: string | null }} place */
+/** @param {Place} place */
 export const savedList = (place) => lists.get(key(place)) ?? null;
 
 // rg skips what Git ignores and .git itself, as VS Code does. It never follows
@@ -43,7 +44,7 @@ export async function rootOf(cwd, on) {
   return away.code === 0 ? root : null;
 }
 
-/** @param {{ root: string, on: string | null }} place @returns {Promise<List>} */
+/** @param {Place} place @returns {Promise<List>} */
 export async function listFiles(place) {
   const result = await exec("sh", ["-c", LIST, "find", place.root, String(LIST_BYTES)], { on: place.on, timeout: LIST_TIME });
   check(result);
@@ -54,7 +55,7 @@ export async function listFiles(place) {
   return list;
 }
 
-/** @param {{ root: string, on: string | null }} place @param {string} words @returns {Promise<{ found: Found[], more: boolean }>} */
+/** @param {Place} place @param {string} words @returns {Promise<{ found: Found[], more: boolean }>} */
 export async function searchText({ root, on }, words) {
   const result = await exec("sh", ["-c", TEXT, "find", root, String(TEXT_LINES), String(FILE_LINES), words], { on, timeout: TEXT_TIME });
   check(result);

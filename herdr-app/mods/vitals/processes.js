@@ -1,7 +1,8 @@
 // The data of the list of processes, with no UI and no herdr import, so that node
 // can test it. The commands work on macOS and Linux.
 
-/** `start` and `comm` are as `ps` gives them, and `state` too. `cpu` is the share of one core in percent, and `memory` is in bytes. @typedef {{ pid: number, parent: number, uid: number, state: string, cpu: number, memory: number, start: string, comm: string, name: string, block: string }} Process */
+/** `start` and `comm` are as `ps` gives them, and `state` too. `cpu` is the share of one core in percent, and `memory` is in bytes. @typedef {{ pid: number, parent: number, uid: number, state: string, cpu: number, memory: number, start: string, comm: string, name: string, block: Block | null }} Process */
+/** Why the user cannot end a process here, in a word and in a sentence. @typedef {{ short: string, why: string }} Block */
 /** @typedef {"cpu" | "memory"} Sort */
 
 // A program can hide the real `ps` in the user's own folders.
@@ -36,16 +37,24 @@ const LINE = /^\s*(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(\
 const HERDR = /^-?(?:herdr|hc)(?:-[\w-]*)?$/i;
 const SESSION = /^(?:loginwindow|systemd|launchd)$/;
 
+/** @satisfies {Record<string, Block>} */
+const BLOCKS = {
+  system: { short: "System", why: "The system needs it." },
+  herdr: { short: "Herdr", why: "Herdr needs it. To stop Herdr, quit the app." },
+  other: { short: "Other user", why: "It belongs to another user." },
+  session: { short: "Sign-in", why: "It keeps you signed in." },
+};
+
 /** @param {string} comm */
 const nameOf = (comm) => comm.slice(comm.lastIndexOf("/") + 1).replace(/[\p{Cc}\p{Cf}]/gu, " ").trim() || "Unknown";
 
-/** Why the user cannot end a process here, or "". `above` are the processes that this list runs in. @param {Omit<Process, "block">} process @param {number} user @param {Set<number>} above @param {string} core the path of a core that the user chose */
+/** What needs the process, or null. `above` are the processes that this list runs in. @param {Omit<Process, "block">} process @param {number} user @param {Set<number>} above @param {string} core the path of a core that the user chose */
 function blockOf({ pid, uid, comm, name }, user, above, core) {
-  if (pid <= 1) return "The system needs it.";
-  if (above.has(pid) || HERDR.test(name) || /\/Herdr[^/]*\.app\//.test(comm) || core && comm === core) return "Herdr needs it. To stop Herdr, quit the app.";
-  if (uid !== user) return "It belongs to another user.";
-  if (SESSION.test(name)) return "It keeps you signed in.";
-  return "";
+  if (pid <= 1) return BLOCKS.system;
+  if (above.has(pid) || HERDR.test(name) || /\/Herdr[^/]*\.app\//.test(comm) || core && comm === core) return BLOCKS.herdr;
+  if (uid !== user) return BLOCKS.other;
+  if (SESSION.test(name)) return BLOCKS.session;
+  return null;
 }
 
 /** The processes of the output of LIST, or null if it is not as expected. @param {string} stdout @param {string} [core] @returns {Process[] | null} */

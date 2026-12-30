@@ -1,6 +1,7 @@
 // What the row menu does to files on this Mac.
 import { exec, shared } from "herdr";
-import { DIRTY, fileKey, keyPath } from "../../shared/open.js";
+import { shortName } from "../../shared/ask.js";
+import { DIRTY, fileKey, keyPath } from "../../shared/window/open.js";
 import { folderOf } from "./menu.js";
 
 /** @import { File } from "./menu.js" */
@@ -11,11 +12,12 @@ export const under = (root, path) => `${root.endsWith("/") ? root : root + "/"}$
 /** @param {string} root @param {string} path */
 export const within = (root, path) => path === root || path.startsWith(under(root, ""));
 
-const EXISTS = 9;
-// $1 is the kind, $2 the new path and $3 the old one. It never replaces a file.
+const EXISTS = 9, GONE = 8;
+// $1 is the kind, $2 the new path, $3 the old one and $5 the folder. It never replaces a file, and makes no folder again that is gone.
 // macOS sees "a" and "A" as one file, so `same` lets a rename change only the case.
 const MAKE = String.raw`
 to=$2
+[ -d "$5" ] || exit 8
 if [ -e "$to" ] || [ -L "$to" ]; then
   [ "$4" = same ] && [ ! -L "$3" ] && [ ! -L "$to" ] && [ "$3" -ef "$to" ] || exit 9
   mv "$3" "$to"
@@ -29,20 +31,25 @@ esac`;
 
 /** Why a file cannot have this name, or "". @param {string} name @param {Kind} kind */
 export function badName(name, kind) {
-  if (/[\x00-\x1f\x7f]/.test(name)) return "A name cannot have a line break or a tab.";
-  if (kind === "rename" && name.includes("/")) return "A name cannot have a slash.";
-  return name.split("/").some((part) => !part.trim() || part === "." || part === "..") ? "This is not a name." : "";
+  if (/[\x00-\x1f\x7f]/.test(name)) return "Leave out line breaks and tabs.";
+  if (kind === "rename" && name.includes("/")) return "Leave out the slash. Rename keeps it in its folder.";
+  if (!name.split("/").some((part) => !part.trim() || part === "." || part === "..")) return "";
+  return kind === "rename" ? "The system uses this name. Type another one." : "Leave out “.”, “..” and empty parts, as in api/users.ts.";
 }
+
+/** The folder of a new name. @param {Kind} kind @param {File} file */
+export const targetOf = (kind, file) => folderOf(kind === "rename" ? { ...file, dir: false } : file);
 
 /** Makes or renames a file and returns its full path. A new name can start with folders, as in VS Code. @param {Kind} kind @param {File} file the row that the menu was for @param {string} name */
 export async function make(kind, file, name) {
-  const old = file.path, folder = kind === "rename" ? folderOf({ ...file, dir: false }) : folderOf(file), to = under(folder, name);
+  const old = file.path, folder = targetOf(kind, file), to = under(folder, name);
   if (to === old) return to;
   /** @param {string} path */
   const plain = (path) => path.normalize("NFC").toLowerCase();
-  const { code, stderr } = await exec("sh", ["-c", MAKE, "files", kind, to, old, kind === "rename" && plain(to) === plain(old) ? "same" : ""]);
-  if (code === EXISTS) throw Error(`“${name}” already exists here.`);
-  if (code !== 0) throw Error(stderr.trim().replace(/^.*?: /, "") || "That did not work.");
+  const { code, stderr } = await exec("sh", ["-c", MAKE, "files", kind, to, old, kind === "rename" && plain(to) === plain(old) ? "same" : "", folder]);
+  if (code === EXISTS) throw Error(`“${shortName(name)}” already exists here.`);
+  if (code === GONE) throw Error("The folder is no longer there.");
+  if (code !== 0) throw Error(stderr.trim().replace(/^.*?: /, "") || (kind === "rename" ? "Cannot rename it." : "Cannot create it."));
   return to;
 }
 
@@ -52,11 +59,8 @@ export function hasEdits({ place, on }) {
     .some(([key, dirty]) => dirty && within(place, keyPath(key)) && fileKey(keyPath(key), on) === key);
 }
 
-/** @param {string} command @param {string[]} args */
-async function must(command, args) {
-  const { code, stderr } = await exec(command, args);
-  if (code !== 0) throw Error(stderr.trim() || "That did not work.");
-}
-
 /** A link goes alone: its target stays. @param {File} file */
-export const trash = ({ path }) => must("/usr/bin/trash", [path]);
+export async function trash({ path }) {
+  const { code, stderr } = await exec("/usr/bin/trash", [path]);
+  if (code !== 0) throw Error(stderr.trim() || "macOS did not move it.");
+}

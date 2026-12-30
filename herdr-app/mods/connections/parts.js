@@ -1,94 +1,87 @@
-// What the views of the Connections panel draw with: the marks, the buttons and the lines of text.
-import { div, svg } from "gpui-kit";
+// What the views of the Connections panel draw with: the marks, and the lines of text and of buttons.
+import { div } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { notify } from "herdr";
+import { run } from "herdr";
+import { copyText } from "../../shared/copy.js";
+import { textButton } from "../../shared/ui/button.js";
+import { chromeIcon, icon } from "../../shared/ui/icon.js";
+import { CLEAR, PAD, SMALL, TEXT, faint, focusRing, font, inkOn, spoken } from "../../shared/ui/look.js";
+import { sectionTitle } from "../../shared/ui/panel.js";
 import { logo } from "./brands.js";
 import { commandOf } from "./model.js";
 
-/** @import { Color, Context } from "gpui-kit" */
-/** @import { Line } from "../../shared/lines.js" */
+/** @import { Context, Element } from "gpui-kit" */
+/** @import { TextButton } from "../../shared/ui/button.js" */
+/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Theme } from "../../shared/ui/look.js" */
+/** @import { State } from "../../shared/ui/state.js" */
 /** @import { Group, Mark } from "./model.js" */
-/** @typedef {Record<string, Color>} Theme */
-/**
- * A button. `main` is the next step, `on` the choice of a group, and `brand` a logo before the text.
- * @typedef {{ id: string, text: string, about: string, off?: boolean, on?: boolean, main?: boolean, brand?: string, press: (cx: Context) => void }} Press
- */
+/** What opens something: a row, a tile. `about` has its facts, and `tip` other ones for the tooltip. @typedef {{ id: string, about: string[], tip?: string[], press: (cx: Context) => void }} Opener */
 
-export const CLEAR = "#00000000";
-export const INSET = 38; // of the details of an account, below its name
-
-/** Small text. The gray one is hard to read on the color of the line that the keys chose. @param {boolean} chosen @param {Theme} t */
-export const quiet = (chosen, t) => chosen ? t.foreground : t.muted;
+/** In px: from the edge of the panel to a button or a switch, as in the header. */
+export const SIDE = 10;
 
 /** The border of the line that the keys chose. Its background alone is hard to see. @param {boolean} chosen @param {Theme} t */
-export const edge = (chosen, t) => chosen ? t.accent : CLEAR;
+const edge = (chosen, t) => chosen ? t.accent : CLEAR;
 
-/** @param {Press} item @param {Theme} t @param {string} [chosen] the stop of the keys */
-export function button({ id, text, about, off = false, on = false, main = false, brand = "", press }, t, chosen = "") {
-  const next = main && !off;
-  return Button.new(id).disabled(off).selected(on).flex().flex_none().items_center().h(22).px(8).gap(5).rounded(4).text_size(13)
-    .bg(next ? t.solid : on ? t.selected : t.raised).text_color(off ? t.dim : next ? t.solid_foreground : t.foreground)
-    .border_1().border_color(edge(chosen === id, t)).focus((s) => s.border_color(t.accent)).tooltip(about).accessibility_label(`${text}. ${about}`)
-    .when(!off, (el) => el.cursor_pointer().hover((s) => next ? s.opacity(0.88) : s.bg(t.hover)).on_click((_e, cx) => press(cx)))
-    // The border is only for the keys, so a choice has its own sign.
-    .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(12).flex_none()))
-    .when(Boolean(brand), (el) => el.child(logo(brand, t))).child(text);
-}
+/** A line that the keys can choose and that opens nothing. @template {Element} E @param {E} el @param {boolean} chosen @param {Theme} t */
+export const reached = (el, chosen, t) => el.border_1().border_color(edge(chosen, t)).when(chosen, (one) => one.bg(t.selected));
+
+/** @param {Opener} opener @param {string} chosen the stop of the keys @param {Theme} t */
+export const opener = ({ id, about, tip = about, press }, chosen, t) => focusRing(Button.new(id), t, edge(chosen === id, t)).flex().items_center().cursor_pointer().text_size(TEXT)
+  .tooltip(tip.join("\n")).accessibility_label(spoken(...about)).when(chosen === id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx));
 
 /** A mark of the table. Each has its own form, because color alone says nothing to some users. @param {Mark | "unread"} mark @param {Theme} t @param {number} [many] servers of one account */
 export function sign(mark, t, many = 1) {
   if (mark === "wants") {
     return h_flex().size(14).flex_none().rounded(7).items_center().justify_center().bg(t.blocked)
-      .text_size(10).line_height("14px").font_semibold().text_color("#FFFFFF").child("!");
+      .text_size(11).line_height("14px").font_semibold().text_color(inkOn(t.blocked)).child("!");
   }
-  if (mark === "unread") return div().flex_none().text_size(12).text_color(t.muted).child("?");
+  if (mark === "unread") return div().flex_none().text_size(SMALL).text_color(t.muted).child("?");
   if (mark === "none") return div().w(6).h(1).flex_none().bg(t.muted);
-  if (many > 1) return div().flex_none().text_size(12).text_color(mark === "off" ? t.muted : t.foreground).child(`${many}`);
-  if (mark === "ok") return svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.ansi2);
+  if (many > 1) return div().flex_none().text_size(SMALL).text_color(mark === "off" ? t.muted : t.foreground).child(`${many}`);
+  if (mark === "ok") return icon(chromeIcon("check")).text_color(t.done);
   const dot = div().size(8).flex_none().rounded(4);
   return mark === "on" ? dot.bg(t.muted) : dot.border_1().border_color(t.muted);
 }
 
 /** The state of a service that needs the user. Red text would be hard to read on a dark panel. @param {string} state @param {Theme} t */
-export const warned = (state, t) => h_flex().flex_none().gap(5).items_center().text_size(13).line_height("18px").text_color(t.foreground)
-  .child(sign("wants", t)).child(state);
+export const warned = (state, t) => h_flex().min_w(0).gap(5).items_center().line_height("18px").text_color(t.foreground).child(sign("wants", t)).child(div().min_w(0).child(state));
 
 /** The logo of a service, or the saved icon of its website. @param {Group} group @param {Theme} t */
 export const picture = ({ brand, places, server }, t) => logo(brand, t, server?.icon || places.find((place) => place.server.icon)?.server.icon);
 
-/** A line of text that wraps. @param {string} id @param {string} text @param {Theme} t @param {{ wrong?: boolean, inset?: number }} [more] @returns {Line} */
-export function note(id, text, t, { wrong = false, inset = 14 } = {}) {
-  return {
-    stops: [{ id }],
-    draw: (chosen) => h_flex().id(id).flex_none().items_start().ml(inset - 6).mr(8).px(5).py(4).gap(6).rounded(4).border_1().border_color(edge(chosen === id, t))
-      .text_size(13).line_height("17px").text_color(quiet(wrong || chosen === id, t)).role(wrong ? "alert" : "status").accessibility_label(text)
-      .when(wrong, (el) => el.child(h_flex().h(17).flex_none().items_center().child(sign("wants", t))))
-      .child(div().flex_1().min_w(0).child(text)),
-  };
-}
-
-/** @param {string} text @param {Theme} t @param {{ brand?: string, end?: string }} [more] @returns {Line} */
-export const caption = (text, t, { brand = "", end = "" } = {}) => ({
-  draw: () => h_flex().flex_none().px(14).pt(10).pb(3).gap(6).items_center().text_size(13).text_color(t.muted)
-    .when(Boolean(brand), (el) => el.child(logo(brand, t))).child(div().flex_1().min_w(0).truncate().child(text)).child(div().flex_none().child(end)),
+/** A text that wraps. `code` is a command before it. @param {string} id @param {string} text @param {Theme} t @param {{ code?: string, inset?: number }} [more] @returns {Line} */
+export const note = (id, text, t, { code = "", inset = PAD } = {}) => ({
+  stops: [{ id }],
+  draw: (chosen) => reached(h_flex().id(id), chosen === id, t).flex_none().flex_wrap().ml(inset - 6).mr(PAD - 6).px(5).py(3).gap_x(8).rounded(4)
+    .line_height("18px").text_color(faint(chosen === id, t)).role("status").accessibility_label(code ? spoken(code, text) : text)
+    .when(Boolean(code), (el) => el.child(div().max_w("100%").font_family(font()).text_size(SMALL).child(code))).child(div().min_w(0).max_w("100%").child(text)),
 });
 
-/**
- * Buttons in one line, which wraps in a narrow panel. `wide` puts the buttons below the text.
- * @param {Press[]} list @param {Theme} t @param {{ before?: string, inset?: number, wide?: boolean }} [more] @returns {Line}
- */
-export const buttons = (list, t, { before = "", inset = 14, wide = false } = {}) => ({
+/** The heading of a part of the list. @param {string} text @param {Theme} t @param {{ brand?: string, count?: number | string }} [more] @returns {Line} */
+export const heading = (text, t, { brand = "", count = "" } = {}) => ({
+  draw: () => h_flex().role("heading").accessibility_label(spoken(text, `${count}`)).flex_none().px(PAD).pt(14).pb(4).gap(6).items_center().line_height("18px")
+    .when(Boolean(brand), (el) => el.child(logo(brand, t))).child(sectionTitle(text, t, { count }).flex_1().min_w(0)),
+});
+
+/** Buttons in one line, which wraps in a narrow panel. @param {TextButton[]} list @param {Theme} t @param {{ before?: string, inset?: number }} [more] @returns {Line} */
+export const buttons = (list, t, { before = "", inset = PAD } = {}) => ({
   stops: list.map(({ id, off, press }) => ({ id, press: off ? undefined : press })),
-  draw: (chosen) => h_flex().flex_none().flex_wrap().pl(inset).pr(14).py(4).gap(6).items_center().text_size(13)
-    .when(Boolean(before), (el) => el.child(div().min_w(0).when(wide, (el) => el.w_full()).text_color(wide ? t.foreground : t.muted).child(before)))
-    .children(list.map((item) => button(item, t, chosen))),
+  draw: (chosen) => h_flex().flex_none().flex_wrap().pl(inset).pr(PAD).py(4).gap(6).items_center().line_height("18px")
+    .when(Boolean(before), (el) => el.child(div().min_w(0).text_color(t.muted).child(before))).children(list.map((item) => textButton({ ...item, ring: chosen === item.id }, t))),
 });
 
-/** A button that copies the command of an error, if it names one. @param {string} id @param {string} text @param {Theme} t @param {number} [inset] @returns {Line[]} */
-export const copying = (id, text, t, inset) => commandOf(text) ? [buttons([{
-  id: `copy-${id}`, text: "Copy command", about: "Paste it in a terminal to read why the tool failed",
-  press: (cx) => {
-    cx.write_to_clipboard(commandOf(text));
-    notify({ level: "success", title: "Copied command", body: commandOf(text) });
-  },
-}], t, { inset })] : [];
+/** A line of the shared kit, with its text below the name of an account. @param {Line} line @param {number} inset @returns {Line} */
+export const indented = ({ draw, ...line }, inset) => ({ ...line, draw: (chosen) => div().flex_none().pl(inset - PAD).child(draw(chosen)) });
+
+/** Copies the command of an error, if it names one. @param {string} id @param {string} text @returns {TextButton | undefined} */
+export const copyCommand = (id, text) => commandOf(text) ? {
+  id: `copy-${id}`, text: "Copy command", about: "Paste it in a terminal to read why the tool failed", press: (cx) => copyText(cx, "command", commandOf(text)),
+} : undefined;
+
+/** @type {TextButton} */
+export const openAccounts = { id: "open-accounts", text: "Open Accounts", about: "Connect an account of a tool", kind: "primary", press: () => { run("workbench-spaces.accounts"); } };
+
+/** @type {State} */
+export const noAccounts = { title: "No connected accounts", text: "Connect an account of a tool to see its servers.", action: openAccounts };

@@ -10,12 +10,13 @@ If `Ctrl Space` changes your keyboard language, turn that off in System Settings
 
 The first time, macOS asks if Herdr can use the microphone, and Workbench needs some seconds to build the program that listens. For this it needs the developer tools of Xcode for macOS 27. It builds the program again after an update of macOS or of that program. If the build fails, update these tools, and see with `xcode-select -p` that macOS uses the new ones. Until the card says “Listening”, it does not hear you.
 
-- A short press of `Ctrl Space` keeps the card open without the hold. So does a click on the microphone in the rail, or “Talk to the agent” in the command palette. Press Enter or `Ctrl Space`, or click the microphone, to paste. Space alone also does this while the card has the keyboard.
-- Escape closes the card and drops the words. Tab goes to the buttons of the card.
-- If you click in a terminal while the card listens, click the card before you press Enter or Escape, or press `Ctrl Space`. If you go to another app while you hold the key, the recording ends and pastes.
+- A short press of `Ctrl Space` keeps the card open without the hold. So does a click on the microphone in the rail, or “Voice: Talk to the agent” in the command palette. Press Enter or `Ctrl Space`, or click “Paste” or the microphone, to paste. Space alone also does this while the card has the keyboard.
+- Escape or “Cancel” closes the card and drops the words. Tab goes to the buttons of the card.
+- The card shows the terminal that gets the words after an arrow, such as “→ Fix the login”.
+- If you click in a terminal while the card listens, click “Paste” or “Cancel”, or press `Ctrl Space`. If you go to another app while you hold the key, the recording ends and pastes.
 - A recording ends after 5 minutes, or when there is no microphone any more. It then pastes what it has and says why it ended.
-- If something fails, the card stays open with the reason and with your words so far. Enter or “Copy your words” puts them on the clipboard, and Escape or “Close” drops them. If it heard no words, a message says so.
-- If macOS has more than one of your languages, the card has a button such as “EN”. It drops the words so far and starts again in your next language, and Voice keeps that choice. The list comes from System Settings > General > Language & Region. macOS downloads the model of a language the first time.
+- If something fails, the card stays open with the reason and with your words so far. Enter or “Copy your words” puts them on the clipboard, and Escape or “Drop words” drops them. If the card has no words yet, “Talk again” starts again. If it heard no words, a message says so.
+- If macOS has more than one of your languages, the card has a button with the language, such as “English”. Choose another one there before you talk: Voice starts again in it and keeps that choice. After the first word, the button is off, so no words are lost. The list comes from System Settings > General > Language & Region. macOS downloads the model of a language the first time.
 
 The words go to the terminal that you used last before you talked, also if you go to another one meanwhile. If Herdr shows that this agent needs you, such as for a permission, Voice does not paste, because the text could choose an answer. The card says so while you talk. Not each tool tells Herdr this, so look at the terminal first. If Voice does not paste, your words stay on the clipboard, also if the terminal closed or did not take the keyboard, and a message says why. If another program changes the clipboard just before the paste, Voice pastes nothing and the card keeps your words.
 

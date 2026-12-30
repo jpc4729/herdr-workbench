@@ -9,9 +9,9 @@ import { ADDED, app, cx, DELETED, focus, focusFile, git, MODIFIED, open, reposit
 import { until } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
-const { gitLetter } = await import("../../../../herdr-app/shared/git-letters.js");
+const { gitLetter } = await import("../../../../herdr-app/shared/git/letters.js");
 const { compareEntries, sortKey, treeState } = await import("../../../../herdr-app/mods/files/tree.js");
-const { activeTerminal, location } = await import("../../../../herdr-app/shared/last-terminal.js");
+const { activeTerminal, location } = await import("../../../../herdr-app/shared/sessions/last-terminal.js");
 beforeEach(forget);
 
 test("status letters", () => {
@@ -268,7 +268,7 @@ test("another machine gets every command, and its files open there", async () =>
   assert.ok(app.calls.every(([, , options]) => options.on === "vps"));
   assert.deepEqual(app.runs[0][1].props, { path: `${root}/a`, on: "vps" });
   focusFile(`${root}/a`, "vps");
-  assert.equal(ui.row("a").$bg, "#2C2D2E");
+  assert.equal(ui.row("a").$bg, "#chosen");
   focusFile(`${root}/a`);
   assert.equal(ui.row("a").$bg, undefined, "the same path here is another file");
 });
@@ -356,10 +356,10 @@ test("the shown file is marked, also below links, and keeps its git color", asyn
   const before = app.calls.length;
   focusFile(`${root}/real/a`);
   assert.deepEqual(marked(), ["linked/a", "real/a", "to-a"]);
-  assert.deepEqual([ui.row("real/a").$bg, ui.look("real/a")], ["#2C2D2E", `${MODIFIED} M`]);
+  assert.deepEqual([ui.row("real/a").$bg, ui.look("real/a")], ["#chosen", `${MODIFIED} M`]);
   assert.equal(ui.look("linked/a"), `${MODIFIED} M`);
   focusFile(`${root}/z`);
-  assert.deepEqual([marked(), ui.look("z")], [["z"], "#ededed"]);
+  assert.deepEqual([marked(), ui.look("z")], [["z"], TEXT]);
   assert.equal(app.calls.length, before, "a mark needs no process");
   focus(app.panes[0]);
   assert.deepEqual(marked(), [], "a file whose tab is not shown");
@@ -385,7 +385,7 @@ test("a root above its repositories", async () => {
   assert.deepEqual([ui.look("one/a"), ui.look("one/b")], [`${MODIFIED} M`, `${DELETED} D gone`]);
   await ui.click("group");
   assert.equal(ui.look("group/two"), TEXT);
-  ui.view.tick(cx);
+  ui.view.projects.tick(cx);
   await settle();
   assert.deepEqual([ui.look("group"), ui.look("group/two")], [`${MODIFIED} M`, `${MODIFIED} M`]);
   const statuses = () => app.calls.filter(([, args]) => args.includes("status")).length, before = statuses();
@@ -402,7 +402,7 @@ test("a root above its repositories", async () => {
   assert.deepEqual([...ui.here().context.changed], [join(work, "group/two")]);
   assert.equal(statuses(), before);
   app.active = true;
-  ui.view.tick(cx);
+  ui.view.projects.tick(cx);
   await settle();
   assert.equal(statuses(), before + 1, "a change in one scans only that one");
   assert.deepEqual([ui.look("group"), ui.look("one")], [TEXT, `${MODIFIED} M`]);
@@ -421,8 +421,10 @@ test("a repository whose status fails says so, and the others keep their letters
   app.exec = (command, args, options) => args.includes("status") && broken.has(options.cwd) ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: bad" }) : exec(command, args, options);
   const ui = open();
   await settle();
+  const failure = () => ui.items().find((row) => row.$id.startsWith("failed-")).kids[0].kids[0];
   assert.deepEqual(["api", "web", "zed"].map(ui.look), [TEXT, `${MODIFIED} M`, `${MODIFIED} M`]);
   assert.match(ui.text(), /Git status failed in api\. Its changes do not show\./);
+  assert.equal(failure(), "Git status failed in api", "short enough for the row");
   broken.add(join(work, "zed"));
   app.change([join(work, "zed/a")]);
   await ui.refresh();
@@ -465,13 +467,13 @@ test("many repositories: names first, then colors, a few scans at a time", async
   await settle();
   assert.equal(peak, 4);
   assert.deepEqual([ui.look("r0"), ui.look("r5"), ui.look("group/late")], [`${MODIFIED} M`, `${MODIFIED} M`, TEXT]);
-  ui.view.tick(cx);
+  ui.view.projects.tick(cx);
   await settle();
   assert.equal(ui.look("group/late"), `${MODIFIED} M`, "the next tick colors it");
   const scanned = (name) => app.calls.filter(([, args, { cwd }]) => args.includes("status") && cwd === join(work, name)).length;
   assert.deepEqual([scanned("r0"), scanned("r1")], [2, 1], "a file changed there during the first scans");
   const before = app.calls.length;
-  ui.view.tick(cx);
+  ui.view.projects.tick(cx);
   assert.equal(app.calls.length, before);
 });
 

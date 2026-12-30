@@ -1,26 +1,25 @@
 // The data of the Accounts dialog, with no UI and no herdr import, so that
-// node can test it: its rows and their order, what each one says, and the
-// login and removal of an account. Times are in seconds.
+// node can test it: its rows and their order, and what each one says. Times are
+// in seconds.
 
 /** @import { Account, Status, Usage, Windows } from "../../shared/accounts.js" */
+/** @import { LoginStatus } from "./login.js" */
 /**
  * @typedef {Awaited<ReturnType<typeof import("herdr").knownAgents>>[number]} KnownAgent
- * @typedef {{tool: string, id?: string, name?: string, connect?: true, status?: Status}} LoginTarget
  * @typedef {ReturnType<typeof sections>[number]} Section
  * @typedef {{tool: string, row: "connect" | "kept", state?: never, status?: never, tried?: never}} ToolRow
  * @typedef {Account | ToolRow} CursorRow
- * @typedef {ReturnType<typeof removalFacts>} RemovalFacts
- * @typedef {{act: "keep" | "delete" | "finish" | "again" | "cancel", label: string, hint?: string}} Choice
- * @typedef {ReturnType<typeof loginStatus>} LoginStatus
  * @typedef {LoginStatus | "connected"} LoginResult
  * @typedef {ReturnType<typeof ageState> | "refreshing"} RefreshState
  */
 
 import { tilde } from "../../shared/paths.js";
-import { DAY, NONE, TOOLS, until } from "../../shared/accounts.js";
+import { DAY, NONE, nearLimit, until } from "../../shared/accounts.js";
+import { age, ago } from "../../shared/time.js";
+import { TOOLS, accountName } from "../../shared/tools.js";
 
 // The tools that a removal logs out.
-const LOGS_OUT = ["claude", "codex"];
+export const LOGS_OUT = ["claude", "codex"];
 
 /** @type {Windows & Pick<Account, "plan" | "saved" | "tried" | "shares" | "pools">} */
 const NO_USAGE = { plan: "", fiveHour: NONE, week: NONE, saved: null, tried: null, shares: "", pools: [] };
@@ -50,27 +49,25 @@ export function installedTools(agents) {
 
 // One section per tool that is `installed` (a Set, null while unknown) or has
 // an account in `list`, in TOOLS order: { tool, name, accounts, kept }, with
-// `accounts` null until `list` is read, and the removed ones in `kept`.
-/** @param {Account[] | null} list @param {Set<string> | null} installed */
+// the removed ones in `kept`.
+/** @param {Account[]} list @param {Set<string> | null} installed */
 export function sections(list, installed) {
-  return TOOLS.filter(({ tool }) => installed?.has(tool) || list?.some((a) => a.tool === tool))
+  return TOOLS.filter(({ tool }) => installed?.has(tool) || list.some((a) => a.tool === tool))
     .map((s) => ({
       ...s,
-      accounts: list ? list.filter((a) => a.tool === s.tool && a.status !== "removed") : null,
-      kept: (list ?? []).filter((a) => a.tool === s.tool && a.status === "removed"),
+      accounts: list.filter((a) => a.tool === s.tool && a.status !== "removed"),
+      kept: list.filter((a) => a.tool === s.tool && a.status === "removed"),
     }));
 }
 
-// The rows the cursor moves through, in display order, once the accounts are
-// read: for each tool its accounts, the connect row, and the line of its
-// removed accounts, which follow when the Set `open` has the tool.
+// The rows the cursor moves through, in display order: for each tool its
+// accounts, the connect row, and the line of its removed accounts, which follow
+// when the Set `open` has the tool.
 /** @param {Section[]} shown @param {Set<string>} open @returns {CursorRow[]} */
 export const cursorRows = (shown, open) => shown.flatMap(({ tool, accounts, kept }) => {
-  /** @type {{tool: string, row: "connect"}[]} */
-  const connects = accounts ? [{ tool, row: "connect" }] : [];
-  /** @type {{tool: string, row: "kept"}[]} */
-  const lines = kept.length ? [{ tool, row: "kept" }] : [];
-  return [...(accounts ?? []), ...connects, ...lines, ...(open.has(tool) ? kept : [])];
+  /** @type {ToolRow[]} */
+  const lines = [{ tool, row: "connect" }, ...(kept.length ? [{ tool, row: /** @type {const} */ ("kept") }] : [])];
+  return [...accounts, ...lines, ...(open.has(tool) ? kept : [])];
 });
 
 /** @param {CursorRow} a */
@@ -88,11 +85,11 @@ export function firstCursor(rows, loginOf = () => null) {
 /** @param {Account} a */
 const loggedIn = (a) => !needsAction(a);
 
-// The line of a section that has accounts but none logged in, else null.
+// The line of a section with no account, or with none that is logged in, else null.
 /** @param {Section} section */
 export function emptyNote({ name, accounts: rows }) {
-  if (!rows || rows.some(loggedIn)) return null;
-  return `No ${name} account is logged in`;
+  if (!rows.length) return "No accounts yet";
+  return rows.some(loggedIn) ? null : `No ${name} account is logged in`;
 }
 
 // The row's key: an account's ID, or the tool and "/connect" or "/kept", which no
@@ -155,41 +152,27 @@ export function ageState(a, now, ended = false) {
 // The tooltip of a failed refresh, with its `reason` when known.
 /** @param {Pick<Account, "saved">} a @param {number} now */
 export function failTip(a, now, reason = "the last try got no usage") {
-  const age = ageText(a.saved, now);
-  const shown = a.saved == null ? "No usage saved yet." : `Showing data from ${age === "now" ? "just now" : `${age} ago`}.`;
-  return `Couldn't refresh usage: ${reason}. ${shown}`;
+  const shown = a.saved == null ? "No usage saved yet." : `Showing data from ${ago(a.saved * 1000, now * 1000)}.`;
+  return `Cannot refresh the usage: ${reason.replace(/\.$/, "")}. ${shown}`;
 }
-
-/** @param {number | null} used */
-export const nearLimit = (used) => used != null && used >= 90;
-
-/** @param {number | null} used */
-export const percentText = (used) => (used == null ? "–" : `${Math.round(used)}%`);
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-// The age of the usage that Workbench saved at `saved`: now, 4m, 2h or 3d.
+// The age of the usage that Workbench saved at `saved`: <1m, 4m, 2h or 3d. A clock can be a moment behind.
 /** @param {number | null} saved @param {number} now */
-export function ageText(saved, now) {
-  if (saved == null) return "–";
-  const s = Math.max(0, now - saved);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < DAY) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / DAY)}d`;
-}
+export const ageText = (saved, now) => (saved == null ? "–" : age(Math.min(saved, now) * 1000, now * 1000));
 
 // The row's second line: its account and plan, or what keeps it from showing them.
 /** @param {Account} a @param {string} homeDir @param {LoginResult} [login] */
 export function detailLine(a, homeDir, login = null) {
   if (!a.state && !login) return "Login unknown";
   if (a.state === "out" || (login === "expired" && !a.account)) return "Not logged in";
-  if (a.state === "unreadable") return `Can't read ${tilde(a.home, homeDir)}/.claude.json`;
+  if (a.state === "unreadable") return `Cannot read ${tilde(a.home, homeDir)}/.claude.json`;
   return [a.account || "Logged in", a.plan].filter(Boolean).join(" · ");
 }
 
 /** @param {Account} a */
-export const shareNote = (a) => (a.shares ? `Same login as ${a.shares}: these accounts share limits.` : null);
+export const shareNote = (a) => (a.shares ? `Same login as ${accountName(a.tool, a.shares)}: these accounts share limits.` : null);
 
 // The tooltip of an empty usage cell `w` of `a`, where it needs one.
 /** @param {Account} a @param {Usage} w */
@@ -241,16 +224,16 @@ function spokenAge(saved, now) {
 export const STATUS_TEXT = { pending: "Setup not finished.", removing: "Removal not finished." };
 
 /** @type {Partial<Record<RefreshState | LoginResult, string>>} */
-const SPOKEN = { refreshing: "Refreshing.", failed: "Couldn't refresh usage.", expired: "Login expired.", connected: "Connected." };
+const SPOKEN = { refreshing: "Refreshing.", failed: "Cannot refresh the usage.", expired: "Login expired.", connected: "Connected." };
 
-// What a screen reader announces for the account row `a` of the tool `name`,
-// with its refresh and the result of the latest login check, if any.
+// What a screen reader announces for the account row `a`, with its refresh and
+// the result of the latest login check, if any.
 /**
- * @param {Account} a @param {string} name @param {number} now @param {string} homeDir
+ * @param {Account} a @param {number} now @param {string} homeDir
  * @param {{refresh?: RefreshState, login?: LoginResult}} [status]
  */
-export function rowLabel(a, name, now, homeDir, { refresh = null, login = null } = {}) {
-  const who = `${name}, ${a.id}`;
+export function rowLabel(a, now, homeDir, { refresh = null, login = null } = {}) {
+  const who = accountName(a.tool, a.id);
   if (a.status === "removed") return `${who}, ${historyLine({ email: a.account, sessions: a.sessions }).replace(" · ", ", ")}.`;
   const head = `${who}, ${detailLine(a, homeDir, login).replace(" · ", ", ")}.`;
   if (a.status) return `${head} ${STATUS_TEXT[a.status]}`;
@@ -273,120 +256,21 @@ export function actionOf(a, login) {
   return null;
 }
 
-// The button text of each action, and what a screen reader says before the
-// account's ID.
-/** @type {Record<Exclude<ReturnType<typeof actionOf>, null>, [string, string]>} */
+// Whether the action of `a` is only a help and nothing is wrong, so that its
+// button need not show all the time.
+/** @param {Account} a @param {LoginStatus} login */
+export const optional = (a, login) => actionOf(a, login) === "relogin" && login !== "expired";
+
+// The button text of each action, and what it does to the account with this name.
+/** @type {Record<Exclude<ReturnType<typeof actionOf>, null>, {text: string, about: (account: string) => string}>} */
 export const ACTIONS = {
-  login: ["Log in", "Log in to"],
-  relogin: ["Log in again", "Log in again to"],
-  retry: ["Retry", "Retry the setup of"],
-  finish: ["Finish", "Finish the removal of"],
-  reconnect: ["Reconnect", "Reconnect"],
+  login: { text: "Log in", about: (account) => `Opens a terminal for ${account}` },
+  relogin: { text: "Log in again", about: (account) => `Renews the login of ${account} in a terminal` },
+  retry: { text: "Try again", about: (account) => `Goes on with the setup of ${account}` },
+  finish: { text: "Finish", about: (account) => `Ends the removal of ${account}` },
+  reconnect: { text: "Reconnect", about: (account) => `Brings back ${account} with its history` },
 };
 
-// Pass only the managed ID. Workbench validates the home and isolates the tool.
-// An ordinary command failure is ambiguous. Only 3 means an explicit sign-out.
-/** @param {Account} a @param {string} command */
-export const statusArgv = (a, command) => [command, "--account-helper", a.id, "status"];
-/** @param {number} code */
-export const loginStatus = (code) => (code === 0 ? "ok" : code === 3 ? "expired" : null);
-
-/** @param {string} text @returns {Record<string, unknown> | null} */
-const json = (text) => {
-  try {
-    const value = JSON.parse(text);
-    return value && typeof value === "object" ? value : null;
-  } catch {
-    return null;
-  }
-};
-
-// The space.new arguments that log `a` in: a new account, else one that has a
-// folder, also a removed one. An existing core can have a different app home. Pass
-// ours as $0, outside the Workbench arguments in "$@", to reopen the dialog only on success.
-/** @param {LoginTarget} a @param {string} command @param {string} folder @param {string} appDir */
-export function loginSpace(a, command, folder, appDir) {
-  const action = a.connect ? ["--connect", a.tool, ...(a.name ? [a.name] : [])] : ["--relogin", a.id];
-  const argv = ["/bin/sh", "-c", '"$@" && HERDR_APP_HOME="$0" herdr-app do workbench-spaces.accounts', appDir, command, ...action];
-  return { name: `Log in · ${a.id ?? a.tool}`, folder, machine: "", argv };
-}
-
-// The account that connecting `name` for `tool` makes, as Workbench names it.
-/** @param {string} tool @param {string} name */
-export const newAccount = (tool, name) => ({ tool, id: `${tool}-${name}`, name, connect: /** @type {const} */ (true) });
-
-// Why `name`, not empty, cannot name a new account, else null.
-/** @param {string} name */
-export function nameError(name) {
-  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) return "Use up to 32 lowercase letters, digits, - or _. Start with a letter or digit.";
-  if (name === "default") return "Workbench reserves default for the first automatic login.";
-  return null;
-}
-
-// The row of `list` for the new account `a`, else null. macOS folder names ignore case.
-/** @param {{id: string}} a @param {Account[]} list */
-export const listedRow = (a, list) => list.find((r) => r.id.toLowerCase() === a.id.toLowerCase()) ?? null;
-
-// The facts that `workbench --remove-account <account> --show` prints, with its
-// answers as a list, and in `users` the programs that have the account open. `logsOut`
-// is false for a folder of the user, and for a setup of Antigravity or Grok that did
-// not finish, which has no history and goes away as a whole.
-/** @param {string} tsv */
-export function removalFacts(tsv) {
-  const [account, status, email, sessions, size, answers, users] = tsv.replace(/\n$/, "").split("\t");
-  const logsOut = LOGS_OUT.includes(account.split("-", 1)[0]) && answers !== "unlink";
-  return { status, email, sessions: Number(sessions), size, answers: answers.split(",").filter(Boolean), users, logsOut };
-}
-
-/** @type {Choice} */
-const CANCEL = { act: "cancel", label: "Cancel" };
-
-// What a removal can move to the Trash.
-/** @param {RemovalFacts} facts */
-const deletes = (facts) => (facts.logsOut ? "history" : "folder");
-
-// What the Remove step offers for `facts`, null while it reads them, or after
-// an `error`. The first choice is the default, and it never deletes.
-/** @param {RemovalFacts | null} facts @param {string | null} error @returns {Choice[]} */
-export function choices(facts, error) {
-  if (error) return [{ act: "again", label: "Try again" }, CANCEL];
-  if (!facts) return [];
-  if (facts.users) return [{ act: "again", label: "Check again" }, CANCEL];
-  if (facts.answers.includes("unlink")) return [{ act: "keep", label: "Stop using it here", hint: "Its login and history do not change" }, CANCEL];
-  const keep = facts.answers.includes("keep"), size = facts.size && ` and uses ${facts.size}`;
-  if (facts.status === "removing") return [{ act: "finish", label: "Finish removal", hint: keep ? "The history stays on this computer" : `The ${deletes(facts)} goes to the Trash` }, CANCEL];
-  /** @type {Choice[]} */
-  const list = facts.answers.includes("delete") ? [{ act: "delete", label: `Delete ${deletes(facts)}`, hint: "Moves to the Trash" }] : [];
-  return keep ? [{ act: "keep", label: "Keep history", hint: `Stays on this computer${size}` }, ...list, CANCEL] : [CANCEL, ...list];
-}
-
-// What the step asks or says over its choices.
-/** @param {RemovalFacts} facts @param {string} account */
-export function removalText(facts, account) {
-  if (facts.users) return `${account} is open in ${facts.users}. Close it, then check again.`;
-  if (facts.status === "removing") return "This removal did not finish. Finish it now?";
-  if (facts.answers.includes("unlink")) return `Remove ${account} from Workbench? It is your own folder, so nothing in it changes.`;
-  const fixed = facts.answers.includes("delete") ? "" : `Its ${deletes(facts)} cannot be deleted here, because this system has no Trash.`;
-  if (facts.answers.includes("keep")) return `Keep the session history, so that you can reconnect this account later? ${fixed}`.trimEnd();
-  return fixed || (facts.logsOut ? `Delete the session history of ${account}?` : `Remove ${account}? Its setup did not finish. Workbench logs nothing out.`);
-}
-
-// The command that ends once no removal of `account` runs, also one that an
-// earlier window started: each locks this file until its end. A program with a
-// file open in the account folder would stop the removal.
-/** @param {string} account @param {string} root */
-export const waitArgv = (account, root) => [
-  "python3", "-IS", "-c", "import fcntl, os, sys; fcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_SH)", `${root}/state/workbench/removals/${account}.lock`,
-];
-
-// A login started this long ago, in seconds, no longer marks its row.
-const CONNECTING_FOR = 1800;
-
-// The account of `list` that the saved `entry`, the JSON { tool, id, at } of a
-// login started from the dialog, names, while it is recent, else null.
-/** @param {string | null} entry @param {Account[]} list @param {number} now */
-export function connecting(entry, list, now) {
-  const c = json(entry ?? "");
-  if (!c || typeof c.at !== "number" || now - c.at > CONNECTING_FOR) return null;
-  return list.find((a) => a.tool === c.tool && a.id === c.id) ?? null;
-}
+// The words of an error as a sentence. Workbench starts them with a small letter.
+/** @param {string} text */
+export const sentence = (text) => (text ? `${text[0].toUpperCase()}${text.slice(1)}`.replace(/([^.!?…])$/, "$1.") : "");

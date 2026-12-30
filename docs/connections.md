@@ -1,11 +1,11 @@
 # Connections
 
-Connections shows each MCP server once, with the accounts that have it. It also shows the servers of the repository in the focused terminal, and the services that the repository uses through a CLI. Choose Connections in the lower part of the rail at the right edge of the window, or “Connections” in the command palette (`Cmd Shift P`).
+Connections shows each MCP server once, with the accounts that have it. It also shows the servers of the repository in the focused terminal, and the services that the repository uses through a CLI. Choose Connections in the lower part of the rail at the right edge of the window, or “Panel: Connections” in the command palette (`Cmd Shift P`).
 
 ## The list
 
-- **The accounts** are the columns, and their logos stay above the list. Click one to see only its services.
-- **What needs you** comes first: a service that needs a sign-in, with its button, or one that does not connect. Its page says what to try.
+- **The accounts** are the columns, and their logos stay above the list. A name shows below a logo only if the tool has several accounts. Click a logo to see only the services of its account.
+- **What needs you** comes first: a service that needs a sign-in, with its button, one that waits for your approval, or one that does not connect. “Details” opens its page, which says what to do. Claude Code asks for the approval of a server in `.mcp.json` when you start a session of that account in the repository.
 - **The table** has one line for each service. The servers of the repository are at the top, with the name of their file. Point at a line to read the state of each account.
 - **Only in one account:** if three or more services are only in one account, they show as tiles below the table.
 - **Used here through a CLI:** the linked project and the account of the CLI, for Vercel, Sentry, Cloudflare and Supabase if the repository has their file, and for Railway if you linked the folder. Workbench changes nothing here.
@@ -22,13 +22,13 @@ A long part shows its first lines and a button for more.
 | –    | Not added to this account                                                      |
 | ?    | Workbench cannot read the file of this account. The reason is above the table. |
 
-Click a service to open its page. It shows each account with its state, its switch and its sign-in. Click an account there to see the file that defines the server, the last check and the other changes. “Good to know” says which changes are not possible, and why. “Not added” starts the form for another account with the name and the address filled in, if the panel knows the whole address. Press `Esc` to go back.
+Click a service to open its page. It shows each account with its state, its switch and its sign-in. Click an account there to see the file that defines the server, the last check and the other changes. “Good to know” says which changes are not possible, and why. “Not added” starts the form for another account with the name and the address filled in, if the panel knows the whole address. Press `Esc` or the arrow at the top to go back.
 
 One service can have a different name in each tool, so Workbench joins the servers of one brand. It keeps them apart if one account or the repository has two of them with different names, such as two projects, or if the brand can have several, such as Google, Cloudflare or a database. Without a known brand, it joins only servers with the same name and the same host or package. The page shows the name of each server that differs from the name of the service.
 
 The list has the plugins of an account too and, for Claude Code, the connectors of claude.ai that it used. The servers of a repository come from `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`, `.grok/config.toml` and `.agents/mcp_config.json`. For Claude Code, they also come from `.mcp.json` in the folders above it.
 
-Choose the search button, or start to type, to filter the list by a name, an account, an address or a state. If the panel has no room for the columns, each line shows only how many accounts have the service on.
+Choose the filter button, or start to type, to filter the list by a name, an account, an address or a state. If the panel has no room for the columns, each line shows only how many accounts have the service on.
 
 ## Logos
 
@@ -57,6 +57,9 @@ For the services of a CLI, the open panel runs `whoami` or a similar command of 
 
 `/mcp` is a screen in a session of the tool. It has no command for this that another program can use.
 
+“Add…” opens a form for the account, the name and the address or command. “Available in” says who gets the server: all repositories, this repository for only you, or this repository for each person who uses it, which writes to the file in the table.
+
+- A removal and a sign-out ask first.
 - Workbench runs the `mcp` commands of the tool for the account. Codex has none that turns a server on or off, so Workbench uses the `config/value/write` method of `codex app-server`. After each change of a file, Workbench reads it again and tells you if nothing changed. It cannot do this for a sign-out or in a terminal.
 - If a command fails, the panel shows the command but not the message of the tool, which can quote a key from the file. Copy it and run it in a terminal to read the message. If a part of the command, such as the name or the address, has characters that a shell acts on, the panel shows no command.
 - On macOS, Codex saves a sign-in by the name and address of the server, without the account. So a sign-in or sign-out counts for all your Codex accounts that have the same name and address, and the panel says so before a sign-out. With `mcp_oauth_credentials_store = "file"` in its `config.toml`, an account has its own sign-ins.

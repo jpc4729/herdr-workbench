@@ -265,7 +265,9 @@ impl Filter {
                     s.terminal.is_empty()
                 }
             })
-            && (self.repo.is_empty() || s.cwd.to_lowercase().contains(&self.repo))
+            // A "/" at the end of the filter keeps out a folder that only starts with its name.
+            && (self.repo.is_empty()
+                || format!("{}/", s.cwd.to_lowercase()).contains(&self.repo))
     }
 
     // Match names with the same tokenizer as messages, so accents and case fold alike.
@@ -503,7 +505,7 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
     } else {
         sessions(db, req, &mut filter, &hits)?
     };
-    let (mut all, mut blocked, mut running, mut completed) = (0usize, 0usize, 0usize, 0usize);
+    let (mut all, mut blocked, mut running, mut completed, mut idle) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let state = field(req, "state");
     let closed = req["closed"].as_object();
     rows.retain_mut(|s| {
@@ -527,11 +529,12 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
             "blocked" => blocked += 1,
             "running" => running += 1,
             "completed" => completed += 1,
+            "idle" => idle += 1,
             _ => {}
         }
         state.is_empty() || state == "all" || s.state == state
     });
-    let counts = json!({"all":all,"blocked":blocked,"running":running,"completed":completed});
+    let counts = json!({"all":all,"blocked":blocked,"running":running,"completed":completed,"idle":idle});
     let sort = field(req, "sort");
     rows.sort_unstable_by(|a, b| {
         match sort {

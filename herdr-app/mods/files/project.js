@@ -1,26 +1,28 @@
 // The file tree of one checkout: its open folders, what Git says of them, and when it reads them again.
 // Most of it is from Herdr 0.1.21's files mod, under the Apache License 2.0 in LICENSE.
 import { exec, machines, settings, window } from "herdr";
-import { location } from "../../shared/last-terminal.js";
-import { baseName, errorMessage } from "../../shared/open.js";
-import { panelShown } from "../../shared/panels.js";
-import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
+import { location } from "../../shared/sessions/last-terminal.js";
+import { baseName, errorMessage } from "../../shared/window/open.js";
+import { panelShown } from "../../shared/window/panels.js";
+import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/git/refresh.js";
 import { compareEntries, sortKey, treeState } from "./tree.js";
 import { under, within } from "./work.js";
 
 /** @import { AsyncContext, Context } from "gpui-kit" */
-/** @import { Letter } from "../../shared/git-letters.js" */
-/** @import { Scan } from "../../shared/refresh.js" */
+/** @import { Letter } from "../../shared/git/letters.js" */
+/** @import { Scan } from "../../shared/git/refresh.js" */
 /** @import { File } from "./menu.js" */
 /** What a folder has on disk. `target`: the real path of a link to a file. @typedef {{ name: string, key: string, dir: boolean, repo?: boolean, target?: string }} Entry */
 /**
  * One row, ready to draw. `real`: its file's real path. A row can stand for a folder and the only folder in it, as in
  * VS Code: `top` is the first one and `path` the last. `kind`: it is no file, but the project itself, a message or the
  * way to a first file. The path of a project is "", and those of the others start with a NUL, which no file can have.
- * @typedef {{ key: string, tree: ProjectTree, kind?: "project" | "note" | "new", depth: number, dir: boolean, repo: boolean, gone: boolean, top: string, path: string, real: string, label: string, state: State | "", open?: boolean, branch?: string, count?: number }} Row
+ * `about` says more than the label of a message.
+ * @typedef {{ key: string, tree: ProjectTree, kind?: "project" | Message, about?: string, depth: number, dir: boolean, repo: boolean, gone: boolean, top: string, path: string, real: string, label: string, state: State | "", open?: boolean, branch?: string, count?: number }} Row
  */
+/** @typedef {"note" | "loading" | "failed" | "new"} Message */
 /** A Git letter, or I for a name that Git ignores. @typedef {Letter | "I"} State */
-/** @typedef {import("../../shared/refresh.js").Visit & { visited?: boolean, lastStatus?: number, changed?: Set<string> }} Visit */
+/** @typedef {import("../../shared/git/refresh.js").Visit & { visited?: boolean, lastStatus?: number, changed?: Set<string> }} Visit */
 /** What a tree needs of the panel. `changed`: whether a redraw would show something new. @typedef {{ changed(): boolean }} Host */
 
 /** Whether the row stands for this path. @param {Row} row @param {string} path */
@@ -28,7 +30,7 @@ export const holds = (row, path) => row.path === path || (row.dir && !row.kind &
 const PER_FOLDER = 500, REPOS = 20, SCANS = 4;
 const TOTAL = 5000;
 const CLOSED_EVERY = 60000; // how often a closed project looks for changes
-const NOT_CONNECTED = "Not connected";
+const NOT_CONNECTED = "Not connected", NO_LIST = "Cannot list this folder";
 
 // Prints the folder's real path, then a kind and a name for each entry: r is a
 // folder with a repository and l a link to a file. The links' targets come last.
@@ -70,7 +72,7 @@ async function directory(path, on) {
     // Other reparse points (OneDrive's folders) have no LinkType and are folders.
     // PowerShell reads curly single quotes as quotes too, so they're doubled like '.
     const r = await exec("powershell", ["-NoProfile", "-Command", "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); & { param($p) @(Get-ChildItem -LiteralPath $p -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; dir=($_.PSIsContainer -and (-not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $_.LinkType -or ($_.Target -and [IO.Directory]::Exists(([IO.Path]::Combine([IO.Path]::GetDirectoryName($_.FullName), $_.Target[0])))))) } }) | ConvertTo-Json -Compress } '" + path.replace(/['‘’‚‛]/g, "$&$&") + "'"], { on });
-    if (r.code !== 0) return { entries: /** @type {Entry[]} */ ([]), missing: r.stderr || "Cannot list this folder" };
+    if (r.code !== 0) return { entries: /** @type {Entry[]} */ ([]), missing: r.stderr || NO_LIST };
     /** @type {{ name: string, dir: boolean }[]} */
     const entries = [JSON.parse(r.stdout || "[]")].flat();
     return { entries: entries.map((entry) => ({ ...entry, key: sortKey(entry.name) })) };
@@ -83,7 +85,7 @@ async function directory(path, on) {
     if (on && String(e).includes("cannot start sh: program not found")) return windowsDirectory();
     throw e;
   }
-  if (r.code !== 0) return { entries: /** @type {Entry[]} */ ([]), missing: r.stderr || "Cannot list this folder" };
+  if (r.code !== 0) return { entries: /** @type {Entry[]} */ ([]), missing: r.stderr || NO_LIST };
   const fields = r.stdout.split("\0");
   /** @type {Entry[]} */
   const entries = [], links = [];
@@ -116,8 +118,8 @@ export class ProjectTree {
     this.count = 0;
     /** The real path of its folder, as far as it is known. */
     this.real = path;
-    /** Whether the folder is there, so that no menu makes it again. */
-    this.there = false;
+    /** Whether the folder is there, so that no menu makes it again. Null before the first look. @type {boolean | null} */
+    this.there = null;
     this.scanning = false;
     this.scannedAt = 0;
     this.clear();
@@ -135,8 +137,8 @@ export class ProjectTree {
     this.git = treeState([], "");
     /** The scanned repositories. @type {string[]} */
     this.roots = [];
-    /** Says which of them have no letters, because Git failed there. */
-    this.unread = "";
+    /** Says which of them have no letters, because Git failed there. @type {{ label: string, about: string } | null} */
+    this.unread = null;
     /** Real paths of the listed names that Git ignores. @type {Set<string>} */
     this.ignored = new Set();
     /** The rows of each folder, kept until its listing or Git changes. @type {Map<string, Row[]>} */
@@ -329,12 +331,11 @@ export class ProjectTree {
     });
   }
 
-  /** @param {string[]} failed the repositories whose status failed @param {boolean} inside the tree is in the only one */
+  /** A label for a narrow row, and all of it. @param {string[]} failed the repositories whose status failed @param {boolean} inside the tree is in the only one */
   unreadNote([first, ...more], inside) {
-    if (!first) return "";
-    if (inside) return "Git status failed. Changes do not show here.";
-    const name = baseName(first).replace(/[\r\n\t]/g, " ");
-    return more.length ? `Git status failed in ${name} and ${more.length} more. Their changes do not show.` : `Git status failed in ${name}. Its changes do not show.`;
+    if (!first) return null;
+    const where = inside ? "" : ` in ${baseName(first).replace(/[\r\n\t]/g, " ")}${more.length ? ` and ${more.length} more` : ""}`;
+    return { label: `Git status failed${where}`, about: `Git status failed${where}. ${inside ? "Changes do not show here." : more.length ? "Their changes do not show." : "Its changes do not show."}` };
   }
 
   /** @param {unknown} e */
@@ -427,6 +428,18 @@ export class ProjectTree {
     } finally { pending.delete(path); }
   }
 
+  /** Opens the folders above a path. `fresh`: list them again. @param {string} path @param {AsyncContext} cx @param {boolean} fresh @returns {Promise<boolean>} whether the tree is still open */
+  async openTo(path, cx, fresh) {
+    const { context } = this, names = path.split("/");
+    if (fresh) await this.loadFolder("", context);
+    for (let i = 1; i < names.length && this.current(context); i++) {
+      const folder = names.slice(0, i).join("/"), known = this.entries.has(folder);
+      await this.unfold(folder, context, cx);
+      if (fresh && known) await this.loadFolder(folder, context);
+    }
+    return Boolean(context && this.current(context));
+  }
+
   /** The rows in one folder: what is on disk and what Git says was deleted. @param {string} path @param {string} real @param {boolean} gone @param {number} depth @returns {Row[]} */
   rowsIn(path, real, gone, depth) {
     const kept = this.children.get(path);
@@ -464,7 +477,7 @@ export class ProjectTree {
   /** The folder of the tree. @returns {File} */
   rootFile() {
     const { on, path: cwd } = this, { space } = location();
-    return { path: cwd, place: this.real, relative: "", dir: true, gone: on ? Boolean(this.error) : !this.there, root: true, on, space };
+    return { path: cwd, place: this.real, relative: "", dir: true, gone: on ? Boolean(this.error) : this.there === false, root: true, on, space };
   }
 
   /** Waits for the first list of a tree that just opened. @param {Visit} context @param {AsyncContext} cx */
@@ -493,10 +506,18 @@ export class ProjectTree {
     return `${JSON.stringify(this.project)}\n${path}`;
   }
 
-  /** @param {"note" | "new"} kind @param {string} label @returns {Row} */
-  extraRow(kind, label) {
+  /** @param {Message} kind @param {string} label @param {string} [about] @returns {Row} */
+  extraRow(kind, label, about) {
     const path = `\0${label}`;
-    return { key: this.keyOf(path), tree: this, kind, depth: 1, dir: false, repo: false, gone: false, top: path, path, real: "", label, state: "" };
+    return { key: this.keyOf(path), tree: this, kind, depth: 1, dir: false, repo: false, gone: false, top: path, path, real: "", label, about, state: "" };
+  }
+
+  /** Why the tree has no rows yet, or no new ones. @returns {Row[]} */
+  problem() {
+    if (this.on && machines().some(({ name, layout }) => name === this.on && layout === "unavailable")) return [this.extraRow("note", NOT_CONNECTED)];
+    if (!this.error) return this.entries.has("") ? [] : [this.extraRow("loading", "Loading files…")];
+    if (this.error === NOT_CONNECTED) return [this.extraRow("note", NOT_CONNECTED)];
+    return [this.extraRow("failed", NO_LIST, this.error === NO_LIST ? NO_LIST : `${NO_LIST}. ${this.error}`)];
   }
 
   /** The rows below the project: what is in its folder, and with `notes` what the person must know of it. @param {boolean} notes @returns {Row[]} */
@@ -504,12 +525,9 @@ export class ProjectTree {
     if (!this.context) return [];
     const rows = this.tree("", this.reals.get("") ?? this.path, false, 1, []);
     if (!notes) return rows;
-    /** @param {string} text */
-    const note = (text) => text ? [this.extraRow("note", text)] : [];
-    const waits = this.on && machines().some(({ name, layout }) => name === this.on && layout === "unavailable") ? NOT_CONNECTED : "";
-    const problem = waits || this.error || (this.entries.has("") ? "" : "Loading files…");
-    const empty = rows.length || problem ? [] : this.on ? note("No files") : [this.extraRow("new", "New file…")];
-    const limit = this.limited || rows.length >= TOTAL ? "File list limited to 500 entries per folder and 5,000 total" : "";
-    return [...note(problem), ...note(this.unread), ...rows, ...empty, ...note(limit)];
+    const problem = this.problem(), unread = this.unread ? [this.extraRow("failed", this.unread.label, this.unread.about)] : [];
+    const empty = rows.length || problem.length ? [] : [this.on ? this.extraRow("note", "No files") : this.extraRow("new", "New file…")];
+    const limit = this.limited || rows.length >= TOTAL ? [this.extraRow("note", "File list limited to 500 entries per folder and 5,000 total")] : [];
+    return [...problem, ...unread, ...rows, ...empty, ...limit];
   }
 }

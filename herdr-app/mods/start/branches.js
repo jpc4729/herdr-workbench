@@ -9,7 +9,7 @@ import { worktreeFolder } from "../../shared/paths.js";
 /** @typedef {{remote: string | null, head: string, gone: boolean, ahead: number}} Upstream */
 /** @typedef {{merged: boolean, changes: boolean}} Worktree */
 /** @typedef {{number: number, state: "OPEN" | "CLOSED" | "MERGED", draft: boolean, url: string, endedAt: string[], fork?: boolean}} PullRequest */
-/** @typedef {{wt?: Map<string, Worktree>, prs?: Map<string, PullRequest>, upstreams?: Map<string, Upstream>, done?: Set<string>}} Hints */
+/** @typedef {{wt?: Map<string, Worktree>, prs?: Map<string, PullRequest>, prune?: Subject[], upstreams?: Map<string, Upstream>, done?: Set<string>}} Hints */
 /** @typedef {{local: Checkout[], branches: (WorktreeChoice & {existing: boolean})[], remote: ReturnType<typeof remoteRows>, upstreams: Map<string, Upstream>, warning?: string}} Branches */
 /** @typedef {{checkout?: Checkout, branch?: Branches["branches"][number], remote?: Branches["remote"][number]}} BranchRow */
 
@@ -263,7 +263,7 @@ export function stateHint({ checkout, branch, remote }, { upstreams, wt, prs } =
   if (branch?.gone) return { text: "folder gone", tone: "muted" };
   if (upstream?.gone) return { text: "upstream gone", tone: "muted" };
   if (facts?.changes) return { text: "changes", tone: "working" };
-  if (upstream?.ahead) return { text: `↑${upstream.ahead} unpushed`, tone: "working" };
+  if (upstream?.ahead) return { text: `${upstream.ahead} unpushed`, tone: "working" };
   if (local && upstreams && !upstream) return { text: "local only", tone: "muted" };
   if (pr?.state === "OPEN" && !pr.fork) return { text: `PR #${pr.number}`, tone: "muted" };
   if (pr?.state === "CLOSED") return { text: "PR closed", tone: "muted" };
@@ -323,14 +323,18 @@ export function mergedWithChanges(listed, wt, candidates) {
     .map((c) => ({ branch: c.branch, path: c.path }));
 }
 
-// How many worktrees, not the primary, and local branches of the branch
-// list `list` wt's `wt` calls merged, or git for a branch whose worktree
-// folder is gone (see stateHint), for its pinned Clean up row.
-/** @param {Branches} list @param {Map<string, Worktree>} wt */
-export function mergedCount(list, wt) {
-  if (!list || !wt) return 0;
-  const worktrees = list.local.filter((c) => !c.primary && c.branch && wt.get(c.branch)?.merged).length;
-  return worktrees + (list.branches ?? []).filter((b) => (b.gone ? b.gone.merged : wt.get(b.branch)?.merged)).length;
+// How many rows the cleanup step of the branch list `list` opens, for its
+// pinned Clean up row: what wt's preview `prune` removes or the popup skips, and
+// the merged worktrees with changes. Zero until that preview is read.
+/** @param {Branches} list @param {Hints} hints */
+export const cleanupCount = (list, { wt, prune }) => list && prune ? prune.length + mergedWithChanges(list.local, wt, prune).length : 0;
+
+// How many branches wt calls merged, without the default branch `main` and the
+// one of the primary checkout. With none of them in its preview, they are too new.
+/** @param {Map<string, Worktree>} wt @param {{main: string, primary: string, local: Checkout[]}} facts */
+export function mergedCount(wt, { main, primary, local }) {
+  const kept = [main, primary, local.find((c) => c.primary)?.branch];
+  return [...wt ?? []].filter(([name, { merged }]) => merged && !kept.includes(name)).length;
 }
 
 // wt asks for hook approval in the primary clone, then -x runs zsh in the new

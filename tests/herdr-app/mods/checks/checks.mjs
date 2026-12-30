@@ -9,13 +9,14 @@ import { scratch as temp } from "../../support/scratch.mjs";
 import { at, edited, work } from "../../support/session.mjs";
 
 const app = {};
-const colors = Object.fromEntries(["foreground", "muted", "border", "raised", "accent", "hover", "selected", "ansi2", "blocked"].map((name) => [name, name]));
+const colors = Object.fromEntries(["foreground", "muted", "border", "raised", "accent", "hover", "selected", "done", "blocked"].map((name) => [name, name]));
 fakeHerdr(app, {
   appHome: () => app.home, home: () => "/home/me", theme: () => colors, settings: () => ({ zoom: app.zoom, dark: app.dark, font_family: "Menlo", font_size: 12 }),
   readTextFile: async (path) => { if (app.unreadable) throw Error("no"); return readFileSync(path, "utf8"); },
 });
 const { default: Panel } = await import("../../../../herdr-app/mods/checks/main.js");
-const { changedText, currentOf, readReport, summaryOf } = await import("../../../../herdr-app/mods/checks/report.js");
+const { currentOf, readReport } = await import("../../../../herdr-app/mods/checks/report.js");
+const { changedText, summaryOf } = await import("../../../../herdr-app/mods/checks/words.js");
 const { linesOf } = await import("../../../../herdr-app/mods/checks/text.js");
 drawsAsHerdr(Panel);
 const store = globalThis[Symbol.for("workbench-checks.session.v1")];
@@ -117,24 +118,25 @@ afterEach(async () => {
 
 test("it shows the rate, what is missing and the checks, and nothing else", async () => {
   const view = await open();
-  assert.equal(says(view), "8/10 Ready. Try Safari first. 4 checks passed, 1 missing. Missing – Safari It can fail there. "
-    + "Orders export ✓ The CSV is right picture ✓ A viewer cannot export note Project ✓ All tests pass command ✓ The review is ready review");
+  assert.equal(says(view), "Checks 8/10 Ready. Try Safari first. 4 checks passed, 1 missing. Missing 1 Safari It can fail there. "
+    + "Orders export 2 The CSV is right Picture A viewer cannot export Not proved Project 2 All tests pass Command The review is ready Review");
   const root = view.render(cx);
-  assert.deepEqual([root.$font_family, root.$text_size, root.$line_height], ["Menlo", 12, "18px"], "the text of the terminal");
   // The words say all that a color says, also to a screen reader.
   assert.equal(find(view, "checks-result").$accessibility_label, "Rate 8 of 10. Ready. Try Safari first. 4 checks passed, 1 missing.");
-  assert.equal(find(view, "check-1-0").$accessibility_label, "Passed: All tests pass. Proof: command. Closed.");
+  assert.equal(find(view, "check-1-0").$accessibility_label, "Passed: All tests pass. Proof: Command. The exit code of a command in this checkout shows it. Closed.");
   assert.equal(find(view, "missing-0").$accessibility_label, "Missing: Safari. It can fail there.");
+  const typed = (id) => all(find(view, id)).some((node) => node.$font_family === "Menlo");
+  assert.ok(!typed("checks"), "only what comes from a terminal has its font");
   for (const node of all(root).filter((node) => node.$on_click)) assert.ok(node.$accessibility_label, node.$id);
-  const mark = (id) => find(view, id).kids[0].$text_color;
-  assert.deepEqual([mark("check-0-0"), mark("check-0-1")], ["ansi2", "muted"], "the word of the agent alone is not green");
+  const mark = (id) => find(view, id).kids[1].$text_color;
+  assert.deepEqual([mark("check-0-0"), mark("check-0-1")], ["done", "muted"], "the word of the agent alone is not green");
   assert.deepEqual(outputs(), [], "no output is read before the user asks for it");
 });
 
 test("what failed comes first and is open, then what is missing, with what blocks the release", async () => {
   const view = await open(bad);
-  assert.match(says(view), /^4\/10 Not ready\. 1 of 2 checks failed, 2 missing\. Failed ✗ A large export is whole command It stops\. \$ npm run big expected 2, got 1 exit code 1 at 10:21 Missing – Two exports at once It can fail there\. blocker – Safari It can fail there\. Orders export ✓ The CSV is right picture$/);
-  assert.equal(find(view, "check-0-1").$accessibility_label, "Failed: A large export is whole. Proof: command. Open.");
+  assert.match(says(view), /^Checks 4\/10 Not ready\. 1 of 2 checks failed, 2 missing\. Failed 1 A large export is whole Command It stops\. \$ npm run big expected 2, got 1 Exit code 1 at 10:21 Missing 2 Two exports at once It can fail there\. Blocker Safari It can fail there\. Orders export 1 The CSV is right Picture$/);
+  assert.equal(find(view, "check-0-1").$accessibility_label, "Failed: A large export is whole. Proof: Command. The exit code of a command in this checkout shows it. Open.");
   assert.equal(find(view, "missing-1").$accessibility_label, "Missing: Two exports at once. It can fail there. Needed before the release.");
   await click(view, "check-0-1");
   assert.equal(find(view, "proof-check-0-1"), undefined, "it closes too");
@@ -142,14 +144,15 @@ test("what failed comes first and is open, then what is missing, with what block
 
 test("the color of the rate follows the result", async () => {
   const color = async (rate, more = {}, dark = true) => find(await open(report({ rate, ...more }), { dark }), "checks-result").kids[0].kids[0].$text_color;
-  assert.deepEqual([await color(4), await color(5), await color(7), await color(7, {}, false), await color(8)], ["blocked", "#E5BA7D", "#E5BA7D", "#667309", "ansi2"]);
+  assert.deepEqual([await color(4), await color(5), await color(7), await color(7, {}, false), await color(8)], ["blocked", "#E5BA7D", "#E5BA7D", "#8A5A00", "done"]);
 });
 
 test("a click opens the proof of a command, with the end of its output from the session record", async () => {
   const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n"), view = await open();
   app.outputs["call-1"] = { text: `${long}\n\x1b[32mall\x1b[0m passed\n`, cut: true };
   await click(view, "check-1-0");
-  assert.equal(says(view, "proof-check-1-0"), "$ npm test … 23 lines or more before this line 24 line 25 line 26 line 27 line 28 line 29 line 30 all passed exit code 0 at 10:21");
+  assert.equal(says(view, "proof-check-1-0"), "$ npm test … 23 lines or more before this line 24 line 25 line 26 line 27 line 28 line 29 line 30 all passed Exit code 0 at 10:21");
+  assert.deepEqual(all(find(view, "proof-check-1-0")).filter((node) => node.$font_family === "Menlo").map(text), ["$ npm test", "line 24 line 25 line 26 line 27 line 28 line 29 line 30 all passed"]);
   await click(view, "check-1-0");
   await click(view, "check-1-0");
   assert.deepEqual(outputs(), ["call-1"], "it is read once");
@@ -158,37 +161,38 @@ test("a click opens the proof of a command, with the end of its output from the 
 test("an output that cannot be read says so, and a second look reads it again", async () => {
   const view = await open(report(), { other: { ...SESSION, id: "other" } });
   await click(view, "check-1-0");
-  assert.match(says(view, "proof-check-1-0"), /^\$ npm test The session record cannot give the output now\. exit code 0/);
+  assert.match(says(view, "proof-check-1-0"), /^\$ npm test Cannot read the output in the session record now\. Exit code 0/);
   app.other = null;
   app.outputs["call-1"] = null;
   await click(view, "check-1-0");
   await click(view, "check-1-0");
-  assert.match(says(view, "proof-check-1-0"), /^\$ npm test The session record does not have its output\. exit code 0/);
+  assert.match(says(view, "proof-check-1-0"), /^\$ npm test The session record does not have its output\. Exit code 0/);
 });
 
 test("a command that printed nothing says so", async () => {
   const view = await open(report({ groups: [{ name: "g", checks: [check("a", { command: command("npm test", { step: "call-1" }) })] }] }));
   app.outputs["call-1"] = { text: " \n" };
   await click(view, "check-0-0");
-  assert.match(says(view, "proof-check-0-0"), /^\$ npm test It printed nothing\. exit code 0/);
+  assert.match(says(view, "proof-check-0-0"), /^\$ npm test It printed nothing\. Exit code 0/);
 });
 
 test("a command says where it ran if that is not the checkout", async () => {
   const places = [{ here: false, folder: "/home/me/copy" }, { here: false, folder: null }];
   const view = await open(report({ groups: [{ name: "g", checks: places.map((place, i) => check(`c${i}`, { command: command("a\nb\nc\nd\ne\nf\ng\nh", place) })) }] }));
+  assert.match(find(view, "check-0-0").$accessibility_label, /another checkout/);
   for (const id of ["check-0-0", "check-0-1"]) await click(view, id);
-  assert.match(says(view, "proof-check-0-0"), /^\$ a {3}b .* {3}f {3}… 2 lines more one two exit code 0 at 10:21 in ~\/copy$/);
-  assert.match(says(view, "proof-check-0-1"), /exit code 0 at 10:21\. The record does not tell in which folder$/);
-  assert.match(says(view, "check-0-0"), /^✓ c0 elsewhere$/);
+  assert.match(says(view, "proof-check-0-0"), /^\$ a {3}b .* {3}f {3}… 2 lines more one two Exit code 0 at 10:21 in ~\/copy$/);
+  assert.match(says(view, "proof-check-0-1"), /Exit code 0 at 10:21\. The record does not tell in which folder$/);
+  assert.match(says(view, "check-0-0"), /^c0 Other checkout$/);
 });
 
 test("a command says in which folder of the checkout it ran", async () => {
   const places = [{ folder: "/repo/api" }, { folder: "/repo" }];
   const view = await open(report({ checkout: "/repo", groups: [{ name: "g", checks: places.map((place, i) => check(`c${i}`, { command: command("npm test", place) })) }] }));
   for (const id of ["check-0-0", "check-0-1"]) await click(view, id);
-  assert.match(says(view, "proof-check-0-0"), /exit code 0 at 10:21 in api$/);
-  assert.match(says(view, "proof-check-0-1"), /exit code 0 at 10:21$/);
-  assert.match(says(view, "check-0-0"), /^✓ c0 command$/);
+  assert.match(says(view, "proof-check-0-0"), /Exit code 0 at 10:21 in api$/);
+  assert.match(says(view, "proof-check-0-1"), /Exit code 0 at 10:21$/);
+  assert.match(says(view, "check-0-0"), /^c0 Command$/);
 });
 
 test("a review shows its verdict and its report, and a note its text", async () => {
@@ -211,10 +215,10 @@ test("a picture fits the panel and is never enlarged, and a click opens it in it
   for (let i = 0; i < 4; i++) await click(view, `check-0-${i}`);
   const sizes = () => all(view.render(cx)).filter((node) => node.$image).map((node) => [node.$image, node.$w, node.$h]);
   const at_ = (name) => `data/checks/${idOf(1)}/${name}`;
-  assert.deepEqual(sizes(), [[at_("1.png"), 748, 374], [at_("2.png"), 100, 50], [at_("3.png"), 240, 480]]);
+  assert.deepEqual(sizes(), [[at_("1.png"), 752, 376], [at_("2.png"), 100, 50], [at_("3.png"), 240, 480]]);
   app.zoom = 2;
   view.render(cx).$on_size_change({ width: 800 }, cx);
-  assert.deepEqual(sizes()[0], [at_("1.png"), 348, 174], "the size of the panel is in px of the screen");
+  assert.deepEqual(sizes()[0], [at_("1.png"), 352, 176], "the size of the panel is in px of the screen");
   assert.match(says(view, "proof-check-0-3"), /The picture is gone/);
   await click(view, "picture-check-0-0");
   assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [`${app.home}/${at_("1.png")}`]]);
@@ -245,7 +249,7 @@ test("a new save shows at once, and keeps what the user opened", async () => {
   save(2, report({ rate: 9, groups: [second, first] }));
   app.change();
   await pass(3, view);
-  assert.match(says(view), /^9\/10/);
+  assert.match(says(view), /^Checks 9\/10/);
   assert.equal(says(view, "proof-check-1-1"), "The address answers 403.");
 });
 
@@ -277,40 +281,40 @@ test("the keys go through the lines, open a proof and go back to the terminal", 
 
 test("with no report, it says why and what to do", async () => {
   let view = await open(null);
-  assert.equal(says(view), "This session has saved no checks yet. The agent saves them when it finishes work that is not trivial. To get them now, ask in the session: “update the checks”.");
+  assert.equal(says(view), "Checks No checks yet The agent saves them when it finishes work that is not trivial. To get them now, ask in the session: “update the checks”.");
   save(1, report({ session: { ...SESSION, id: "other" } }));
   app.change();
   await pass(3, view);
-  assert.match(says(view), /no checks yet/, "never the report of another session");
+  assert.match(says(view), /No checks yet/, "never the report of another session");
   view = await open(report(), { reply: { status: "unknown", reason: "unreadable" } });
-  assert.match(says(view), /cannot read the record of this session\. Try again$/);
+  assert.match(says(view), /Cannot read the record of this session Try again$/);
   app.reply = work({ files: [] });
-  await click(view, "checks-retry");
+  await click(view, "try-again");
   await pass(1, view);
-  assert.match(says(view), /^8\/10/);
+  assert.match(says(view), /^Checks 8\/10/);
   assert.equal(app.keyboard, view.handle, "the button is gone");
   view = await open(report(), { reply: { status: "unknown", reason: "unreadable" } });
   view.focus(cx);
   app.reply = work({ files: [] });
   press(view, "enter");
   await pass(1, view);
-  assert.match(says(view), /^8\/10/, "Enter tries again too");
+  assert.match(says(view), /^Checks 8\/10/, "Enter tries again too");
   view = await open(report(), { reply: { status: "unknown", reason: "tool" } });
-  assert.match(says(view), /only Claude Code and Codex sessions\.$/, "another try cannot help");
+  assert.match(says(view), /Only for Claude Code and Codex Workbench cannot read the sessions of other tools\.$/, "another try cannot help");
   view = await open(report(), { panes: [] });
-  assert.match(says(view), /no agent/);
+  assert.match(says(view), /No session beside this/);
 });
 
 const TARGET = { machine: "" };
-const why = (sets, more = {}) => currentOf({ sets, failed: false }, { target: TARGET, work: work({ files: [] }), ...more }).why.join(" ");
+const why = (sets, more = {}) => Object.values(currentOf({ sets, failed: false }, { target: TARGET, work: work({ files: [] }), ...more }, "~/checks").why).join(" ");
 test("each reason for no report", () => {
   assert.match(why([], { target: { machine: "box" } }), /runs on box/);
-  assert.match(why(null), /Reading/);
-  assert.match(why([], { work: null }), /Reading/);
-  assert.match(currentOf({ sets: null, failed: true }, { target: TARGET, work: work({ files: [] }) }).why[0], /folder of the saved checks cannot be read/);
+  assert.match(why(null), /Loading the checks…/);
+  assert.match(why([], { work: null }), /Loading the checks…/);
+  assert.match(currentOf({ sets: null, failed: true }, { target: TARGET, work: work({ files: [] }) }, "~/checks").why.text, /permissions of the folder ~\/checks\./);
   const read = (json) => [readReport(idOf(1), typeof json === "string" ? json : JSON.stringify(json), ["1.png"])];
   assert.match(why(read(report({ schema: 2, groups: "new" }))), /newer version/);
-  assert.match(why(read("{")), /no checks yet/, "nobody can tell whose it is");
+  assert.match(why(read("{")), /No checks yet/, "nobody can tell whose it is");
   for (const broken of [
     { schema: 0 }, { rate: 11 }, { rate: "8" }, { verdict: "" }, { missing: null }, { groups: {} }, { groups: [{ name: "g", checks: [{ text: "a" }] }] },
     { missing: [missing("a", { blocks: "no" })] }, { missing: Array(41).fill(missing("a")) }, { groups: [{ name: "g", checks: [check("a", { failed: 1 })] }] },

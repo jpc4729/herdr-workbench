@@ -3,25 +3,28 @@
 // takes the commands and does the background work while the list is hidden. While it shows, the list does both,
 // because its rows show the results.
 import { agents, appHome, home, machines, notify, panes, run, setShared, shared, spaces } from "herdr";
-import { build, moves, placeAt, startContext } from "./model.js";
-import { idleCommands, idleSessions } from "./idle.js";
-import { finishCommand, pushCommand } from "./finish-run.js";
-import { AUTOFETCH_TICK, GitEngine } from "./git.js";
-import { LiveAccounts } from "./live-accounts.js";
-import { IDS_EVERY, SessionHistory, moveClosed, terminalList } from "./sessions.js";
-import { StartData } from "./start-data.js";
-import { worktreeCommand } from "./worktree-run.js";
-import { PINNED, helpers } from "../../shared/close.js";
-import { readyRows } from "../../shared/live.js";
-import { PANELS, enablePanels } from "../../shared/panels.js";
-import { START_SIZE } from "../../shared/popup.js";
-import { workers } from "../../shared/runs.js";
-import { VIEW_NAMES, listShown, openView } from "../../shared/views.js";
+import { build, moves, placeAt, shownPlace, startContext } from "./list/model.js";
+import { idleCommands, idleSessions } from "./list/idle.js";
+import { closing, pickableIn } from "./list/picked.js";
+import { finishCommand } from "./git/finish-run.js";
+import { GitEngine } from "./git/engine.js";
+import { AUTOFETCH_TICK, autoFetch } from "./git/operations.js";
+import { panelCommand } from "./git/panel-request.js";
+import { LiveAccounts } from "./list/live-accounts.js";
+import { IDS_EVERY, SessionHistory, moveClosed, terminalList } from "./list/sessions.js";
+import { StartData } from "./list/start-data.js";
+import { worktreeCommand } from "./git/worktree-run.js";
+import { PINNED, helpers } from "../../shared/sessions/close.js";
+import { readyRows } from "../../shared/sessions/live.js";
+import { PANELS, enablePanels, openPanel, openPanels } from "../../shared/window/panels.js";
+import { DIALOG_SIZE, START_SIZE, popupSize } from "../../shared/ui/popup.js";
+import { workers } from "../../shared/sessions/runs.js";
+import { VIEW_NAMES, listShown, openView } from "../../shared/window/views.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { OverlaySpec, SpaceInfo } from "herdr" */
-/** @import { Pin, Place, Row } from "./model.js" */
-/** @import { View } from "../../shared/views.js" */
+/** @import { Pin, Place, Row } from "./list/model.js" */
+/** @import { View } from "../../shared/window/views.js" */
 /** @import { Start } from "./main.js" */
 /** @typedef {"bar" | "list"} PartName */
 /** `gitEnded` runs after a Git operation in the folder. @typedef {{ openStart: (props: Start) => void, showOverlay: (spec: OverlaySpec) => void, gitEnded?: (path: string, cx: Context) => void }} Part */
@@ -29,6 +32,8 @@ import { VIEW_NAMES, listShown, openView } from "../../shared/views.js";
 // After a batch of moves, the next one waits this long for the app to settle.
 export const SETTLE = 1000;
 const TRIES = 3;
+/** In ms. After a change of the space, the panels of that space come back first. */
+const PANELS_BACK = 300;
 
 // A set of keys that localStorage keeps as a JSON array under `name`.
 /** @param {string} name @returns {Set<string>} */
@@ -57,7 +62,7 @@ export function moveStored(sessions) {
 
 // Git checks use every terminal, including those temporarily hidden from the sidebar.
 /** @param {SpaceInfo[]} sp @param {Pin[]} [pins] */
-export const allRows = (sp, pins) => build(sp, panes(), terminalList(), home(), appHome(), rowOrder(), pins);
+const allRows = (sp, pins) => build(sp, panes(), terminalList(), home(), appHome(), rowOrder(), pins);
 
 /** @param {SpaceInfo[]} sp @param {Pin[]} [pins] @param {ReturnType<LiveAccounts["names"]>} [accountOf] */
 export function sidebar(sp, pins, accountOf) {
@@ -109,12 +114,14 @@ export class Host {
     this.open();
   }
 
-  open() {
+  /** @param {GitEngine["questions"]} [questions] */
+  open(questions) {
     this.engine = new GitEngine(allRows, (path, cx) => {
       this.parts.list.at(-1)?.gitEnded(path, cx);
-      run("workbench-changes.refresh"); // a linked worktree keeps its branch outside the folder that the Git panel watches
-    }, (props) => this.worker().openStart(props), (spec) => this.worker().showOverlay(spec));
-    this.sessions = new SessionHistory(this.engine.copyId);
+      // A linked worktree keeps its branch outside the folder that the Git panel watches. A closed panel has no commands, and reads when it opens.
+      if (openPanels().includes("changes")) run("workbench-changes.refresh");
+    }, (props) => this.worker().openStart(props), (spec) => this.worker().showOverlay(spec), questions);
+    this.sessions = new SessionHistory(this.engine.questions.copyId);
     this.accounts = new LiveAccounts();
   }
 
@@ -122,12 +129,9 @@ export class Host {
   // that stay go on with new ones. The locks of the old engine end after its longest command, and the new one
   // takes the answers to the dialogs, popups and toasts that are open.
   renew() {
-    const { copyId, confirmId, pending, confirmations, notifications } = this.engine;
-    const asked = { copyId, confirmId, pending, confirmations: new Set(confirmations), notifications: new Map(notifications) };
+    const { questions } = this.engine;
     this.engine.close();
-    this.open();
-    Object.assign(this.engine, asked);
-    this.sessions.copyId = copyId;
+    this.open(questions);
     this.startData.loadingPins = this.startData.loadingProfiles = false;
   }
 
@@ -165,8 +169,8 @@ export class Host {
     // A batch that lost a sync race is tried again once the app settles.
     every(SETTLE, (cx) => { if (this.asked && this.asked.tries < TRIES && Date.now() - this.asked.at >= SETTLE) cx.notify(); });
     every(AUTOFETCH_TICK, (cx) => {
-      this.engine.expireCommands();
-      this.engine.autoFetch(cx);
+      this.engine.questions.expire();
+      autoFetch(this.engine, cx);
     });
   }
 
@@ -196,24 +200,48 @@ export class Host {
   /** @param {Start} props @returns {OverlaySpec} */
   startSpec(props) {
     const { items, open } = sidebar(spaces(), this.startData.pins);
-    return { mod: "workbench-start", kind: "popup", ...START_SIZE, props: { ...props, open, ...startContext(items), engine: this.engine.copyId } };
+    return { mod: "workbench-start", kind: "popup", ...START_SIZE, props: { ...props, open, ...startContext(items), engine: this.engine.questions.copyId } };
   }
 
   /** The commands that need no list, from a key, the palette or another mod. @param {string} command @param {Part} part @param {Context} cx */
   command(command, part, cx) {
     const { engine, sessions } = this;
     if (command === "new") part.openStart({});
+    if (command === "new-worktree" || command === "open-worktree") this.openWorktrees(command === "new-worktree", part);
     if (command.startsWith("view-") && command.slice(5) in VIEW_NAMES) openView(/** @type {View} */ (command.slice(5)));
     if (command === "accounts") part.showOverlay(ACCOUNTS);
     if (command === "reopen-closed") sessions.reopenLast(cx);
     if (command.startsWith("reopen-closed:")) sessions.reopenTerminal(command.slice(14), cx);
     if (command.startsWith("close-idle:")) this.closeIdle(command.slice(11));
+    if (command.startsWith("close-picked:")) this.closePicked(command.slice(13));
     if (command.startsWith("forget:")) sessions.forget(command.slice(7), cx);
     if (command === "show-panels") enablePanels(PANELS.map((panel) => panel.id));
     if (command === "finish" || command === "finish-current") finishCommand(engine, command, cx);
-    if (command === "push") pushCommand(engine, cx);
+    if (command === "git") panelCommand(engine, cx);
+    if (command === "push" && shared("workbench-changes.push")) {
+      // The Git panel still asks for a push with a command of its own.
+      setShared("workbench-changes.git", { .../** @type {object} */ (shared("workbench-changes.push")), op: "push" });
+      setShared("workbench-changes.push", null);
+      panelCommand(engine, cx);
+    }
     if (command.startsWith("git-") || command.endsWith("-confirmed")) engine.gitCommand(command, cx);
     if (command.startsWith("worktree-")) worktreeCommand(engine, command, cx);
+  }
+
+  /** The worktrees of the repository that shows. Herdr's own dialog has those of another computer or of a folder outside the projects. @param {boolean} create @param {Part} part */
+  openWorktrees(create, part) {
+    const { items, shown } = sidebar(spaces(), this.startData.pins), group = items.find((item) => item.group?.selected)?.group;
+    if (group) return part.openStart({ repo: group.key, path: group.path, ...(create ? { step: "branch" } : {}) });
+    const space = shown?.space ?? spaces().find((s) => s.active)?.id;
+    if (space) part.showOverlay({ mod: "worktree", kind: "dialog", ...(create ? popupSize(460, 280) : popupSize(560, 480)), props: { space, folder: shown?.cwd, action: create ? "new" : "open" } });
+  }
+
+  /** The Git panel on a checkout, where it marks the files with conflicts. The panel follows the terminal on screen, so a session of the checkout shows first. @param {string} path @param {Context} cx */
+  openConflict(path, cx) {
+    const { items, shown } = sidebar(spaces(), this.startData.pins), entry = placeAt(items, path)?.entries[0];
+    if (!entry || shownPlace(items, shown)?.path === path) return openPanel("changes");
+    show(entry);
+    cx.timer.after(PANELS_BACK, () => openPanel("changes"));
   }
 
   // The question took time: a session that works by now, or that the question did not name, stays open.
@@ -225,7 +253,17 @@ export class Host {
     for (const [name, args] of idleCommands(idle, spaces(), panes())) run(name, args);
     if (idle.length < terminals.length) notify({ title: `Closed ${idle.length} of ${terminals.length} sessions`, body: "The others are gone or no longer idle." });
   }
+
+  // As closeIdle: a session with work that the question did not name stays open.
+  /** @param {string} arg */
+  closePicked(arg) {
+    const { terminals, named } = JSON.parse(arg), all = panes();
+    const open = pickableIn(allRows(spaces(), this.startData.pins).items).filter((e) => terminals.includes(e.terminal));
+    const agreed = open.filter((e) => closing([e], all).every((x) => !x.busy || named.includes(x.terminal)));
+    for (const [name, args] of idleCommands(agreed, spaces(), all)) run(name, args);
+    if (agreed.length < open.length) notify({ title: `Closed ${agreed.length} of ${open.length} sessions`, body: "The others started work after the question." });
+  }
 }
 
 /** The dialog with each tool's accounts, their usage and limits. @type {OverlaySpec} */
-export const ACCOUNTS = { mod: "workbench-accounts", kind: "dialog", width: 560, height: 600 };
+export const ACCOUNTS = { mod: "workbench-accounts", kind: "dialog", ...DIALOG_SIZE };

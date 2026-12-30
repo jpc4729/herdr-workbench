@@ -2,11 +2,12 @@
 // The list of the sessions that wait for the user, and the jump to the next one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextWaiting } from "../../../../herdr-app/mods/spaces/model.js";
 import {
   home, aspen, main, agent, sidebar, run, app, storage, withStandIn, nodes, getRow, setup, feat, drawPanel,
   pressContext,
 } from "../../support/spaces-host.mjs";
+
+const { nextWaiting } = await import("../../../../herdr-app/mods/spaces/list/model.js");
 
 test("waiting jumps visit blocked rows first and advance after a worker preview leaves focus unchanged", () => {
   const list = (active) => sidebar([
@@ -67,7 +68,7 @@ await test("the folded count shows its totals, paths and priority order, then Es
 ], ({ panel, cx, group, primary, id, draw, menu, key, open, focused }) => {
   const before = [...storage], count = getRow(draw(), id);
   assert.deepEqual(panel.focus.listed.slice(0, 2), [group.id, id]);
-  const totals = "2 worktrees · 4 sessions · 2 sub-agents";
+  const totals = "2 checkouts · 4 sessions · 2 sub-agents";
   assert.ok(count.tip.includes(totals) && count.label.includes("Needs you 2 · Done, unread 2 · Working 1 · Idle 1"));
   assert.ok([...nodes(count)].some((el) => Array.isArray(el.popup) && el.popup.flat(Infinity).includes(count.tip)));
   open();
@@ -79,9 +80,9 @@ await test("the folded count shows its totals, paths and priority order, then Es
   const rows = getRow(popup, "waiting-list").kids;
   assert.deepEqual(rows.map((row) => row.flat(Infinity)), [
     ["Approve migration", "Needs you", "main / Check workspace data"], ["Fix filter", "Needs you", "feat/saved-filters"],
-    ["Earlier result", "Unread", "main"], ["Review saved filters", "Unread", "feat/saved-filters"],
+    ["Earlier result", "Done", "main"], ["Review saved filters", "Done", "feat/saved-filters"],
   ]);
-  assert.ok([totals, "1 working", "1 idle", "Esc to close"].every((text) => popup.flat(Infinity).includes(text)));
+  assert.ok([totals, "1 working", "1 idle", "Esc close"].every((text) => popup.flat(Infinity).includes(text)));
   key(anchor, "up");
   assert.equal(getRow(menu(), "waiting-list").kids.at(-1).highlight, true);
   const scroll = getRow(menu(), "waiting-list").scroll;
@@ -214,7 +215,7 @@ await test("the waiting list fits a short zoomed window and scrolls between its 
         assert.equal(list.maxHeight, 85);
         assert.equal(list.overflow, "overflow_y_scroll");
         assert.equal(getRow(popup, "bar-waiting-list").scrollMode, "always");
-        assert.equal(list.scroll, panel.menuScroll);
+        assert.equal(list.scroll, panel.rowMenu.scroll);
         key(menu(), "up");
         assert.equal(getRow(menu(), "waiting-list").scroll.at, 1);
         app.viewport = { width: 780, height: 345 };
@@ -261,7 +262,7 @@ await test("the only waiting row can be the current session and an empty list is
     assert.equal(getRow(menu(), "waiting-list").kids.length, 1);
     current.ps[0].status = "idle";
     for (const k of ["down", "up", "enter"]) key(menu(), k);
-    assert.ok(getRow(menu(), "waiting-list").flat(Infinity).includes("Nothing waiting"));
+    assert.ok(getRow(menu(), "waiting-list").flat(Infinity).includes("Nothing waits here"));
     key(menu(), "escape");
     open();
     current.ps[0].status = "blocked";
@@ -281,6 +282,7 @@ await test("a click, Enter or the menu key on an exited worker does nothing, and
   return waitingPanel([agent("Lead", main, { status: "working", active: true })], [], ({ cx, draw, key, panel }) => {
     panel.folded.clear();
     panel.herds.clear();
+    globalThis.sidebarWidth = 340;
     const row = getRow(draw(), "sub-gone");
     assert.ok(row.flat(Infinity).includes("Exited (1)"));
     assert.equal(row.label, "crashed · Exited (1)");
@@ -288,8 +290,9 @@ await test("a click, Enter or the menu key on an exited worker does nothing, and
     panel.focus.handles.set("sub-gone", { is_focused: () => true, focus() {} });
     for (const name of ["enter", "shift-f10"]) key(getRow(draw(), "sub-gone"), name);
     assert.deepEqual([app.runs, panel.menu], [[], null]);
-    globalThis.sidebarWidth = 210;
-    panel.sidebar.read = () => 210;
-    assert.ok(!getRow(draw(), "sub-gone").flat(Infinity).includes("Exited (1)"), "a narrow row keeps the name");
+    panel.sidebar.read = () => 268;
+    const narrow = draw();
+    assert.ok(!getRow(narrow, "sub-gone").flat(Infinity).includes("Exited (1)"), "a narrow row keeps the name");
+    assert.equal(getRow(narrow, "note-sub-gone").tip, "Exited (1)", "an icon says it");
   }).finally(() => { store.workers = before; });
 });

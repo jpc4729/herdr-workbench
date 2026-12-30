@@ -4,6 +4,7 @@
 // at, repo, path, argv, code, ms, stdout and stderr.
 
 import { tilde } from "../../shared/paths.js";
+import { elapsed } from "../../shared/time.js";
 
 /**
  * @typedef {keyof Choices} Field
@@ -28,6 +29,7 @@ export function configChange(commonDir, last, now) {
 }
 
 // The values each pull strategy writes, both keys at the same scope.
+/** @satisfies {Record<string, Record<string, string>>} */
 const STRATEGIES = {
   merge: { "pull.rebase": "false", "pull.ff": "true" },
   rebase: { "pull.rebase": "true", "pull.ff": "true" },
@@ -35,22 +37,16 @@ const STRATEGIES = {
 };
 
 // The dialog's tabs, in order: [id, label].
-export const TABS = /** @type {const} */ ([["settings", "Settings"], ["output", "Output"]]);
-/** @typedef {typeof TABS[number][0]} TabId */
-
-// The tab that ← or → moves to from `tab`, wrapping at either end, else null.
-/** @param {TabId} tab @param {string} key */
-export function tabAfter(tab, key) {
-  const step = key === "left" ? -1 : key === "right" ? 1 : 0;
-  if (!step) return null;
-  const at = TABS.findIndex(([id]) => id === tab);
-  return TABS[(at + step + TABS.length) % TABS.length][0];
-}
+/** @typedef {"settings" | "output"} TabId */
+/** @type {[TabId, string][]} */
+export const TABS = [["settings", "Settings"], ["output", "Output"]];
 
 export const INTERVALS = [5, 10, 15, 30, 60];
 const DEFAULT_MINUTES = 10;
 
 // The git config keys of each field of the dialog.
+/** @typedef {"strategy" | "prune"} GitField */
+/** @type {Record<GitField, string[]>} */
 const FIELDS = {
   strategy: ["pull.rebase", "pull.ff"],
   prune: ["fetch.prune"],
@@ -61,32 +57,38 @@ const KEYS = Object.values(FIELDS).flat();
 const PATTERN = `^(${KEYS.map((k) => k.replace(".", "\\.")).join("|")})$`;
 
 // Arguments for `exec("env", …)`: git never waits for a password.
+/** @param {string[]} args */
 export const gitArgs = (...args) => ["GIT_TERMINAL_PROMPT=0", "git", ...args];
 
 // Every value of the keys in every scope that applies to `checkout`, in the
 // order Git reads them. Only the local repository settings can change.
+/** @param {string} checkout */
 export function readArgs(checkout) {
   return gitArgs("-C", checkout, "config", "--show-origin", "--show-scope", "-z", "--get-regexp", PATTERN);
 }
 
+/** @param {string} checkout @param {string} key @param {string | null} value */
 export function writeArgs(checkout, key, value) {
   const at = ["-C", checkout, "config", "--local"];
   return gitArgs(...at, ...(value == null ? ["--unset-all", key] : ["--replace-all", key, value]));
 }
 
 // --unset-all exits with 5 when the key was not set there, which is no failure.
+/** @param {number} code @param {string | null} value */
 export const writeFailed = (code, value) => code !== 0 && !(value == null && code === 5);
 
 // Only native Git settings produce [key, value] writes. Null resets a field.
+/** @param {Field} field @param {Choices[Field] | null} choice @returns {[string, string | null][]} */
 export function fieldWrites(field, choice) {
   if (field === "autofetch" || field === "minutes") return [];
-  if (choice == null) return FIELDS[field].map((key) => [key, null]);
-  if (field === "strategy") return Object.entries(STRATEGIES[choice]);
+  if (choice == null) return FIELDS[field].map((key) => /** @type {[string, null]} */ ([key, null]));
+  if (field === "strategy") return Object.entries(STRATEGIES[/** @type {Choices["strategy"]} */ (choice)]);
   return [[FIELDS[field][0], choice ? "true" : "false"]];
 }
 
 // The output of readArgs: { scope, origin, key, value } in git's order, with
 // value null for a key written with no "=" (true for a boolean).
+/** @param {string | null | undefined} out */
 export function parseConfig(out) {
   const parts = (out ?? "").split("\0");
   const entries = [];
@@ -101,6 +103,7 @@ export function parseConfig(out) {
 
 // A git boolean: undefined (unset) gives `fallback`, null (no "=") true, and a
 // word that is no boolean null.
+/** @param {ConfigValue} value @param {boolean} fallback @returns {boolean | null} */
 function gitBool(value, fallback) {
   if (value === undefined) return fallback;
   if (value === null) return true;
@@ -112,6 +115,7 @@ function gitBool(value, fallback) {
 
 // The strategy that pull.rebase and pull.ff make, else null, as for
 // pull.rebase=merges or when neither is set and git stops on diverged branches.
+/** @param {ConfigValue} rebase @param {ConfigValue} ff @returns {Choices["strategy"] | null} */
 export function strategyOf(rebase, ff) {
   if (rebase === undefined && ff === undefined) return null;
   const r = gitBool(rebase, false);
@@ -122,13 +126,17 @@ export function strategyOf(rebase, ff) {
   return null;
 }
 
-// The pull keys as they are set, for a pair that is no strategy.
-export function otherStrategy(rebase, ff) {
+// What the dialog says for a pair that is none of the strategies, else "".
+/** @param {ConfigValue} rebase @param {ConfigValue} ff */
+export function strategyNote(rebase, ff) {
   const set = [["pull.rebase", rebase], ["pull.ff", ff]].filter(([, v]) => v !== undefined);
-  return set.length ? set.map(([k, v]) => `${k}=${v ?? "true"}`).join(", ") : "not set";
+  if (strategyOf(rebase, ff) !== null) return "";
+  return set.length ? `Other: ${set.map(([k, v]) => `${k}=${v ?? "true"}`).join(", ")}, set outside this window`
+    : "Not set: Git pulls only if it can fast-forward, and stops if both sides have commits.";
 }
 
 // What a field shows from its keys' values, by key, with undefined for unset.
+/** @param {GitField} field @param {Record<string, ConfigValue>} values */
 export function fieldValue(field, values) {
   if (field === "strategy") return strategyOf(values["pull.rebase"], values["pull.ff"]);
   return gitBool(values[FIELDS[field][0]], false) === true;
@@ -138,6 +146,7 @@ const REPO = ["system", "global", "local"];
 const EVERY = [...REPO, "worktree", "command"];
 
 // The last entry for `key` among `scopes`, with its place in git's order.
+/** @param {ConfigEntry[]} entries @param {string} key @param {string[]} scopes @returns {IndexedEntry | null} */
 function last(entries, key, scopes) {
   let found = null;
   entries.forEach((e, index) => {
@@ -146,6 +155,7 @@ function last(entries, key, scopes) {
   return found;
 }
 
+/** @param {(IndexedEntry | null)[]} list */
 const latest = (list) => list.reduce((a, b) => (b && (!a || b.index > a.index) ? b : a), null);
 
 // A repository can inherit settings. A worktree or command can still override them.
@@ -158,7 +168,8 @@ export function settings(entries, preferences) {
     autofetch: { workbench: true, value: preferences?.autofetch === true, overridden: typeof preferences?.autofetch === "boolean" },
     minutes: { workbench: true, value: hasInterval ? minutes : DEFAULT_MINUTES, overridden: hasInterval },
   };
-  for (const [field, keys] of Object.entries(FIELDS)) {
+  for (const field of /** @type {GitField[]} */ (Object.keys(FIELDS))) {
+    const keys = FIELDS[field];
     const picked = keys.map((k) => last(entries, k, REPO));
     const values = Object.fromEntries(keys.map((k, i) => [k, picked[i] ? picked[i].value : undefined]));
     const inEffect = latest(keys.map((k) => last(entries, k, EVERY)));
@@ -175,6 +186,7 @@ export function settings(entries, preferences) {
 }
 
 // Where an entry from readArgs comes from, for the line under its field.
+/** @param {ConfigEntry | null | undefined} entry @param {string} homeDir */
 export function originLabel(entry, homeDir) {
   if (!entry) return "Not set: the default";
   if (entry.scope === "local") return "Set for this repo";
@@ -217,32 +229,30 @@ export const shownEntries = (entries, path) => (path ? entries.filter((e) => e.p
 /** @param {string} arg */
 const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`);
 
-// The command as typed in a shell, without the `env NAME=value` in front.
+// The words of a command, without the `env NAME=value` in front.
 /** @param {string[]} argv */
-export function commandLine(argv) {
+function words(argv) {
   let i = argv[0] === "env" ? 1 : 0;
   while (i < argv.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i])) i++;
-  return argv.slice(i).map(quote).join(" ");
+  return argv.slice(i);
+}
+
+// The command as typed in a shell.
+/** @param {string[]} argv */
+export const commandLine = (argv) => words(argv).map(quote).join(" ");
+
+// The same without the settings that Workbench gives with -c, which hide what ran.
+/** @param {string[]} argv */
+export function shortCommand(argv) {
+  const [git, ...rest] = words(argv);
+  while (rest[0] === "-c") rest.splice(0, 2);
+  return [git, ...rest].map(quote).join(" ");
 }
 
 /** @param {number} ms */
 export function duration(ms) {
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)} min ${s % 60} s`;
-}
-
-// How long ago `at` was, from epoch milliseconds or a date string.
-/** @param {number | string} at @param {number} now */
-export function ago(at, now) {
-  const time = typeof at === "number" ? at : Date.parse(at);
-  if (!Number.isFinite(time)) return "";
-  const min = Math.floor((now - time) / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min ago`;
-  const h = Math.floor(min / 60);
-  return h < 24 ? `${h} h ago` : `${Math.floor(h / 24)} d ago`;
+  return ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : elapsed(ms);
 }
 
 // The command's output as a Markdown code block, with a fence longer than any

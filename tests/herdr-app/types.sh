@@ -4,9 +4,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# These still have older errors. Take one out when it is clean, and add none.
-old='^(mods/(find/(main|model)|git/(main|model)|spaces/(closed|git|main|model)|start/main|tabs/(actions|keys))|shared/(label|removal|runs))\.js\('
-
 types=${HERDR_TYPES:-$HOME/.local/share/herdr-workbench/herdr-app}
 if ! command -v tsc > /dev/null; then echo "skipped: no tsc" && exit 0; fi
 if [[ ! -f $types/herdr.d.ts || ! -f $types/gpui-kit.d.ts ]]; then echo "skipped: no Herdr types in $types" && exit 0; fi
@@ -25,9 +22,8 @@ cat > "$dir/tsconfig.json" << 'JSON'
   "include": ["*.d.ts", "mods/**/*.js", "shared/**/*.js"]
 }
 JSON
-found=$(cd "$dir" && tsc --pretty false -p . || true)
+# The types of Herdr have errors of their own, so only the lines about the mods count.
+found=$(cd "$dir" && tsc --pretty false --listFiles -p . || true)
+grep -q '/mods/.*/main\.js$' <<< "$found" || { printf 'tsc checked nothing:\n%s\n' "$found" >&2 && exit 1; }
 errors=$(grep -E '^(mods|shared)/.*error TS' <<< "$found" || true)
-# There are always some of the older errors. Without them, tsc did not read the files.
-grep -qE "$old" <<< "$errors" || { printf 'tsc checked nothing:\n%s\n' "$found" >&2 && exit 1; }
-new=$(grep -vE "$old" <<< "$errors" || true)
-if [[ -n $new ]]; then printf '%s\n' "$new" >&2 && exit 1; fi
+if [[ -n $errors ]]; then printf '%s\n' "$errors" >&2 && exit 1; fi

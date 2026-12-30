@@ -7,13 +7,14 @@ import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { accounts, resetText } from "../../../../herdr-app/shared/accounts.js";
+import { accounts, percentText, resetText } from "../../../../herdr-app/shared/accounts.js";
 import {
-  installedTools, sections, cursorRows, firstCursor, percentText, ageText, detailLine, emptyNote,
-  rowLabel, keyOf, due, nextDueIn, ageState, failTip, refreshTip, actionOf, ACTIONS, statusArgv,
-  loginStatus, loginSpace, connecting, newAccount, nameError, listedRow, withStatus, removable, removalFacts,
-  removalText, choices, waitArgv,
+  installedTools, sections, cursorRows, firstCursor, ageText, detailLine, emptyNote, rowLabel, keyOf, due, nextDueIn,
+  ageState, failTip, refreshTip, actionOf, optional, withStatus, removable, sentence,
 } from "../../../../herdr-app/mods/accounts/model.js";
+import { connecting, listedRow, loginSpace, loginStatus, nameError, newAccount, statusArgv } from "../../../../herdr-app/mods/accounts/login.js";
+import { choices, removalFacts, removalText, waitArgv } from "../../../../herdr-app/mods/accounts/removal.js";
+import { accountName } from "../../../../herdr-app/shared/tools.js";
 import { all, fakeHerdr, fakeStorage, find, focusHandle, text, texts } from "../../support/herdr.mjs";
 import { scratch } from "../../support/scratch.mjs";
 
@@ -77,19 +78,17 @@ test("a section shows for each installed tool, in the spec's order, also with no
   ];
   const installed = installedTools(agents);
   assert.deepEqual([...installed].sort(), ["agy", "claude", "grok"]);
-  assert.deepEqual(sections(null, installed).map((s) => [s.name, s.accounts]),
-    [["Claude Code", null], ["Antigravity", null], ["Grok", null]]);
+  assert.deepEqual(sections([], installed).map((s) => s.name), ["Claude Code", "Antigravity", "Grok"]);
   const loaded = sections(list.filter((a) => a.tool !== "agy"), installed);
   assert.deepEqual(loaded.map((s) => [s.tool, s.accounts.length]), [["claude", 4], ["codex", 2], ["agy", 0], ["grok", 1]]);
-  assert.deepEqual(sections(null, null), []);
+  assert.deepEqual(sections([], null), []);
 });
 
 test("an empty section, or one with no logged-in account, says so", () => {
   const [claude, , agy] = sections(list.filter((a) => a.tool !== "agy"), new Set(["claude", "codex", "agy"]));
   assert.equal(emptyNote(claude), null);
-  assert.equal(emptyNote(agy), "No Antigravity account is logged in");
+  assert.equal(emptyNote(agy), "No accounts yet");
   assert.equal(emptyNote({ ...claude, accounts: [byId("claude-team2"), byId("claude-broken")] }), "No Claude Code account is logged in");
-  assert.equal(emptyNote({ ...claude, accounts: null }), null);
 });
 
 test("the cursor starts on the first account that needs action, else the first", () => {
@@ -105,9 +104,8 @@ test("each section has a connect row that the cursor reaches", () => {
     "claude-default", "claude-team1", "claude-team2", "claude-broken", "claude/connect",
     "codex-default", "codex-regular", "codex/connect", "agy-default", "agy/connect", "grok-default", "grok/connect",
   ]);
-  // An empty section still connects, once its accounts are read.
+  // An empty section still connects.
   assert.deepEqual(cursorRows(sections([], new Set(["claude", "grok"])), none), [connect("claude"), connect("grok")]);
-  assert.deepEqual(cursorRows(sections(null, new Set(["claude"])), none), []);
   // The cursor starts on an account, not on a connect row before it.
   assert.equal(firstCursor([connect("claude"), byId("codex-default")]), 1);
   assert.equal(firstCursor([connect("claude"), connect("codex")]), 0);
@@ -148,7 +146,13 @@ test("the Remove step offers only the answers that Workbench allows, and its fir
   assert.deepEqual(step("claude-a\tremoving\t\t2\t4 KB\tkeep\t"), ["This removal did not finish. Finish it now?", ["finish", "cancel"]]);
   const hint = (answer) => choices(removalFacts(`claude-a\tremoving\t\t2\t4 KB\t${answer}\t\n`), null)[0].hint;
   assert.deepEqual([hint("keep"), hint("delete")], ["The history stays on this computer", "The history goes to the Trash"]);
-  assert.deepEqual(step("claude-a\tready\t\t2\t4 KB\tkeep,delete\tclaude (pid 7)"), ["claude-a is open in claude (pid 7). Close it, then check again.", ["again", "cancel"]]);
+  assert.deepEqual(step("claude-a\tready\t\t2\t4 KB\tkeep,delete\tclaude (pid 7)"), ["Claude Code (process 7) uses claude-a. Close it, then check again.", ["again", "cancel"]]);
+  assert.equal(step("claude-a\tready\t\t2\t4 KB\tkeep\tclaude (pid 7), codex (pid 9), node (pid 12)")[0],
+    "3 programs use claude-a: Claude Code (process 7), Codex (process 9) and node (process 12). Close them, then check again.");
+  // A session with a pane has its name, and the user can go to it.
+  const facts = removalFacts("claude-a\tready\t\t2\t4 KB\tkeep\tclaude (pid 7), codex (pid 9)\n"), users = [{ name: "Claude Code", pid: 7, title: "Fix rounding", pane: "p1" }, { name: "Codex", pid: 9 }];
+  assert.equal(removalText(facts, "claude-a", users), "2 programs use claude-a: Claude Code in “Fix rounding” and Codex (process 9). Close them, then check again.");
+  assert.deepEqual(choices(facts, null, users).map(({ label, pane }) => [label, pane]), [["Check again", undefined], ["Show “Fix rounding”", "p1"], ["Cancel", undefined]]);
   assert.deepEqual(choices(null, null), []);
   // A setup of the other tools that did not finish has no history and no logout.
   const setup = (tsv) => { const facts = removalFacts(`${tsv}\n`); return [removalText(facts, "agy-default"), choices(facts, null).map((c) => c.hint ? `${c.label}: ${c.hint}` : c.label)]; };
@@ -193,9 +197,9 @@ test("usage cells: percent, then reset time, relative under a day, else weekday 
   assert.equal(resetText(null, NOW), "");
 });
 
-test("the age of the usage: now, minutes, hours, days, any age", () => {
-  assert.equal(ageText(NOW - 30, NOW), "now");
-  assert.equal(ageText(NOW + 30, NOW), "now");
+test("the age of the usage: under a minute, minutes, hours, days, any age", () => {
+  assert.equal(ageText(NOW - 30, NOW), "<1m");
+  assert.equal(ageText(NOW + 30, NOW), "<1m");
   assert.equal(ageText(NOW - 240, NOW), "4m");
   assert.equal(ageText(NOW - 7200, NOW), "2h");
   assert.equal(ageText(NOW - 30 * 3600, NOW), "1d");
@@ -209,27 +213,27 @@ test("the second line: account and plan, with the states that replace them", () 
   const reserve = byId("codex-regular");
   for (const [login, expected] of [[null, "Login unknown"], ["expired", "Not logged in"], ["connected", "Logged in"], ["ok", "Logged in"]]) {
     assert.equal(detailLine(reserve, HOME, login), expected);
-    assert.ok(rowLabel(reserve, "Codex", NOW, HOME, { login }).includes(expected));
+    assert.ok(rowLabel(reserve, NOW, HOME, { login }).includes(expected));
   }
   assert.equal(detailLine({ ...reserve, state: "ok" }, HOME), "Logged in");
-  assert.equal(detailLine(byId("claude-broken"), HOME), `Can't read ${ROOT}/claude-broken/.claude/.claude.json`);
+  assert.equal(detailLine(byId("claude-broken"), HOME), `Cannot read ${ROOT}/claude-broken/.claude/.claude.json`);
   assert.equal(detailLine(byId("grok-default"), HOME), "me@x.com · SuperGrok");
 });
 
 test("a row's screen reader label reads the whole row", () => {
-  assert.equal(rowLabel(byId("claude-default"), "Claude Code", NOW, HOME),
-    "Claude Code, claude-default, me@example.com, Max. 5-hour 34 percent, resets in 2 hours 10 minutes. "
+  assert.equal(rowLabel(byId("claude-default"), NOW, HOME),
+    "Claude Code · default, me@example.com, Max. 5-hour 34 percent, resets in 2 hours 10 minutes. "
     + "Week 92 percent, near the limit, resets Tuesday 9:00. Updated 3 minutes ago.");
-  assert.equal(rowLabel(byId("claude-team1"), "Claude Code", NOW, HOME),
-    "Claude Code, claude-team1, me@example.com. 5-hour 0 percent, reset. Week 15 percent, resets in 20 hours 30 minutes. "
-    + "Updated 2 hours ago. Same login as claude-default: these accounts share limits.");
-  assert.equal(rowLabel(byId("claude-team2"), "Claude Code", NOW, HOME), "Claude Code, claude-team2, Not logged in.");
-  assert.equal(rowLabel(byId("claude-broken"), "Claude Code", NOW, HOME), `Claude Code, claude-broken, Can't read ${ROOT}/claude-broken/.claude/.claude.json.`);
-  assert.equal(rowLabel(byId("agy-default"), "Antigravity", NOW, HOME),
-    "Antigravity, agy-default, me@example.org. Gemini 5-hour 15 percent, resets in 1 hour. Gemini week 17 percent, resets Wednesday 0:00. "
+  assert.equal(rowLabel(byId("claude-team1"), NOW, HOME),
+    "Claude Code · team1, me@example.com. 5-hour 0 percent, reset. Week 15 percent, resets in 20 hours 30 minutes. "
+    + "Updated 2 hours ago. Same login as Claude Code · default: these accounts share limits.");
+  assert.equal(rowLabel(byId("claude-team2"), NOW, HOME), "Claude Code · team2, Not logged in.");
+  assert.equal(rowLabel(byId("claude-broken"), NOW, HOME), `Claude Code · broken, Cannot read ${ROOT}/claude-broken/.claude/.claude.json.`);
+  assert.equal(rowLabel(byId("agy-default"), NOW, HOME),
+    "Antigravity · default, me@example.org. Gemini 5-hour 15 percent, resets in 1 hour. Gemini week 17 percent, resets Wednesday 0:00. "
     + "Claude/GPT 5-hour 0 percent. Claude/GPT week 0 percent. Updated just now.");
-  assert.equal(rowLabel(byId("grok-default"), "Grok", NOW, HOME),
-    "Grok, grok-default, me@x.com, SuperGrok. 5-hour unknown. Week 2 percent, resets Monday 12:00. Updated 10 minutes ago.");
+  assert.equal(rowLabel(byId("grok-default"), NOW, HOME),
+    "Grok · default, me@x.com, SuperGrok. 5-hour unknown. Week 2 percent, resets Monday 12:00. Updated 10 minutes ago.");
 });
 
 // An account of `tool` whose usage workbench saved `saved` seconds ago and last tried
@@ -281,29 +285,31 @@ test("the age cell marks usage past 15 minutes and a try that saved nothing", ()
 });
 
 test("a failed refresh keeps the data and says how old it is", () => {
-  assert.equal(failTip(aged("codex", 7200, 600), NOW), "Couldn't refresh usage: the last try got no usage. Showing data from 2h ago.");
-  assert.equal(failTip(aged("codex", 7200, 600), NOW, "workbench exited with 1"), "Couldn't refresh usage: workbench exited with 1. Showing data from 2h ago.");
-  assert.equal(failTip(aged("grok", null, 600), NOW), "Couldn't refresh usage: the last try got no usage. No usage saved yet.");
+  assert.equal(sentence("could not log out"), "Could not log out.");
+  assert.equal(failTip(aged("codex", 7200, 600), NOW), "Cannot refresh the usage: the last try got no usage. Showing data from 2 h ago.");
+  assert.equal(failTip(aged("codex", 7200, 600), NOW, "workbench exited with 1"), "Cannot refresh the usage: workbench exited with 1. Showing data from 2 h ago.");
+  assert.equal(failTip(aged("grok", null, 600), NOW), "Cannot refresh the usage: the last try got no usage. No usage saved yet.");
 });
 
 test("the screen reader hears a refresh and a failed one", () => {
   const a = aged("codex", 7200, 600);
-  assert.match(rowLabel(a, "Codex", NOW, HOME, { refresh: "refreshing" }), /Updated 2 hours ago\. Refreshing\.$/);
-  assert.match(rowLabel(a, "Codex", NOW, HOME, { refresh: "failed" }), /Updated 2 hours ago\. Couldn't refresh usage\.$/);
+  assert.match(rowLabel(a, NOW, HOME, { refresh: "refreshing" }), /Updated 2 hours ago\. Refreshing\.$/);
+  assert.match(rowLabel(a, NOW, HOME, { refresh: "failed" }), /Updated 2 hours ago\. Cannot refresh the usage\.$/);
   assert.equal(keyOf(a), "codex-default");
 });
 
 test("rows offer Log in when logged out and let agy restore its keyring login", () => {
   assert.equal(actionOf(byId("agy-default"), null), "relogin");
+  // It needs none, so its button waits for the pointer or the cursor until the login expires.
+  assert.deepEqual([optional(byId("agy-default"), null), optional(byId("agy-default"), "expired"), optional(byId("claude-default"), "expired")], [true, false, false]);
   assert.equal(actionOf(byId("claude-team2"), null), "login");
   assert.equal(actionOf(byId("claude-default"), "expired"), "relogin");
   assert.equal(actionOf(byId("claude-default"), "ok"), null);
   assert.equal(actionOf(byId("claude-default"), null), null);
   assert.equal(actionOf(byId("claude-broken"), null), null);
-  assert.deepEqual(ACTIONS.relogin, ["Log in again", "Log in again to"]);
   assert.equal(firstCursor([byId("claude-default"), byId("claude-team1")], (a) => (a.id === "claude-team1" ? "expired" : null)), 1);
-  assert.match(rowLabel(byId("claude-default"), "Claude Code", NOW, HOME, { login: "expired" }), / Login expired\.$/);
-  assert.match(rowLabel(byId("claude-default"), "Claude Code", NOW, HOME, { login: "connected" }), / Connected\.$/);
+  assert.match(rowLabel(byId("claude-default"), NOW, HOME, { login: "expired" }), / Login expired\.$/);
+  assert.match(rowLabel(byId("claude-default"), NOW, HOME, { login: "connected" }), / Connected\.$/);
 });
 
 test("status uses only the managed ID, and an ordinary command error is not a sign-out", () => {
@@ -318,7 +324,7 @@ test("status uses only the managed ID, and an ordinary command error is not a si
 
 test("a login space passes only the private ID to Workbench and reopens Accounts after success", () => {
   const space = loginSpace(byId("claude-team1"), BIN, BASE, APP);
-  assert.equal(space.name, "Log in · claude-team1");
+  assert.equal(space.name, "Log in to Claude Code · team1");
   assert.equal(space.folder, BASE);
   assert.equal(space.machine, "");
   assert.deepEqual(space.argv.slice(4), [BIN, "--relogin", "claude-team1"]);
@@ -353,7 +359,7 @@ async function openDialog(tsv) {
   const tasks = [];
   const cx = {
     focus_handle: () => ({ focus() {}, is_focused: () => true }), timer: { after() {}, every() {} },
-    notify() { dialog.rows = dialog.cursorList(); }, stop_propagation() {}, spawn(fn) { tasks.push(fn(cx)); },
+    notify() { dialog.render(); }, stop_propagation() {}, spawn(fn) { tasks.push(fn(cx)); },
   };
   const tools = Promise.withResolvers();
   const refresh = Promise.withResolvers(), status = Promise.withResolvers(), checks = [];
@@ -380,10 +386,10 @@ test("a refresh and a late section keep the row that the user selected", async (
   dialog.onKey({ key: "down" }, cx);
   refresh.resolve({ code: 0, stdout: codex });
   await tasks[2];
-  assert.equal(keyOf(dialog.cursorList()[dialog.at]), "codex/connect");
+  assert.equal(keyOf(dialog.rows[dialog.at]), "codex/connect");
   tools.resolve([{ key: "claude", installed: true }]);
   await tasks[0];
-  assert.equal(keyOf(dialog.cursorList()[dialog.at]), "codex/connect");
+  assert.equal(keyOf(dialog.rows[dialog.at]), "codex/connect");
 });
 
 const oneCodex = (saved, tried) => row("codex", "codex-default", "", `${ROOT}/codex-default/.codex`, "ok", "", "", "20", "", "", "", saved, tried, "");
@@ -417,8 +423,8 @@ test("the connect row of each tool starts a private login from the Workbench fol
     dialog.onKey({ key: "enter" }, cx);
     const named = tool === "claude" || tool === "codex";
     if (named) {
-      dialog.names[tool].set_value("work");
-      dialog.submitName(cx);
+      dialog.naming.inputs[tool].set_value("work");
+      dialog.naming.submit(cx);
     }
     const [space] = app.spaces;
     assert.equal(space.folder, BASE);
@@ -449,9 +455,9 @@ const connects = (command, ...args) => ["/bin/sh", "-c", '"$@" && HERDR_APP_HOME
 // A window over `ready`, TSV lines, and `others`, the records of accounts that
 // are not ready. `show` is the reply to --show, and `remove` ends a removal.
 class Dialog {
-  constructor({ ready = ["claude-default", "claude-work", "codex-default"].map((id) => plain(id)), others = {}, show = "keep,delete\t", remove = null, refresh = null } = {}) {
+  constructor({ ready = ["claude-default", "claude-work", "codex-default"].map((id) => plain(id)), others = {}, show = "keep,delete\t", remove = null, refresh = null, connect, agents = [] } = {}) {
     Object.assign(this, { ready, others, show, calls: [] });
-    Object.assign(app, { open: true, spaces: [], toasts: [], agents: async () => [], exec: async (command, args) => {
+    Object.assign(app, { open: true, spaces: [], toasts: [], props: { overlay: "accounts", connect }, agents: async () => agents, exec: async (command, args) => {
       if (command === "python3") return this.waits?.promise;
       assert.equal(command, BIN);
       const [flag, id, ...rest] = args, reply = (stdout, code = 0, stderr = "") => ({ code, stdout, stderr });
@@ -496,19 +502,19 @@ async function dialog(options) {
 test("connect, retry, reconnect, finish and remove each work with the keyboard alone, and a screen reader gets a label", async () => {
   let d = await dialog();
   await d.key("down", "down");
-  assert.equal(d.spoken(), "Connect a Claude Code account…");
+  assert.equal(d.spoken(), "Connect Claude Code account…");
   await d.key("enter");
   assert.ok(d.elements().some((el) => el.$accessibility_label === "Name of the new Claude Code account"));
-  const help = () => d.elements().find((el) => /Full name|lowercase/.test(el.$accessibility_label));
-  assert.deepEqual([help().$role, help().$accessibility_label], ["status", "Full name: claude-work."]);
+  const help = () => d.elements().find((el) => /ID for commands|lowercase/.test(el.$accessibility_label));
+  assert.deepEqual([help().$role, help().$accessibility_label], ["status", "Shows as Claude Code · work. Its ID for commands is claude-work."]);
   await d.type("No");
   assert.equal(help().$role, "alert");
   await d.type("new");
   assert.deepEqual([app.spaces.map((space) => space.argv), app.open], [[connects("--connect", "claude", "new")], false]);
 
   d = await dialog({ others: { "claude-work": "pending" } });
-  assert.match(d.spoken(), /^Claude Code, claude-work, .* Setup not finished\.$/);
-  assert.equal(d.find("acc-login-claude-work").$accessibility_label, "Retry the setup of claude-work");
+  assert.match(d.spoken(), /^Claude Code · work, .* Setup not finished\.$/);
+  assert.equal(d.find("acc-login-claude-work").$accessibility_label, "Try again. Goes on with the setup of Claude Code · work (Enter)");
   await d.key("enter");
   assert.deepEqual(app.spaces[0].argv, connects("--relogin", "claude-work"));
 
@@ -518,24 +524,24 @@ test("connect, retry, reconnect, finish and remove each work with the keyboard a
   assert.equal(d.spoken(), "Claude Code, Kept history (1), closed");
   assert.ok(!d.text().includes("claude-old@example.com"));
   await d.key("enter", "down");
-  assert.equal(d.spoken(), "Claude Code, claude-old, claude-old@example.com, 3 sessions.");
-  assert.equal(d.find("acc-login-claude-old").$accessibility_label, "Reconnect claude-old");
-  assert.equal(d.find("acc-remove-claude-old").$accessibility_label, "Delete the history of claude-old");
+  assert.equal(d.spoken(), "Claude Code · old, claude-old@example.com, 3 sessions.");
+  assert.equal(d.find("acc-login-claude-old").$accessibility_label, "Reconnect. Brings back Claude Code · old with its history (Enter)");
+  assert.equal(d.find("acc-remove-claude-old").$accessibility_label, "Delete history. Asks before it deletes the history of Claude Code · old (Delete)");
   await d.key("enter");
   assert.deepEqual(app.spaces[0].argv, connects("--relogin", "claude-old"));
   // The name step offers the same.
   d = await dialog(kept);
   await d.key("down", "down", "enter");
   app.keyboard.set_value("old");
-  assert.match(d.text(), /claude-old has kept history: claude-old@example\.com · 3 sessions/);
-  assert.equal(d.find("acc-connect-login").$accessibility_label, "Reconnect claude-old");
+  assert.match(d.text(), /Claude Code · old has kept history: claude-old@example\.com · 3 sessions/);
+  assert.equal(d.find("acc-connect-login").$accessibility_label, "Reconnect. Brings back Claude Code · old with its history");
   await d.type("old");
   assert.deepEqual(app.spaces[0].argv, connects("--relogin", "claude-old"));
 
   for (const key of ["delete", "backspace"]) {
     d = await dialog();
     await d.key("down");
-    assert.equal(d.find("acc-remove-claude-work").$accessibility_label, "Remove claude-work");
+    assert.equal(d.find("acc-remove-claude-work").$accessibility_label, "Remove. Asks before it removes Claude Code · work (Delete)");
     await d.key(key);
     assert.equal(d.spoken(), "Keep history. Stays on this computer and uses 4 KB.");
     await d.key("tab");
@@ -547,7 +553,7 @@ test("connect, retry, reconnect, finish and remove each work with the keyboard a
   d = await dialog({ others: { "claude-work": "removing" }, show: "keep\t" });
   await d.key("down");
   assert.match(d.spoken(), /Removal not finished\.$/);
-  assert.equal(d.find("acc-login-claude-work").$accessibility_label, "Finish the removal of claude-work");
+  assert.equal(d.find("acc-login-claude-work").$accessibility_label, "Finish. Ends the removal of Claude Code · work (Enter)");
   await d.key("enter");
   assert.equal(d.spoken(), "Finish removal. The history stays on this computer.");
   await d.key("enter");
@@ -559,7 +565,7 @@ test("only a new Enter on an answer starts a removal, and it starts once", async
   const d = await dialog({ remove: (_d, reply) => new Promise((resolve) => { ends = () => resolve(reply("")); }) });
   // A held key opens nothing.
   await d.key("down", "delete held");
-  assert.equal(d.view.step, null);
+  assert.equal(d.view.removal.step, null);
   // Enter before the question shows, held from there on, and on another button.
   d.view.render();
   d.view.onKey({ key: "delete", keystroke: "delete" }, d.cx);
@@ -573,27 +579,27 @@ test("only a new Enter on an answer starts a removal, and it starts once", async
   await d.key("down", "down");
   assert.equal(d.spoken(), "Cancel");
   await d.key("enter");
-  assert.deepEqual([d.view.step, d.calls.length], [null, 1]);
+  assert.deepEqual([d.view.removal.step, d.calls.length], [null, 1]);
   await d.key("delete", "escape");
-  assert.deepEqual([d.view.step, d.calls.length, app.open], [null, 2, true]);
+  assert.deepEqual([d.view.removal.step, d.calls.length, app.open], [null, 2, true]);
 
   await d.key("delete", "down");
   const answer = d.find("acc-choice-delete");
   await d.key("enter", "enter");
   answer.$on_click({}, d.cx);
   assert.deepEqual(d.calls.slice(3), ["claude-work --history delete"]);
-  assert.match(d.text(), /Removing claude-work…/);
+  assert.match(d.text(), /Removing Claude Code · work…/);
   assert.equal(d.spoken(), "");
   // The list shows the removal too, with no button, and no refresh starts.
   await d.key("escape", "enter", "delete");
   assert.match(d.text(), /Removing…/);
-  assert.match(d.spoken(), /^Claude Code, claude-work, .* Removing\.$/);
+  assert.match(d.spoken(), /^Claude Code · work, .* Removing\.$/);
   assert.equal(d.find("acc-remove-claude-work"), undefined);
   d.ready = [plain("claude-default", 1)];
   ends();
   await settle();
   assert.equal(d.calls.length, 4);
-  assert.deepEqual(app.toasts.map((toast) => [toast.title, toast.body]), [["claude-work is removed", "Its history is in the Trash."]]);
+  assert.deepEqual(app.toasts.map((toast) => [toast.title, toast.body]), [["Claude Code · work is removed", "Its history is in the Trash."]]);
 });
 
 test("the Remove step reads the account after the refresh, checks again on request and shows why a removal failed", async () => {
@@ -605,12 +611,12 @@ test("the Remove step reads the account after the refresh, checks again on reque
   assert.deepEqual(d.calls, []);
   refreshed();
   await settle();
-  assert.match(d.text(), /claude-work is open in claude \(pid 7\)\. Close it, then check again\./);
+  assert.match(d.text(), /Claude Code \(process 7\) uses Claude Code · work\. Close it, then check again\./);
   assert.equal(d.find("acc-choice-keep"), undefined);
   d.show = "keep,delete\t";
   await d.key("enter", "enter");
   assert.deepEqual(d.calls, ["claude-work --show", "claude-work --show", "claude-work --history keep"]);
-  assert.match(d.text(), /Its login is still there\.\nTry again\./);
+  assert.match(d.text(), /Cannot remove Claude Code · work Its login is still there\.\nTry again\./);
   d.show = "delete\t";
   await d.key("enter");
   assert.equal(d.spoken(), "Finish removal. The history goes to the Trash.");
@@ -620,6 +626,57 @@ test("the Remove step reads the account after the refresh, checks again on reque
   const other = await dialog({ ready: [plain("claude-default", 1), plain("claude-work")], refresh: new Promise(() => {}) });
   await other.key("down", "delete");
   assert.equal(other.spoken(), "Keep history. Stays on this computer and uses 4 KB.");
+});
+
+test("a list that cannot load says why and loads again on request", async () => {
+  const d = await dialog({ ready: null });
+  const alert = d.elements().find((el) => el.$role === "alert");
+  assert.match(alert.$accessibility_label, /^Cannot read the accounts\. ./);
+  d.ready = [plain("claude-work")];
+  await d.click("try-again");
+  assert.match(d.spoken(), /^Claude Code · work/);
+  Object.assign(d, { ready: null });
+  await d.view.load(d.cx);
+  assert.equal(d.find("acc-refresh").$disabled, false);
+  d.ready = [plain("codex-default")];
+  await d.key("ctrl-r");
+  assert.match(d.spoken(), /^Codex · default/);
+});
+
+test("one line shows while the accounts load, and the tools say when they have none", async () => {
+  const d = new Dialog({ ready: [], agents: [{ key: "claude", installed: true }, { key: "codex", installed: true }] });
+  assert.equal(d.text().match(/Loading accounts…/g).length, 1);
+  await settle();
+  assert.equal(d.text().match(/No accounts yet/g).length, 2);
+  assert.doesNotMatch(d.text(), /updated|Loading/);
+});
+
+test("another view opens the name step of a tool, which waits for the list", async () => {
+  const d = new Dialog({ connect: "claude" });
+  app.keyboard.set_value("work");
+  app.keyboard.emit("submit", d.cx);
+  assert.deepEqual([app.spaces, d.find("acc-connect-login").$disabled], [[], true]);
+  await settle();
+  await d.type("work");
+  assert.match(d.text(), /Claude Code · work already exists/);
+  await d.key("escape");
+  assert.match(d.spoken(), /^Claude Code · work/);
+  await dialog({ connect: "grok" });
+  assert.deepEqual([app.spaces.map((space) => space.argv), app.open], [[connects("--connect", "grok")], false]);
+  assert.match((await dialog({ connect: "other" })).spoken(), /^Claude Code · default/);
+});
+
+test("the item of an account has its buttons, and that of agy its login only for the cursor or the pointer", async () => {
+  const d = await dialog({ ready: [plain("claude-default"), plain("agy-default")], others: { "claude-work": "pending" } });
+  assert.ok(find(d.find("acc-claude-work"), "acc-login-claude-work"));
+  assert.equal(d.find("acc-login-agy-default"), undefined);
+  d.find("acc-agy-default").$on_hover(true, d.cx);
+  assert.match(d.find("acc-login-agy-default").$accessibility_label, /^Log in again\./);
+  d.find("acc-agy-default").$on_hover(false, d.cx);
+  await d.click("acc-agy-default");
+  assert.ok(d.find("acc-login-agy-default"));
+  await d.key("enter");
+  assert.deepEqual(app.spaces[0].argv, connects("--relogin", "agy-default"));
 });
 
 test("a kept history is reported as kept, also when the list cannot load after the removal", async () => {
@@ -644,9 +701,9 @@ test("a window that opens during a removal shows it until the removal ends", asy
 test("an agy account has no Remove, and the default Claude Code account has one", async () => {
   const d = await dialog({ ready: [plain("claude-default"), plain("agy-default")] });
   await d.key("down", "down");
-  assert.match(d.spoken(), /^Antigravity, agy-default/);
+  assert.match(d.spoken(), /^Antigravity · default/);
   await d.key("delete");
-  assert.deepEqual([d.view.step, d.find("acc-remove-agy-default"), d.calls], [null, undefined, []]);
+  assert.deepEqual([d.view.removal.step, d.find("acc-remove-agy-default"), d.calls], [null, undefined, []]);
   await d.key("up", "up", "delete");
   assert.deepEqual(d.calls, ["claude-default --show"]);
 });
@@ -654,7 +711,7 @@ test("an agy account has no Remove, and the default Claude Code account has one"
 test("a setup of agy or Grok that did not finish can be removed, and nothing says that it logs out", async () => {
   for (const id of ["agy-default", "grok-default"]) {
     const d = await dialog({ ready: [], others: { [id]: "pending" }, show: "delete\t" });
-    assert.equal(d.find(`acc-remove-${id}`).$accessibility_label, `Remove ${id}`);
+    assert.equal(d.find(`acc-remove-${id}`).$accessibility_label, `Remove. Asks before it removes ${accountName(id.split("-")[0], id)} (Delete)`);
     await d.key("delete");
     assert.equal(d.spoken(), "Cancel");
     assert.doesNotMatch(d.text(), /logs the account out|history/);

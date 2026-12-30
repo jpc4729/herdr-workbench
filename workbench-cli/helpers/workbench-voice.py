@@ -33,7 +33,7 @@ class Failure(Exception):
 def show(folder, **live):
     """Write the state as the program does, in one step."""
     part = folder / "live.part"
-    part.write_text(json.dumps({"state": "building", "text": "", "level": 0, "language": "", "languages": [], "error": "", **live}))
+    part.write_text(json.dumps({"state": "building", "text": "", "level": 0, "language": "", "languages": [], "names": [], "error": "", **live}))
     part.replace(folder / "live.json")
 
 

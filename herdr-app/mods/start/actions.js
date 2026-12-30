@@ -74,25 +74,21 @@ export function gitLine(facts, { merged, pr, gh }) {
     parts.push(n ? plural(n, "changed file") : "Clean");
   }
   const u = facts.upstream;
-  parts.push(!u ? "local only" : u.gone ? `${u.remote} branch gone` : u.ahead ? `↑${u.ahead} not pushed to ${u.remote}` : `pushed to ${u.remote}`);
+  parts.push(!u ? "local only" : u.gone ? `${u.remote} branch gone` : u.ahead ? `${u.ahead} not pushed to ${u.remote}` : `pushed to ${u.remote}`);
   if (merged) parts.push(`merged into ${facts.main}`);
   else if (facts.notInMain) parts.push(`${plural(facts.notInMain, "commit")} not in ${facts.main}`);
   if (gh === "ok") parts.push(pr?.fork ? "open PR from a fork" : pr ? `PR #${pr.number} ${pr.state.toLowerCase()}` : "no PR");
   return capital(parts.join(" · "));
 }
 
-// Keep the state glyphs in sync with ICON in workbench-spaces/menus.js.
-/** @type {Partial<Record<Status, string>>} */
-const STATUS_ICON = { working: "◐", blocked: "×", done: "✓" };
-
-// The sessions line of the actions step, such as "Sessions here: ○ Fix (idle)".
+// The sessions line of the actions step, such as "Sessions here: Fix (idle)".
 /** @param {Session[]} sessions */
-export const sessionsLine = (sessions) => `Sessions here: ${sessions.map((s) => `${STATUS_ICON[s.status] ?? "○"} ${s.title} (${s.status})`).join(", ")}`;
+export const sessionsLine = (sessions) => `Sessions here: ${sessions.map((s) => `${s.title} (${s.status})`).join(", ")}`;
 
 // Why a row of the actions step that needs git is off, or undefined: until
 // git is read, or for good once the read `failed`.
 /** @param {ActionFacts} facts @param {string} failed */
-const gitBlock = (facts, failed) => (facts ? undefined : failed ? "couldn't read git" : "checking");
+const gitBlock = (facts, failed) => (facts ? undefined : failed ? "cannot read Git" : "checking");
 
 // Why the removal rows of the actions step are off, or undefined: without
 // git's read (see gitBlock), for the primary checkout, a detached HEAD or the
@@ -228,7 +224,7 @@ export function lossText(row, loss, facts) {
 }
 
 // The request that runs the actions row `row` in the workbench-spaces engine
-// (see worktreeRequestError in workbench-spaces/worktree.js): `seen`
+// (see worktreeRequestError in mods/spaces/git/worktree.js): `seen`
 // is what `facts` showed and `accept` the loss (see lossOf) that the loss
 // step confirmed. `at` is when it is sent.
 /** @param {ActionRow} row @param {ActionFacts} facts @param {Loss | null} loss @param {number} at */
