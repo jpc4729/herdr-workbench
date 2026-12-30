@@ -6,6 +6,8 @@
 # Build workbench-cli first. This prints one line for each file, then the output of each one that failed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# As in CI and most terminals, so that a private file whose mode a test or the code forgets fails here too.
+umask 022
 
 # The tests of a folder cover the folder of the same name in the repo. A support/ folder has no tests.
 tests() {
