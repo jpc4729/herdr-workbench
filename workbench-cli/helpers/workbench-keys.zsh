@@ -1,7 +1,8 @@
 # What each key and event of fzf does. These run in a new process for each key.
 
 # Tab: moves the selection of the folder $1 by $2 steps through its limits
-# file in the launcher's order, and wraps.
+# file in the launcher's order, and wraps. The row has the kind $3, session owner
+# $4 and folder $5. In --here, the file $6 has the rows that match.
 # The file fixed holds its ID and REPLY returns its position.
 _workbench_cycle() {
   emulate -L zsh
@@ -12,12 +13,12 @@ _workbench_cycle() {
     local kind id
     while IFS=$'\t' read -r kind id && [[ $kind == n ]]; do
       f+=("$id")
-    done < "$5"
+    done < "$6"
     i=$FZF_POS
     (( i >= 1 && i <= $#f )) || return 1
   else
     f=(${${(f)"$(<$1/limits)"}%%$'\t'*})
-    _workbench_chosen "$1" "$3" "$4"
+    _workbench_chosen "$1" "$3" "$4" "$5"
     if [[ $3 == r ]]; then
       f=(${(M)f:#claude-*})
     fi
@@ -42,9 +43,9 @@ _workbench_fold() {
 # change-prompt must come last so a profile name can contain ) or +.
 _workbench_focus_actions() {
   local REPLY
-  _workbench_hint "$(<$1/layout)" "$1" "$2"
-  acts+=("change-footer($REPLY)" "${@:4}")
-  _workbench_prompt "$1" "$2" "$3"
+  _workbench_hint "$(<$1/layout)" "$1" "$2" "$4"
+  acts+=("change-footer($REPLY)" "${@:5}")
+  _workbench_prompt "$1" "$2" "$3" "$4"
   acts+=("change-prompt:$REPLY")
 }
 
@@ -88,7 +89,7 @@ _workbench_key() {
       acts+=("execute-silent(command rm -f -- ${(q)dir}/pending)")
       [[ -s $dir/pending ]] && acts+=(accept-non-empty)
     fi
-    set -- "$dir" result "$3" "$4"
+    set -- "$dir" result "$3" "$4" "$5"
   fi
   if [[ -e $dir/loading ]]; then
     case $2 in
@@ -96,7 +97,9 @@ _workbench_key() {
         local src
         local -a dirs
         _workbench_projects
+        _workbench_project $dir $dirs ${(u)dirs:h} &
         _workbench_rows "$src" "$(<$dir/layout)" "$(<$dir/info)" "$dirs[@]" < /dev/null > $dir/rows
+        wait $!
         # Give fzf the initial rows directly. A reload of an empty stream
         # can be lost when a keystroke arrives with the load event.
         : > $dir/rendering
@@ -105,10 +108,12 @@ _workbench_key() {
       loaded)
         command rm -f -- $dir/loading
         discovered=1
+        # Here and not in discover, which can run at the same time as refreshed.
+        _workbench_pick $dir
         acts+=('rebind(ctrl-t,enter,double-click)')
         # A resize during discovery also changes the prompt and footer.
-        if [[ -e $dir/redraw ]]; then set -- "$dir" resize "$3" "$4"
-        else set -- "$dir" result "$3" "$4"; fi ;;
+        if [[ -e $dir/redraw ]]; then set -- "$dir" resize "$3" "$4" "$5"
+        else set -- "$dir" result "$3" "$4" "$5"; fi ;;
       change)
         if [[ -n $FZF_QUERY ]]; then : > $dir/all
         else command rm -f -- $dir/all; fi
@@ -134,11 +139,11 @@ _workbench_key() {
         print -r -- "untrack-current+reload-sync(cat ${(q)dir}/jump)"
       fi ;;
     codex) [[ $3 == [cp] ]] || return 0; print -r -- 'print(ctrl-g)+accept' ;;
-    refreshed) _workbench_pick $dir; _workbench_prompt "$dir" "$3" "$4"; print -r -- "refresh-preview+change-prompt:$REPLY" ;;
+    refreshed) _workbench_pick $dir; _workbench_prompt "$dir" "$3" "$4" "$5"; print -r -- "refresh-preview+change-prompt:$REPLY" ;;
     details)
       local -a limits
       local -i room=${FZF_PREVIEW_LINES:-1} limit_lines
-      _workbench_limit_rows $dir $room "$3" "$6"
+      _workbench_limit_rows $dir $room "$3" "$6" "$5"
       (( room -= limit_lines ))
       _workbench_details "$dir" "${@:3}" ;;
     change)
@@ -151,7 +156,7 @@ _workbench_key() {
       [[ -n $FZF_QUERY ]] && r=${r/\^O*m next/       }
       [[ $r == "$(<$dir/shown)" ]] || { print -r -- "$r" > $dir/shown; acts+=("change-header($r)"); }
       # On clearing a search the match count can still belong to the old query.
-      _workbench_pane $dir "${FZF_TOTAL_COUNT:-$FZF_MATCH_COUNT}" "" "$3" "$4"
+      _workbench_pane $dir "${FZF_TOTAL_COUNT:-$FZF_MATCH_COUNT}" "" "$3" "$4" "$5"
       target=$(<$dir/pane)
       if [[ ( -z $FZF_QUERY || $target == hidden ) && $REPLY != "$target" ]]; then
         print -r -- "$REPLY" > $dir/pane
@@ -161,33 +166,33 @@ _workbench_key() {
         fi
       fi
       # Focus events during discovery were ignored, including for a typed query.
-      if [[ -n $discovered && $3 == [rsxa] ]]; then
-        _workbench_focus_actions "$dir" "$3" "$4"
+      if [[ -n $discovered && $3 == [cprsxa] ]]; then
+        _workbench_focus_actions "$dir" "$3" "$4" "$5"
       fi
       print -r -- "${(j:+:)acts}" ;;
     preview)
       if [[ -e $dir/nopane ]]; then command rm -f -- $dir/nopane; else : > $dir/nopane; fi
       if [[ -e $dir/loading ]]; then : > $dir/redraw; return; fi ;&
     resize)
-      _workbench_pane $dir $FZF_MATCH_COUNT "" "$3" "$4"
+      _workbench_pane $dir $FZF_MATCH_COUNT "" "$3" "$4" "$5"
       print -r -- "$REPLY" > $dir/pane
       acts+=("change-preview-window($REPLY)")
-      _workbench_focus_actions "$dir" "$3" "$4" "$reload" clear-screen
+      _workbench_focus_actions "$dir" "$3" "$4" "$5" "$reload" clear-screen
       print -r -- "${(j:+:)acts}" ;;
     profile)
-      _workbench_cycle "$dir" "$3" "$4" "$5" || return 0
+      _workbench_cycle "$dir" "$3" "$4" "$5" "$6" || return 0
       if [[ -e $dir/loading ]]; then _workbench_prompt $dir; print -r -- "change-prompt:$REPLY"; return; fi
       shift 1
       acts+=(refresh-preview) ;&
     focus)
       target=$(<$dir/pane)
-      _workbench_pane $dir "${FZF_MATCH_COUNT:-0}" "$target" "$3" "$4"
+      _workbench_pane $dir "${FZF_MATCH_COUNT:-0}" "$target" "$3" "$4" "$5"
       if [[ $REPLY != "$target" ]]; then
         print -r -- "$REPLY" > $dir/pane
         acts+=("change-preview-window($REPLY)")
         [[ $target == hidden ]] && acts+=(clear-screen)
       fi
-      _workbench_focus_actions "$dir" "$3" "$4"
+      _workbench_focus_actions "$dir" "$3" "$4" "$5"
       print -r -- "${(j:+:)acts}" ;;
     right)
       [[ -z $FZF_QUERY ]] || { print forward-char; return; }
@@ -227,7 +232,7 @@ _workbench_here_key() {
     enter) [[ -n $3 && $3 != - ]] && print accept ;;
     profile)
       [[ $4 == [nr] ]] || return 0
-      _workbench_cycle "$dir" "$3" "$4" "$5" "$6" || return 0
+      _workbench_cycle "$dir" "$3" "$4" "$5" "$6" "$7" || return 0
       if [[ $4 == n ]]; then
         [[ -n $FZF_QUERY ]] || print -r -- "$REPLY" > $dir/at
         print -r -- "pos($REPLY)"

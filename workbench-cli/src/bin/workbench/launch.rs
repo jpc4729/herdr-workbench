@@ -146,8 +146,11 @@ impl Workbench {
         match row.key.as_str() {
             "ctrl-t" => return self.enter(folder, None),
             "ctrl-g" => {
-                confirm(folder, "codex-default")?;
-                return self.start(folder, "codex-default");
+                let ready = self.accounts.ready_for_project(folder);
+                let codex = ready.iter().find(|id| id.starts_with("codex-"));
+                let id = codex.map_or("codex-default", String::as_str);
+                confirm(folder, id)?;
+                return self.start(folder, id);
             }
             "" => {}
             _ => bail!("unknown picker key"),

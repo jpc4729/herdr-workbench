@@ -40,6 +40,7 @@ pub enum Mode {
     Toml(String),
     Start(String),
     Project,
+    FolderAccounts(Vec<String>),
     ProjectAccount(String),
     ClearProject(String),
     Session(String, String),
@@ -76,6 +77,8 @@ impl Mode {
             ["--account-helper", id, ..] => Mode::Helper((*id).to_owned(), args[2..].to_vec()),
             ["--pin" | "--unpin", key] => Mode::Pin(args[0][2..].to_owned(), (*key).to_owned()),
             ["--list", "project-accounts"] => Mode::Project,
+            // For the picker, which starts sessions in many folders.
+            ["--folder-accounts", _, ..] => Mode::FolderAccounts(args[1..].to_vec()),
             ["--project-account", tool, "--clear"] => Mode::ClearProject((*tool).to_owned()),
             ["--project-account", id] => Mode::ProjectAccount((*id).to_owned()),
             ["--list", "profiles"] => Mode::Profiles,

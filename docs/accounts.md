@@ -67,6 +67,7 @@ Workbench preselects the account with the lowest usage. For a project that one a
 
 - All worktrees of a repository share the setting. Without Git, it counts for that folder only. If you move the repository, set it again.
 - A project can have one account for each tool. Workbench then preselects the one with the lowest usage.
+- In the picker with all repositories, the account follows the row that you are on. Ctrl-G starts the Codex account of that project, else `codex-default`. After Tab, your account stays for all rows.
 - It is a default. You can still select another account.
 - Workbench also remembers who is signed in: the user and organization of Claude Code, the workspace of Codex, the user and team of Grok and the email of Antigravity. If another person or team signs in to `claude-team`, choose the account again. Codex with an API key does not tell this, so it cannot be the account of a project.
 - If the account cannot start or Workbench cannot read the setting, it says why and asks before another account starts. `--account ID` and `--here --start ID` do not ask.

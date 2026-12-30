@@ -15,12 +15,11 @@ _workbench_agent() {
 _workbench_list_profiles() {
   emulate -L zsh
   local tmp pick line shown tool picked project REPLY
-  local -a limits f chosen
+  local -a limits f chosen=(${(f)WORKBENCH_PROJECT_ACCOUNTS})
   tmp=$(mktemp -d "$WORKBENCH_ROOT/tmp/workbench.XXXXXX") || return 1
   {
     _workbench_limits $tmp || return 1
     _workbench_project $tmp
-    chosen=(${(f)"$(<$tmp/project)"})
     _workbench_pick $tmp
     _workbench_chosen $tmp
     pick=$REPLY
@@ -169,40 +168,77 @@ _workbench_claude_accounts() {
   return 0
 }
 
-# Keep the accounts of the project for the picker in the folder $1. The launcher gives
-# those that can start. Each key runs later, in another process.
+# Write the file project of the picker in the folder $1, because each key runs later in
+# another process. A line has a folder and the accounts of its project that can start. A line
+# with no folder is for the whole picker, from the launcher. With the folders of a tree as
+# more arguments, ask the launcher for theirs, which starts Git only if there is a setting.
 _workbench_project() {
-  print -r -- "$WORKBENCH_PROJECT_ACCOUNTS" > $1/project
+  emulate -L zsh
+  local file=$WORKBENCH_ROOT/project-accounts.json
+  if (( $# == 1 )); then
+    print -r -- $'\t'"${(pj:\t:)${(f)WORKBENCH_PROJECT_ACCOUNTS}}" > $1/project
+  elif [[ -e $file || -L $file ]]; then
+    command "$WORKBENCH_BIN" --folder-accounts "${@[2,-1]}" > $1/project
+  else : > $1/project; fi
 }
 
-# Preselect the account of the project, else of all accounts the one with the
-# lowest usage, also if the project has several. Break ties in the launcher's order and
-# prefer known usage. Replace the file atomically because previews read it too.
-_workbench_pick() {
+# The ID in REPLY of the row of $rows with the lowest usage, of all rows or of the IDs in the
+# arguments. Break ties in the launcher's order and prefer known usage.
+_workbench_lowest() {
   emulate -L zsh
-  local line best REPLY
-  local -a rows=(${(f)"$(<$1/limits)"}) chosen=(${(f)"$(<$1/project)"}) own
-  for line in $rows; do
-    [[ -n ${line%%$'\t'*} ]] && (( ${chosen[(Ie)${line%%$'\t'*}]} )) && own+=("$line")
-  done
-  (( $#own )) && rows=($own)
+  local line id best
   local -i low=-1
-  best=${rows[1]%%$'\t'*}
   for line in $rows; do
+    id=${line%%$'\t'*}
+    [[ -n $id ]] && (( ! $# || ${@[(Ie)$id]} )) || continue
+    : ${best:=$id}
     _workbench_used "$line"
     [[ -n $REPLY ]] && (( low < 0 || REPLY < low )) || continue
-    low=$REPLY best=${line%%$'\t'*}
+    low=$REPLY best=$id
   done
-  print -r -- "$best" > $1/pick.$$ && command mv -f -- $1/pick.$$ $1/pick
+  REPLY=$best
 }
 
-# Tab overrides the suggested profile, including after a late refresh.
+# Preselect the account of the project, else the one with the lowest usage, also if the
+# project has several. The first line of the file pick is for all folders without a line of
+# their own. Replace the file atomically because previews read it too.
+_workbench_pick() {
+  emulate -L zsh
+  local line REPLY best
+  local -a rows=(${(f)"$(<$1/limits)"}) f own
+  _workbench_lowest
+  best=$REPLY
+  for line in ${(f)"$(<$1/project)"}; do
+    f=("${(@ps:\t:)line}")
+    f=("$f[1]" ${f[2,-1]})
+    (( $#f > 1 )) || continue
+    _workbench_lowest "${f[@]:1}"
+    [[ -n $REPLY ]] || continue
+    if [[ -n $f[1] ]]; then own+=("$f[1]"$'\t'"$REPLY"); else best=$REPLY; fi
+  done
+  print -rl -- "$best" $own > $1/pick.$$ && command mv -f -- $1/pick.$$ $1/pick
+}
+
+# The account that Enter uses, in REPLY, for the picker in the folder $1 and its row: the kind
+# $2, session owner $3 and folder $4. Tab overrides the suggested account, including after a
+# late refresh. picker.rs makes the same choice, so change both.
 _workbench_chosen() {
+  emulate -L zsh
   if [[ -e $1/fixed ]]; then
     REPLY=$(<$1/fixed)
     [[ $2 == r ]] && _workbench_agent "$REPLY" && REPLY=$3
   elif [[ $2 == r ]]; then
     REPLY=$3
-  else REPLY=$(<$1/pick); fi
+  else
+    local -a picks=("${(@f)$(<$1/pick)}")
+    local own folder=$4
+    REPLY=$picks[1]
+    # A session can run in a folder below its checkout.
+    while [[ $folder == /?* && -z $own ]]; do
+      own=${${(M)picks:#"$folder"$'\t'*}#*$'\t'}
+      folder=${folder:h}
+    done
+    REPLY=${own:-$REPLY}
+  fi
   return 0
 }

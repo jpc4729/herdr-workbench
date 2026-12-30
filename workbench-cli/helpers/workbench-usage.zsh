@@ -124,7 +124,7 @@ _workbench_await() {
     pids=($live)
     if (( redraw && ! stop )); then
       (( redraw-- ))
-      curl -fs --max-time 2 --unix-socket $dir/fzf.sock -d "transform:zsh -f ${(q)dir}/ctl refreshed {1} {5}" http://localhost && redraw=0
+      curl -fs --max-time 2 --unix-socket $dir/fzf.sock -d "transform:zsh -f ${(q)dir}/ctl refreshed {1} {5} {4}" http://localhost && redraw=0
     fi
   done
   if (( stop && $#pids )); then

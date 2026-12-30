@@ -137,6 +137,7 @@ impl Accounts {
                 | cli::Mode::Remove(..)
                 | cli::Mode::Start(_)
                 | cli::Mode::Project
+                | cli::Mode::FolderAccounts(_)
                 | cli::Mode::ProjectAccount(_)
                 | cli::Mode::ClearProject(_)
                 | cli::Mode::Handoff(..)

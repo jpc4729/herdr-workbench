@@ -38,7 +38,8 @@ _workbench_cell() {
   else REPLY=${(mr:$2:: :)1}; fi
 }
 
-# The prompt in REPLY for the folder $1 of workbench, from its files and the size of fzf
+# The prompt in REPLY for the folder $1 of workbench and the kind, session owner and folder
+# of the row, from its files and the size of fzf
 # alone, so that any key can call it: the selected profile and its used percent,
 # then ❯. With no profile it is the ❯ of FZF_DEFAULT_OPTS. The whole prompt takes
 # at most half of L from _workbench_size, so that the query has room: the percent drops
@@ -47,7 +48,7 @@ _workbench_prompt() {
   emulate -L zsh
   local name line pct
   local -i C H L side room
-  _workbench_chosen "$1" "$2" "$3"
+  _workbench_chosen "$1" "$2" "$3" "$4"
   name=$REPLY
   [[ -n $name ]] || { REPLY='❯ '; return; }
   for line in ${(f)"$(<$1/limits)"}; do
@@ -91,7 +92,7 @@ _workbench_pct() {
   printf -v REPLY '%s%*s%s' "$c" $2 "$v" "$reset"
 }
 
-# The rows in a preview of $2 lines, for row kind $3 and session owner $4, or
+# The rows in a preview of $2 lines, for row kind $3, session owner $4 and folder $5, or
 # every row when $2 is all, as workbench --here has no destination to show.
 # In compact mode the usage belongs to the tool and home Enter will use. The pane
 # and the preview share limit_lines so scrolling keeps the whole table fixed.
@@ -109,7 +110,7 @@ _workbench_limit_rows() {
   done
   # Leave at least four lines for the destination and its context.
   if [[ $2 != all ]] && (( $#limits + $#other + 5 > $2 )); then
-    [[ -e $1/pick ]] && _workbench_chosen "$1" "$3" "$4"
+    [[ -e $1/pick ]] && _workbench_chosen "$1" "$3" "$4" "$5"
     case $3 in
       s) limits=(); return ;;
       x|a) REPLY=$4 ;;
@@ -166,7 +167,7 @@ _workbench_limits_block() {
   local indent='  '
   (( ${#logo[✻]} > 1 )) && indent='   '
   if [[ $2 == [cp] || $2 == r && -e $1/fixed ]]; then
-    _workbench_chosen $1
+    _workbench_chosen "$1" "" "" "$4"
     pick=$REPLY
     [[ $2 == r ]] && _workbench_agent "$pick" && pick=
   fi
@@ -234,7 +235,7 @@ _workbench_details() {
   local text dim bold accent th amber green rose reset
   _workbench_palette
   _workbench_dots
-  _workbench_limits_block "$dir" "$kind" "$limit_lines"
+  _workbench_limits_block "$dir" "$kind" "$limit_lines" "$folder"
   # A title can be part of a private prompt. Keep it out of process arguments.
   if [[ $kind == [srxa] ]]; then
     for r in ${(0)"$(<$dir/rows)"}; do
@@ -249,7 +250,7 @@ _workbench_details() {
     done
   fi
   case $kind in
-    [cp]) _workbench_chosen "$dir"
+    [cp]) _workbench_chosen "$dir" "$kind" "" "$folder"
       _workbench_agent "$REPLY" && tool=${REPLY/#codex/Codex}
       action="Start $tool" ;;
     # herdr sets HERDR_ENV and Herdr Core sets HC_TERMINAL_ID. See _workbench_live.
@@ -346,7 +347,7 @@ _workbench_size() {
 }
 
 # The preview window for $2 rows of the folder $1, in REPLY. A focus or profile
-# change passes the current pane in $3, row kind in $4 and owner in $5.
+# change passes the current pane in $3, row kind in $4, owner in $5 and folder in $6.
 # Keep the height during a search. Under the list, the preview
 # takes the lines that the rows and 6 lines of prompt, titles and hints leave, at
 # least 35% of the window, so that the list has no empty lines. A low window, or
@@ -366,13 +367,13 @@ _workbench_pane() {
     (( n < H * 35 / 100 )) && n=$(( H * 35 / 100 ))
     REPLY=nohidden,down,$n,border-top,wrap
   fi
-  _workbench_limit_rows $1 $n "$4" "$5"
+  _workbench_limit_rows $1 $n "$4" "$5" "$6"
   (( limit_lines )) && REPLY+=,noinfo,~$limit_lines
   return 0
 }
 
 # The longest key hints that fit the list in REPLY: layout, folder of workbench and
-# row kind (or the presence of saved sessions for --here).
+# row kind (or the presence of saved sessions for --here), then the folder of the row.
 # Only two or more rows in the limits block, agent rows too, have a tab hint, as
 # with fewer the key does nothing. Only a folder accepts Ctrl-G.
 _workbench_hint() {
@@ -383,7 +384,7 @@ _workbench_hint() {
   local -a hints rows=(${(f)"$(<$2/limits)"})
   local -i C H L side
   _workbench_size $2
-  _workbench_chosen $2
+  _workbench_chosen "$2" "" "" "$4"
   _workbench_agent "$REPLY" && tool=${REPLY/#codex/Codex}
   (( $#rows > 1 )) && tab="${k}tab$t agent/profile  " agent="${k}tab$t agent  " key="${k}tab$t "
   if [[ $1 == tree ]]; then arrows="$k→$t open  $k←$t close  " fold="$k→←$t fold  " compact="$k→←$t  " keys="$k→←$t "; fi

@@ -116,15 +116,10 @@ impl Workbench {
         cmd
     }
 
-    // The accounts of the project of this folder that can start. An account that cannot, or a
-    // setting that Workbench cannot read, brings the question of `open`.
     fn project_accounts(&self) -> String {
-        let chosen = env::current_dir()
-            .map_err(Into::into)
-            .and_then(|folder| self.accounts.project(&folder))
-            .unwrap_or_default();
-        let ready = chosen.into_iter().filter(|c| c.problem.is_none());
-        ready.map(|c| c.id).collect::<Vec<_>>().join("\n")
+        env::current_dir()
+            .map(|folder| self.accounts.ready_for_project(&folder).join("\n"))
+            .unwrap_or_default()
     }
 
     fn run(&self, mode: Mode) -> Result<ExitCode> {
@@ -158,6 +153,7 @@ impl Workbench {
             }
             Mode::Pin(action, key) => return exec(self.data(&action).arg(key)),
             Mode::Project => return self.accounts.list_project(),
+            Mode::FolderAccounts(folders) => return self.accounts.list_folders(&folders),
             Mode::ProjectAccount(id) => return self.accounts.choose_for_project(&id),
             Mode::ClearProject(tool) => return self.accounts.clear_project(&tool),
             Mode::Profiles => return exec(&mut self.data("profiles")),

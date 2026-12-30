@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 const FILE: &str = "project-accounts.json";
+// How many Git processes run at a time.
+const GITS: usize = 8;
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 // --list project-accounts ends with this if it cannot read the setting. An older
 // Workbench does not know the option and ends with 1.
@@ -170,6 +172,10 @@ impl Accounts {
     }
 
     fn records(&self, folder: &Path) -> Result<Records> {
+        self.records_by(folder, &key)
+    }
+
+    fn records_by(&self, folder: &Path, key: &dyn Fn(&Path) -> Result<String>) -> Result<Records> {
         let mut store = self.projects_store()?;
         // Most users have no such account. Then a problem of Git does not count.
         if store.projects.is_empty() {
@@ -200,15 +206,69 @@ impl Accounts {
             .context("cannot read the account of this project")?;
         Ok(records
             .into_values()
-            .map(|Record { id, login }| {
-                let problem = match self.get(&id).and_then(|account| account.who()) {
-                    Ok(who) if who == login => None,
-                    Ok(_) => Some("another person or team is signed in to it".to_owned()),
-                    Err(err) => Some(format!("{err:#}")),
-                };
-                Chosen { id, problem }
+            .map(|record| Chosen {
+                problem: self.problem(&record),
+                id: record.id,
             })
             .collect())
+    }
+
+    // Why this account cannot start, if it cannot.
+    fn problem(&self, record: &Record) -> Option<String> {
+        match self.get(&record.id).and_then(|account| account.who()) {
+            Ok(who) if who == record.login => None,
+            Ok(_) => Some("another person or team is signed in to it".to_owned()),
+            Err(err) => Some(format!("{err:#}")),
+        }
+    }
+
+    // Those that can start. An account that cannot, or a setting that Workbench cannot read,
+    // brings the question of confirm_for_project.
+    pub fn ready_for_project(&self, folder: &Path) -> Vec<String> {
+        let chosen = self.project(folder).unwrap_or_default();
+        let ready = chosen.into_iter().filter(|c| c.problem.is_none());
+        ready.map(|c| c.id).collect()
+    }
+
+    // One line for each of these folders whose project has accounts that can start: the folder,
+    // then the accounts.
+    pub fn list_folders(&self, folders: &[String]) -> Result<ExitCode> {
+        if self.projects_store()?.projects.is_empty() {
+            return Ok(ExitCode::SUCCESS);
+        }
+        let paths: Vec<_> = folders
+            .iter()
+            .filter_map(|folder| Some((folder, Path::new(folder).canonicalize().ok()?)))
+            .collect();
+        // A tree can have a hundred checkouts, so run some Git processes at a time.
+        let keys: BTreeMap<_, _> = thread::scope(|scope| {
+            let workers: Vec<_> = paths
+                .chunks(paths.len().div_ceil(GITS).max(1))
+                .map(|part| {
+                    scope.spawn(move || {
+                        let keys = part.iter().map(|(_, path)| (path, key(path).ok()));
+                        keys.collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let keys = workers.into_iter().filter_map(|worker| worker.join().ok());
+            keys.flatten().collect()
+        });
+        let known = |path: &Path| match keys.get(&path.to_path_buf()) {
+            Some(Some(key)) => Ok(key.clone()),
+            _ => key(path),
+        };
+        for (folder, path) in &paths {
+            let Ok(records) = self.records_by(path, &known) else {
+                continue;
+            };
+            let ready = records.into_values().filter(|r| self.problem(r).is_none());
+            let line: Vec<_> = ready.map(|record| record.id).collect();
+            if !line.is_empty() {
+                println!("{folder}\t{}", line.join("\t"));
+            }
+        }
+        Ok(ExitCode::SUCCESS)
     }
 
     pub fn list_project(&self) -> Result<ExitCode> {

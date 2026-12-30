@@ -120,7 +120,7 @@ To put one account first in a project, run `"$workbench" --project-account codex
 The picker shows tool logos in Herdr Desktop on macOS. In another terminal it shows symbols, or the logos of the font [HerdrTools](workbench-cli/assets/HerdrTools.ttf) if you install it. Use `WORKBENCH_LOGOS=text` for text symbols. Set `WORKBENCH_LAYOUT` to `tree` (default) or `flat` and `WORKBENCH_BRANCH_INFO` to a space-separated selection of `base`, `merged` and `pr`.
 
 - Right expands a row. Left closes it. Ctrl-S changes its pin. Ctrl-/ toggles the preview. Clear the search and press Ctrl-O to select the next waiting agent.
-- On a repository or checkout, press Enter to start the selected account or Ctrl-G for `codex-default`. In `--here`, select an account and press Enter.
+- On a repository or checkout, press Enter to start the selected account or Ctrl-G for the Codex account of the project, else `codex-default`. In `--here`, select an account and press Enter.
 - On other rows, Enter starts the selected profile, resumes a saved session or focuses a live Herdr pane. Ctrl-T opens a shell in the folder. Run `exit` to return. With the [Zsh integration](docs/sessions.md#use-the-zsh-integration), Ctrl-T changes your current folder. Esc cancels.
 - Tab and Shift-Tab cycle profiles. For a saved Claude session, they select only Claude profiles. Switching profiles copies the transcript, subagents and tool results to the other home. The original stays. A newer copy wins and conflicting histories stop the resume. If another transfer to the same account is in progress, Workbench waits up to two seconds for it to finish.
 

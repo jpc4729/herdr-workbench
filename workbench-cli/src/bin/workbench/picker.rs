@@ -247,8 +247,8 @@ fn here(fzf: &mut Command, tmp: &Path, ctl: &str) -> Result<()> {
             ("load", "loaded"),
             ("enter", "enter {1}"),
             ("double-click", "enter {1}"),
-            ("tab", "profile 1 {1} {5} {*f1..2}"),
-            ("shift-tab", "profile -1 {1} {5} {*f1..2}"),
+            ("tab", "profile 1 {1} {5} {4} {*f1..2}"),
+            ("shift-tab", "profile -1 {1} {5} {4} {*f1..2}"),
             ("resize", &format!("resize {records}")),
         ],
     );
@@ -324,17 +324,17 @@ fn sessions(
         fzf,
         ctl,
         &[
-            ("load", "loaded {1} {5}"),
+            ("load", "loaded {1} {5} {4}"),
             ("enter", "enter"),
             ("double-click", "enter"),
-            ("resize", "resize {1} {5}"),
-            ("ctrl-/", "preview {1} {5}"),
+            ("resize", "resize {1} {5} {4}"),
+            ("ctrl-/", "preview {1} {5} {4}"),
             ("ctrl-g", "codex {1}"),
             ("ctrl-o", "next {1} {2}"),
             ("ctrl-s", "pin {9}"),
-            ("focus", "focus {1} {5}"),
-            ("tab", "profile 1 {1} {5}"),
-            ("shift-tab", "profile -1 {1} {5}"),
+            ("focus", "focus {1} {5} {4}"),
+            ("tab", "profile 1 {1} {5} {4}"),
+            ("shift-tab", "profile -1 {1} {5} {4}"),
         ],
     );
     if layout == "tree" {
@@ -349,9 +349,24 @@ fn sessions(
     } else {
         fzf.arg("--bind=change:untrack-current");
         // Only flat searches can change the header without reloading the list.
-        bind(fzf, ctl, &[("result", "result {1} {5}")]);
+        bind(fzf, ctl, &[("result", "result {1} {5} {4}")]);
     }
     Ok(())
+}
+
+// The suggested account for a row, as _workbench_chosen shows it in the prompt: the first line
+// of the file, unless the folder or one above it has a line with its own.
+fn picked(lines: &str, folder: &str) -> String {
+    let mut lines = lines.lines();
+    let first = lines.next().unwrap_or_default();
+    let own: Vec<_> = lines.filter_map(|line| line.split_once('\t')).collect();
+    let above = Path::new(folder).ancestors();
+    above
+        .filter_map(|dir| own.iter().find(|(key, _)| Path::new(key) == dir))
+        .map(|(_, id)| *id)
+        .next()
+        .unwrap_or(first)
+        .to_owned()
 }
 
 fn selection(
@@ -391,13 +406,18 @@ fn selection(
         _ => return Ok(None),
     };
     let fixed = tmp.join("fixed").try_exists()?;
+    let pick = if fixed {
+        read(tmp, "fixed")?
+    } else {
+        picked(&read(tmp, "pick")?, folder)
+    };
     Ok(Some(Selection {
         key: key.into(),
         kind: kind.into(),
         target: target.into(),
         folder: folder.into(),
         owner: owner.into(),
-        pick: read(tmp, if fixed { "fixed" } else { "pick" })?,
+        pick,
         fixed,
     }))
 }
@@ -429,7 +449,12 @@ mod tests {
     fn custom_accept_cannot_launch_an_incomplete_or_stale_row() {
         let dir = tempfile::tempdir().unwrap();
         let tmp = dir.path();
-        fs::write(tmp.join("pick"), "default\n").unwrap();
+        fs::write(tmp.join("pick"), "default\n/src/api\tteam\n").unwrap();
+        assert_eq!(
+            picked("default\n/src/api\tteam", "/src/api/a folder"),
+            "team"
+        );
+        assert_eq!(picked("default\n/src/api\tteam", "/src/api-2"), "default");
         let accept = || selection(tmp, "", Some(0), b"ctrl-t\nc\t/src\t/src\t\n");
         let ready = accept().unwrap().unwrap();
         assert_eq!(ready.key, "ctrl-t");
