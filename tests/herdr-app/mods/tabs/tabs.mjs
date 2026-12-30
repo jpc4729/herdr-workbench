@@ -999,6 +999,24 @@ test("the question about the keys that close changes only those, and says which 
   }
 });
 
+test("the key to talk changes only after the question, and a key of the user stays", async () => {
+  start().draw();
+  const text = JSON.stringify(SHIPPED);
+  Object.assign(app, { disk: { "/app/keys.json": text }, log: [], notices: [] });
+  await send("use-voice-key");
+  await turn();
+  assert.equal(app.log[0][1].props.title, "Hold ⌃Space to talk?");
+  assert.equal(app.disk["/app/keys.json"], text);
+  await send(app.log[0][1].props.command.name.replace("workbench-tabs.", ""));
+  await turn();
+  assert.deepEqual(JSON.parse(app.disk["/app/keys.json"])["layout:workbench"], { "ctrl-space": "workbench-notes.voice" });
+  assert.equal(app.disk["/app/keys.json.before-voice"], text);
+  Object.assign(app, { disk: { "/app/keys.json": JSON.stringify({ ...SHIPPED, terminal: { "ctrl-space": "mine" } }) }, log: [], notices: [] });
+  await send("use-voice-key");
+  await turn();
+  assert.deepEqual([app.log, app.notices.at(-1).title], [[], "Your own key stays"]);
+});
+
 test("⌘W as Herdr ships it brings an offer to ask, once in a start and three times in all", async () => {
   const bind = (keys, action, section = "global") => ({ section, keys, action }), shipped = [bind("cmd-w", "tab.close")];
   /** How many offers a new start shows. `change` runs before it. */

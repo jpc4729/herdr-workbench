@@ -23,5 +23,6 @@
   { "title": "Auto save: Turn on or off", "command": "workbench-tabs.autosave", "words": "files editor autosave" },
   { "title": "Focus mode: Hide or show sidebar and panel", "command": "workbench-tabs.focus-mode", "words": "zen full" },
   { "title": "Use VS Code keys…", "command": "workbench-tabs.use-keys", "words": "keyboard shortcuts keybindings" },
+  { "title": "Hold ⌃Space to talk…", "command": "workbench-tabs.use-voice-key", "words": "voice dictation microphone keyboard shortcut keys push to talk" },
   { "title": "Ask before ⌘W stops work…", "command": "workbench-tabs.use-close-keys", "words": "close tab pane cmd w keys safe confirm pinned" }
 ] }

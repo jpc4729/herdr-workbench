@@ -90,6 +90,7 @@ Open [Files](docs/files.md) or [Git](docs/git.md) beside the tabs. Click a file 
 - [Rules & skills](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off, and write how agents try a change in the repository.
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
+- [Voice](docs/voice.md) writes what you say into the input box of any agent while you hold a key. It works on your Mac, without quota, and never presses Enter.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
 Sharpen and a new session from a summary or a transcript can use provider quota. The skills that Checks and Artifacts need, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
@@ -164,7 +165,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   accounts/               private tool folders, credentials, history and usage
     claude-default/
     codex-1/
-  herdr-app/              settings, 22 mods, layouts, notes, drafts and git.log
+  herdr-app/              settings, 23 mods, layouts, notes, drafts and git.log
   setup.json              your projects and profile folders, and what is off
   setup/                  what each session loads, built from the next two and your profile
   roles/                  worker and reviewer

@@ -43,6 +43,7 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | `editor`                                                                | A file in its own tab                                                                      |
 | `notes`                                                                 | Notes, Stickies, the buttons at the top right and the rail that opens the panels below     |
 | `files`, `changes`, `checks`, `sources`, `connections`, `sharpen`       | The panels at the right                                                                    |
+| `voice`                                                                 | The card that shows what you say while you talk                                            |
 | `artifacts`                                                             | The pane beside a terminal for the documents of its session                                |
 | `prompt-insights`                                                       | The Insights tab                                                                           |
 

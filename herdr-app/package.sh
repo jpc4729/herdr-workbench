@@ -21,7 +21,8 @@ package_app() {
   package_mod "$emit" git model.js shared/{paths,popup}.js
   package_mod "$emit" notes {quick,recent,stack,stickies}.js sticky-note.svg \
     shared/{artifact-pane,close,focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,reveal,search}.js \
-    shared/{sharpen-model,sharpen-source,target}.js
+    shared/{sharpen-model,sharpen-source,shortcut,target,voice}.js
+  package_mod "$emit" voice mic.svg shared/{focus,last-terminal,paths,shortcut,voice}.js
   package_mod "$emit" agents LICENSE {agents,menu,model}.js \
     shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,runs,search,shortcut,sidebar,status}.js
   package_mod "$emit" accounts model.js shared/{accounts,paths,popup}.js

@@ -194,11 +194,11 @@ function hasIcon(el, icon) {
 
 test("the rail has the tools for the session at the top, and those for the setup and the user at the bottom", () => {
   const rail = block("rail");
-  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Artifacts", "Checks", "Sharpen", null, "Rules & skills", "Connections", "Notes", "Stickies", "Insights"]);
-  const icons = ["workbench-artifacts/artifacts.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-sources/layers.svg", "workbench-connections/plug.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
+  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Artifacts", "Checks", "Sharpen", "Talk to the agent", null, "Rules & skills", "Connections", "Notes", "Stickies", "Insights"]);
+  const icons = ["workbench-artifacts/artifacts.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-voice/mic.svg", "workbench-sources/layers.svg", "workbench-connections/plug.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
   railButtons(rail).forEach((el, i) => hasIcon(el, icons[i]));
   app.shared["workspace.panels"] = [];
-  assert.equal(railButtons(rail).length, 8, "the shared list hides no button of the rail");
+  assert.equal(railButtons(rail).length, 9, "the shared list hides no button of the rail");
 });
 
 test("the top bar has only Files and Git, each with its icon, name, tooltip and accessibility label", () => {
@@ -319,7 +319,7 @@ test("one active style marks a shown note and a shown Insights tab", () => {
 
 test("the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
   const { palette } = JSON.parse(readFileSync(new URL("../../../../herdr-app/mods/notes/mod.json", import.meta.url), "utf8"));
-  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["artifacts", "checks", "connections", "insights", "new-sticky", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies"].map((name) => `workbench-notes.${name}`));
+  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["artifacts", "checks", "connections", "insights", "new-sticky", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies", "talk"].map((name) => `workbench-notes.${name}`));
   const send = async (command) => { app.send(command); await Promise.resolve(); };
   const rail = block("rail");
   Object.assign(app.panel, { hidden: false, children: [{ id: "checks", hidden: true }, ...app.panel.children] });

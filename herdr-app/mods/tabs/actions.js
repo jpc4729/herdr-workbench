@@ -11,7 +11,7 @@ import { openPanel, openPanels, panelShown, showPanels } from "../../shared/pane
 import { FIND_SIZE, popupSize } from "../../shared/popup.js";
 import { reveal } from "../../shared/reveal.js";
 import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/sidebar.js";
-import { askCloseKeys, askKeys, offerCloseKeys, useCloseKeys, useKeys } from "./keys.js";
+import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
@@ -419,6 +419,8 @@ export class TabActions {
       "use-keys-now": () => later(useKeys),
       "use-close-keys": () => later(askCloseKeys),
       "use-close-keys-now": () => later(useCloseKeys),
+      "use-voice-key": () => later(askVoiceKey),
+      "use-voice-key-now": () => later(useVoiceKey),
       "autosave": () => {
         const on = !shared(AUTOSAVE);
         setShared(AUTOSAVE, on);

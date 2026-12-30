@@ -1,5 +1,5 @@
-// The palette commands "Use VS Code keys" and, for only the keys that close,
-// "Ask before ⌘W stops work". Any edit of keys.json makes the
+// The palette commands "Use VS Code keys", "Hold ⌃Space to talk" and, for only the
+// keys that close, "Ask before ⌘W stops work". Any edit of keys.json makes the
 // whole file the user's, and Herdr then adds no new default to it. So this
 // asks first, and takes only keys that are free or still as Herdr ships them.
 // The tab bar answers most of them, so they hold only while the layout of
@@ -167,6 +167,27 @@ export async function useCloseKeys() {
   if (!names) return;
   await save(text, plan, CLOSE_COPY);
   notify({ level: "success", title: `${names} ${names.includes(" ") ? "ask" : "asks"} first now` });
+}
+
+/** @type {typeof KEYS} */
+const VOICE_KEYS = [["ctrl-space", "workbench-notes.voice"]];
+const VOICE_COPY = "keys.json.before-voice", VOICE = formatShortcut(VOICE_KEYS[0][0], true);
+
+/** Asks. The answer runs `useVoiceKey`. */
+export async function askVoiceKey() {
+  const { plan: { added, kept } } = await read(VOICE_KEYS);
+  if (!added.length) return void notify(kept.length ? { title: "Your own key stays", body: kept.join(", ") } : { title: `${VOICE} already talks to the agent` });
+  ask({
+    title: `Hold ${VOICE} to talk?`, kept, copy: await freeCopy(VOICE_COPY), command: "workbench-tabs.use-voice-key-now",
+    detail: `Hold it, talk, and release it to paste your words. Programs in a terminal no longer get ${VOICE}, such as Emacs.`,
+  });
+}
+
+export async function useVoiceKey() {
+  const { text, plan } = await read(VOICE_KEYS);
+  if (!plan.added.length) return;
+  await save(text, plan, VOICE_COPY);
+  notify({ level: "success", title: `Hold ${VOICE} to talk`, body: "Your words go to the last terminal that you used." });
 }
 
 /** Offers the question, unless the person changed ⌘W or had enough offers. False if the window is hidden, to try again later. */

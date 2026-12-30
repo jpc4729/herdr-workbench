@@ -12,6 +12,8 @@ import { location } from "../../shared/last-terminal.js";
 import { notesFolder } from "../../shared/notes.js";
 import { EDITOR, errorMessage, keyPath } from "../../shared/open.js";
 import { PANELS, enabledPanels, openPanel, openPanels, togglePanel } from "../../shared/panels.js";
+import { shortcut } from "../../shared/shortcut.js";
+import { listening, press } from "../../shared/voice.js";
 import { QuickSharpen, STOP } from "./quick.js";
 import { RecentNotes, TRASH } from "./recent.js";
 import { Stickies } from "./stickies.js";
@@ -95,6 +97,7 @@ export default class Notes extends View {
   recent = undefined;
   /** @type {QuickSharpen | undefined} */
   quick = undefined;
+  talking = false; // the Voice card shows
 
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
@@ -113,11 +116,25 @@ export default class Notes extends View {
         else if (command === "stickies") toggleStickies();
         else if (command === "new-sticky") newSticky();
         else if (command.startsWith(`${TRASH}:`)) this.recent.trash(command.slice(TRASH.length + 1), cx);
+        else if (command === "voice" || command === "talk") this.talk(command === "voice", cx);
         else if (command === "sharpen-typed") this.quick.start(cx);
         else if (command === STOP || command.startsWith(`${STOP}:`)) this.quick.stop(cx, command.slice(STOP.length + 1) || undefined);
         // The rail always shows, and a hidden panel gets no command.
         else if (PANELS.some((panel) => panel.id === command)) openPanel(command);
       }
+    });
+  }
+
+  /** Open the Voice card, and mark its button until the card closes. @param {boolean} held whether the key is down @param {Context} cx */
+  talk(held, cx) {
+    press(held);
+    if (this.talking || !listening()) return;
+    this.talking = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      while (listening()) await cx.sleep(200);
+      this.talking = false;
+      cx.notify();
     });
   }
 
@@ -165,10 +182,12 @@ export default class Notes extends View {
       return quick.render(panel.when(runs, (el) => el
         .child(div().id("sharpen-runs").absolute().right(2).top(2).size(6).rounded(3).bg(t.accent))), t, cx);
     });
+    const key = shortcut("workbench-notes.voice");
     // The upper group is for the work in the terminal, and the lower one for the setup and the user.
     return v_flex().id("rail").role("toolbar").accessibility_label("Tools").size_full().px(RAIL_EDGE).gap(4)
       .child(tool("open-artifacts", "Artifacts", "mods/workbench-artifacts/artifacts.svg", Boolean(artifactPane()), toggleArtifacts))
       .children(buttons(false))
+      .child(tool("talk", key ? `Talk to the agent, or hold ${key}` : "Talk to the agent", "mods/workbench-voice/mic.svg", this.talking, (cx) => this.talk(false, cx)))
       .child(div().flex_1())
       .children(buttons(true))
       .child(this.recent ? this.recent.render(notes, t) : notes)
