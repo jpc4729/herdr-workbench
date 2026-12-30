@@ -30,13 +30,13 @@ function close(pane) {
   return app;
 }
 
-test("the header of a file has its name, folder, machine and icon", () => {
-  assert.deepEqual(file("/home/me/src/AGENTS.md"), { texts: ["AGENTS.md", "~/src"], icon: fileIcon("AGENTS.md", true).path });
-  assert.deepEqual(file("/home/me/x.py").texts, ["x.py", "~"]);
-  assert.deepEqual(file("/etc/hosts").texts, ["hosts", "/etc"]);
-  assert.deepEqual(file("/hosts").texts, ["hosts", "/"]);
-  assert.deepEqual(file("/srv/x.py", "vps").texts, ["x.py", "vps:/srv"], "a remote file keeps its machine");
-  assert.deepEqual(file("/x.py", "vps").texts, ["x.py", "vps:/"]);
+test("the header of a file has its machine, folders, icon and name", () => {
+  assert.deepEqual(file("/home/me/src/AGENTS.md"), { texts: ["~ › src", "›", "AGENTS.md", ""], icon: fileIcon("AGENTS.md", true).path });
+  assert.deepEqual(file("/home/me/x.py").texts, ["~", "›", "x.py", ""]);
+  assert.deepEqual(file("/etc/hosts").texts, ["etc", "›", "hosts", ""]);
+  assert.deepEqual(file("/hosts").texts, ["/", "›", "hosts", ""]);
+  assert.deepEqual(file("/srv/x.py", "vps").texts, ["vps: › srv", "›", "x.py", ""], "a remote file keeps its machine");
+  assert.deepEqual(file("/x.py", "vps").texts, ["vps:", "›", "x.py", ""]);
 });
 
 test("other panes keep the shipped header", () => {

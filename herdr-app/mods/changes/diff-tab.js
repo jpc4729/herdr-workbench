@@ -4,6 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, writeTextFile } from "herdr";
+import { lineColor } from "../../shared/git-letters.js";
 import { DIFFS, errorMessage, openFile } from "../../shared/open.js";
 import { pause, refreshDue, watchRepo } from "../../shared/refresh.js";
 import { CONFIRM_TIME, MOD, agentsIn, ask, flat } from "./ask.js";
@@ -325,7 +326,7 @@ export class DiffTab {
 
   /** @param {string} id @param {string | Element} label @param {string} about @param {Record<string, Color>} t @param {(cx: Context) => void} click */
   button(id, label, about, t, click, off = false) {
-    return Button.new(id).disabled(off).accessibility_label(about).tooltip(about).flex().flex_none().items_center().h(24).px(9).rounded(6).text_size(12)
+    return Button.new(id).disabled(off).accessibility_label(about).tooltip(about).flex().flex_none().items_center().h(24).px(9).rounded(4).text_size(12)
       .border_1().border_color(t.border).text_color(off ? t.dim : t.foreground).focus((s) => s.border_color(t.accent))
       .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => click(cx))).child(label);
   }
@@ -339,10 +340,10 @@ export class DiffTab {
     /** @param {string} name */
     const icon = (name) => svg(name).size(13).text_color(off ? t.dim : t.foreground);
     const staged = file?.group === "staged", off = !this.canTake();
-    return h_flex().id("diff-bar").h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
+    return h_flex().id("diff-bar").h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
       .child(h_flex().id("diff-title").flex_1().min_w(0).gap(8).items_center().tooltip(`${title}\n${about}`)
-        .child(div().min_w(0).truncate().font_medium().child(title)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(about)))
-      .child(div().flex_none().text_size(11).text_color(t.ansi2).child(`+${this.added}`)).child(div().flex_none().text_size(11).text_color(t.ansi1).child(`−${this.removed}`))
+        .child(div().min_w(0).truncate().child(title)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(about)))
+      .child(div().flex_none().text_size(11).text_color(lineColor("A")).child(`+${this.added}`)).child(div().flex_none().text_size(11).text_color(lineColor("D")).child(`−${this.removed}`))
       .child(div().id("diff-count").role("status").flex_none().text_size(12).text_color(t.muted).child(count ? `${this.at + 1} of ${count}` : "No changes"))
       .child(this.button("diff-previous", "↑", "Previous change (⇧⌥F5)", t, (cx) => this.go(-1, cx), !count))
       .child(this.button("diff-next", "↓", "Next change (⌥F5)", t, (cx) => this.go(1, cx), !count))
@@ -374,7 +375,7 @@ export class DiffTab {
         cx.notify();
       })
       .when(Boolean(target), (el) => el.child(this.bar(t)))
-      .when(Boolean(this.error), (el) => el.child(div().id("diff-error").role("alert").flex_none().px(12).py(6).text_size(12).text_color(t.ansi1).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(div().id("diff-error").role("alert").flex_none().px(12).py(6).text_size(12).text_color(t.blocked).child(this.error)))
       .when(!target || Boolean(this.message), (el) => el.child(div().p(12).text_color(t.dim).child(target ? this.message : "Choose a file or a commit in Git.")))
       .when(this.cut, (el) => el.child(div().flex_none().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${LIMIT.toLocaleString("en")} lines`)))
       .child(div().flex_1().min_h(0).relative().font_family(font.font_family ?? "JetBrains Mono").text_size(size)

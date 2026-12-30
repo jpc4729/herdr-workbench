@@ -64,7 +64,7 @@ const block = ({ name, upstream, behind, target }) => !target ? "The upstream is
 
 /** A button in the rows at the top of the panel. `press` hears the pointer before the click. @param {string} id @param {string} label @param {string} tip @param {Record<string, Color>} t @param {{ dim?: boolean, press: () => void, click: (cx: Context) => void }} state */
 export const rowButton = (id, label, tip, t, { dim = false, press, click }) => Button.new(id).disabled(dim).accessibility_label(tip).tooltip(tip)
-  .flex().flex_none().items_center().h(22).px(8).rounded(5).text_size(11.5).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
+  .flex().flex_none().items_center().h(22).px(8).rounded(4).text_size(11).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
   .text_color(dim ? t.dim : t.foreground).when(!dim, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_click((_e, cx) => click(cx))).child(label);
 
 /**
@@ -78,7 +78,7 @@ export function branchRow(branch, t, { local, off, commit, press, ask }) {
   /** @param {string} id @param {string} label @param {string} tip @param {boolean} dim @param {(cx: Context) => void} click */
   const button = (id, label, tip, dim, click) => rowButton(id, label, tip, t, { dim, press, click });
   /** @param {string} id @param {string} text @param {string} tip */
-  const count = (id, text, tip) => div().id(id).flex_none().text_size(11.5).text_color(t.muted).tooltip(tip).child(text);
+  const count = (id, text, tip) => div().id(id).flex_none().text_size(11).text_color(t.muted).tooltip(tip).child(text);
   const why = block(branch);
   return h_flex().id("changes-branch").role("group").accessibility_label(`Branch ${shown}. ${about}`).flex_none().h(36).pl(14).pr(10).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
     .child(svg(spacesIcon("git-branch")).size(13).flex_none().text_color(t.muted))

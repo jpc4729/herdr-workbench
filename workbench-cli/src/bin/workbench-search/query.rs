@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PAGE_BYTES: usize = 64 * 1024;
@@ -26,6 +27,12 @@ pub struct Session {
     time: i64,
     #[serde(rename = "savedTime", skip_serializing_if = "Option::is_none")]
     saved_time: Option<i64>,
+    // When its terminal closed. Only the app knows that, and sends it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed: Option<i64>,
+    // Its folder is not there, so no tool can resume it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    gone: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     terminal: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -250,7 +257,7 @@ impl Filter {
 
     fn accepts(&self, s: &Session) -> bool {
         (self.tool.is_empty() || s.tool == self.tool)
-            && s.time >= self.since
+            && last_open(s) >= self.since
             && self.live.is_none_or(|running| {
                 if running {
                     s.state == "running"
@@ -434,6 +441,11 @@ fn rank(s: &Session) -> u8 {
     }
 }
 
+// A session can go on elsewhere after its terminal closed.
+fn last_open(s: &Session) -> i64 {
+    s.closed.map_or(s.time, |at| at.max(s.time))
+}
+
 fn limit(req: &Value) -> usize {
     req["limit"]
         .as_u64()
@@ -493,7 +505,9 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
     };
     let (mut all, mut blocked, mut running, mut completed) = (0usize, 0usize, 0usize, 0usize);
     let state = field(req, "state");
+    let closed = req["closed"].as_object();
     rows.retain_mut(|s| {
+        s.closed = closed.and_then(|times| times.get(&s.key)?.as_i64());
         if !filter.accepts(s) {
             return false;
         }
@@ -527,6 +541,7 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
                 .cmp(&b.name.to_ascii_lowercase()),
             "oldest" => a.time.cmp(&b.time),
             "recent" => std::cmp::Ordering::Equal,
+            "closed" => last_open(b).cmp(&last_open(a)),
             _ => rank(a).cmp(&rank(b)),
         }
         .then_with(|| b.time.cmp(&a.time))
@@ -548,6 +563,7 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
         }
     }
     for s in page.iter_mut() {
+        s.gone = closed.is_some() && !Path::new(&s.cwd).is_dir();
         s.excerpt = if s.role == "name" {
             s.name.clone()
         } else if let Some(hit) = hits.get(&s.key) {

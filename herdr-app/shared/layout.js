@@ -1,8 +1,8 @@
 // Row heights and widths of the sidebar, and lookups in the tree of the window layout.
 
-// Spaces uses single lines. Search adds an excerpt to a session.
-export const ROW_HEIGHT = 26;
-export const SESSION_HEIGHT = 48;
+// The rows of a VS Code list are 22 px high. Spaces uses single lines. Search adds an excerpt to a session.
+export const ROW_HEIGHT = 22;
+export const SESSION_HEIGHT = 44;
 export const HIT_HEIGHT = 64;
 
 // The rightmost button of the Agents header centers on the rows'

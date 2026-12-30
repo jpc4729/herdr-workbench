@@ -105,7 +105,7 @@ test("a checkout's and a repo's menu show their recently closed sessions after t
   ]);
   assert.equal(checkout[5].icon, "mods/workbench-spaces/icons/history.svg");
   const repo = withClosed(withActions(repoMenu({ pinned: false })), closedItems(closedIn(list, { repo: "kit/aspen" }).slice(0, 2), { now, repo: true, missing: new Set([feat]) }));
-  assert.deepEqual(repo.slice(0, 8).map((item) => (typeof item === "string" ? item : item?.[1] ?? "|")), ["New session in a checkout…", "New worktree…", "Clean up merged…", "|", "Recently closed", "Fix login", "Feat 0", "|"]);
+  assert.deepEqual(repo.slice(0, 9).map((item) => (typeof item === "string" ? item : item?.[1] ?? "|")), ["New session in a checkout…", "All recent sessions…", "New worktree…", "Clean up merged…", "|", "Recently closed", "Fix login", "Feat 0", "|"]);
   const [fix, removed] = menuRows(repo).filter((row) => row?.key?.startsWith("closed:"));
   assert.deepEqual([fix.action.enabled, fix.action.hint], [true, "main · 1h"], "a repo's names the checkout");
   assert.deepEqual([removed.action.enabled, removed.action.hint, removed.said], [false, "folder removed", "Feat 0, folder removed"]);

@@ -84,6 +84,7 @@ export const HISTORY_ICON = spacesIcon("history");
 /** @param {{pinned: boolean}} options @returns {MenuOption[]} */
 export const repoMenu = ({ pinned }) => [
   ["new", "New session in a checkout…", chromeIcon("plus")],
+  ["recent", "All recent sessions…", HISTORY_ICON],
   ["worktree", "New worktree…", spacesIcon("git-branch-plus")],
   ["cleanup", "Clean up merged…", spacesIcon("trash-2")],
   null,

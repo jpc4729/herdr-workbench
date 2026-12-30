@@ -382,6 +382,13 @@ await test("Clean up merged… opens the popup at the cleanup of the shown check
   assert.deepEqual(starts, [{ step: "cleanup", repo: "kit/aspen", path: main }]);
 }));
 
+await test("All recent sessions… of a repo row opens the search popup with the sessions of each repo", () => engineRepos(async ({ cx }) => {
+  const panel = panelOf(), opened = [];
+  panel.showOverlay = (spec) => opened.push([spec.mod, spec.props]);
+  panel.chooseRepo("recent", { key: "kit/aspen", path: main }, {}, false, cx);
+  assert.deepEqual(opened, [["workbench-start", { step: "search", recent: true }]]);
+}));
+
 await test("Remove worktree… opens the popup at a linked worktree's actions and warns on the primary or a folder outside git", () => engineRepos(async ({ a, dir, git, engine, cx }) => {
   const linked = join(dir, "feat-x");
   git(a, ["worktree", "add", "-q", "-b", "feat/x", linked]);

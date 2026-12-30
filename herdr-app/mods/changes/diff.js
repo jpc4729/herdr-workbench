@@ -3,6 +3,7 @@
 // files of a commit, the changes to jump to and the two sides are not Herdr's.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { lineColor } from "../../shared/git-letters.js";
 
 /** `number` is the line in the new file, or in the old one for a removed line. `old`: in the old file. @typedef {{ kind: string, text: string, number?: number, old?: number, path?: string, gone?: boolean }} DiffRow */
 /** A row over both sides, or one side each. @typedef {{ full?: DiffRow, left?: DiffRow, right?: DiffRow }} SideRow */
@@ -147,7 +148,7 @@ export function drawRow({ kind, number, text }, t, size, gutter, mark = false) {
   const height = rowHeight(size);
   if (kind === "@") return div().w_full().px(12).h(height).flex_none().truncate().bg(t.raised).text_color(t.dim).child(text);
   if (kind === "file") return h_flex().w_full().px(12).h(height).flex_none().items_center().bg(t.selected).font_semibold().child(div().min_w(0).truncate().child(text));
-  return h_flex().w_full().h(height).flex_none().gap(10).when(kind === "+", (e) => e.bg(t.ansi2 + "18")).when(kind === "-", (e) => e.bg(t.ansi1 + "18"))
+  return h_flex().w_full().h(height).flex_none().gap(10).when(kind === "+", (e) => e.bg(lineColor("A") + "26")).when(kind === "-", (e) => e.bg(lineColor("D") + "26"))
     .child(div().w(gutter).flex_none().text_right().text_color(mark ? t.accent : t.dim).child(number === undefined ? "" : String(number)))
     .child(div().flex_1().min_w(0).truncate().child(text));
 }

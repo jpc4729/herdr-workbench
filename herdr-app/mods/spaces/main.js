@@ -618,7 +618,7 @@ export default class RepoSpaces extends View {
       this.closeMenu(cx);
       menu.choose(key, cx);
     };
-    const frame = v_flex().id(`menu-${id}`).track_focus(this.focus.menuFocus).w(width).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(12.8)
+    const frame = v_flex().id(`menu-${id}`).track_focus(this.focus.menuFocus).w(width).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(12)
       .role("menu").accessibility_label(menu.label)
       .on_mouse_down_out((_e, cx) => this.closeMenu(cx, false))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -635,13 +635,13 @@ export default class RepoSpaces extends View {
       });
     const body = rows.map((row) => {
       if (!row) return menuLine(t);
-      if (row.header) return div().h(24).flex_none().px(8).flex().items_center().text_size(11.5).text_color(t.dim).child(div().truncate().child(row.header));
+      if (row.header) return div().h(24).flex_none().px(8).flex().items_center().text_size(11).text_color(t.dim).child(div().truncate().child(row.header));
       const { key, label, icon, action, said, stop } = row;
       // A session title can fill the row. Keep its checkout and age visible.
       const recent = key.startsWith("closed:");
       const title = recent ? div().flex_1() : div().flex_initial();
       const hint = recent ? div().flex_initial().max_w(width / 2) : div().flex_1();
-      return h_flex().id(`menu-${key}-${id}`).h(31).flex_none().px(8).gap(9).rounded(7).items_center()
+      return h_flex().id(`menu-${key}-${id}`).h(24).flex_none().px(8).gap(9).rounded(4).items_center()
         .role("menu_item").accessibility_label(said)
         .text_color(action.enabled ? t.foreground : t.dim)
         .when(stop === at, (el) => el.bg(t.selected).aria_active_descendant())
@@ -650,9 +650,9 @@ export default class RepoSpaces extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); pick(row, cx); }))
         .child(action.busy ? svg(chromeIcon("spinner")).size(14).flex_none().text_color(t.muted).spin(900) : svg(icon).size(14).flex_none().text_color(action.enabled ? t.muted : t.dim))
         .child(title.min_w(0).truncate().child(label))
-        .child(hint.min_w(0).text_right().truncate().when(recent, (el) => el.text_ellipsis_middle()).text_size(11).text_color(t.dim).child(action.hint));
+        .child(hint.min_w(0).text_right().truncate().when(recent, (el) => el.text_ellipsis_middle()).text_size(11).text_color(stop === at ? t.foreground : t.dim).child(action.hint));
     });
-    if (caption) body.unshift(div().h(26).flex_none().px(8).flex().items_center().text_size(11.5).text_color(t.dim).child(div().truncate().child(caption)));
+    if (caption) body.unshift(div().h(26).flex_none().px(8).flex().items_center().text_size(11).text_color(t.dim).child(div().truncate().child(caption)));
     return frame.child(menuList(`actions-${id}`, height - 12, scroll, body));
   }
 
@@ -708,7 +708,7 @@ export default class RepoSpaces extends View {
       },
     };
     const lanes = rowLanes("saved", { hovered: this.hovered === id, focused: this.holdsKeyboard(id), menuOpen: this.menu?.id === id });
-    const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl(pad(depth) - RING).pr(8 - RING).gap(6).items_center().rounded(6).text_size(12)
+    const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl(pad(depth) - RING).pr(8 - RING).gap(6).items_center().rounded(4).text_size(12)
       .tooltip(tip).accessibility_label(tip)
       .hover((st) => st.bg(t.hover))
       .on_hover((on, cx) => this.hover(id, on, cx))
@@ -755,19 +755,19 @@ export default class RepoSpaces extends View {
     }
     const lanes = rowLanes(kind, { inline, hovered: this.hovered === id, focused: this.holdsKeyboard(id), menuOpen: this.menu?.id === id, parts: Object.keys(status) });
     const element = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl((this.tight ? 4 + 12 * depth : pad(depth)) - RING).pr(2 - RING)
-      .gap(this.tight ? 3 : 5).items_center().rounded(7).cursor_pointer().text_size(12)
+      .gap(this.tight ? 3 : 5).items_center().rounded(4).cursor_pointer().text_size(12)
       .tooltip(detail).role("button").accessibility_label(description)
       .when(Boolean(menu), (el) => el.on_mouse_down("right", (_e, cx) => openMenu(cx)))
       .when(folded && selected, (el) => el.bg(t.selected))
       .when(!(folded && selected), (el) => el.hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => { if (!this.drag.endsHold(id)) activate(cx); })
       .child(start ? svg(chromeIcon("pin")).size(11).flex_none().text_color(t.dim) : foldButton(id, folded, fold, t))
-      .child(symbol(kind === "checkout" || branch || depth ? "git-branch" : "folder").text_color(depth || branch ? "#A3A5A7" : t.foreground))
+      .child(symbol(kind === "checkout" || branch || depth ? "git-branch" : "folder").text_color(depth || branch ? t.muted : t.foreground))
       .child(h_flex().flex_1().min_w(this.tight ? 16 : 30).overflow_hidden().items_center().gap(4)
         .child(div().flex_initial().min_w(0).truncate().when(depth === 0, (el) => el.font_semibold()).text_color(t.foreground).child(label))
         .when(pinned && !start, (el) => el.child(svg(chromeIcon("pin")).size(11).flex_none().text_color(t.dim)))
-        .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`#${pr.number}`)))
-        .when(Boolean(branch && branch !== label), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(branch))))
+        .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`#${pr.number}`)))
+        .when(Boolean(branch && branch !== label), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(branch))))
       .children(lanes.status.flatMap((part) => status[part]));
     const parent = this.focus.focusable(this.drag.holdable(element, id, hold), id, keys, t, detail);
     return parent.children(this.trailing(id, lanes, actions, menu, t, count()))
@@ -806,6 +806,7 @@ export default class RepoSpaces extends View {
   /** @param {string} id @param {Group} g @param {Buttons} actions @param {boolean} pinned @param {Context} cx */
   chooseRepo(id, g, actions, pinned, cx) {
     if (actions[id]) return actions[id].start(cx);
+    if (id === "recent") return this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: { step: "search", recent: true } });
     if (id === "cleanup") return this.openStart({ step: "cleanup", repo: g.key, path: g.path });
     if (id === "fetch") return cx.spawn((cx) => this.engine.request("fetch", g.path, cx));
     if (id === "copy-path") return cx.spawn((cx) => this.engine.copyRepoPath(g.path, cx));
@@ -921,8 +922,8 @@ export default class RepoSpaces extends View {
     if (!visible) return offscreen(this.focus, id, tip, keys);
     const small = Boolean(lines);
     const lanes = rowLanes(kind, { hovered: this.hovered === id, focused: this.holdsKeyboard(id), menuOpen: this.menu?.id === id, parts: Object.keys(status) });
-    const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl((this.tight ? Math.min(left, 28) : left) - RING).pr(2 - RING).gap(this.tight ? 3 : 5).items_center().rounded(7)
-      .text_size(small ? 11.5 : 12)
+    const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl((this.tight ? Math.min(left, 28) : left) - RING).pr(2 - RING).gap(this.tight ? 3 : 5).items_center().rounded(4)
+      .text_size(small ? 11 : 12)
       .role(inert ? "group" : "button").tooltip(tip).accessibility_label(tip)
       .when(x.selected, (el) => el.bg(t.selected))
       .when(!x.selected, (el) => el.hover((st) => st.bg(t.hover)))
@@ -930,7 +931,7 @@ export default class RepoSpaces extends View {
       .children(small ? treeLines(lines, t) : [])
       .child(stateIcon(x.status, unreported(x)))
       .child(logo(x.program, t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_color(x.selected ? t.foreground : t.muted).child(label))
+      .child(div().flex_1().min_w(0).truncate().text_color(x.selected ? t.strong ?? t.foreground : t.muted).child(label))
       .when(Boolean(x.short) && !this.tight, (el) => el.child(note(x.short, t.muted)))
       .children(lanes.status.flatMap((part) => status[part]))
       .children(this.trailing(id, lanes, {}, menu, t, dot(x.status)));
@@ -1014,7 +1015,7 @@ export default class RepoSpaces extends View {
   /** @param {Entry} e @param {boolean} open @param {string} target @param {Palette} t */
   herdChip(e, open, target, t) {
     const count = topCount(e.kids), label = herdLabel(e.kids, open);
-    return h_flex().id(`herd-${e.id}`).h(19).flex_none().px(4).gap(3).items_center().bg("#FFFFFF0D").rounded(5).cursor_pointer()
+    return h_flex().id(`herd-${e.id}`).h(19).flex_none().px(4).gap(3).items_center().bg("#FFFFFF0D").rounded(4).cursor_pointer()
       .text_color(t.dim).hover((st) => st.bg(e.selected ? t.hover : t.selected).text_color(t.foreground))
       .tooltip(label)
       .role("button").accessibility_label(label)

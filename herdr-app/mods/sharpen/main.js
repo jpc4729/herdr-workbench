@@ -532,7 +532,7 @@ export default class Sharpen extends View {
       draw: (chosen) => Button.new(stop).flex().w_full().h(height).items_center().gap(GAP).px(PAD).line_height(lineHeight()).cursor_pointer().when(open, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).when(chosen === stop, (el) => el.bg(t.selected)).tooltip(about)
         .accessibility_label(spoken(title, failed ? "Failed" : "", place, time, open ? "Open" : "Closed")).on_click((_e, cx) => press(cx))
-        .child(div().flex_none().w(MARK).text_color(failed ? t.ansi9 : t.muted).child(failed ? "✗" : open ? "▾" : "▸"))
+        .child(div().flex_none().w(MARK).text_color(failed ? t.blocked : t.muted).child(failed ? "✗" : open ? "▾" : "▸"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(title))
         .when(Boolean(place), (el) => el.child(div().flex_none().max_w("35%").truncate().text_color(t.muted).child(place)))
         .child(div().flex_none().text_color(live ? t.accent : t.muted).child(time)),
@@ -562,8 +562,8 @@ export default class Sharpen extends View {
     const { id, error, unsaved } = entry, other = otherChoice(entry, this.recent(), this.groups), reads = contentOf(this.readsIn(entry.thread ?? id, entry));
     /** @param {Choice} choice */
     const said = (choice) => `Try again with ${label(choice)}${reads ? `, and send ${reads} to ${toolName(choice)}` : ""}`;
-    return this.marked("✗", t.ansi9, v_flex().flex_1().min_w(0).gap(4)
-      .child(div().id(`sharpen-error-${id}`).role("alert").text_color(t.ansi9).child(`${error}${unsaved ? " This prompt is not saved. Copy it before you close Sharpen." : ""}`))
+    return this.marked("✗", t.blocked, v_flex().flex_1().min_w(0).gap(4)
+      .child(div().id(`sharpen-error-${id}`).role("alert").text_color(t.blocked).child(`${error}${unsaved ? " This prompt is not saved. Copy it before you close Sharpen." : ""}`))
       .when(last, (el) => el.child(h_flex().flex_wrap().gap(GAP * 2)
         .child(word(`sharpen-again-${id}`, "Try again", said(entry), t.accent, t, this.leaving((cx) => this.again(entry, entry, cx))))
         .when(Boolean(other), (el) => el.child(word(`sharpen-other-${id}`, `Use ${other.name}`, said(other), t.muted, t, this.leaving((cx) => {
@@ -625,12 +625,12 @@ export default class Sharpen extends View {
         this.confirm = null;
         cx.notify();
       })))
-      .child(word("sharpen-delete", "Delete", "Delete the thread. You cannot get it back", t.ansi9, t, this.leaving((cx) => this.remove(cx))));
+      .child(word("sharpen-delete", "Delete", "Delete the thread. You cannot get it back", t.blocked, t, this.leaving((cx) => this.remove(cx))));
   }
 
   /** @param {string} id @param {MessageField} field @param {string} said @param {boolean} chosen @param {Theme} t */
   box(id, field, said, chosen, t) {
-    return div().id(id).flex_none().px(10).py(6).rounded(6).border_1().border_color(this.typing === field || chosen ? t.accent : t.input).bg(t.background)
+    return div().id(id).flex_none().px(10).py(6).rounded(4).border_1().border_color(this.typing === field || chosen ? t.accent : t.input).bg(t.background)
       .child(Textarea.new(field.input).accessibility_label(said).w_full().text_size(textSize()).line_height(lineHeight()).text_color(t.foreground));
   }
 
@@ -660,7 +660,7 @@ export default class Sharpen extends View {
   /** What went wrong. @param {Theme} t */
   trouble(t) {
     return h_flex().items_start().gap(GAP * 2)
-      .child(div().id("sharpen-problem").role("alert").flex_1().min_w(0).text_color(amber(t)).child(this.problem.text))
+      .child(div().id("sharpen-problem").role("alert").flex_1().min_w(0).text_color(amber()).child(this.problem.text))
       .when(this.problem.again, (el) => el.child(word("sharpen-retry", "Read again", "Read the history again", t.accent, t, this.leaving((cx) => this.refresh(cx)))));
   }
 

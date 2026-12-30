@@ -160,7 +160,7 @@ class Card {
 /** @param {string} id @param {string} label @param {Record<string, Color>} t */
 function button(id, label, t) {
   return Button.new(id).tooltip(label).accessibility_label(label).flex_none().flex().items_center().justify_center()
-    .rounded(7).cursor_pointer().hover((el) => el.bg(t.hover)).focus((el) => el.bg(t.selected))
+    .rounded(4).cursor_pointer().hover((el) => el.bg(t.hover)).focus((el) => el.bg(t.selected))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
 }
 
@@ -338,10 +338,10 @@ export class Stickies {
     const { id, color } = card.item;
     const [surface, close] = colors[color];
     const draft = this.pending.get(card);
-    const row = v_flex().id(`sticky-${id}`).flex_none().rounded(9).bg(surface).pt(7).pb(14).pl(14).pr(7).gap(6).text_color(INK)
+    const row = v_flex().id(`sticky-${id}`).flex_none().rounded(8).bg(surface).pt(7).pb(14).pl(14).pr(7).gap(6).text_color(INK)
       .child(h_flex().items_start().gap(5)
         .child(div().flex_1().min_w(0).pt(5).child(Textarea.new(card.input).accessibility_label("Sticky")
-          .w_full().text_size(13.5).line_height("20px").text_color(INK)))
+          .w_full().text_size(13).line_height("20px").text_color(INK)))
         .child(button(`remove-${id}`, "Delete sticky", t).size(24)
           .on_click((_e, cx) => { if (card.editable()) this.save(card, "delete", cx); })
           .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(close))));
@@ -363,7 +363,7 @@ export class Stickies {
 
   /** @param {Record<string, Color>} t @param {{width: number, height: number}} size */
   render(t, { width, height }) {
-    const panel = v_flex().id("stickies").w(width).max_h(height).px(6).gap(GAP).overflow_hidden().text_size(12.5).text_color(t.foreground);
+    const panel = v_flex().id("stickies").w(width).max_h(height).px(6).gap(GAP).overflow_hidden().text_size(12).text_color(t.foreground);
     if (this.error) return panel.child(h_flex().h(ADD).gap(GAP).items_center()
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(this.error).child(`Cannot open Stickies: ${this.error}`))
       .child(button("retry-load", "Retry opening Stickies", t).px(9).h(26).on_click((_e, cx) => {
@@ -377,9 +377,9 @@ export class Stickies {
     if (cards.length) panel.child(v_flex().id("sticky-list").min_h(0).max_h(height - ADD - GAP - (undo ? UNDO + GAP : 0))
       .overflow_y_scroll().gap(GAP).track_scroll(this.scroll).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .children(cards.map((card) => this.row(card, t))));
-    if (undo) panel.child(h_flex().id("sticky-deleted").role("status").flex_none().h(UNDO).pl(14).pr(6).items_center().rounded(9).bg(t.raised)
+    if (undo) panel.child(h_flex().id("sticky-deleted").role("status").flex_none().h(UNDO).pl(14).pr(6).items_center().rounded(8).bg(t.raised)
       .child(div().flex_1().text_color(t.muted).child("Sticky deleted"))
-      .child(button("undo-sticky", "Bring back the deleted sticky", t).px(8).h(26).font_medium().text_color(t.accent)
+      .child(button("undo-sticky", "Bring back the deleted sticky", t).px(8).h(26).text_color(t.accent)
         .on_click((_e, cx) => this.undo(cx)).child("Undo")));
     return panel;
   }

@@ -115,7 +115,7 @@ for path in "$layouts"/{main,workbench}.json "$HERDR_APP_HOME/settings.json"; do
 done
 mkdir -p "$HERDR_APP_HOME"
 if [[ ! -e "$HERDR_APP_HOME/settings.json" ]]; then
-  (set -C && echo '{"telemetry":false,"updates":"off"}' > "$HERDR_APP_HOME/settings.json")
+  (set -C && echo '{"telemetry":false,"updates":"off","theme":{"light":"light-2026","dark":"dark-2026"},"ui_font":".SystemUIFont"}' > "$HERDR_APP_HOME/settings.json")
 fi
 # The shells and mods in the window need the user's own programs, settings and
 # logins, such as those of gh. Link what the window does not have itself.

@@ -222,7 +222,7 @@ export class RowFocus {
     // without moving focus, taking a tab stop or changing the row's width.
     if (tip && this.keyboard && handle?.is_focused()) {
       this.detail = id;
-      const detail = div().role("tooltip").max_w(380).p(9).rounded(7).bg(t.popover).border_1().border_color(t.border)
+      const detail = div().role("tooltip").max_w(380).p(9).rounded(4).bg(t.popover).border_1().border_color(t.border)
         .text_size(12).line_height("18px").whitespace_normal().text_color(t.foreground).child(tip);
       row = row.relative().child(div().absolute().right(0).bottom(0)
         .child(Popup.new(`details-${id}`, div().size(1)).anchor("top_left").content(detail)));

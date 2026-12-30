@@ -69,7 +69,7 @@ export default class Vitals extends View {
     this.drawn = { look: this.look(), vitals: this.vitals };
     const name = this.vitals ? tip(this.vitals) : this.error ?? "Reading CPU, RAM and disk";
     const more = `${name}\nClick to see the top processes`;
-    return Button.new("workbench-vitals").size_full().flex().flex_col().items_center().justify_center().gap(5).rounded(7).cursor_pointer()
+    return Button.new("workbench-vitals").size_full().flex().flex_col().items_center().justify_center().gap(5).rounded(4).cursor_pointer()
       .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover))
       .tooltip(more).accessibility_label(more).on_click(() => { openProcesses(); })
       // The tooltip's exact numbers can be older than the last read.

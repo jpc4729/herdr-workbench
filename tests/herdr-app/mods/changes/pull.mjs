@@ -67,7 +67,7 @@ test("the pull request shows below the branch, and its button opens the page", o
 
 test("the CI is in words, and each failed check opens its own page", onTime(async (pass) => {
   const { view, get } = await open(pass);
-  globalThis.fakeHerdr.theme = () => ({ ansi1: "red", muted: "gray" });
+  globalThis.fakeHerdr.theme = () => ({ blocked: "red", muted: "gray" });
   try {
     const ci = async (...statusCheckRollup) => {
       app.gh = async () => answer(pull({ statusCheckRollup }));

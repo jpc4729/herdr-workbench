@@ -81,8 +81,8 @@ function toolbarRoom(zoom, tabs) {
 
 /** `hint`: whether the name shows below the pointer. `down` runs at the press, before the click. @param {string} id @param {string} tip @param {Record<string, Color>} t @param {(cx: Context) => void} [down] */
 function button(id, tip, t, on = false, hint = true, down) {
-  return Button.new(id).h(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-    .text_color(on ? t.foreground : t.muted).selected(on).when(on, (el) => el.font_medium().bg(t.selected))
+  return Button.new(id).h(28).flex().flex_none().items_center().justify_center().rounded(4).cursor_pointer()
+    .text_color(on ? t.foreground : t.muted).selected(on).when(on, (el) => el.bg(t.selected))
     .when(hint, (el) => el.tooltip(tip)).accessibility_label(tip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
@@ -155,9 +155,9 @@ export default class Notes extends View {
     /** @param {Element} el */
     const sized = (el) => names ? el.px(9 - RING).gap(6) : el.w(ICON);
 
-    return h_flex().id("repo-tools").size_full().min_w(0).items_end().justify_end().text_size(12.5)
+    return h_flex().id("repo-tools").size_full().min_w(0).items_end().justify_end().text_size(12)
       // The names are an estimate. If they need more room, they scroll.
-      .child(h_flex().id("toolbar-buttons").h(35).flex_none().max_w(room).gap(2).pr(10).items_center().overflow_x_scroll()
+      .child(h_flex().id("toolbar-buttons").h(32).flex_none().max_w(room).gap(2).pr(10).items_center().overflow_x_scroll()
         .on_size_change(({ width }) => {
           const px = Math.ceil(width / zoom);
           if (px > 0 && px !== findLayoutNode(root, "repo-tools")?.size?.px) run("layout.resize", { id: "repo-tools", px });

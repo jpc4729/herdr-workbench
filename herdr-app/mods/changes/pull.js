@@ -85,12 +85,12 @@ export class PullRequest {
 
   /** @param {FailedCheck} check @param {number} at @param {Theme} t @returns {Element} */
   failedRow({ name, url }, at, t) {
-    const id = `changes-pull-check-${at}`, mark = div().flex_none().w(12).text_color(t.ansi1).child("✗"), label = div().flex_1().min_w(0).truncate().child(name);
+    const id = `changes-pull-check-${at}`, mark = div().flex_none().w(12).text_color(t.blocked).child("✗"), label = div().flex_1().min_w(0).truncate().child(name);
     if (!url) return h_flex().id(id).role("group").accessibility_label(`Failed check: ${name}`).tooltip(name).h(LINE).gap(8).items_center().child(mark).child(label);
     const open = this.click((cx) => cx.open_url(url));
     // The border takes its pixel off the padding of the section, so the names stay in one line.
     return Button.new(id).track_focus(this.handles[at + 1]).accessibility_label(`Open the page of the failed check ${name}`).tooltip(`${name}\nOpen the page of this check`)
-      .flex().items_center().h(LINE).gap(8).mx(-5).px(4).rounded(5).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
+      .flex().items_center().h(LINE).gap(8).mx(-5).px(4).rounded(4).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", () => { this.pressed = true; }).on_click((_e, cx) => open(cx)).child(mark).child(label);
   }
 
@@ -101,9 +101,9 @@ export class PullRequest {
     const { ci } = pull, title = `#${pull.number} ${pull.title}`, other = otherCommit(pull, branch);
     return box.accessibility_label(`Pull request ${title}`).on_key_down(() => { this.pressed = false; }) // that press ended outside the button
       .child(h_flex().h(22).gap(8).items_center()
-        .child(div().id("changes-pull-title").flex_1().min_w(0).truncate().font_medium().tooltip(title).child(title))
+        .child(div().id("changes-pull-title").flex_1().min_w(0).truncate().tooltip(title).child(title))
         .child(rowButton("changes-pull-open", "Open PR", `Open pull request #${pull.number} on GitHub`, t, { press: () => { this.pressed = true; }, click: this.click((cx) => cx.open_url(pullUrl(pull))) }).track_focus(this.handles[0])))
-      .child(div().id("changes-pull-ci").text_color(ci.failed.length ? t.ansi1 : t.muted).child(ci.text))
+      .child(div().id("changes-pull-ci").text_color(ci.failed.length ? t.blocked : t.muted).child(ci.text))
       .children(ci.failed.map((check, at) => this.failedRow(check, at, t)))
       .when(ci.more > 0, (el) => el.child(div().id("changes-pull-more").text_color(t.muted).child(`And ${ci.more} more`)))
       .when(Boolean(other), (el) => el.child(div().id("changes-pull-commit").text_color(t.muted).child(other)));

@@ -1,7 +1,7 @@
 // Stateless controls for the sidebar.
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Button, Input, Popup, Scrollbar, Tabs, Tab } from "gpui-base";
-import { layout, run, settings, window } from "herdr";
+import { layout, run, settings, theme, window } from "herdr";
 import { popupSize } from "../../shared/popup.js";
 import { ROW_HEIGHT, SESSION_HEIGHT, HIT_HEIGHT } from "../../shared/layout.js";
 import { barWidth, toggleSidebar } from "../../shared/sidebar.js";
@@ -28,12 +28,12 @@ import { dot, logo, number, stateIcon, symbol, total } from "../../shared/status
 
 /** @param {Palette} t @param {() => void} open */
 export function search(t, open) {
-  return Button.new("repo-search").flex().h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
+  return Button.new("repo-search").flex().h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(4)
     .accessibility_label("Search or run").cursor_pointer().border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
     .bg(t.hover).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(open)
     .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
-    .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"));
+    .child(div().flex_1().min_w(0).truncate().text_size(12).child("Search or run"));
 }
 
 /** @typedef {{ id: string, icon: string, tip: string, command: string }} TitleButton */
@@ -56,11 +56,11 @@ export function sidebarTop(t) {
   const lights = win?.platform === "macos" && win.titlebar === "none" && !win.fullscreen ? root?.traffic_lights : null;
   const left = lights ? Math.max(0, (lights[0] + 64) / (Number(settings().zoom) || 1) - barWidth(root)) : 0;
   /** @param {TitleButton} button */
-  const button = ({ id, icon, tip, command }) => rowButton(id, { icon, size: 15, tip, start: () => run(command) }, t).size(26).rounded(7).text_color(t.muted);
-  return h_flex().size_full().pt(11).pl(Math.max(16, left + 10)).pr(8).gap(2).items_center()
+  const button = ({ id, icon, tip, command }) => rowButton(id, { icon, size: 15, tip, start: () => run(command) }, t).size(26).rounded(4).text_color(t.muted);
+  return h_flex().size_full().pt(8).pl(Math.max(16, left + 10)).pr(8).gap(2).items_center()
     .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(VIEW_NAMES[view]))
     .children(TITLE_BUTTONS[view].map(button))
-    .child(rowButton("sheet-sidebar-toggle", { icon: chromeIcon("sidebar"), size: 15, tip: "Hide sidebar", start: toggleSidebar }, t).size(26).rounded(7));
+    .child(rowButton("sheet-sidebar-toggle", { icon: chromeIcon("sidebar"), size: 15, tip: "Hide sidebar", start: toggleSidebar }, t).size(26).rounded(4));
 }
 
 // Native lazy lists forbid handlers. Leave one cheap keyboard target per
@@ -90,16 +90,16 @@ export function filterTabs(current, counts, handle, t, choose, next) {
       const active = key === current();
       const label = filterLabel(key, counts);
       return Tab.new(`filter-${key}`).selected(active).set_position(i + 1, FILTERS.length).accessibility_label(label)
-        .h(26).px(7).flex().items_center().gap(5).rounded(6).text_size(12).cursor_pointer()
+        .h(26).px(7).flex().items_center().gap(5).rounded(4).text_size(12).cursor_pointer()
         .text_color(active ? t.foreground : t.muted)
-        .when(active, (el) => el.bg(t.selected).font_medium())
+        .when(active, (el) => el.bg(t.selected))
         .when(!active, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => choose(key, cx))
         .child(filterWords(key)).child(number(counts[key]).id(`filter-count-${key}`).tooltip(label).text_color(active ? t.foreground : t.muted));
     }));
   return h_flex().flex_none().mx(8).mb(6).items_center().justify_between()
-    .child(h_flex().id("session-filters").track_focus(handle).tab_index(0).flex_none().rounded(7)
+    .child(h_flex().id("session-filters").track_focus(handle).tab_index(0).flex_none().rounded(4)
       .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
       .on_key_down((e, cx) => {
         if (e.keystroke !== "left" && e.keystroke !== "right") return;
@@ -121,7 +121,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
     update(picker ? null : { at: FILTERS.indexOf(current) }, cx);
   };
   const button = h_flex().id("session-picker").track_focus(handle).tab_index(0).role("button").accessibility_label(label).tooltip(label)
-    .h(26).px(7).gap(6).items_center().rounded(6).text_size(12).font_medium().text_color(t.foreground).cursor_pointer()
+    .h(26).px(7).gap(6).items_center().rounded(4).text_size(12).text_color(t.foreground).cursor_pointer()
     .bg(t.selected).border_1().border_color(picker ? t.accent : "#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => toggle(cx))
@@ -143,10 +143,10 @@ export function filterPicker(current, counts, handle, t, picker, update) {
   if (!picker) return popup;
   const icons = { all: "list", blocked: "message-square-warning", running: "activity", completed: "circle-check" };
   return popup.content(v_flex().id("filter-options").role("list_box").accessibility_label("Session status")
-    .w(213).p(5).rounded(9).bg(t.popover).border_1().border_color(t.border).text_size(12.8).text_color(t.foreground)
+    .w(213).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(12).text_color(t.foreground)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_mouse_down_out((_e, cx) => update(null, cx))
-    .children(FILTERS.map((key, i) => h_flex().id(`filter-${key}`).h(32).px(8).gap(8).rounded(5).items_center().cursor_pointer()
+    .children(FILTERS.map((key, i) => h_flex().id(`filter-${key}`).h(32).px(8).gap(8).rounded(4).items_center().cursor_pointer()
       .role("list_box_option").aria_selected(current === key).accessibility_label(filterLabel(key, counts))
       .when(i === picker.at, (el) => el.bg(t.selected).aria_active_descendant()).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); update(null, cx, key); })
@@ -156,7 +156,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
 
 /** @param {string} id @param {string} label @param {Palette} t @param {RowAction} click */
 function searchButton(id, label, t, click) {
-  return Button.new(id).accessibility_label(label).tooltip(label).flex().flex_none().h(26).px(5).gap(4).items_center().rounded(6)
+  return Button.new(id).accessibility_label(label).tooltip(label).flex().flex_none().h(26).px(5).gap(4).items_center().rounded(4)
     .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).on_click((_e, cx) => click(cx));
 }
@@ -167,10 +167,10 @@ export function searchField(results, input, focused, compact, t, key, clear) {
   const next = nextSort(results.sort);
   const label = `Sort by ${SORTS.get(results.sort)}. Change to ${SORTS.get(next)}`;
   return h_flex().id("session-search").flex_none().mx(8).mb(6).gap(4).items_center().on_key_down(key)
-    .child(h_flex().flex_1().min_w(0).h(30).px(6).gap(5).items_center().rounded(7).bg(t.background)
+    .child(h_flex().flex_1().min_w(0).h(30).px(6).gap(5).items_center().rounded(4).bg(t.background)
       .border_1().border_color(focused ? t.accent : t.input)
       .child(svg(chromeIcon("search")).size(14).flex_none().text_color(t.muted))
-      .child(Input.new(input).id("session-query").accessibility_label("Search sessions").flex_1().min_w(0).h_full().text_size(12.5).text_color(t.foreground))
+      .child(Input.new(input).id("session-query").accessibility_label("Search sessions").flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground))
       .when(results.active, (el) => el.child(searchButton("clear-search", "Clear search", t, clear).child(svg(chromeIcon("x")).size(13)))))
     .when(results.active, (el) => el.child(searchButton("search-sort", label, t, (cx) => {
       if (!results.active) return;
@@ -217,10 +217,10 @@ export function searchResult(id, hit, selected, visible, t, open, menu) {
   const meta = [account, hit.machine, excerpt && checkout].filter(Boolean).join(" · ");
   const matches = hit.count === 1 ? "1 match" : `${hit.count} matches`;
   const tip = [title, [account, state, hit.machine].filter(Boolean).join(" · "), hit.cwd, hit.count && matches, excerpt].filter(Boolean).join("\n");
-  return withMenu(row, menu).px(8).justify_center().rounded(7).cursor_pointer().tooltip(tip).accessibility_label(tip)
-    .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).text_color(t.muted).text_size(11.5).line_height("17px")
+  return withMenu(row, menu).px(8).justify_center().rounded(4).cursor_pointer().tooltip(tip).accessibility_label(tip)
+    .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).text_color(t.muted).text_size(11).line_height("17px")
     .child(h_flex().items_center().gap(5)
-      .child(div().flex_1().min_w(0).truncate().font_medium().text_size(12.8).text_color(t.foreground).child(title))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(title))
       .child(endOf(menu, div().child(state))))
     .child(h_flex().items_center().gap(5)
       .child(div().flex_1().min_w(0).truncate().child(meta))
@@ -233,11 +233,11 @@ export function emptySessions(current, counts, t, choose) {
   const summary = FILTERS.filter((key) => key !== "all" && counts[key]).map((key) => `${counts[key]} ${countWords(HIT_STATES[key], counts[key])}`).join(" · ");
   const none = current === "all" ? "No sessions" : current === "blocked" ? "No sessions need you" : `No ${filterWords(current).toLowerCase()} sessions`;
   return v_flex().id("sessions-empty").flex_none().py(30).px(8).gap(6).text_color(t.foreground)
-    .child(div().text_size(14).font_medium().child(none))
+    .child(div().text_size(14).font_semibold().child(none))
     .when(Boolean(summary), (el) => el.child(div().text_size(12).text_color(t.muted).child(summary)))
     .when(current !== "all", (el) => el.child(Button.new("show-all").self_start().h(28).px(9).mt(5).gap(6).flex().items_center()
-      .rounded(6).bg(t.selected).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-      .text_size(12).font_medium().cursor_pointer().hover((s) => s.bg(t.hover))
+      .rounded(4).bg(t.selected).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
+      .text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => choose("all", cx)).child("Show all sessions").child(symbol("arrow-right", 13))));
 }
 
@@ -247,10 +247,10 @@ export function resumedSession(item, t, choose) {
   return v_flex().id("session-resumed").mx(8).flex_none().border_t(1).border_color(t.border).py(13).px(8).gap(5)
     .tooltip(`${text}\n${item.checkout}`).text_color(t.foreground)
     .child(h_flex().items_center().gap(8).child(symbol("activity", 15).text_color(t.accent))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.8).font_medium().child(text)))
-    .child(div().pl(23).truncate().text_size(11.5).text_color(t.muted).child(item.checkout))
-    .child(Button.new("show-running").self_start().h(26).ml(23).gap(5).flex().items_center().rounded(6)
-      .text_color(t.accent).text_size(12).font_medium().cursor_pointer().hover((s) => s.bg(t.hover))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).child(text)))
+    .child(div().pl(23).truncate().text_size(11).text_color(t.muted).child(item.checkout))
+    .child(Button.new("show-running").self_start().h(26).ml(23).gap(5).flex().items_center().rounded(4)
+      .text_color(t.accent).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
       .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
       .on_click((_e, cx) => choose("running", cx)).child("Show working sessions").child(symbol("arrow-right", 13)));
 }
@@ -275,7 +275,7 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, tight, pe
   // The icon has the state's color: the theme's red is too weak for text.
   const color = state === "blocked" || unread ? t.foreground : t.muted;
   const faded = state === "idle" && !unread && !row.selected;
-  const result = withMenu(h_flex(), menu).id(id).h(SESSION_HEIGHT).flex_none().px(8 - RING).gap(8).items_center().rounded(7)
+  const result = withMenu(h_flex(), menu).id(id).h(SESSION_HEIGHT).flex_none().px(8 - RING).gap(8).items_center().rounded(4)
     .role("button").tooltip(tip).accessibility_label(tip).cursor_pointer().on_click(click)
     .when(row.selected, (el) => el.bg(t.selected))
     .when(!row.selected, (el) => el.hover((s) => s.bg(t.hover)))
@@ -286,9 +286,9 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, tight, pe
     .child(v_flex().flex_1().min_w(0).gap(1).text_color(t.muted)
       .child(h_flex().items_center().gap(4).line_height("18px")
         .child(logo(row.program, t.muted))
-        .child(div().flex_1().min_w(0).truncate().text_color(faded ? t.muted : t.foreground).text_size(12.8).font_medium().child(row.title))
+        .child(div().flex_1().min_w(0).truncate().text_color(faded ? t.muted : t.foreground).text_size(12).child(row.title))
         .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(11).child(ageText)))))
-      .child(h_flex().items_center().gap(4).text_size(11.5).line_height("16px")
+      .child(h_flex().items_center().gap(4).text_size(11).line_height("16px")
         .child(div().flex_1().min_w(0).truncate().child(checkout))
         .when(Boolean(account) && !tight, (el) => el.child(div().flex_none().max_w(96).truncate().child(account)).child("·"))
         .child(h_flex().flex_none().items_center().text_color(color)
@@ -307,7 +307,7 @@ export const pad = (depth) => 6 + 17 * depth;
 // reader announces. A `spin` one spins in place of its icon and still works.
 /** @param {string} id @param {RowButton} button @param {Palette} t */
 export function rowButton(id, { icon, tip, start, on = false, spin = false, size = 12 }, t) {
-  return Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+  return Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
     .text_color(on ? t.foreground : spin ? t.muted : t.dim)
     .hover((st) => st.bg(t.hover).text_color(t.foreground))
     .focus((st) => st.bg(t.hover).text_color(t.foreground))
@@ -346,11 +346,11 @@ export const countChip = (id, git, parts, t) =>
     .text_color(t.muted).children(parts.map((part) => div().child(part)));
 
 // A failure or stopped pull opens the Git output. Only this icon says so: the
-// yellow of a dark theme is too bright on a light one.
+// yellow of a terminal is too bright on a light theme.
 /** @param {string} id @param {string} tip @param {() => void} open @param {Palette} t */
 export const alertButton = (id, tip, open, t) =>
-  Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
-    .text_color(settings().dark ? "#F0BB66" : t.ansi3).hover((st) => st.bg(t.hover)).focus((st) => st.bg(t.hover))
+  Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+    .text_color(settings().dark ? "#E5BA7D" : "#667309").hover((st) => st.bg(t.hover)).focus((st) => st.bg(t.hover))
     .tooltip(tip).accessibility_label(tip)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); open(); })
@@ -419,29 +419,30 @@ export function summary(row, tip, activate, focus, t, visible) {
 
 const WAITING_ROW_HEIGHT = 60;
 
-/** @param {WaitingItem} item @param {boolean} active @param {RowAction} pick */
-function waitingRow({ key, row, path }, active, pick) {
+/** @param {WaitingItem} item @param {boolean} active @param {RowAction} pick @param {Palette} t */
+function waitingRow({ key, row, path }, active, pick, t) {
   const detail = `${row.detail}\n${path}`;
   return v_flex().id(`waiting-${key}`).h(WAITING_ROW_HEIGHT).flex_none().px(12).py(10).gap(4).cursor_pointer()
     .role("menu_item").tooltip(detail).accessibility_label(detail)
-    .when(active, (el) => el.bg("#303135").aria_active_descendant())
-    .hover((s) => s.bg("#38393D"))
+    .when(active, (el) => el.bg(t.selected).aria_active_descendant())
+    .hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); pick(cx); })
     .child(h_flex().items_center().gap(8)
       .child(stateIcon(row.status))
-      .child(logo(row.program, "#DADBDF"))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color("#F3F3F4").child(row.title))
+      .child(logo(row.program, t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.strong ?? t.foreground).child(row.title))
       .child(dot(row.status))
-      .child(div().flex_none().text_size(11).font_medium().text_color("#DADBDF").child(row.status === "blocked" ? "Needs you" : "Unread")))
+      .child(div().flex_none().text_size(11).text_color(t.foreground).child(row.status === "blocked" ? "Needs you" : "Unread")))
     .child(h_flex().items_center().gap(5).pl(41)
-      .child(symbol("git-branch", 12).text_color("#A5A7AA"))
-      .child(div().flex_1().min_w(0).truncate().text_color("#BFC0C6").child(path))
-      .child(svg(chromeIcon("chevron-right")).size(12).flex_none().text_color("#CED0D4")));
+      .child(symbol("git-branch", 12).text_color(t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_color(active ? t.foreground : t.muted).child(path))
+      .child(svg(chromeIcon("chevron-right")).size(12).flex_none().text_color(t.muted)));
 }
 
 /** @param {Group | Place} row @param {WaitingItem[]} items @param {string} selected @param {import("gpui-base").ScrollHandle} scroll
  * @param {(key: string, cx: Context) => void} pick @param {RowAction} close */
 export function waitingList(row, items, selected, scroll, pick, close) {
+  const t = /** @type {Palette} */ (theme());
   const { width, height } = popupSize(312);
   // Reserve a full row before adding the title, then the totals and footer.
   const spare = height - 2 - WAITING_ROW_HEIGHT;
@@ -452,24 +453,24 @@ export function waitingList(row, items, selected, scroll, pick, close) {
   const group = "places" in row;
   const name = group ? row.label : placeName(row);
   const { working, idle } = row.totals;
-  const body = items.map((item) => waitingRow(item, item.key === selected, (cx) => pick(item.key, cx)));
+  const body = items.map((item) => waitingRow(item, item.key === selected, (cx) => pick(item.key, cx), t));
   if (!body.length) body.push(h_flex().h(WAITING_ROW_HEIGHT).px(12).items_center().child("Nothing waiting"));
-  return v_flex().id("waiting-menu").w(width).rounded(10).overflow_hidden().shadow_lg()
-    .bg("#242527").border_1().border_color("#494B4F").text_color("#CCCCCC").text_size(12).line_height("18px")
+  return v_flex().id("waiting-menu").w(width).rounded(8).overflow_hidden().shadow_lg()
+    .bg(t.popover).border_1().border_color(t.border).text_color(t.foreground).text_size(12).line_height("18px")
     .role("menu").accessibility_label(`Waiting in ${name}\n${summaryDetail(row)}`)
-    .when(header > 0, (frame) => frame.child(v_flex().id("waiting-header").h(header).flex_none().px(12).pt(showTotals ? 11 : 7).gap(2).border_b(1).border_color("#444649")
+    .when(header > 0, (frame) => frame.child(v_flex().id("waiting-header").h(header).flex_none().px(12).pt(showTotals ? 11 : 7).gap(2).border_b(1).border_color(t.border)
       .child(h_flex().h(18).items_center().gap(7)
         .child(symbol(group || !row.branch ? "folder" : "git-branch"))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(14).text_color("#F3F3F4").child(name))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(14).text_color(t.strong ?? t.foreground).child(name))
         .child(div().id("close-waiting").size(20).mr(-3).flex_none().flex().items_center().justify_center()
-          .role("button").accessibility_label("Close").cursor_pointer().text_color("#B9BBBE").hover((s) => s.text_color("#FFFFFF"))
+          .role("button").accessibility_label("Close").cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); close(cx); }).child(svg(chromeIcon("x")).size(14))))
-      .when(showTotals, (el) => el.child(div().truncate().text_color("#B7B8BC").child(summaryTitle(row))))))
+      .when(showTotals, (el) => el.child(div().truncate().text_color(t.muted).child(summaryTitle(row))))))
     .child(menuList("waiting-list", listHeight, scroll, body))
-    .when(showTotals, (frame) => frame.child(h_flex().id("waiting-footer").h(footer).flex_none().px(12).gap(7).items_center().border_t(1).border_color("#444649")
+    .when(showTotals, (frame) => frame.child(h_flex().id("waiting-footer").h(footer).flex_none().px(12).gap(7).items_center().border_t(1).border_color(t.border)
       .when(working > 0, (el) => el.child(stateIcon("working")).child(`${working} working`))
       .when(idle > 0, (el) => el.child(stateIcon("idle")).child(`${idle} idle`))
-      .child(div().flex_1()).child(div().flex_none().text_size(11).text_color("#ACADB0").child("Esc to close"))));
+      .child(div().flex_1()).child(div().flex_none().text_size(11).text_color(t.muted).child("Esc to close"))));
 }
 
 // What a screen reader announces for a herd's chip, such as
@@ -486,7 +487,7 @@ export const treeLines = (lines, t) => lines.slice(-3).map((l, i, visible) =>
   div().self_start().mt(-4).w(9).h(4 + ROW_HEIGHT / 2).flex_none()
     .when(i < visible.length - 1, (el) => el.mr(3))
     .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
-    .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6)));
+    .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(4)));
 
 // The waiting line: how many sessions and sub-agents need the user or have an
 // unread result; a click shows the next one. None while nothing waits.
@@ -496,13 +497,13 @@ export function waitingLine(n, t, next, sessions) {
   /** @param {string} s @param {number} c */
   const words = (s, c) => (s === "done" ? "unread" : countWords("blocked", c));
   const tip = `Go to next waiting (${n.map(([s, c]) => `${c} ${words(s, c)}`).join(", ")})`;
-  const line = h_flex().id("waiting").h(26).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+  const line = h_flex().id("waiting").h(26).flex_none().items_center().rounded(4).cursor_pointer().text_size(12)
     .tooltip(tip).role("button").accessibility_label(tip)
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => next(cx));
   if (sessions) return [line.justify_center().text_color(t.muted)
     .when(sessions === "icon", (el) => el.w(26))
-    .when(sessions === "label", (el) => el.px(5).gap(5).text_size(11.5).child("Next waiting"))
+    .when(sessions === "label", (el) => el.px(5).gap(5).text_size(11).child("Next waiting"))
     .child(symbol("arrow-right", 14))];
   return [line.mx(8).px(5).gap(5).text_color(t.foreground)
     .children(n.map(([s, c]) => h_flex().gap(5).items_center().child(dot(s === "done" ? "done" : "blocked")).child(`${c > 99 ? "99+" : c} ${words(s, c)}`)))

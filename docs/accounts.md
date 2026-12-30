@@ -89,6 +89,33 @@ To give each account of a tool the same options, put them in the `options.json` 
 
 For Codex, your options replace `--ask-for-approval=on-request`. If the file of an account is invalid or other users can access it, no session starts in the account and the error names the file. Workbench workers do not use these options.
 
+## Use the colors of VS Code
+
+Workbench has the VS Code themes “Dark 2026” and “Light 2026” for the tools that it starts. Without a choice, each tool keeps its own theme. To choose one for all accounts, put a `theme.json` in your [profile](../README.md#rules-skills-and-roles) and run `"$workbench" --setup`:
+
+```json
+{ "theme": "dark-2026" }
+```
+
+The other name is `light-2026`. New and resumed sessions then start with it, and so do workers. This choice wins over the one that you make with `/theme`, which lasts until the next start. It does not follow a terminal that changes between dark and light.
+
+| Tool        | What gets the colors                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| Claude Code | The interface and the lines of a diff. The code in it keeps the syntax colors of Claude Code. Without `theme.json`, both themes are still in `/theme`. |
+| Codex       | Code, diffs and the accent. The rest uses the colors of the terminal. Workbench links the themes in the `themes/` folder of the account and leaves a file of yours with the same name as it is. |
+| Grok        | It has no themes of its own to add, so it uses the colors of the terminal, which you set in Herdr.      |
+| Antigravity | Nothing from `theme.json`. Add the theme once in each account, as below.                                |
+
+Antigravity accepts such a theme only from its own settings. In a session of the account, run this with the folder that `workbench --root` prints. It needs Antigravity 1.6.1 or later:
+
+```text
+/theme import <root>/themes/agy/dark-2026.json
+```
+
+This copies the theme and chooses it. If you delete that copy later, first choose another theme: Antigravity 1.6.6 ignores all of its settings when it cannot find the chosen one.
+
+An account can still differ. For Claude Code, put `"--settings", "{\"theme\": \"dark\"}"` in its [start options](#set-start-options), and for Codex `"-c", "tui.theme=\"nord\""`. Workbench adds its theme to a `--settings` with JSON text. If yours names a file, set `theme` in that file.
+
 ## Bring in an existing profile
 
 The desktop command prints optional imports in the terminal. Discovery checks directory names. It does not move or sign in to anything. To import, use the launcher path printed at installation as `workbench`. Replace the sample source with one from the list and use the account ID that the import prints.
@@ -113,7 +140,7 @@ Workbench can remove Claude Code and Codex accounts, including the `default` one
 
 Workbench shows the email, the number of sessions and the size of the folder, then asks about the session history. Both answers log the account out on this computer and clear its saved usage, its recovery records and, in an open Workbench window, its recently closed sessions.
 
-An account that you added with `--use` is different. Workbench only removes its own record and its link in the Codex folder. It logs nothing out, and your folder and its history stay.
+An account that you added with `--use` is different. Workbench only removes its own record and its links in the Codex folder. It logs nothing out, and your folder and its history stay.
 
 - “Keep history” leaves the account folder in place. Accounts lists it under “Kept history” with “Reconnect” and “Delete history”. `--relogin` with the same ID also connects it again.
 - “Delete history” moves the account folder to the Trash and deletes the handoffs that new sessions got from that account. A transcript that a fork copied to another Claude account stays there. This needs a `trash` command on your PATH, such as `/usr/bin/trash` on macOS. Without it, only “Keep history” is available.

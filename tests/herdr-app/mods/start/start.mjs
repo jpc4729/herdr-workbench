@@ -887,9 +887,9 @@ async function searchPopup(name, exercise) {
       return { code: 0, stdout: JSON.stringify(fixture.reply(input)) };
     };
     let view;
-    const open = (hit, restore) => {
+    const open = (hit, restore, recent) => {
       view?.close();
-      app.props = { overlay: "find", step: "search", hit, restore };
+      app.props = { overlay: "find", step: "search", hit, restore, recent };
       view = new RepoStart();
       view.init({}, cx);
     };
@@ -1095,6 +1095,82 @@ await searchPopup("Insights dismisses Search or run first and restores its query
   assert.equal(field.value(), 'tool:codex "bold');
   assert.ok(field.focused);
   assert.deepEqual(runs(), [insightsTab]);
+});
+
+await searchPopup("All recent sessions lists only sessions that are not open, the last closed first, and Enter or a click resumes one", async ({ open, render, key, type, results, fixture, calls, cx, runs }) => {
+  const original = fixture.reply, now = Date.now(), hour = 60 * 60_000;
+  const rows = [
+    { ...saved, role: "name", closed: now - 2 * hour, time: now - 60 * hour },
+    { ...saved, role: "name", key: "two", name: "Ship it", tool: "grok", profile: "grok-default", time: now - 3 * hour },
+    { ...saved, role: "name", key: "three", name: "Old worktree", time: now - 49 * hour, gone: true },
+  ];
+  fixture.reply = (r) => r.op === "query" ? searchPage(rows) : original(r);
+  open(undefined, undefined, true);
+  await cx.settle();
+  assert.deepEqual([calls[0].q.trim(), calls[0].sort, calls[0].closed], ["is:saved", "closed", {}]);
+  const { list, text } = results();
+  assert.doesNotMatch(text, /Commands|Open command palette|Saved/);
+  assert.match(text, /Recent sessions · 3.*Fix login.*2h.*Ship it.*3h.*grok-default.*Old worktree.*folder removed/);
+  assert.match(elements.get('["","one"]').label, /Closed 2h ago/);
+  assert.match(elements.get('["","two"]').label, /Last message 3h ago/);
+  // A removed folder cannot resume, so the session opens to read, with no Resume.
+  list.on_item_click('["","three"]', cx);
+  await cx.settle();
+  assert.equal(calls.at(-1).op, "read");
+  render();
+  assert.equal(elements.has("search-act"), false);
+  key("cmd-enter");
+  key("escape");
+  results().list.on_item_secondary_click('["","two"]', {}, cx);
+  await cx.settle();
+  assert.deepEqual([calls.at(-1).op, calls.at(-1).key], ["read", "two"]);
+  key("escape");
+  key("ctrl-o");
+  await cx.settle();
+  assert.equal(calls.at(-1).op, "read");
+  key("escape");
+  for (const sort of ["best", "name", "closed"]) {
+    key("ctrl-s");
+    await cx.settle();
+    assert.equal(calls.at(-1).sort, sort);
+  }
+  const input = type('"reset the');
+  await cx.settle();
+  assert.equal(calls.at(-1).q, '"reset the" is:saved');
+  results();
+  fixture.reply = (r) => r.op === "validate" ? { error: "It may already be open." } : original(r);
+  input.handlers.submit({}, cx);
+  assert.match(textOf(render()), /Opening/);
+  await cx.settle();
+  assert.match(textOf(render()), /It may already be open/);
+  assert.deepEqual([runs(), app.closed], [[], undefined]);
+  key("down");
+  assert.doesNotMatch(textOf(render()), /It may already be open/);
+  key("up");
+  results();
+  fixture.reply = original;
+  input.handlers.submit({}, cx);
+  await cx.settle();
+  assert.deepEqual(runs(), [["space.new", { machine: "", folder: "/repo/worktree", argv: [command, "--account-helper", saved.profile, "recover", saved.id] }]]);
+  assert.equal(app.closed, "find");
+});
+
+await searchPopup("Insights returns to All recent sessions, still without commands and in its order", async ({ open, key, results, fixture, calls, cx }) => {
+  const original = fixture.reply;
+  fixture.reply = (r) => r.op === "query" ? searchPage([{ ...saved, sessionRevision: "rev", turn: "t", anchor: "a" }]) : original(r);
+  open(undefined, undefined, true);
+  await cx.settle();
+  results();
+  key("ctrl-o");
+  await cx.settle();
+  key("ctrl-shift-i");
+  const { caller, restore } = app.values["workbench-prompt-insights.open"];
+  assert.equal(caller, "popup");
+  calls.length = 0;
+  open(undefined, restore);
+  await cx.settle();
+  assert.deepEqual([calls[0].q.trim(), calls[0].sort, calls[0].closed], ["is:saved", "closed", {}]);
+  assert.doesNotMatch(results().text, /Commands/);
 });
 
 await searchPopup("a verified sidebar hit opens Insights by pointer and returns to the sidebar without invoking Focus or Resume", async ({ open, render, click, cx, runs }) => {
@@ -1717,7 +1793,7 @@ test("filtering replaces the branch rows and their click handlers", () => {
   view.list({});
   const first = elements.get("rs-branches");
   const pinned = elements.get("rs-a:branch");
-  assert.deepEqual(first.sizes, [24, 31, 24, 31]);
+  assert.deepEqual(first.sizes, [24, 26, 24, 26]);
   assert.equal(first.key(3), "b:topic");
   elements.get("rs-branch-area").on_mouse_move({ local_position: { y: 25 } }, cx);
   assert.equal(view.branchList.hovered, 1);
@@ -1734,7 +1810,7 @@ test("filtering replaces the branch rows and their click handlers", () => {
   view.syncFilter();
   view.list({});
   const filtered = elements.get("rs-branches");
-  assert.deepEqual(filtered.sizes, [24, 31]);
+  assert.deepEqual(filtered.sizes, [24, 26]);
   assert.equal(filtered.key(1), "b:topic");
   assert.deepEqual(scrolls, [1, 3, 1]);
   first.on_item_click("b:topic", cx);

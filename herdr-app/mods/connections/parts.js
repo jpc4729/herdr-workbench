@@ -26,7 +26,7 @@ export const edge = (chosen, t) => chosen ? t.accent : CLEAR;
 /** @param {Press} item @param {Theme} t @param {string} [chosen] the stop of the keys */
 export function button({ id, text, about, off = false, on = false, main = false, brand = "", press }, t, chosen = "") {
   const next = main && !off;
-  return Button.new(id).disabled(off).selected(on).flex().flex_none().items_center().h(22).px(8).gap(5).rounded(5).text_size(12)
+  return Button.new(id).disabled(off).selected(on).flex().flex_none().items_center().h(22).px(8).gap(5).rounded(4).text_size(12)
     .bg(next ? t.solid : on ? t.selected : t.raised).text_color(off ? t.dim : next ? t.solid_foreground : t.foreground)
     .border_1().border_color(edge(chosen === id, t)).focus((s) => s.border_color(t.accent)).tooltip(about).accessibility_label(`${text}. ${about}`)
     .when(!off, (el) => el.cursor_pointer().hover((s) => next ? s.opacity(0.88) : s.bg(t.hover)).on_click((_e, cx) => press(cx)))
@@ -43,7 +43,7 @@ export function sign(mark, t, many = 1) {
   }
   if (mark === "unread") return div().flex_none().text_size(11).text_color(t.muted).child("?");
   if (mark === "none") return div().w(6).h(1).flex_none().bg(t.muted);
-  if (many > 1) return div().flex_none().text_size(11).font_medium().text_color(mark === "off" ? t.muted : t.foreground).child(`${many}`);
+  if (many > 1) return div().flex_none().text_size(11).text_color(mark === "off" ? t.muted : t.foreground).child(`${many}`);
   if (mark === "ok") return svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.ansi2);
   const dot = div().size(8).flex_none().rounded(4);
   return mark === "on" ? dot.bg(t.muted) : dot.border_1().border_color(t.muted);
@@ -60,7 +60,7 @@ export const picture = ({ brand, places, server }, t) => logo(brand, t, server?.
 export function note(id, text, t, { wrong = false, inset = 14 } = {}) {
   return {
     stops: [{ id }],
-    draw: (chosen) => h_flex().id(id).flex_none().items_start().ml(inset - 6).mr(8).px(5).py(4).gap(6).rounded(5).border_1().border_color(edge(chosen === id, t))
+    draw: (chosen) => h_flex().id(id).flex_none().items_start().ml(inset - 6).mr(8).px(5).py(4).gap(6).rounded(4).border_1().border_color(edge(chosen === id, t))
       .text_size(12).line_height("17px").text_color(quiet(wrong || chosen === id, t)).role(wrong ? "alert" : "status").accessibility_label(text)
       .when(wrong, (el) => el.child(h_flex().h(17).flex_none().items_center().child(sign("wants", t))))
       .child(div().flex_1().min_w(0).child(text)),

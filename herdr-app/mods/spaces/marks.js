@@ -35,7 +35,7 @@ function card({ entry, place, row, status }, t) {
   const { ageText, reason, checkout } = row.session ?? {}, kids = kidsDetail(entry.kids);
   /** @param {string} text */
   const line = (text) => div().truncate().text_color(t.muted).child(text);
-  return v_flex().w(264).ml(8).p(10).gap(4).rounded(10).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(12)
+  return v_flex().w(264).ml(8).p(10).gap(4).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(12)
     .child(h_flex().gap(6).items_center().child(logo(row.program, t.muted))
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(sessionLabel(row.title, place))))
     .child(h_flex().gap(6).items_center().child(stateIcon(status)).child(line(stateDetail(status, ageText, reason)).flex_1().min_w(0)))
@@ -49,7 +49,7 @@ function markButton(focus, mark, t) {
   const { entry, row, status } = mark, id = `mark-${entry.id}`, on = entry.selected || entry.kids.some((kid) => kid.selected);
   const said = [row.detail ?? row.title, kidsDetail(entry.kids)].filter(Boolean).join("\n");
   const open = () => { show(row); };
-  const button = h_flex().id(id).relative().size(32).flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+  const button = h_flex().id(id).relative().size(32).flex_none().items_center().justify_center().rounded(4).cursor_pointer()
     .role("button").accessibility_label(said).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
     .on_click(open)
     .child(row.program?.icon ? logo(row.program, t.foreground, 17) : symbol("square-terminal", 17).text_color(t.muted))
@@ -71,7 +71,7 @@ export function agentMarks(focus, items, t) {
     v_flex().id("bar-marks").role("group").accessibility_label("Agents").w_full().flex_1().min_h(0).items_center().gap(4).pb(6).overflow_y_scroll()
       .children(marks.map((mark) => markButton(focus, mark, t)))
       .when(idle > 0, (el) => el.child(focus.focusable(
-        h_flex().id(id).size(32).flex_none().gap(2).items_center().justify_center().rounded(7).cursor_pointer().role("button")
+        h_flex().id(id).size(32).flex_none().gap(2).items_center().justify_center().rounded(4).cursor_pointer().role("button")
           .accessibility_label(rest).tooltip(rest).text_color(t.muted).hover((s) => s.bg(t.hover)).on_click(all)
           .child(symbol("moon")).child(number(idle)),
         id, { activate: all }, t, rest))),

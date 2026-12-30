@@ -80,7 +80,7 @@ function needs(panel, list, t) {
     const account = h_flex().min_w(0).gap(5).items_center().when(Boolean(brand), (el) => el.child(logo(brand, t)))
       .child(div().flex_1().min_w(0).text_size(12).line_height("16px").text_color(t.foreground).child(whose));
     return h_flex().pr(3).gap(6).items_center()
-      .child(Button.new(id).flex().flex_1().min_w(0).min_h(beside ? 26 : 40).px(5).py(2).gap(8).items_center().rounded(5).cursor_pointer()
+      .child(Button.new(id).flex().flex_1().min_w(0).min_h(beside ? 26 : 40).px(5).py(2).gap(8).items_center().rounded(4).cursor_pointer()
         .border_1().border_color(edge(chosen === id, t)).tooltip(about.join("\n")).accessibility_label(`${about.join(". ")}.`)
         .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).on_click((_e, cx) => go(cx)).child(picture(group, t))
         .child(beside ? h_flex().flex_1().min_w(0).gap(12).items_center().child(name.flex_1()).child(account.flex_1())
@@ -103,7 +103,7 @@ export function heads(panel, accounts, width, t) {
     .children(accounts.map(({ id, tool, shown }) => {
       const busy = panel.queue.has(id), only = query === id;
       const about = `${panel.who(id)}, ${shown}${busy ? ". Checking…" : ""}. ${only ? "Shows only its services. Click to show all" : "Click to show only its services"}.`;
-      return Button.new(`head-${id}`).selected(only).flex().flex_col().w(width).flex_none().items_center().gap(2).py(2).rounded(5).cursor_pointer()
+      return Button.new(`head-${id}`).selected(only).flex().flex_col().w(width).flex_none().items_center().gap(2).py(2).rounded(4).cursor_pointer()
         .border_1().border_color(edge(only, t)).tooltip(about).accessibility_label(about).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
         .on_click((_e, cx) => only ? panel.filter.hide(cx) : panel.filter.show(cx, id))
         .child(logo(toolBrand(tool), t)).child(div().whitespace_nowrap().text_size(size).line_height("11px").text_color(quiet(only, t)).child(names.get(id) ?? ""));
@@ -142,7 +142,7 @@ function tiles(panel, account, list, first, t) {
     group, id: `row-${group.key}`, mark: panel.mark(group.places), about: panel.about(group), press: (/** @type {Context} */ cx) => panel.go(group.key, cx),
   }));
   /** @param {typeof items[number]} item @param {string} chosen */
-  const tile = ({ group, id, mark, about, press }, chosen) => Button.new(id).flex().flex_none().max_w("100%").h(26).px(7).gap(6).items_center().rounded(6)
+  const tile = ({ group, id, mark, about, press }, chosen) => Button.new(id).flex().flex_none().max_w("100%").h(26).px(7).gap(6).items_center().rounded(4)
     .bg(t.raised).border_1().border_color(edge(chosen === id, t)).cursor_pointer().text_size(12).tooltip(about.join("\n")).accessibility_label(`${about.join(". ")}.`)
     .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).on_click((_e, cx) => press(cx))
     .child(picture(group, t)).child(div().min_w(0).truncate().text_color(quiet(mark !== "off", t)).child(group.name))

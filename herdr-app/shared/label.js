@@ -91,7 +91,7 @@ export const showsPreview = (tab, panes) => panes.some((p) => p.tab === tab && p
 export const PREVIEW_WORD = "preview";
 
 // An estimate, because a measured width changes with what is shown. The
-// letters are 12.5 px high. 7 px is a little too wide for most, and Chinese,
+// letters are 12 px high. 7 px is a little too wide for most, and Chinese,
 // Japanese and Korean ones are nearly square.
 /** @param {string} text */
 export const textWidth = (text) => text.length * 7 + (text.match(/[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\uff00-\uff60]/g)?.length ?? 0) * 6;
@@ -107,6 +107,6 @@ export function tabsWidth(tabs, panes) {
     return sum + 26 + 19 + 19 + Math.min(170, textWidth(label(tab, lead, file)))
       + (file || lead?.program?.icon ? 21 : 0) + (note ? 7 + Math.min(110, textWidth(note)) : 0)
       + (showsPreview(tab.id, panes) ? 7 + textWidth(PREVIEW_WORD) : 0)
-      + (tab.zoomed ? 19 : 0) + (tab.active ? 18 : 0); // the feet
+      + (tab.zoomed ? 19 : 0) + (tab.active ? 14 : 0); // the feet
   }, 0);
 }

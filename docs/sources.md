@@ -7,7 +7,7 @@ The panel follows the session in the focused terminal. If the terminal has no ag
 | Group               | What it has                                                                                                                                           |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workbench           | The flow, skills and roles of this install                                                                                                            |
-| Your profile        | Your own rules, skills, role settings, start options and rule for branch names from the [profile folder](../README.md#rules-skills-and-roles)         |
+| Your profile        | Your own rules, skills, role settings, start options, theme and rule for branch names from the [profile folder](../README.md#rules-skills-and-roles)         |
 | Your tool folder    | The folder of the account, such as `~/.claude` or `~/.codex`: rules, skills, roles and plugins                                                        |
 | Your shared folders | What several tools read, such as `~/.agents/skills`. Claude Code has these skills only in a session from Workbench. Grok also reads `~/.claude`       |
 | This repository     | The rules, skills and roles between the root of the repository and the folder of the terminal. Claude Code also reads rules from the folders above it |

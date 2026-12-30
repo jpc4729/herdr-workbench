@@ -80,7 +80,7 @@ export default class RepoFinish extends View {
         const about = reason || hint;
         return Radio.new(id).checked(on).disabled(Boolean(reason)).set_position(i + 1, items.length)
           .accessibility_label(`${label}. ${about}`)
-          .flex().flex_row().items_center().gap(10).h(34).px(10).rounded(7)
+          .flex().flex_row().items_center().gap(10).h(34).px(10).rounded(4)
           .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
           .when(on, (el) => el.bg(t.selected))
           .when(!reason, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
@@ -123,7 +123,7 @@ export default class RepoFinish extends View {
     return v_flex().gap(6).flex_none()
       .child(h_flex().gap(8).child(div().text_size(12).font_semibold().child(label))
         .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(hint))))
-      .child(frame.accessibility_label([label, hint].filter(Boolean).join(". ")).px(10).rounded(8).border_1()
+      .child(frame.accessibility_label([label, hint].filter(Boolean).join(". ")).px(10).rounded(4).border_1()
         .border_color(this.focused === input ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground));
   }
 
@@ -132,7 +132,7 @@ export default class RepoFinish extends View {
     const p = this.p;
     /** @param {string} id @param {string} label @param {() => void} click */
     const button = (id, label, click, primary = false, disabled = false) =>
-      Button.new(id).disabled(disabled).accessibility_label(label).tooltip(primary ? `${label} (⌘↵)` : label).h(32).min_w(0).px(14).rounded(7).text_size(12.5)
+      Button.new(id).disabled(disabled).accessibility_label(label).tooltip(primary ? `${label} (⌘↵)` : label).h(32).min_w(0).px(14).rounded(4).text_size(12)
         .bg(primary && !disabled ? t.solid : t.raised)
         .text_color(disabled ? t.dim : primary ? t.solid_foreground : t.foreground)
         .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
@@ -150,7 +150,7 @@ export default class RepoFinish extends View {
         cx.stop_propagation();
       })
       .when(!short, (el) => el.child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().child("Commit changes"))
-        .child(Button.new("esc").accessibility_label("Close").px(7).rounded(5).border_1().border_color(t.border)
+        .child(Button.new("esc").accessibility_label("Close").px(7).rounded(4).border_1().border_color(t.border)
           .text_size(11).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
           .on_click(() => this.cancel()).child("Esc"))));
     if (!p.command && !checking()) return root.child(div().child("Select a branch in the Workbench layout."));

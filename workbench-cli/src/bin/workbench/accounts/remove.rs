@@ -319,7 +319,7 @@ impl Accounts {
         let _login = account.lock_login()?;
         let _running = self.lock_removal(id)?;
         self.forget(dir, id);
-        account.unlink_plugin()?;
+        account.unlink_setup()?;
         let folder = self.root.join("state/workbench/removals");
         let mut kept = folder.join(id);
         let mut number = 0;

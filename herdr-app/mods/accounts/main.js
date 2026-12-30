@@ -520,7 +520,7 @@ export default class Accounts extends View {
   // `row` as the list's option `i`, which a click selects.
   /** @param {Element} row @param {CursorRow} a @param {number} i @param {string} label @param {Theme} t */
   option(row, a, i, label, t) {
-    return row.id(`acc-${keyOf(a)}`).flex_none().px(10).rounded(8).cursor_pointer()
+    return row.id(`acc-${keyOf(a)}`).flex_none().px(10).rounded(4).cursor_pointer()
       .role("list_box_option").aria_selected(i === this.at).accessibility_label(label)
       .when(i === this.at, (el) => el.bg(t.selected).aria_active_descendant())
       .hover((s) => s.bg(t.hover))
@@ -543,7 +543,7 @@ export default class Accounts extends View {
         .child(div().id(`acc-name-${key}`).truncate().text_size(13).text_color(t.foreground)
           .when(Boolean(a.home), (el) => el.tooltip(tilde(a.home, home())))
           .child(a.id))
-        .child(div().id(`acc-detail-${key}`).truncate().text_size(11.5).text_color(a.state === "unreadable" ? t.blocked : t.dim)
+        .child(div().id(`acc-detail-${key}`).truncate().text_size(11).text_color(a.state === "unreadable" ? t.blocked : t.dim)
           .when(Boolean(tip), (el) => el.tooltip(tip))
           .child(detail)))
       .when(Boolean(end), (el) => el.child(end));
@@ -552,8 +552,8 @@ export default class Accounts extends View {
   // A small button of the row of `a`, which does not select the row.
   /** @param {string} id @param {string} text @param {string} label @param {Theme} t @param {(cx: Context) => void} onClick */
   rowButton(id, text, label, t, onClick) {
-    return Button.new(id).h(26).px(10).flex().flex_none().items_center().rounded(7).border_1().border_color(t.input).bg(t.raised)
-      .text_size(12).font_medium().text_color(t.foreground).cursor_pointer()
+    return Button.new(id).h(26).px(10).flex().flex_none().items_center().rounded(4).border_1().border_color(t.input).bg(t.raised)
+      .text_size(12).text_color(t.foreground).cursor_pointer()
       .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
       .accessibility_label(label)
       .on_click((_e, cx) => {
@@ -673,7 +673,7 @@ export default class Accounts extends View {
 
   /** @param {Section} s @param {Theme} t */
   heading(s, t) {
-    const row = h_flex().flex_none().pt(16).pb(6).px(10).gap(10).items_center().text_size(11.5).font_medium().text_color(t.dim)
+    const row = h_flex().flex_none().pt(16).pb(6).px(10).gap(10).items_center().text_size(11).font_semibold().text_color(t.dim)
       .child(div().flex_1().min_w(0).truncate().child(s.name));
     if (this.narrow) return row.child("updated");
     return row
@@ -688,7 +688,7 @@ export default class Accounts extends View {
   /** @param {Section[]} shown @param {Theme} t @param {number} now */
   body(shown, t, now) {
     /** @param {string} text */
-    const note = (text, color = t.muted) => div().flex_none().px(10).py(8).text_size(12.5).text_color(color).child(text);
+    const note = (text, color = t.muted) => div().flex_none().px(10).py(8).text_size(12).text_color(color).child(text);
     /** @param {string} text */
     const message = (text) => div().flex_none().px(34).pb(6).text_size(12).text_color(t.foreground).child(text);
     if (this.failed) return { children: [note(`Couldn't load accounts: ${this.failed}`, t.foreground)], cursorAt: -1 };
@@ -735,7 +735,7 @@ export default class Accounts extends View {
   // opens and closes its kept history.
   /** @param {ToolRow} row @param {number} i @param {string} glyph @param {string} text @param {Theme} t */
   toolRow(row, i, glyph, text, t, label = text) {
-    return this.option(h_flex().h(31).gap(10).items_center(), row, i, label, t)
+    return this.option(h_flex().h(26).gap(10).items_center(), row, i, label, t)
       .child(icon(glyph).size(14).text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(text));
   }
@@ -762,7 +762,7 @@ export default class Accounts extends View {
     const waits = running ? `Removing ${account}…` : this.refreshing?.has(keyOf(a)) ? "Waiting for the usage refresh to end…" : "Checking the account…";
     return [
       this.stepTitle(`${a.status === "removed" ? "Delete the history of" : "Remove"} ${account}`, t),
-      h_flex().pt(12).gap(8).items_center().text_size(12.8).text_color(t.muted)
+      h_flex().pt(12).gap(8).items_center().text_size(12).text_color(t.muted)
         .child(logo(this.agent(a.tool), t)).child(div().flex_1().min_w(0).truncate().child(known || "No saved email")),
       ...(a.status === "removed" || !facts?.logsOut ? [] : [div().pt(6).text_size(12).text_color(t.muted).child("A removal logs the account out on this computer.")]),
       ...(list.length ? [
@@ -776,16 +776,16 @@ export default class Accounts extends View {
   /** @param {RemoveStep} step @param {Choice} choice @param {number} i @param {Theme} t */
   choice(step, { act, label, hint }, i, t) {
     const chosen = i === step.at;
-    return v_flex().id(`acc-choice-${act}`).flex_none().px(12).py(8).gap(2).rounded(8).border_1().cursor_pointer()
+    return v_flex().id(`acc-choice-${act}`).flex_none().px(12).py(8).gap(2).rounded(4).border_1().cursor_pointer()
       .border_color(chosen ? t.accent : t.input).bg(chosen ? t.selected : t.raised)
       .role("list_box_option").aria_selected(chosen).accessibility_label(hint ? `${label}. ${hint}.` : label)
       .when(chosen, (el) => el.aria_active_descendant())
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(step, act, cx))
-      .child(h_flex().gap(6).items_center().text_size(13).font_medium().text_color(t.foreground)
+      .child(h_flex().gap(6).items_center().text_size(13).font_semibold().text_color(t.foreground)
         .when(act === "delete", (el) => el.child(svg(spacesIcon("trash-2")).size(13).flex_none().text_color(t.blocked)))
         .child(label))
-      .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(chosen ? t.foreground : t.muted).child(hint)));
+      .when(Boolean(hint), (el) => el.child(div().text_size(11).text_color(chosen ? t.foreground : t.muted).child(hint)));
   }
 
   // The name step: the new account's name, its full ID or why it cannot have
@@ -804,21 +804,21 @@ export default class Accounts extends View {
       : `Full name: ${account}.`);
     return [
       this.stepTitle(`Connect a ${tool.name} account`, t),
-      div().pt(12).text_size(12.8).line_height("19px").text_color(t.muted)
+      div().pt(12).text_size(12).line_height("19px").text_color(t.muted)
         .child("Herdr sets up the account and opens a terminal. Log in there with your browser."),
       h_flex().pt(16).gap(8).items_center()
-        .child(h_flex().flex_1().min_w(0).h(36).px(10).gap(8).items_center().rounded(9).border_1().bg(t.background)
+        .child(h_flex().flex_1().min_w(0).h(36).px(10).gap(8).items_center().rounded(4).border_1().bg(t.background)
           .border_color(failed ? t.blocked : this.nameFocused ? t.accent : t.input)
           .child(logo(this.agent(tool.tool), t))
           .child(Input.new(input).flex_1().h_full().text_size(13).text_color(t.foreground)
             .accessibility_label(`Name of the new ${tool.name} account`)))
-        .child(Button.new("acc-connect-login").h(36).px(14).flex().items_center().rounded(9).text_size(12.5).font_medium()
+        .child(Button.new("acc-connect-login").h(36).px(14).flex().items_center().rounded(4).text_size(12)
           .disabled(!typed)
           .when(Boolean(typed), (el) => el.bg(t.solid).text_color(t.solid_foreground).cursor_pointer())
           .when(!typed, (el) => el.bg(t.hover).text_color(t.dim))
           .accessibility_label(`${says} ${account}`).on_click((_e, cx) => this.submitName(cx))
           .child(action)),
-      div().pt(6).px(2).text_size(11.5).line_height("16px").text_color(failed ? t.foreground : t.muted)
+      div().pt(6).px(2).text_size(11).line_height("16px").text_color(failed ? t.foreground : t.muted)
         .role(failed ? "alert" : "status").accessibility_label(help).child(help),
     ];
   }
@@ -827,7 +827,7 @@ export default class Accounts extends View {
   // keeps its dim label on hover.
   /** @param {string} id @param {string} text @param {string} label @param {(cx: Context) => void} onClick @param {Theme} t */
   pill(id, text, label, onClick, t, disabled = false) {
-    return Button.new(id).px(6).py(2).rounded(5).text_size(11).text_color(t.dim)
+    return Button.new(id).px(6).py(2).rounded(4).text_size(11).text_color(t.dim)
       .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .focus((s) => s.bg(t.hover))
       .accessibility_label(label).on_click((_e, cx) => onClick(cx))
@@ -853,7 +853,7 @@ export default class Accounts extends View {
         .child(this.pill("acc-refresh", "Refresh", `Refresh. ${refreshLabel}`, (cx) => this.refresh(cx), t, !anyDue)
           .tooltip(refreshLabel))
         .child(this.pill("acc-esc", "Esc", "Close", () => this.close(), t)),
-      ...(this.short ? [] : [div().pt(12).text_size(12.8).line_height("19px").text_color(t.muted)
+      ...(this.short ? [] : [div().pt(12).text_size(12).line_height("19px").text_color(t.muted)
         .child("Your accounts and their limits. Usage refreshes when you open this, at most every 5 minutes per account.")]),
       // A scrollbar list scrolls only in a bounded box: the dialog's fixed height.
       v_flex().id("acc-list").flex_1().min_h(0).mt(8).pr(10).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)

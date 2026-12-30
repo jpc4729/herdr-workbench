@@ -29,6 +29,7 @@ def main(tmp):
     shutil.copy(CLI / "helpers/workbench-setup.py", install(root, *(f"{tool}-default" for tool in TOOLS)))
     shutil.copytree(REPO / "roles", root / "roles")
     shutil.copytree(REPO / "rules", root / "rules")
+    shutil.copytree(CLI / "themes", root / "themes")
     flow = (root / "rules/flow.md").read_text().strip()
     shutil.copytree(REPO / "skills", root / "skills")
     python3(tools)
@@ -193,6 +194,49 @@ def main(tmp):
     assert str(profile / "options.json") in json.loads((root / "setup/manifest.json").read_text())["sources"]
     (profile / "options.json").unlink()
     run("--setup")
+
+    # Without a theme in the profile, each tool keeps its own. Claude Code still lists those of Workbench.
+    herd = {tool: ("--account-helper", f"{tool}-default", "herd", "task") for tool in ("claude", "codex", "grok")}
+    themes = config.parent / "themes"
+    assert "--settings" not in start("claude")[0] and "GROK_THEME" not in start("grok")[1] and not themes.exists()
+    assert (root / "setup/claude/themes/dark-2026.json").is_file()
+    # The theme of the profile reaches each main session and each worker.
+    (profile / "theme.json").write_text('{"theme": "dark-2026"}')
+    run("--setup")
+    chosen = {"theme": "custom:workbench:dark-2026"}
+    for more in ((), herd["claude"]):
+        assert [json.loads(value) for value in options(start("claude", *more)[0], "--settings")] == [chosen]
+    for more in ((), herd["codex"]):
+        assert 'tui.theme="dark-2026"' in options(start("codex", *more)[0], "-c")
+        assert (themes / "dark-2026.tmTheme").samefile(root / "themes/codex/dark-2026.tmTheme")
+    for more in ((), herd["grok"]):
+        seen = start("grok", *more)[1]
+        assert (seen["GROK_THEME"], seen["GROK_TERMINAL_THEME"]) == ("terminal", "1")
+    assert "theme" not in (root / "setup/agy.json").read_text()
+    # Claude Code uses only its last --settings. The values of a worker and of the user stay, and a file too.
+    args = start("claude", *herd["claude"], "--settings", '{"outputStyle": "default"}')[0]
+    assert [json.loads(value) for value in options(args, "--settings")] == [{**chosen, "outputStyle": "default"}]
+    args = start("claude", *herd["claude"], "--settings", '{"theme": "light"}')[0]
+    assert [json.loads(value) for value in options(args, "--settings")] == [{"theme": "light"}]
+    assert options(start("claude", *herd["claude"], "--settings", "/my.json")[0], "--settings") == ["/my.json"]
+    # A theme of the user with the same name stays. A link that a removed install left is replaced.
+    (themes / "dark-2026.tmTheme").unlink()
+    (themes / "dark-2026.tmTheme").write_text("mine")
+    (themes / "light-2026.tmTheme").unlink()
+    (themes / "light-2026.tmTheme").symlink_to(tmp / "gone/themes/codex/light-2026.tmTheme")
+    start("codex")
+    assert (themes / "dark-2026.tmTheme").read_text() == "mine" and (themes / "light-2026.tmTheme").is_file()
+    # A broken link of the user stays.
+    (themes / "light-2026.tmTheme").unlink()
+    (themes / "light-2026.tmTheme").symlink_to(tmp / "gone")
+    start("codex")
+    assert (themes / "light-2026.tmTheme").readlink() == tmp / "gone"
+    for text in ("{}", '{"theme": "dark"}', '{"theme": ["dark-2026"]}', '{"theme": "../x"}', '{"theme": "dark-2026", "more": 1}'):
+        (profile / "theme.json").write_text(text)
+        assert "takes a theme, which is one of dark-2026, light-2026" in run("--setup", error=True), text
+    (profile / "theme.json").unlink()
+    run("--setup")
+    assert "--settings" not in start("claude")[0]
 
     # A rule for branch names. Only the app reads the pattern, so one that Python cannot read is good here.
     rule = {"pattern": "(?<type>feat|fix)/\\p{Ll}+", "help": "Use feat/name"}

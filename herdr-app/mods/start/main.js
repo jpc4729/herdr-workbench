@@ -21,7 +21,8 @@
 //   for the local `branch`.
 // - { step: "cleanup", repo, path }: the merged worktrees and branches of a repo.
 // - { step: "search", hit? }: Search or run, or a session that it found, which
-//   the separate picker in finder.js shows.
+//   the separate picker in finder.js shows. With recent: true, only the sessions
+//   that are not open, the last closed first, where Enter resumes one.
 // `repo` is owner/repo (null for an actions or cleanup step outside
 // <root>/projects), `path` any checkout of it, and `label` the folder's branch or
 // name. Each of them but a search also gets `open`, the local folders where
@@ -47,7 +48,7 @@ import { repoDir, dropStale, openPr, errorMessage, newBranchProblem } from "./gi
 import { loadStep, newHints, projectOf } from "./loading.js";
 import { SearchPopup } from "./finder.js";
 import {
-  ROW_HEIGHT, SECTION_HEIGHT, BranchList, actionsNote, branchField, cleanupNote, icon, listRow, lossNote, pinButton, poolRow, projectButton,
+  ROW_HEIGHT, SECTION_HEIGHT, BranchList, actionsNote, agentOf, branchField, cleanupNote, icon, listRow, lossNote, pinButton, poolRow, projectButton,
   rowKey, rowSizes, sectionHeader,
 } from "./rows.js";
 
@@ -341,13 +342,6 @@ export default class RepoStart extends View {
     run("space.new", argv ? { folder, machine: "", argv } : { folder, machine: "" });
   }
 
-  // The tool's entry among the agents the app knows: claude and codex by key,
-  // agy by the command that starts it.
-  /** @param {string} tool */
-  agent(tool) {
-    return this.agents.find((a) => a.key === tool || a.run?.[0] === tool);
-  }
-
   title() {
     if (this.step === "providers") return "Connect account · Choose a provider";
     if (this.step === "repos") return "Start in a repo or folder";
@@ -393,7 +387,7 @@ export default class RepoStart extends View {
     }
     if (this.step === "checkouts" && list && this.rows[0]?.action) return line.text_color(t.dim).child("No matching branches");
     if (this.step === "profiles" && this.lists.profiles?.problem && this.lists.profiles.rows.length) {
-      return div().id("rs-project-problem").flex_none().px(8).py(6).text_size(11.5).text_color(t.blocked)
+      return div().id("rs-project-problem").flex_none().px(8).py(6).text_size(11).text_color(t.blocked)
         .child(`${this.lists.profiles.problem} Repair it, or move to another account and press Enter.`);
     }
     if (this.step === "profiles" && list && !this.lists.profiles.rows.length) {
@@ -402,7 +396,7 @@ export default class RepoStart extends View {
     if (list && (this.step === "fork" || this.step === "summary")) {
       if (!this.lists[this.step].rows.length) return line.text_color(t.dim).child(icon("x")).child(`${this.session.profile} is not connected. Reconnect it in Accounts.`);
       const text = this.summaryNote();
-      return text ? div().flex_none().px(8).pb(4).text_size(11.5).text_color(t.muted).child(text) : null;
+      return text ? div().flex_none().px(8).pb(4).text_size(11).text_color(t.muted).child(text) : null;
     }
     if (list) return this.step === "continue" && !this.lists.continue.rows.length ? line.text_color(t.dim).child(icon("x")).child("No other Claude account") : null;
     const failed = this.failures[this.step];
@@ -779,7 +773,7 @@ export default class RepoStart extends View {
   /** @param {string} id @param {number} i @param {Row} r @param {Theme} t */
   row(id, i, r, t) {
     const line = listRow(id, r, { selected: i === this.at, hovered: i === this.branchList.hovered }, {
-      sizes: this.sizes, agent: (tool) => this.agent(tool), checkingFolder: Boolean(this.checkingFolder), sessions: this.sessions,
+      sizes: this.sizes, agent: (tool) => agentOf(this.agents, tool), checkingFolder: Boolean(this.checkingFolder), sessions: this.sessions,
       upstreams: this.lists.checkouts?.upstreams, wt: this.hints.wt, prs: this.hints.prs,
     }, t);
     if (r.profile && this.step === "profiles") return line.child(projectButton(r.profile, this.savingProject === r.profile.id, (cx) => {
@@ -843,19 +837,19 @@ export default class RepoStart extends View {
     const minList = this.step === "checkouts" && this.lists.checkouts?.warning ? 2 * ROW_HEIGHT : ROW_HEIGHT;
     const title = room >= 26 + minList ? 26 : 0;
     const footer = room >= title + SECTION_HEIGHT + 4 + minList ? SECTION_HEIGHT + 4 : 0;
-    return v_flex().id("workbench-start").track_focus(this.handle).size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(12.8)
+    return v_flex().id("workbench-start").track_focus(this.handle).size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(12)
       .on_key_down((e, cx) => this.onKey(e, cx))
-      .when(title > 0, (root) => root.child(h_flex().h(title).flex_none().px(8).gap(this.sizes.gap).items_center().text_size(11.5).text_color(t.dim)
+      .when(title > 0, (root) => root.child(h_flex().h(title).flex_none().px(8).gap(this.sizes.gap).items_center().text_size(11).text_color(t.dim)
         .child(div().flex_1().min_w(0).truncate().child(this.title()))
         .when(listsProfiles(this.step), (el) => el
           .child(div().w(this.sizes.usage).text_right().child("5h"))
           .child(div().w(this.sizes.usage).text_right().child("week"))
           .when(this.sizes.showResets, (line) => line.child(div().w(52).text_right().child("resets")))
           .when(this.sizes.button > 0, (line) => line.child(div().w(this.sizes.button))))))
-      .when(Boolean(this.filterInput), (el) => el.child(h_flex().h(36).flex_none().mx(3).mb(4).px(8).gap(9).items_center().rounded(9).border_1()
+      .when(Boolean(this.filterInput), (el) => el.child(h_flex().h(36).flex_none().mx(3).mb(4).px(8).gap(9).items_center().rounded(4).border_1()
         .border_color(this.focusedInput === this.filterInput ? t.accent : t.input).bg(t.background)
         .child(icon("search").text_color(t.dim))
-        .child(Input.new(this.filterInput).flex_1().h_full().text_size(12.8).text_color(t.foreground))))
+        .child(Input.new(this.filterInput).flex_1().h_full().text_size(12).text_color(t.foreground))))
       .child(this.list(t, room - title - footer))
       .when(footer > 0, (el) => el.child(this.footer(t)));
   }

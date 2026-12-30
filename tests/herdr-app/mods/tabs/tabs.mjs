@@ -301,7 +301,7 @@ test("the count of hidden tabs opens this mod's list, with icons and dots", () =
   for (const { id } of app.tabs) find(ui.draw(), `tab-slot-${id}`).$on_size_change({ width: 100 }, cx);
   for (const fn of app.timers.splice(0)) fn(cx);
   find(ui.draw(), "more-right").$on_click();
-  const spec = { mod: "workbench-tabs", kind: "popup", width: 320, height: 72, props: { hidden: ["c", "d"] } };
+  const spec = { mod: "workbench-tabs", kind: "popup", width: 320, height: 58, props: { hidden: ["c", "d"] } };
   assert.deepEqual(app.log.at(-1), ["overlay", spec]);
 
   app.listeners = 0;

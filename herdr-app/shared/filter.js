@@ -100,18 +100,18 @@ export class Filter {
   /** The button that opens and closes it. @param {Record<string, Color>} t */
   button(t) {
     const said = this.open ? "Close the filter (Esc)" : `Filter ${this.name}. You can also start to type.`;
-    return Button.new("filter-open").selected(this.open).flex().flex_none().items_center().justify_center().size(22).rounded(5).cursor_pointer()
+    return Button.new("filter-open").selected(this.open).flex().flex_none().items_center().justify_center().size(22).rounded(4).cursor_pointer()
       .tooltip(said).accessibility_label(said).text_color(this.open ? t.foreground : t.muted).when(this.open, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.open ? this.hide(cx) : this.show(cx))
       .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none());
   }
 
   /** The field. Draw it only while `open`. @param {Record<string, Color>} t @param {number} size of its text, in px */
-  field(t, size = 12.5) {
-    return h_flex().id("filter").flex_none().h(28).mx(14).mb(8).pl(8).pr(3).gap(6).items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.input).bg(t.background)
+  field(t, size = 12) {
+    return h_flex().id("filter").flex_none().h(28).mx(14).mb(8).pl(8).pr(3).gap(6).items_center().rounded(4).border_1().border_color(this.typing ? t.accent : t.input).bg(t.background)
       .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h(24).text_size(size).text_color(t.foreground).accessibility_label(`${this.fixed ? "Search" : "Filter"} ${this.name}. Escape clears it`)))
-      .when(!this.fixed || Boolean(this.query()), (el) => el.child(Button.new("filter-clear").flex().flex_none().items_center().justify_center().size(20).rounded(5).cursor_pointer().tooltip("Clear it (Esc)").accessibility_label("Clear it")
+      .when(!this.fixed || Boolean(this.query()), (el) => el.child(Button.new("filter-clear").flex().flex_none().items_center().justify_center().size(20).rounded(4).cursor_pointer().tooltip("Clear it (Esc)").accessibility_label("Clear it")
         .text_color(t.muted).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.hide(cx)).child(svg("mods/workspace-chrome/x.svg").size(11).flex_none())));
   }
 }

@@ -153,6 +153,11 @@ def main(tmp):
         entry = read("claude")[1]["profile"]["options", "options.json"]
         assert (entry["on"], "its own options.json" in entry["note"]) == (not own, own)
     assert read("codex")[1]["profile"]["options", "options.json"]["on"]
+    # Its own options do not replace the theme.
+    look = {**shared, "kind": "theme", "name": "theme.json", "source": str(put(rules.parent / "theme.json", "{}"))}
+    manifest.write_text(json.dumps({**changed, "items": [shared, look]}))
+    assert read("claude")[1]["profile"]["theme", "theme.json"]["on"]
+    (rules.parent / "theme.json").unlink()
     mine.unlink()
     (rules.parent / "options.json").unlink()
     manifest.write_text(json.dumps({**changed, "listing": ["rules.md"]}))

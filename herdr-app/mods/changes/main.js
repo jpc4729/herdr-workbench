@@ -17,7 +17,7 @@ import { baseName, errorMessage } from "../../shared/open.js";
 import { popupSize } from "../../shared/popup.js";
 import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/refresh.js";
-import { LETTER_COLORS, splitStatus } from "../../shared/git-letters.js";
+import { LETTER_COLORS, lineColor, splitStatus } from "../../shared/git-letters.js";
 import { gitError } from "../../shared/git-state.js";
 import { CONFIRM_TIME, MOD, agentCount, agentsIn, ask, flat } from "./ask.js";
 import { askSidebar, branchRow, readBranch } from "./branch.js";
@@ -31,11 +31,11 @@ import { fileItems } from "./menu.js";
 import { backRow, repoList, reposBelow } from "./repos.js";
 
 const LIMIT = 1500; // lines of the preview in the panel
-const ROW = 28, PAD = 6;
+const ROW = 22, PAD = 6;
 const NOTE = 10, NOTE_LINE = 160, NOTE_HEIGHT = 160; // the last lines of an error, and the characters of each
 const NO_REPO = 128, NO_REPO_TEXT = "Not a git repository"; // the exit code of Git outside a repository, and after some other fatal errors
 const GROUPS = { staged: "Staged", changes: "Not staged" };
-const ACTIONS = 80; // the room of the buttons of a row
+const ACTIONS = 68; // the room of the buttons of a row
 const FIELD = "WorkbenchCommit"; // the key context of a message field that Up and Down can fill
 
 /** The lines of an error as the panel shows it. The end of a long one says what went wrong. */
@@ -746,17 +746,17 @@ export default class Changes extends View {
     const about = [flat(f.path), state, f.group === "staged" ? "Staged" : ""].filter(Boolean).join(" · ");
     const pointed = f.key === this.hovered; // the buttons are over its right end
     return h_flex().id(`change-${f.key}`).role("list_item").aria_selected(open === f.key).accessibility_label(about).tooltip(about)
-      .w_full().h(ROW).flex_none().px(7).when(pointed, (e) => e.pr(ACTIONS)).gap(8).items_center().rounded(7).border_1().border_color(ring === f.key ? t.accent : "#00000000").cursor_pointer().when(open === f.key, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .w_full().h(ROW).flex_none().px(7).when(pointed, (e) => e.pr(ACTIONS)).gap(8).items_center().rounded(4).border_1().border_color(ring === f.key ? t.accent : "#00000000").cursor_pointer().when(open === f.key, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .when(ring === f.key, (e) => e.aria_active_descendant())
       .child(div().w(14).text_size(11).text_color(LETTER_COLORS[settings().dark ? "dark" : "light"][f.status]).child(f.status))
       // A long path loses the end of its folder first.
       .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.dim).truncate().child(parts.length ? flat(parts.join("/")) + "/" : "")).child(div().flex_none().min_w(0).max_w(parts.length ? "75%" : "100%").truncate().child(flat(name))))
-      .when(!pointed && f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(!pointed && f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
+      .when(!pointed && f.add > 0, (e) => e.child(div().text_size(11).text_color(lineColor("A")).child(`+${f.add}`))).when(!pointed && f.del > 0, (e) => e.child(div().text_size(11).text_color(lineColor("D")).child(`−${f.del}`)));
   }
 
   titleRow({ key, title, count }, t) {
-    return h_flex().id(key).w_full().h(ROW).flex_none().px(8).gap(6).items_center().text_size(11.5).text_color(t.muted)
-      .child(div().font_medium().child(title)).child(div().text_color(t.dim).child(String(count)));
+    return h_flex().id(key).w_full().h(ROW).flex_none().px(8).gap(6).items_center().text_size(11).text_color(t.muted)
+      .child(div().font_semibold().child(title)).child(div().text_color(t.dim).child(String(count)));
   }
 
   // The buttons of the row under the pointer. The title of a group has one for all its files.
@@ -765,9 +765,9 @@ export default class Changes extends View {
     if (!file) return null;
     const group = file.title ? file.key.slice(1) : file.group, staged = group === "staged", name = file.title ?? flat(baseName(file.path));
     const verb = staged ? "Unstage" : "Stage", toggle = `mods/workspace-chrome/${staged ? "minus" : "plus"}.svg`;
-    const button = (id, icon, about, click) => Button.new(id).accessibility_label(`${about}: ${name}`).tooltip(about).flex().flex_none().items_center().justify_center().size(22).rounded(5)
+    const button = (id, icon, about, click) => Button.new(id).accessibility_label(`${about}: ${name}`).tooltip(about).flex().flex_none().items_center().justify_center().size(18).rounded(4)
       .cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => click(cx)).child(svg(icon).size(13).text_color(t.foreground));
-    return h_flex().id("change-actions").absolute().right(PAD + 4).top(PAD + at * ROW + 2 - this.scroll.offset().y).h(24).px(1).gap(1).items_center().rounded(6).bg(t.popover).border_1().border_color(t.border)
+    return h_flex().id("change-actions").absolute().right(PAD + 4).top(PAD + at * ROW + 1 - this.scroll.offset().y).h(20).px(1).gap(1).items_center().rounded(4).bg(t.popover).border_1().border_color(t.border)
       .on_mouse_down("left", (_e, cx) => { this.pointerPressed(cx); cx.stop_propagation(); }) // the row below must not get the click
       .when(Boolean(file.title), (el) => el.child(button("change-all", toggle, `${verb} all`, (cx) => this.toggleAll(group, cx))))
       .when(!file.title, (el) => el.child(button("change-diff", "mods/workspace-chrome/git-compare.svg", "Open the diff in a tab", () => this.openFile(file)))
@@ -779,10 +779,10 @@ export default class Changes extends View {
   failure(failed, retrying, t) {
     const said = retrying ? "Trying again…" : "Try again";
     return v_flex().id("changes-failed").on_key_down(() => { this.retryPressed = false; }) // that press ended outside the button
-      .role("alert").flex_none().px(14).py(6).gap(4).border_b(1).border_color(t.border).text_size(11).text_color(t.ansi1)
+      .role("alert").flex_none().px(14).py(6).gap(4).border_b(1).border_color(t.border).text_size(11).text_color(t.blocked)
       .child(div().w_full().child(`Git status failed.${this.files.length ? " This list can be out of date." : ""}`))
       .child(h_flex().w_full().gap(8).items_center().child(div().id("changes-failed-why").flex_1().min_w(0).truncate().tooltip(failed).child(flat(failed)))
-        .child(Button.new("changes-retry").track_focus(this.retry).disabled(retrying).accessibility_label(said).flex().flex_none().items_center().h(22).px(8).rounded(5).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
+        .child(Button.new("changes-retry").track_focus(this.retry).disabled(retrying).accessibility_label(said).flex().flex_none().items_center().h(22).px(8).rounded(4).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
           .text_color(retrying ? t.dim : t.foreground).when(!retrying, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))).on_mouse_down("left", () => { this.retryPressed = true; })
           .on_click((_e, cx) => {
             if (this.retryPressed) giveKeyboardBack(); // at the press, that could cancel the click
@@ -805,15 +805,15 @@ export default class Changes extends View {
     if (ring) this.watchRing(cx);
     const { above, name } = this.location(), list = this.repos;
     const verb = staged ? "Commit staged" : "Commit all", working = this.root ? this.agents(false) : [];
-    return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
-      .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
+    return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
+      .when(!bare, el => el.rounded(8).bg(t.background).border_1().border_color(t.border))
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
-        .when(bare, el => el.text_size(12.5))
+        .when(bare, el => el.text_size(12))
         .when(!bare, el => el.border_b(1).border_color(t.border))
-        .child((bare ? div().font_medium() : div().font_semibold()).child("Git"))
+        .child(div().font_semibold().child("Git"))
         .when(Boolean(list), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${list.repos.length + list.more} ${list.repos.length + list.more === 1 ? "repository" : "repositories"}`)))
         .when(!list && (files.length > 0 || !failed), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
-          .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`))))
+          .child(div().flex_1()).child(div().text_size(11).text_color(lineColor("A")).child(`+${add}`)).child(div().text_size(11).text_color(lineColor("D")).child(`−${del}`))))
       .when(Boolean(above), (el) => el.child(backRow(name, above, t, {
         press: () => { this.backPressed = true; },
         release: () => { this.backPressed = false; }, // that press ended outside the button
@@ -867,11 +867,11 @@ export default class Changes extends View {
           toggle: (cx) => this.toggleHistory(cx), more: (cx) => this.showMore(cx), open: (commit) => this.openCommit(commit),
           undo: (commit, cx) => this.askUndo(commit, cx), amend: (commit, cx) => this.askAmend(commit, cx),
         })))))
-      .when(Boolean(this.note), (e) => e.child(v_flex().id("changes-note").role("alert").flex_none().max_h(NOTE_HEIGHT).overflow_y_scrollbar().track_scroll(this.noteScroll).px(10).py(6).text_size(11).text_color(t.ansi1).tooltip(this.note)
+      .when(Boolean(this.note), (e) => e.child(v_flex().id("changes-note").role("alert").flex_none().max_h(NOTE_HEIGHT).overflow_y_scrollbar().track_scroll(this.noteScroll).px(10).py(6).text_size(11).text_color(t.blocked).tooltip(this.note)
         .children(shortNote(this.note).map((line) => div().flex_none().w_full().child(line)))))
       .when(working.length > 0, (el) => el.child(div().id("changes-agents").role("status").flex_none().px(12).pt(6).truncate().text_size(11).text_color(t.muted).tooltip(working.join("\n")).child(`${agentCount(working.length)} ${above ? "here" : "in this checkout"}`)))
       .when(!list, (el) => el.child(h_flex().flex_none().p(10).gap(8).items_end().border_t(1).border_color(t.border)
-        .child(div().id("commit-message").flex_1().min_w(0).min_h(32).px(10).py(6).rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(div().id("commit-message").flex_1().min_w(0).min_h(32).px(10).py(6).rounded(4).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .when(this.recalls(), (el) => el.key_context(FIELD))
           .on_action(`${MOD}.up`, (_e, cx) => { if (!this.recall(1, cx)) cx.propagate(); })
           .on_action(`${MOD}.down`, (_e, cx) => { if (!this.recall(-1, cx)) cx.propagate(); })
@@ -882,6 +882,6 @@ export default class Changes extends View {
           })
           .child(Textarea.new(this.input).accessibility_label("Commit message. Cmd+Enter commits, Up in the empty field brings earlier messages").w_full().text_size(12).line_height("18px").text_color(t.foreground)))
         .child(Button.new("commit").disabled(!enabled).accessibility_label(verb).tooltip(failed ? "Git status failed. Try again before you commit." : staged ? "Commit only the staged files (⌘↵)" : "Stage and commit all files (⌘↵)")
-          .flex().flex_none().h(32).px(14).items_center().rounded(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb))));
+          .flex().flex_none().h(32).px(14).items_center().rounded(4).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb))));
   }
 }

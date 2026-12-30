@@ -239,8 +239,8 @@ export default class ArtifactsPane extends View {
         .tooltip(about).accessibility_label(`${label}. ${about}`).on_click((_e, cx) => this.press(id, spot, cx))
         // Only with an ID does Herdr play an animated picture.
         .when(Boolean(clip), (el) => el.child(image(fileOf(id, clip)).id(`artifact-clip-${i}`).size_full()))
-        .when(video && !clip, (el) => el.child(div().px(10).py(5).rounded(6).bg(t.background).text_color(t.foreground).child(on ? "Preparing the video…" : "▶"))))
-      .when(Boolean(clip), (el) => el.child(Button.new(`artifact-open-${i}`).absolute().right(6).bottom(6).px(8).py(3).rounded(5).cursor_pointer().bg(t.background).text_color(t.foreground).text_size(12)
+        .when(video && !clip, (el) => el.child(div().px(10).py(5).rounded(4).bg(t.background).text_color(t.foreground).child(on ? "Preparing the video…" : "▶"))))
+      .when(Boolean(clip), (el) => el.child(Button.new(`artifact-open-${i}`).absolute().right(6).bottom(6).px(8).py(3).rounded(4).cursor_pointer().bg(t.background).text_color(t.foreground).text_size(12)
         .border_1().border_color(t.border).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).tooltip("Open the video in its app").accessibility_label(`Open with sound: ${label}`)
         .on_click((_e, cx) => { this.playing = null; cx.notify(); openSpot(id, spot).catch((e) => failed("Cannot open the video", e)); }).child("Open with sound")));
   }

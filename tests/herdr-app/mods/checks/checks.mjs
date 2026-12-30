@@ -9,7 +9,7 @@ import { scratch as temp } from "../../support/scratch.mjs";
 import { at, edited, work } from "../../support/session.mjs";
 
 const app = {};
-const colors = Object.fromEntries(["foreground", "muted", "border", "raised", "accent", "hover", "selected", "ansi2", "ansi3", "ansi9"].map((name) => [name, name]));
+const colors = Object.fromEntries(["foreground", "muted", "border", "raised", "accent", "hover", "selected", "ansi2", "blocked"].map((name) => [name, name]));
 fakeHerdr(app, {
   appHome: () => app.home, home: () => "/home/me", theme: () => colors, settings: () => ({ zoom: app.zoom, dark: app.dark, font_family: "Menlo", font_size: 12 }),
   readTextFile: async (path) => { if (app.unreadable) throw Error("no"); return readFileSync(path, "utf8"); },
@@ -142,7 +142,7 @@ test("what failed comes first and is open, then what is missing, with what block
 
 test("the color of the rate follows the result", async () => {
   const color = async (rate, more = {}, dark = true) => find(await open(report({ rate, ...more }), { dark }), "checks-result").kids[0].kids[0].$text_color;
-  assert.deepEqual([await color(4), await color(5), await color(7), await color(7, {}, false), await color(8)], ["ansi9", "#E0B264", "#E0B264", "ansi3", "ansi2"]);
+  assert.deepEqual([await color(4), await color(5), await color(7), await color(7, {}, false), await color(8)], ["blocked", "#E5BA7D", "#E5BA7D", "#667309", "ansi2"]);
 });
 
 test("a click opens the proof of a command, with the end of its output from the session record", async () => {

@@ -746,7 +746,7 @@ export default class RepoFiles extends View {
     if (!row || (row.kind && row.kind !== "project")) return null;
     const said = `Actions for ${(row.kind ? row.label : baseName(row.path)).replace(CONTROL, " ")}`;
     // Shift F10 opens the same menu, so Tab need not stop at a button that comes and goes.
-    return Button.new("files-row-menu").tab_stop(false).absolute().right(INSET + 2).top(at * ROW + (ROW - ACTION) / 2 - this.scroll.offset().y).flex().items_center().justify_center().size(ACTION).rounded(5)
+    return Button.new("files-row-menu").tab_stop(false).absolute().right(INSET + 2).top(at * ROW + (ROW - ACTION) / 2 - this.scroll.offset().y).flex().items_center().justify_center().size(ACTION).rounded(4)
       .cursor_pointer().text_color(t.foreground).tooltip(said).accessibility_label(said).hover(s => s.bg(t.hover)).focus(s => s.bg(t.selected))
       .on_mouse_down("left", (_e, cx) => { this.pointer = true; this.pointerPressed(cx); cx.stop_propagation(); }) // the row below must not get the click
       .on_click(() => {

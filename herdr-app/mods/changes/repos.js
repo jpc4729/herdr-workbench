@@ -62,11 +62,11 @@ const changed = (n) => n === null ? "Git status failed" : n === 0 ? "No changes"
 function repoRow({ path, name, files }, t, ring) {
   const about = `${flat(name)}, ${changed(files)}`, at = name.lastIndexOf("/") + 1;
   return h_flex().id(`repo-${path}`).role("list_item").accessibility_label(about).tooltip(`${flat(path)}\n${changed(files)}`)
-    .w_full().h(ROW).flex_none().px(7).gap(8).items_center().rounded(7).border_1().border_color(ring ? t.accent : "#00000000").cursor_pointer().hover((s) => s.bg(t.hover))
+    .w_full().h(ROW).flex_none().px(7).gap(8).items_center().rounded(4).border_1().border_color(ring ? t.accent : "#00000000").cursor_pointer().hover((s) => s.bg(t.hover))
     .when(ring, (el) => el.aria_active_descendant())
     .child(svg(spacesIcon("folder")).size(13).flex_none().text_color(t.muted))
     .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.dim).truncate().child(flat(name.slice(0, at)))).child(div().flex_none().min_w(0).max_w(at ? "75%" : "100%").truncate().child(flat(name.slice(at)))))
-    .child(div().flex_none().text_size(11.5).text_color(files ? t.foreground : t.dim).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
+    .child(div().flex_none().text_size(11).text_color(files ? t.foreground : t.dim).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
 }
 
 /**
@@ -92,5 +92,5 @@ export function backRow(name, folder, t, { press, release, back }) {
     .flex().flex_1().min_w(0).items_center().h(32).px(13).gap(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).text_size(12)
     .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_key_down(release).on_click((_e, cx) => back(cx))
     .child(svg("mods/workspace-chrome/chevron-left.svg").size(13).flex_none().text_color(t.muted))
-    .child(div().flex_1().min_w(0).truncate().font_medium().child(flat(name))));
+    .child(div().flex_1().min_w(0).truncate().font_semibold().child(flat(name))));
 }

@@ -24,9 +24,9 @@ JSON
 )
 transform() { jq -se -f herdr-app/layouts/workbench.jq; }
 transform <<< "$layout" | jq -e '
-  .custom and .options == {"mine":{}} and .terminal_padding == [4,4] and .resizable == false and (has("divider") | not) and
+  .custom and (.options | keys == ["editor_text","mine"]) and (.options.editor_text.choices | length <= 6) and .terminal_padding == [4,4] and .resizable == false and (has("divider") | not) and
   .children[0] == {"id":"workbench-bar","type":"column","size":{"px":44},"resizable":false,"children":[
-    {"id":"bar-top","type":"row","size":{"px":46},"window_drag":true,"children":[]},
+    {"id":"bar-top","type":"row","size":{"px":40},"window_drag":true,"children":[]},
     {"id":"bar-views","type":"block","size":{"weight":1},"content":{"mod":"workbench-spaces","props":{"part":"bar"}}},
     {"id":"workbench-vitals","type":"block","size":{"px":104},"content":{"mod":"workbench-vitals"}},
     {"id":"bar-foot","type":"block","size":{"px":120},"content":{"mod":"workbench-spaces","props":{"part":"foot"}}}
@@ -41,7 +41,7 @@ transform <<< "$layout" | jq -e '
     ]},
     {"id":"agents","content":{"mod":"workbench-agents","props":{"custom":true}}}
   ] and
-  .children[1].children[1] == {"id":"workbench-tabs","type":"row","resizable":false,"size":{"px":32},"children":[
+  .children[1].children[1] == {"id":"workbench-tabs","type":"row","resizable":false,"size":{"px":40},"children":[
     {"id":"tabs","type":"block","size":{"weight":1},"content":{"mod":"workbench-tabs","props":{"custom":1,"workbench":true}}},
     {"id":"repo-tools","type":"block","size":{"px":92},"window_drag":true,"content":{"mod":"workbench-notes","props":{"part":"tools"}}}
   ]} and
@@ -62,6 +62,9 @@ transform <<< "$layout" | jq -e '
   .children[1].children[4] == {"id":"rail","type":"block","size":{"px":36},"content":{"mod":"workbench-notes","props":{"part":"rail"}}} and
   .terminal_menu == "workbench-tabs" and .link_handlers == ["workbench-editor"]' > /dev/null
 jq '.terminal_menu = "mine"' <<< "$layout" | transform | jq -e '.terminal_menu == "mine"' > /dev/null
+# Each choice of pane gaps has the corners of the cards.
+jq '.options.pane_gaps = {set: {"4": {sheet: {corners: null}, panel: {corners: {radii: [11,11,11,11], outside: "chrome"}}}}}' <<< "$layout" | transform |
+  jq -e '.options.pane_gaps.set."4" == {sheet: {corners: null}, panel: {corners: {radii: [8,8,8,8], outside: "chrome"}}}' > /dev/null
 # The user's own handlers stay and go first.
 jq '.link_handlers = ["workbench-editor", "mine"]' <<< "$layout" | transform | jq -e '.link_handlers == ["mine", "workbench-editor"]' > /dev/null
 for change in empty '., .' '.type = "column"' 'del(.children[0].id)' 'del(.children[0].children[0])' 'del(.children[0].children[1])' \

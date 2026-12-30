@@ -24,7 +24,7 @@ const DANGER_INK = "#ffffff"; // as in workbench-confirm
 export const openProcesses = () => openOverlay({ mod: "workbench-vitals", kind: "dialog", ...popupSize(SIZE.width, SIZE.height) });
 
 /** @param {string} id @param {string} text @param {string} said @param {Record<string, Color>} t */
-const button = (id, text, said, t) => Button.new(id).flex().flex_none().items_center().h(24).px(9).rounded(6).text_size(12).cursor_pointer().bg(t.raised).text_color(t.foreground)
+const button = (id, text, said, t) => Button.new(id).flex().flex_none().items_center().h(24).px(9).rounded(4).text_size(12).cursor_pointer().bg(t.raised).text_color(t.foreground)
   .border_1().border_color("#00000000").tooltip(said).accessibility_label(said).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).child(text);
 
 export class ProcessDialog {
@@ -157,7 +157,7 @@ export class ProcessDialog {
     const press = (cx) => this.ask(process, cx);
     const numbers = `${cpu.toFixed(1)}% of a core, ${memoryText(memory)}`;
     const text = stuck ? "Force end…" : at ? "Ending…" : "End…", about = stuck ? `${name} did not end. End it without a chance to save.` : `End process ${pid}, ${name}`;
-    return { height: 30, stops: [{ id: key, press: block ? undefined : press }], draw: (chosen) => h_flex().id(`process-${pid}`).role("list_item").h(28).mx(8).px(8).gap(10).items_center().rounded(6)
+    return { height: 30, stops: [{ id: key, press: block ? undefined : press }], draw: (chosen) => h_flex().id(`process-${pid}`).role("list_item").h(28).mx(8).px(8).gap(10).items_center().rounded(4)
       .accessibility_label([name, `process ${pid}`, numbers, block].filter(Boolean).join(". ")).tooltip([comm, block].filter(Boolean).join("\n"))
       .hover((s) => s.bg(t.hover)).when(chosen === key, (el) => el.bg(t.selected))
       .child(div().flex_1().min_w(0).truncate().text_color(block ? t.muted : t.foreground).child(name))
@@ -182,7 +182,7 @@ export class ProcessDialog {
     const { name, pid } = process, force = this.stuck(process), verb = force ? "Force end" : "End process";
     const detail = force ? "It did not end after the normal signal. It gets no chance to save, so you can lose work." : "It can save and close first. You can lose work that it does not save.";
     return v_flex().id("processes-question").role("alert").accessibility_label(`${verb}: ${name}, process ${pid}? ${detail}`).flex_none().px(16).py(12).gap(8).border_t_1().border_color(t.border).bg(t.raised)
-      .child(div().font_medium().child(`${force ? "Force end" : "End"} ${name} (${pid})?`))
+      .child(div().child(`${force ? "Force end" : "End"} ${name} (${pid})?`))
       .child(div().text_size(12).line_height("17px").text_color(t.muted).child(detail))
       .child(h_flex().justify_end().gap(8)
         .child(button("processes-cancel", "Cancel", "End nothing", t).bg(t.popover).on_click((_e, cx) => { this.asking = null; this.handle.focus(); cx.notify(); }))

@@ -78,6 +78,63 @@ fn pages_detect_reordered_or_removed_matches() {
 }
 
 #[test]
+fn recent_sessions_go_by_the_later_of_close_and_last_message() {
+    const THIRD: &str = "01942906-c44c-7501-90cb-a471bc665c91";
+    let home = Home::new();
+    let folder = home.root().join("worktree");
+    fs::create_dir(&folder).unwrap();
+    for (id, name) in [(ID, "Alpha"), (SECOND, "Bravo")] {
+        home.claude("claude-default", id, name);
+    }
+    home.write(
+        &format!("accounts/claude-team1/.claude/projects/test/{THIRD}.jsonl"),
+        &[json!({"type":"user","cwd":folder,"sessionId":THIRD,"message":{"content":"Charlie"}})],
+    );
+    home.run(json!({"op":"refresh"}));
+    fs::remove_dir(&folder).unwrap();
+    let list = |limit, closed| {
+        home.run(json!({"op":"query","q":"is:saved","sort":"closed","limit":limit,"closed":closed}))
+    };
+    let (alpha, bravo) = (
+        format!("claude-default:{ID}"),
+        format!("claude-default:{SECOND}"),
+    );
+    // Bravo closed last. Alpha got a message after its terminal closed, so that old time does not count.
+    let late = 4_000_000_000_000_i64;
+    let first = list(1, json!({&alpha:1,&bravo:late}));
+    assert_eq!(first["rows"][0]["key"], bravo);
+    assert_eq!(first["rows"][0]["closed"], late);
+    assert_eq!(first["more"], true);
+    assert_eq!(
+        list(1, json!({&alpha:late,&bravo:1}))["rows"][0]["key"],
+        alpha
+    );
+    let all = list(9, json!({&alpha:1}))["rows"].clone();
+    let times: Vec<_> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["time"].as_i64().unwrap())
+        .collect();
+    assert_eq!(times.len(), 3);
+    assert!(times.is_sorted_by(|a, b| a >= b), "{times:?}");
+    for s in all.as_array().unwrap() {
+        assert_eq!(s["gone"] == true, s["cwd"] == json!(folder), "{s}");
+    }
+    // `after:` goes by the same time as the order.
+    for (closed, found) in [(1, 0), (late, 1)] {
+        let page = home.run(json!({"op":"query","q":"after:0d","closed":{&alpha:closed}}));
+        assert_eq!(page["counts"]["all"], found);
+    }
+    // Other searches do not look at the folders.
+    assert!(
+        home.query("")
+            .iter()
+            .all(|s| s["gone"].is_null() && s["closed"].is_null())
+    );
+}
+
+#[test]
 fn a_title_match_keeps_its_rank_and_opens_the_matching_message() {
     let home = Home::new();
     let file = home.claude("claude-default", ID, "Bold typography");

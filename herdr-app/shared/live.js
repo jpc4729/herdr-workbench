@@ -23,7 +23,7 @@ export function stateDetail(status, age, reason, words = status === "done" ? "Do
 }
 
 /** @param {number} since @param {number} now */
-function age(since, now) {
+export function age(since, now) {
   if (!Number.isFinite(since) || since > now) return null;
   const minutes = Math.floor((now - since) / 60000);
   if (minutes < 1) return "<1m";

@@ -24,7 +24,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCE = REPO / "herdr-app"
-# The settings and the theme of the preview only. The installer leaves those of the user alone.
+# The settings of the preview only. The installer leaves those of the user alone.
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 APP = "/Applications/Herdr.app"
 # In a folder of this user, which other users cannot read.
@@ -177,13 +177,9 @@ def prepare(run, mods, light, size):
         for name in ("package.sh", "bin", "workbench-cli", "skills", "roles", "rules", "herdr-core"):
             (source / name).symlink_to(REPO / name)
         subprocess.run(["bash", "-c", STAGE], cwd=source, env=environment(run), check=True, timeout=CALL_SECONDS)
-    shutil.copytree(ASSETS / "themes", home / "themes")
     settings = json.loads((ASSETS / "settings.json").read_text(encoding="utf-8"))
     settings["updates"] = "off"
     settings["appearance"] = "light" if light else "dark"
-    if light:
-        # The saved theme and its colors are dark only. Without them, the layout gives its light theme.
-        del settings["theme"], settings["colors"]
     version = call(run, "herdr-app", "--version").stdout.split()[-1]
     # Without the saved welcome and version, the first start covers the window with both.
     for name, value in (

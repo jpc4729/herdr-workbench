@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The window looks like VS Code: the new themes `dark-2026` and `light-2026`, lower rows, fewer text sizes, small corners, quieter headers, and a gray path above an open file in place of the bold name. A new install uses the themes. In a window that you already have, choose one in Settings > Look. See [the look of VS Code](docs/files.md#the-look-of-vs-code).
+- “All recent sessions…” in the menu of a repository lists the sessions of all repositories, tools and accounts that are not open, the last closed first. Type to search, and press Enter to resume one. See [how to find a session to resume](docs/sessions.md#find-a-session-to-resume).
+- An open file has the line height of VS Code, Markdown wraps, and “Editor text” in Settings > Look sets the text size of files apart from the terminal.
+- Claude Code, Codex, Grok and Antigravity can have the colors of the VS Code themes “Dark 2026” and “Light 2026”. Put `{"theme": "dark-2026"}` in `theme.json` of your profile and run `workbench --setup`. It counts for all accounts and workers of the first three. Antigravity needs one `/theme import` in each account. Without the file, each tool keeps its own theme. See [the colors of VS Code](docs/accounts.md#use-the-colors-of-vs-code).
 - A bar at the left edge opens Spaces, Sessions, the new Explorer and “Go to file…”, and closes the sidebar. CPU, RAM and disk, Accounts, the computer and Settings are at its bottom, so the sidebar has more room for its list. While the sidebar is closed, the bar shows each session that works, is done or needs you. It takes the place of the narrow sidebar with numbers. See [the bar](docs/sessions.md#use-the-bar).
 - The Explorer shows the files of all projects in Spaces and of all other repositories in your projects folder, with their branches, changed files and the colors of Git. It takes the place of the Files panel at the right. See [the Explorer](docs/files.md).
 - “Changing now” in the Explorer shows which files the working Claude Code and Codex sessions edit, and warns if two sessions edit the same one.

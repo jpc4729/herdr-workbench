@@ -18,10 +18,14 @@ def panels:
   | select([.children[]? | select(.id == "changes") | .content.mod?] == ["changes"]);
 def margin: node("sheet-right-margin") | select(.type == "row" and .size.px and .children == []);
 def spaces($part): {mod: "workbench-spaces", props: {part: $part}};
+# The text of an open file can have its own size, as VS Code has for its editor and its terminal.
+def editor_text:
+  {kind: "choice", label: "Editor text", description: "Text size of open files, before the zoom.", default: "terminal",
+   choices: [{value: "terminal", label: "As the terminal"}, ("9", "10", "11", "12", "13" | {value: ., label: .})]};
 # The bar at the left edge always shows, also while the sidebar is closed.
 def bar:
   {id: "workbench-bar", type: "column", size: {px: 44}, resizable: false, children: [
-    {id: "bar-top", type: "row", size: {px: 46}, window_drag: true, children: []},
+    {id: "bar-top", type: "row", size: {px: 40}, window_drag: true, children: []},
     {id: "bar-views", type: "block", size: {weight: 1}, content: spaces("bar")},
     {id: "workbench-vitals", type: "block", size: {px: 104}, content: {mod: "workbench-vitals"}},
     {id: "bar-foot", type: "block", size: {px: 120}, content: spaces("foot")}
@@ -59,6 +63,14 @@ else
   | (node("sidebar") | .min) = 200
   | del(node("sheet-left-margin")) # the bar is what stands beside the sheet without a sidebar
   | del(.options.sidebar_button?)
+  | .options.editor_text = editor_text
+  # As in VS Code, the cards are close to each other and have small corners.
+  | (node("sheet") | select(.corners?.radii) | .corners.radii) = [8, 8, 8, 8]
+  | (.options.pane_gaps?.set? | .. | objects | select(has("radii")) | .radii) = [8, 8, 8, 8]
+  | (node("tabs", "sidebar-top") | select(.size.px?) | .size.px) = 40
+  | (select(.traffic_lights?) | .traffic_lights) = [12, 13]
+  | (terminal | .content.pane.header | select(.height?) | .height) = 26
+  | (node("work-bottom") | select(.size.px?) | .size.px) = 4
   # Spaces and Sessions are one block, and the Explorer takes its place.
   | node("spaces") |= {id: "sidebar-view", type: "stack", active: "spaces"} + (if .size then {size} else {} end) + (if .min then {min} else {} end)
       + {children: [del(.size, .min), {id: "files", type: "block", content: {mod: "workbench-files"}}]}

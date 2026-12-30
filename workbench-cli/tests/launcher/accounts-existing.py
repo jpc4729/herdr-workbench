@@ -124,8 +124,15 @@ def linked(w):
         run("--remove-account", "claude-default", "--history", "delete", error=True)
         (accounts / "claude-default/options.json").touch(mode=0o600)
         (accounts / "claude-default/options.json").write_text('["--verbose"]')
+        # Only the themes that Workbench linked go.
+        themes = folders["codex-default"] / "themes"
+        themes.mkdir()
+        (themes / "dark-2026.tmTheme").symlink_to(base / "themes/codex/dark-2026.tmTheme")
+        (themes / "mine.tmTheme").touch()
         for id in folders:
             assert "unchanged" in run("--remove-account", id, "--history", "keep").stdout
+        assert [path.name for path in themes.iterdir()] == ["mine.tmTheme"]
+        shutil.rmtree(themes)
         assert not list(accounts.iterdir())
         assert (base / "state/workbench/removals/claude-default/options.json").exists()
         assert not any(

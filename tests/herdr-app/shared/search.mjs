@@ -739,3 +739,63 @@ test("resuming requires a successful read and revalidation on the right machine 
   assert.equal(succeeded, 1);
   assert.deepEqual(runs, [["space.new", { machine: "studio", folder: "/repo", argv }]]);
 });
+
+test("recent sessions send the close times of this computer only, and the last closed one of all machines is first", async () => {
+  const { app, cx, calls } = setup(({ op }, on) => op === "refresh" ? {}
+    : page(on ? [hit("remote", 50)] : [hit("closed", 1, "name", { closed: 90 }), hit("later", 70, "name", { closed: 20 }), hit("old", 5)]));
+  app.machines = () => [ready, studio];
+  app.shared = (key) => key === "workbench-spaces.closed" ? [{ profile: "codex-1", id: savedId, at: 90 }] : undefined;
+  const recent = new SessionSearch({ recent: true }), search = new SessionSearch();
+  recent.open(cx, "is:saved", "all", "closed");
+  await cx.settle();
+  const sent = calls.filter((c) => c.op === "query");
+  assert.deepEqual(sent.find((c) => !c.on).closed, { [`codex-1:${savedId}`]: 90 });
+  assert.deepEqual(sent.find((c) => c.on).closed, {});
+  assert.deepEqual(recent.rows.map((r) => r.name), ["closed", "later", "remote", "old"]);
+  // Spaces keeps a close some seconds late, when the list can be open already.
+  calls.length = 0;
+  recent.sync(cx);
+  app.shared = () => [{ profile: "codex-1", id: savedId, at: 95 }];
+  recent.sync(cx);
+  recent.sync(cx);
+  await cx.settle();
+  assert.deepEqual(calls.map((c) => [c.on, c.closed]), [[null, { [`codex-1:${savedId}`]: 95 }]]);
+  calls.length = 0;
+  search.open(cx);
+  await cx.settle();
+  assert.ok(calls.every((c) => !("closed" in c)));
+});
+
+test("a direct resume checks the session first, says why it failed, and stops when the query changes", async () => {
+  const id = savedId, row = { ...hit(id), key: "saved", profile: "codex-1" };
+  const argv = ["/my home/bin/workbench", "--account-helper", "codex-1", "recover", id];
+  let answer = { error: "It may already be open." }, succeeded = 0;
+  const { cx, calls, runs, search } = setup(({ op }) => op === "validate" ? answer : op === "refresh" ? {} : page([row]));
+  const resume = () => search.resume(cx, search.rows[0], () => { succeeded++; });
+  search.open(cx);
+  await cx.settle();
+  resume();
+  assert.equal(search.picked.acting, true);
+  await cx.settle();
+  assert.deepEqual([search.picked.acting, search.picked.error, search.detail], [false, "It may already be open.", null]);
+  search.retry(cx);
+  assert.equal(search.picked, null);
+  await cx.settle();
+  const late = Promise.withResolvers();
+  answer = late.promise;
+  resume();
+  await tick();
+  search.retry(cx);
+  assert.equal(search.picked.acting, true, "a retry of the list does not stop it");
+  search.update(cx, "other");
+  late.resolve({ row, argv });
+  await cx.settle();
+  assert.deepEqual([runs, succeeded, search.picked], [[], 0, null]);
+  answer = { row, argv };
+  calls.length = 0;
+  resume();
+  resume();
+  await cx.settle();
+  assert.equal(calls.filter((c) => c.op === "validate").length, 1);
+  assert.deepEqual([runs, succeeded], [[["space.new", { machine: "", folder: "/repo", argv }]], 1]);
+});

@@ -17,6 +17,9 @@ package_files() {
     "$emit" "skills/$file" "skills/$file"
   done
   "$emit" rules/flow.md rules/flow.md
+  for file in {claude,agy}/{dark,light}-2026.json codex/{dark,light}-2026.tmTheme LICENSE-VSCode.txt; do
+    "$emit" "workbench-cli/themes/$file" "themes/$file"
+  done
   for file in worker reviewer limits; do "$emit" "roles/$file.md" "roles/$file.md"; done
   for file in {claude,codex,agy,grok}-{worker,reviewer}.md; do
     "$emit" "herdr-core/templates/$file" "config/herdr-core/templates/$file"

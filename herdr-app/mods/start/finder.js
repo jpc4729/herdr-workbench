@@ -1,18 +1,21 @@
 // Search or run retains the list and its scroll position while a result is open.
 // A hit from the sidebar skips that list and returns directly to the sidebar.
+// `recent` lists the sessions that are not open, of all tools and folders. There Enter resumes one and ⌃O reads it.
 import { div, svg } from "gpui-kit";
 import { Button, h_flex, Input, InputState, Scrollbar, ScrollHandle, v_flex, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { checking, run } from "herdr";
+import { checking, knownAgents, run } from "herdr";
 import { filter, lineAt } from "./model.js";
-import { SessionSearch, SORTS, canAnalyze, nextSort, searchCheckout } from "../../shared/search.js";
-import { HIT_STATES, stateWords } from "../../shared/live.js";
+import { agentOf, logo } from "./rows.js";
+import { RECENT_SORTS, SessionSearch, SORTS, canAnalyze, lastOpen, nextSort, searchCheckout } from "../../shared/search.js";
+import { HIT_STATES, age, stateWords } from "../../shared/live.js";
 import { openInsights } from "../../shared/insights.js";
 
 /** @import { Color, Context, KeyEvent } from "gpui-kit" */
 /** @import { Detail, Hit } from "../../shared/search.js" */
+/** @import { KnownAgent } from "./model.js" */
 /** @typedef {Record<string, Color>} Theme */
-/** @typedef {{key: string, label: string, height: number, header?: boolean, command?: string, hit?: Hit}} Line */
-/** @typedef {{step: "search", hit?: Hit, restore?: {query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */
+/** `agent` is the tool of a recent session. @typedef {{key: string, label: string, height: number, header?: boolean, command?: string, hit?: Hit, recent?: boolean, agent?: KnownAgent}} Line */
+/** @typedef {{step: "search", hit?: Hit, recent?: boolean, restore?: {recent?: boolean, query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */
 
 // Only actions that open a view or navigate. The system palette owns the rest.
 const COMMANDS = [
@@ -21,19 +24,20 @@ const COMMANDS = [
   { key: "workbench-spaces.accounts", label: "Show account usage" },
   { key: "workbench-spaces.git-output", label: "Show Git output" },
 ];
-const FILTERS = 'Try "exact words", you:, ai:, tool:, repo:, after:7d, is:running or is:saved';
+const FILTERS = { short: "you:   ai:   tool:   repo:   after:   is:", full: 'Try "exact words", you:, ai:, tool:, repo:, after:7d, is:running or is:saved' };
+const RECENT_FILTERS = { short: "you:   ai:   tool:   repo:   after:", full: 'Try "exact words", you:, ai:, tool:, repo: or after:7d' };
 /** @param {string} role */
 const speaker = (role) => role === "user" ? "You" : "Assistant";
-/** @param {Hit} hit */
-const identity = (hit) => [hit.profile || hit.tool, hit.machine, searchCheckout(hit) || hit.cwd, hit.state ? stateWords(HIT_STATES[hit.state]) : "Saved"].filter(Boolean).join(" · ");
+/** @param {Hit} hit @param {string} [saved] the words for a session that is not open */
+const identity = (hit, saved = "Saved") => [hit.profile || hit.tool, hit.machine, searchCheckout(hit) || hit.cwd, hit.state ? stateWords(HIT_STATES[hit.state]) : saved].filter(Boolean).join(" · ");
 /** @param {Detail} d */
 const canOpenInsights = (d) => !d.error && !d.loading && !d.acting && canAnalyze(d.hit);
 
 /** @param {Theme} t @param {string} id @param {string} label @param {string} tip
  * @param {(cx: Context) => void} click @param {boolean} [active] */
 function button(t, id, label, tip, click, active = false) {
-  return Button.new("search-" + id).h(25).min_w(0).px(6).rounded(6).tab_index(0)
-    .accessibility_label(tip).tooltip(tip).cursor_pointer().text_size(11.5)
+  return Button.new("search-" + id).h(25).min_w(0).px(6).rounded(4).tab_index(0)
+    .accessibility_label(tip).tooltip(tip).cursor_pointer().text_size(11)
     .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
     .text_color(active ? t.accent : t.foreground).bg(active ? t.selected : t.raised).hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -41,21 +45,33 @@ function button(t, id, label, tip, click, active = false) {
     .child(div().min_w(0).truncate().child(label));
 }
 
+// When a recent session was last open, for its row and in full.
+/** @param {Hit} hit */
+function lastOpenWords(hit) {
+  if (hit.gone) return { short: "folder removed", full: "Its folder was removed, so it cannot resume. Open it to read it." };
+  const ago = hit.time || hit.closed ? age(lastOpen(hit), Date.now()) : null;
+  return ago ? { short: ago, full: `${hit.closed >= hit.time ? "Closed" : "Last message"} ${ago} ago` } : { short: "", full: "" };
+}
+
 /** @param {Line} line @param {boolean} selected @param {Theme} t @param {boolean} compact */
-function option({ key, height, label, header, hit }, selected, t, compact) {
+function option({ key, height, label, header, hit, recent, agent }, selected, t, compact) {
   const row = v_flex().id(key).h(height).flex_none().justify_center().pl(8).pr(12);
-  if (header) return row.text_size(11).font_medium().text_color(t.dim).child(label);
+  if (header) return row.text_size(11).font_semibold().text_color(t.dim).child(label);
   const matches = !hit?.count ? "" : hit.count === 1 ? "1 match" : hit.count + " matches";
   const excerpt = hit && hit.role !== "name" ? speaker(hit.role) + " · " + hit.excerpt : "";
-  const detail = hit ? identity(hit) : "";
-  const description = [label, matches, detail, hit?.cwd, excerpt].filter(Boolean).join("\n");
-  return row.role("list_box_option").aria_selected(selected).accessibility_label(description).tooltip(description)
-    .rounded(7).cursor_pointer().when(selected, (el) => el.bg(t.selected).aria_active_descendant())
+  const detail = hit ? identity(hit, recent ? "" : undefined) : "";
+  const last = recent ? lastOpenWords(hit) : null;
+  const description = [label, matches, detail, last?.full, hit?.cwd, excerpt].filter(Boolean).join("\n");
+  return row.role("list_box_option").aria_selected(selected).accessibility_label(description)
+    .tooltip(recent && !hit.gone ? `${description}\nClick to resume, right-click to read` : description)
+    .rounded(4).cursor_pointer().when(selected, (el) => el.bg(t.selected).aria_active_descendant())
     .hover((s) => s.bg(t.hover))
     .child(h_flex().items_center().gap(6)
-      .child(div().flex_1().min_w(0).truncate().child(label))
+      .when(Boolean(recent), (el) => el.child(logo(agent, t)))
+      .child(div().flex_1().min_w(0).truncate().when(Boolean(hit?.gone), (el) => el.text_color(t.muted)).child(label))
       .when(Boolean(matches), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(matches)))
-      .when(key === "app.palette" && !compact, (el) => el.child(div().text_color(t.dim).text_size(11).child("⌘⇧P"))))
+      .when(Boolean(last?.short), (el) => el.child(div().flex_none().text_size(11).text_color(selected ? t.foreground : t.dim).child(last.short)))
+      .when(key === "app.palette" && !compact, (el) => el.child(div().text_color(selected ? t.foreground : t.dim).text_size(11).child("⌘⇧P"))))
     .when(Boolean(detail), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(detail)))
     .when(Boolean(excerpt), (el) => el.child(div().truncate().text_size(12).text_color(t.foreground).child(excerpt)));
 }
@@ -74,8 +90,6 @@ function messageBlocks({ messages, hit }, limit) {
 }
 
 export class SearchPopup {
-  search = new SessionSearch();
-  input = InputState.new({ placeholder: "Search or run" });
   scroll = VirtualListScrollHandle.new();
   transcript = ScrollHandle.new();
   prompts = false;
@@ -91,9 +105,16 @@ export class SearchPopup {
   page;
   /** @type {Line[]} */
   lines = [];
+  /** @type {KnownAgent[]} */
+  agents = [];
 
   /** @param {SearchProps} props @param {Context} cx @param {() => void} dismiss */
-  constructor({ hit, restore }, cx, dismiss) {
+  constructor({ hit, restore, recent = restore?.recent ?? false }, cx, dismiss) {
+    this.recent = recent;
+    this.sorts = recent ? RECENT_SORTS : SORTS;
+    this.name = recent ? "Search recent sessions" : "Search or run";
+    this.search = new SessionSearch({ recent });
+    this.input = InputState.new({ placeholder: this.name });
     this.dismiss = dismiss;
     this.direct = Boolean(hit);
     this.handle = cx.focus_handle();
@@ -107,7 +128,14 @@ export class SearchPopup {
       this.search.open(cx, this.criteria(restore.prompts), "all", restore.sort, restore);
       this.command = "";
       this.restoreTop = restore.top;
+    } else if (recent) {
+      this.search.open(cx, this.criteria(false), "all", "closed");
+      this.command = "";
     } else this.search.open(cx);
+    if (recent && !checking()) cx.spawn(async (cx) => {
+      try { this.agents = await knownAgents(); } catch { this.agents = []; }
+      cx.notify();
+    });
     this.input.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
     this.input.on("change", (_e, cx) => { this.update(cx); cx.notify(); });
@@ -135,10 +163,11 @@ export class SearchPopup {
   criteria(prompts) {
     const query = this.query = this.input.value();
     this.prompts = prompts;
-    this.commands = prompts ? [] : filter(COMMANDS, query);
-    // Close an open quote, or it takes in the role filter.
+    this.commands = prompts || this.recent ? [] : filter(COMMANDS, query);
+    const scope = (prompts ? " you:" : "") + (this.recent ? " is:saved" : "");
+    // Close an open quote, or it takes in the filters after it.
     const closed = query.split('"').length % 2 ? query : query + '"';
-    return prompts ? closed + " you:" : query;
+    return scope ? closed + scope : query;
   }
 
   /** @param {Context} cx @param {boolean} [prompts] */
@@ -159,7 +188,7 @@ export class SearchPopup {
     this.restoreTop = "";
     this.previous = null;
     if (this.command === "more") this.command = "";
-    s.update(cx, s.query, s.status, nextSort(s.sort));
+    s.update(cx, s.query, s.status, nextSort(s.sort, this.sorts));
     this.input.focus();
   }
 
@@ -168,11 +197,12 @@ export class SearchPopup {
     this.restoreTop = "";
     this.previous = null;
     this.command = line.hit ? "" : line.key;
+    this.search.clearFailure();
     if (line.hit) this.search.selected = line.key;
   }
 
-  /** @param {string} key @param {Context} cx */
-  pick(key, cx) {
+  /** @param {string} key @param {Context} cx @param {boolean} [read] also where a pick resumes */
+  pick(key, cx, read = false) {
     const s = this.search;
     if (this.closed || s.detail || !key) return;
     const line = this.lines.find((r) => r.key === key);
@@ -184,6 +214,11 @@ export class SearchPopup {
       if (!s.rows.includes(line.hit)) return;
       this.select(line);
       this.shown = this.lines.indexOf(line) + ":" + key;
+      if (this.recent && !read && !line.hit.gone) {
+        s.resume(cx, line.hit, this.dismiss);
+        return cx.notify();
+      }
+      s.picked = null;
       this.input.blur();
       this.handle.focus();
       s.read(cx, line.hit, this.prompts);
@@ -211,7 +246,7 @@ export class SearchPopup {
     else {
       const { sort, limit } = this.search;
       const first = lineAt(this.lines.map((line) => line.height), this.scroll.offset().y);
-      restore = { query: this.query, prompts: this.prompts, sort, limit, selected: hit.key, top: this.lines[first]?.key };
+      restore = { ...(this.recent && { recent: true }), query: this.query, prompts: this.prompts, sort, limit, selected: hit.key, top: this.lines[first]?.key };
     }
     this.dismiss();
     openInsights({ hit, caller, restore });
@@ -234,6 +269,7 @@ export class SearchPopup {
       } else return;
     } else if (e.keystroke === "ctrl-s" && !e.is_held) this.sort(cx);
     else if (e.keystroke === "ctrl-p" && !e.is_held) this.update(cx, !this.prompts);
+    else if (this.recent && e.keystroke === "ctrl-o") { if (!e.is_held) this.pick(this.selected, cx, true); }
     else if (e.key === "down" || e.key === "up") {
       const choices = this.lines.filter((r) => !r.header);
       const i = choices.findIndex((r) => r.key === this.selected);
@@ -262,9 +298,12 @@ export class SearchPopup {
       lines.push({ key: "commands", label: "Commands", height: 22, header: true });
       for (const { key, label } of this.commands) lines.push({ key, label, height: 28, command: key });
     }
-    const title = this.prompts ? "Prompts" : !this.query.trim() && ["best", "recent"].includes(s.sort) ? "Recent sessions" : "Sessions";
+    const title = this.prompts ? "Prompts" : !this.query.trim() && ["best", "recent", "closed"].includes(s.sort) ? "Recent sessions" : "Sessions";
     lines.push({ key: "sessions", label: title + " · " + s.counts.all, height: 24, header: true });
-    for (const hit of s.rows) lines.push({ key: hit.key, label: hit.name || hit.id, hit, height: hit.role === "name" ? 44 : 62 });
+    for (const hit of s.rows) lines.push({
+      key: hit.key, label: hit.name || hit.id, hit, height: hit.role === "name" ? 44 : 62,
+      ...(this.recent && { recent: true, agent: agentOf(this.agents, hit.tool) }),
+    });
     if (s.more) lines.push({ key: "more", label: s.loading ? "Loading…" : "Load more", height: 30 });
     if (!s.rows.length && !s.loading && !s.refreshing && !s.warnings.length) {
       lines.push({ key: "empty", label: this.prompts ? "No matching prompts" : "No matching sessions", height: 30, header: true });
@@ -288,23 +327,33 @@ export class SearchPopup {
     const list = v_virtual_list("search-results", lines.length, lines.map((r) => r.height), (i) => lines[i].key,
       ({ start, end }) => lines.slice(start, end).map((r) => option(r, r.key === selected, t, compact)))
       .size_full().track_scroll(this.scroll)
-      .on_item_click((id, cx) => { if (this.lines === lines) this.pick(id, cx); });
-    return div().relative().h(height).min_h(0).role("list_box").accessibility_label("Commands and sessions")
+      .on_item_click((id, cx) => { if (this.lines === lines) this.pick(id, cx); })
+      .when(this.recent, (el) => el.on_item_secondary_click((id, _e, cx) => {
+        if (this.lines === lines && lines.some((r) => r.key === id && r.hit)) this.pick(id, cx, true);
+      }));
+    return div().relative().h(height).min_h(0).role("list_box").accessibility_label(this.recent ? "Recent sessions" : "Commands and sessions")
       .child(list).child(Scrollbar.vertical("search-results").absolute().inset_0());
+  }
+
+  /** @param {boolean} compact */
+  keys(compact) {
+    if (!this.recent) return compact ? "↑↓ select   ↵ open   esc close" : "↑↓ select      ↵ open      ⌃P prompts      ⌃S sort      esc close";
+    return compact ? "↑↓ select   ↵ resume   esc close" : "↑↓ select   ↵ resume   ⌃O read   ⌃P prompts   ⌃S sort   esc close";
   }
 
   /** @param {Theme} t @param {boolean} compact @param {number} height */
   browser(t, compact, height) {
     const s = this.search;
-    const warning = s.warnings.join(" · ");
-    const status = warning || (s.loading ? "Searching…" : s.refreshing ? "Updating…" : "");
-    const sort = SORTS.get(s.sort);
     const controls = height >= 110, footer = height >= 175;
+    const failed = s.picked?.error ?? "";
+    const warning = [footer ? "" : failed, ...s.warnings].filter(Boolean).join(" · ");
+    const status = warning || (s.picked?.acting ? "Opening…" : s.loading ? "Searching…" : s.refreshing ? "Updating…" : "");
+    const sort = this.sorts.get(s.sort), filters = this.recent ? RECENT_FILTERS : FILTERS;
     return v_flex().size_full().min_h(0)
-      .child(h_flex().h(36).flex_none().mx(3).px(8).gap(8).items_center().rounded(9).border_1()
+      .child(h_flex().h(36).flex_none().mx(3).px(8).gap(8).items_center().rounded(4).border_1()
         .border_color(this.focused ? t.accent : t.input).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.dim))
-        .child(Input.new(this.input).id("search-input").accessibility_label("Search or run").flex_1().min_w(0).h_full()))
+        .child(Input.new(this.input).id("search-input").accessibility_label(this.name).flex_1().min_w(0).h_full()))
       .when(controls, (root) => root.child(h_flex().h(32).flex_none().items_center().px(3).gap(4)
         .child(button(t, "prompts", "Prompts", "Search your prompts · ⌃P", (cx) => {
           this.update(cx, !this.prompts);
@@ -313,11 +362,11 @@ export class SearchPopup {
         .child(button(t, "sort", compact ? sort.replace(" match", "").replace("Most recent", "Recent") : sort,
           "Sort by " + sort + " · ⌃S to change", (cx) => this.sort(cx)))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(warning ? t.blocked : t.muted)
-          .tooltip(status || FILTERS).child(status || (compact ? "" : "you:   ai:   tool:   repo:   after:   is:")))
-        .when(Boolean(warning), (el) => el.child(button(t, "retry", "Retry", "Retry search · ⌃R", (cx) => s.retry(cx))))))
+          .tooltip(status || filters.full).child(status || (compact ? "" : filters.short)))
+        .when(s.warnings.length > 0, (el) => el.child(button(t, "retry", "Retry", "Retry search · ⌃R", (cx) => s.retry(cx))))))
       .child(this.results(t, compact, Math.max(0, height - 36 - (controls ? 32 : 0) - (footer ? 24 : 0))))
       .when(footer, (root) => root.child(div().h(24).pt(5).px(8).flex_none().truncate().border_t_1().border_color(t.border)
-        .text_size(11).text_color(t.dim).child(compact ? "↑↓ select   ↵ open   esc close" : "↑↓ select      ↵ open      ⌃P prompts      ⌃S sort      esc close")));
+        .text_size(11).text_color(failed ? t.blocked : t.dim).when(Boolean(failed), (el) => el.tooltip(failed)).child(failed || this.keys(compact))));
   }
 
   /** @param {Detail} d @param {Theme} t @param {number} width @param {number} height */
@@ -336,7 +385,7 @@ export class SearchPopup {
       .when(!messages.length && !d.error, (el) => el.child(div().px(8).py(6).text_color(t.muted).child(note)))
       .children(this.blocks.map(({ text, heading, match, last }) =>
         v_flex().flex_none().px(8).when(match, (el) => el.bg(t.selected)).when(last, (el) => el.pb(8))
-          .when(Boolean(heading), (el) => el.child(div().h(24).pt(5).text_size(11.5).font_semibold()
+          .when(Boolean(heading), (el) => el.child(div().h(24).pt(5).text_size(11).font_semibold()
             .text_color(match ? t.accent : t.muted).child(heading)))
           .child(div().whitespace_normal().child(text || " "))));
   }
@@ -346,14 +395,14 @@ export class SearchPopup {
     const s = this.search, hit = d.hit;
     const compact = width < 300;
     const verb = hit.terminal ? "Focus" : "Resume";
-    const meta = identity(hit);
+    const meta = identity(hit, hit.gone ? "Folder removed" : undefined);
     const back = this.direct ? "Close" : "Back";
     return v_flex().size_full().min_h(0)
       .child(h_flex().flex_none().h(32).items_center().gap(6)
         .child(button(t, "back", back, back + " · esc", () => this.back()))
         .child(div().flex_1().min_w(0).truncate().font_semibold().tooltip(hit.name + "\n" + hit.cwd).child(hit.name || hit.id))
         .when(canOpenInsights(d), (el) => el.child(button(t, "insights", "Insights", "Open Insights · ⌃⇧I", () => this.analyze(d))))
-        .when(!d.error && !d.loading && !d.acting, (el) => el.child(button(t, "act", verb, verb + " · ⌘↵", (cx) => {
+        .when(!d.error && !d.loading && !d.acting && !hit.gone, (el) => el.child(button(t, "act", verb, verb + " · ⌘↵", (cx) => {
           if (s.detail === d) s.act(cx, this.dismiss);
         }, true)))
         .when(d.acting, (el) => el.child("Checking…"))
@@ -364,7 +413,7 @@ export class SearchPopup {
       .when(height >= 100, (root) => root.child(h_flex().flex_none().h(32).items_center().gap(4).border_t_1().border_color(t.border)
         .child(button(t, "full", "Full", "Show full conversation · ⌃P", (cx) => s.prompts(cx, false), !d.prompts))
         .child(button(t, "you", "You", "Show your prompts only · ⌃P", (cx) => s.prompts(cx, true), d.prompts))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(compact || d.error || d.acting || d.loading ? "" : "⌘↵ " + verb))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(compact || d.error || d.acting || d.loading || hit.gone ? "" : "⌘↵ " + verb))
         .when(Boolean(d.prev), (el) => el.child(button(t, "earlier", compact ? "←" : "← Earlier", "Earlier messages", (cx) => s.page(cx, -1))))
         .when(Boolean(d.next), (el) => el.child(button(t, "later", compact ? "→" : "Later →", "Later messages", (cx) => s.page(cx, 1))))));
   }
@@ -374,7 +423,7 @@ export class SearchPopup {
     const s = this.search;
     s.sync(cx);
     return v_flex().id("workbench-start").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))
-      .size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(12.8).text_color(t.foreground)
+      .size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(12).text_color(t.foreground)
       .child(s.detail ? this.reader(s.detail, t, width, height - 12) : this.browser(t, width < 300, height - 12));
   }
 }

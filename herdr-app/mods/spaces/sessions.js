@@ -1,6 +1,7 @@
 // Follow live sessions, resolve their IDs and resume saved or recently closed sessions.
 import { agents, appHome, checking, exec, machines, notify, run, setShared, shared, terminals } from "herdr";
 import { helperPath, workbenchRoot, workbenchPath } from "../../shared/paths.js";
+import { CLOSED_KEY } from "../../shared/search.js";
 import { liveSessionKey, resumeArgs, savedDeadline, savedDue, savedSessions, SAVED_MAX, validOwner } from "./model.js";
 import {
   liveSessions, trackSessions, toolTerminals, sessionIds, SESSION_IDS, closedRow, closedRecord, keptClosed,
@@ -40,7 +41,6 @@ export const resumeSaved = (folder, s) => run("space.new", { folder, machine: ""
 // The recently closed sessions, as keptClosed and addClosed keep them.
 // They are shared: Herdr keeps a localStorage for each mod and its props, so the bar and the list have
 // different ones. Each change starts from what the shared one holds now.
-const CLOSED_KEY = "workbench-spaces.closed";
 /** @returns {Closed[]} */
 function closedStore() {
   const list = shared(CLOSED_KEY);

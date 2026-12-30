@@ -264,11 +264,11 @@ export class Reports {
   /** @param {string} id @param {Record<string, string>} choices @param {string} current @param {(value: string) => void} choose @param {() => void} reveal */
   switcher(id, choices, current, choose, reveal) {
     const { ui } = this, { t } = ui;
-    return h_flex().min_w(0).flex_wrap().rounded(7).p(2).gap(2).bg(t.raised).role("tab_list").accessibility_label("Group by")
+    return h_flex().min_w(0).flex_wrap().rounded(4).p(2).gap(2).bg(t.raised).role("tab_list").accessibility_label("Group by")
       .children(Object.entries(choices).map(([key, label]) => {
         const selected = key === current;
-        return ui.bind(id + "-" + key, h_flex().h(24).px(8).items_center().rounded(5).text_size(12.5).aria_selected(selected)
-          .when(selected, (el) => el.bg(t.selected).font_medium()).text_color(selected ? t.foreground : t.muted).child(label),
+        return ui.bind(id + "-" + key, h_flex().h(24).px(8).items_center().rounded(4).text_size(12).aria_selected(selected)
+          .when(selected, (el) => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted).child(label),
         () => choose(key), { role: "tab", group: "tabs-" + id, tooltip: "By " + label.toLowerCase(), reveal });
       }));
   }
@@ -296,7 +296,7 @@ export class Reports {
     const words = (small ? v_flex() : h_flex().items_center().gap(18)).flex_1().min_w(0)
       .child(div().w(72).flex_none().text_size(14).font_semibold().child(value))
       .child(div().flex_1().min_w(0).whitespace_normal().child(text));
-    const link = h_flex().h(24).px(4).rounded(5).items_center().text_size(12.5).font_medium().text_color(t.accent).child(capital(place));
+    const link = h_flex().h(24).px(4).rounded(4).items_center().text_size(12).text_color(t.accent).child(capital(place));
     return h_flex().items_center().gap(12).py(10).border_t_1().border_color(t.border).child(words)
       .child(ui.bind("finding-" + i, link, (cx) => this.source.go(cx, place),
         { tooltip: `${value} ${text}. Open ${capital(place)}`, reveal }).flex_none());
@@ -321,8 +321,8 @@ export class Reports {
       if (even != null) bar.child(div().absolute().top(-3).left(`${Math.min(99, even)}%`).w(2).h(12).bg(t.foreground));
       column.add(v_flex().gap(7).pb(22).role("label").accessibility_label([name, window, value, note].join(", "))
         .child(h_flex().items_center().gap(8)
-          .child(h_flex().flex_1().min_w(0).flex_wrap().items_center().gap(8).child(div().font_medium().child(name)).child(this.note(window)))
-          .child(div().flex_none().text_size(12.5).when(warn, (el) => el.text_color(color).font_semibold()).child(value)))
+          .child(h_flex().flex_1().min_w(0).flex_wrap().items_center().gap(8).child(div().child(name)).child(this.note(window)))
+          .child(div().flex_none().text_size(12).when(warn, (el) => el.text_color(color).font_semibold()).child(value)))
         .child(bar)
         .child(this.note(note).when(warn, (el) => el.text_color(color))));
     }
@@ -369,7 +369,7 @@ export class Reports {
       const diff = row.previous && compared ? change(n, tokens(row.previous)) : "";
       const label = [name, compact(n) + " tokens", percent(n, all), diff && "change " + diff].filter(Boolean).join(", ");
       main.add(h_flex().id("use-" + row.name).items_center().gap(12).py(9).border_t_1().border_color(t.border).role("label").accessibility_label(label).tooltip(label)
-        .child(div().min_w(0).truncate().font_medium().when(line, (el) => el.w(200).flex_none()).when(!line, (el) => el.flex_1()).child(name))
+        .child(div().min_w(0).truncate().when(line, (el) => el.w(200).flex_none()).when(!line, (el) => el.flex_1()).child(name))
         .when(line, (el) => el.child(div().flex_1().min_w(0).h(6).rounded(3).bg(t.selected)
           .child(div().h(6).rounded(3).bg(t.accent).w(`${n * 100 / max}%`))))
         .child(cell(compact(n), 56))
@@ -387,7 +387,7 @@ export class Reports {
     column.add(v_flex().gap(10).pt(apart ? 28 : 0).child(this.title(title))
       .child(h_flex().h(10).gap(2).role("image").accessibility_label(title + ". " + words.join(", "))
         .children(used.map((row, i) => div().h(10).min_w(2).rounded(1).bg(t.accent).opacity(step(i)).flex_basis(0).flex_grow(tokens(row) / all))))
-      .child(h_flex().flex_wrap().gap(12).children(words.map((text, i) => h_flex().items_center().gap(6).text_size(12.5)
+      .child(h_flex().flex_wrap().gap(12).children(words.map((text, i) => h_flex().items_center().gap(6).text_size(12)
         .child(div().size(8).flex_none().rounded(2).bg(t.accent).opacity(step(i))).child(text)))));
   }
 
@@ -417,12 +417,12 @@ export class Reports {
         { ...compactions, short: "a session", long: "compactions a session" },
       ].map((cell) => ({ ...cell, short: cell.value == null ? "–" : cell.value + " " + cell.short, long: cell.value == null ? "" : cell.value + " " + cell.long }));
       const label = [row.name, ...cells.map((cell) => cell.long && cell.long + (cell.high ? ", high" : ""))].filter(Boolean).join(", ");
-      const name = div().min_w(0).truncate().font_medium().child(row.name);
+      const name = div().min_w(0).truncate().child(row.name);
       if (table) main.add(h_flex().id("work-row-" + row.name).items_center().gap(6).pb(6).role("label").accessibility_label(label).tooltip(label).child(name.flex_1())
-        .children(cells.map(({ short, high }) => h_flex().w(112).h(32).flex_none().items_center().justify_center().rounded(5).bg(high ? t.selected : t.raised)
+        .children(cells.map(({ short, high }) => h_flex().w(112).h(32).flex_none().items_center().justify_center().rounded(4).bg(high ? t.selected : t.raised)
           .when(high, (el) => el.text_color(t.blocked).font_semibold()).child(short))));
       else main.add(v_flex().id("work-row-" + row.name).gap(4).py(9).border_t_1().border_color(t.border).role("label").accessibility_label(label).child(name)
-        .children(cells.filter((cell) => cell.long).map(({ long, high }) => div().text_size(12.5).whitespace_normal().text_color(high ? t.blocked : t.muted).child(long))));
+        .children(cells.filter((cell) => cell.long).map(({ long, high }) => div().text_size(12).whitespace_normal().text_color(high ? t.blocked : t.muted).child(long))));
     }
     if (!rows.length) main.add(this.note("No tool calls or turns in this period."));
     this.more("work-" + field, rows.length, FIRST_ROWS, main);
@@ -467,9 +467,9 @@ export class Reports {
       const title = session.title || found?.name || (SAVED.get(session.tool) ?? session.tool) + " session " + session.id.slice(-7);
       const why = session.reasons.map(({ kind, count }) => count + " " + REASONS[kind][count === 1 ? 0 : 1]).join(", ");
       const where = [session.project, SAVED.get(session.tool), timeLabel(session.last)].filter(Boolean).join(" · ");
-      const row = v_flex().min_w(0).gap(3).py(10).px(6).rounded(6)
-        .child(div().min_w(0).truncate().font_medium().child(title))
-        .child(div().whitespace_normal().text_size(12.5).text_color(t.blocked).child(why))
+      const row = v_flex().min_w(0).gap(3).py(10).px(6).rounded(4)
+        .child(div().min_w(0).truncate().child(title))
+        .child(div().whitespace_normal().text_size(12).text_color(t.blocked).child(why))
         .child(this.note(where));
       const block = div().border_t_1().border_color(t.border).py(2), { reveal } = column;
       if (found) column.add(block.child(ui.bind("look-" + found.sourceKey, row, (cx) => this.source.openSession(cx, found),

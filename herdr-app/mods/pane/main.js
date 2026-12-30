@@ -1,6 +1,6 @@
 // @ts-nocheck: Herdr ships this file without types.
 // The header of each pane. A clone of Herdr 0.1.21's sheet-pane mod, under the
-// Apache License 2.0 in LICENSE. A file's pane shows its icon, name and folder,
+// Apache License 2.0 in LICENSE. A file's pane shows its folders, icon and name,
 // not its key, and its × closes as the tab bar does: it asks before it stops
 // work and leaves a pinned tab open. Keep the rest as shipped, so that a later version is easy to compare.
 import { View, div, svg, image } from "gpui-kit";
@@ -78,20 +78,22 @@ export default class Pane extends View {
       .gap(8)
       .items_center()
       .when(!background, el => el.bg(t.background))
-      .text_size(12.5)
+      .text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
+      // As in VS Code, a file shows its path in gray: the folders, then the icon and the name.
+      .when(Boolean(file), (el) => el.child(div().id(`ph-path-${pane}`).flex_initial().min_w(0).truncate().text_ellipsis_middle().text_color(t.muted).tooltip(keyPlace(p.name)).child(file.folder.split("/").filter(Boolean).join(" › ") || "/")).child(div().flex_none().text_color(t.muted).child("›")))
       .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : 0.6).child(pic)))
-      .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
-      .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(6)
-        .bg(t.accent + "24").text_size(11).font_medium().text_color(t.accent).cursor_pointer()
+      .child(div().flex_none().truncate().max_w(260).text_color(p.focused && !file ? t.foreground : t.muted).child(name))
+      .when(p.zoomed, el => el.child(h_flex().id(`ph-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(4)
+        .bg(t.accent + "24").text_size(11).text_color(t.accent).cursor_pointer()
         .hover(s => s.bg(t.accent + "38")).tooltip("Show all panes")
         .on_click((_e, cx) => { cx.stop_propagation(); run("pane.zoom", { pane }); })
         .child(svg("mods/pane/unzoom.svg").size(12))
         .child(`Zoomed · ${all.filter(o => o.tab === p.tab).length} panes`)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(file ? file.folder : p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd)))
+      .child(div().flex_1().truncate().text_color(t.dim).child(file ? "" : p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.blocked + "26").text_size(11).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(this.hovered, el => el
         .child(this.button(t, `ph-r-${pane}`, "split-right", () => run("pane.split", { direction: "right", pane })))

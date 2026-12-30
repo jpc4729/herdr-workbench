@@ -42,7 +42,7 @@ const withKey = (name, command) => {
 /** @param {RowFocus} focus @param {BarButton} button @param {Palette} t */
 function barButton(focus, { id, tip, icon, on = false, mark = null, click }, t) {
   const handle = focus.handle(id);
-  return Button.new(id).relative().size(32).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+  return Button.new(id).relative().size(32).flex().flex_none().items_center().justify_center().rounded(4).cursor_pointer()
     .text_color(on ? t.foreground : t.muted).selected(on).when(on, (el) => el.bg(t.selected))
     .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))

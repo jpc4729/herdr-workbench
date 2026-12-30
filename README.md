@@ -75,7 +75,7 @@ The [bar at the left edge](docs/sessions.md#use-the-bar) opens Spaces, Sessions,
 
 Click `+` in the sidebar header to start in any accessible folder, including one without Git. Use the [optional repository tree](docs/projects.md) to discover projects and branches automatically. In Spaces, open `…` on a row for its actions.
 
-- [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
+- [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions, [find an earlier one of any repository](docs/sessions.md#find-a-session-to-resume) and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see the agents of all projects by state, such as “Needs you” or “Done”, including sub-agents in folded groups.
 - [See the files of all your repositories](docs/files.md) in the Explorer, in the colors of Git. “Changing now” shows which files the agents edit, and warns if two sessions edit the same one.
 - [Search conversations](docs/sessions.md#search-conversations). Use “Search or run” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
@@ -193,7 +193,7 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
 ### Uninstall
 
 1. Copy what you want to keep out of the folder that `"$workbench" --root` prints, such as notes, plans, projects and the history of accounts that you connected.
-2. Run `"$workbench" --list accounts` to see the account IDs, and `"$workbench" --list not-ready` for those whose sign-in did not finish, because they can have a login too. Then run `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](docs/accounts.md#remove-an-account). For an account that you added with `--use`, this only removes the record and the link `plugins/cache/workbench` in a Codex folder.
+2. Run `"$workbench" --list accounts` to see the account IDs, and `"$workbench" --list not-ready` for those whose sign-in did not finish, because they can have a login too. Then run `"$workbench" --remove-account ID` for each Claude Code and Codex account. For Antigravity and Grok, sign out in their CLI as [above](docs/accounts.md#remove-an-account). For an account that you added with `--use`, this only removes the record and the links of Workbench in a Codex folder.
 3. If you added them, remove the [login agent](docs/sessions.md#reopen-at-macos-login), the Zsh startup line and the [rule for the phone app](#use-the-herdr-phone-app) in `~/.zshenv`.
 4. Close the Workbench window. Stop its core, which ends the sessions in it:
 
@@ -219,6 +219,7 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 | `roles.md`         | More limits for the worker and the reviewer                                                    |
 | `roles.json`       | `{"claude": {"worker": {"model": "opus", "effort": "medium"}}}`, for each tool                 |
 | `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](docs/accounts.md#set-start-options) for each tool |
+| `theme.json`       | `{"theme": "dark-2026"}`, [the colors of VS Code](docs/accounts.md#use-the-colors-of-vs-code) for Claude Code, Codex and Grok |
 | `branches.json`    | [A rule for the names of new branches](docs/git.md#a-rule-for-branch-names)                    |
 | `skills/<name>/`   | More skills. One with the name of a Workbench skill replaces it.                               |
 | `ui/<name>/`       | The same, to keep skills about interfaces apart. A name can be in only one of the two.         |
@@ -240,7 +241,7 @@ Claude Code and Codex show the skills of Workbench and your profile as `workbenc
 | Tool        | How Workbench gives the setup                                                                            |
 | ----------- | -------------------------------------------------------------------------------------------------------- |
 | Claude Code | `--plugin-dir` for skills, `--agents` for roles and `--append-system-prompt-file` for rules              |
-| Codex       | `-c` options, and one link in the Codex home, `plugins/cache/workbench`, that other sessions do not load |
+| Codex       | `-c` options, and one link in the Codex home, `plugins/cache/workbench`, that other sessions do not load. With a [`theme.json`](docs/accounts.md#use-the-colors-of-vs-code), also links in `themes/`. |
 | Antigravity | `--add-dir`                                                                                              |
 | Grok        | `--rules`, with a list of the skills and roles by path                                                   |
 

@@ -85,7 +85,7 @@ function member(panel, place, { alone, own, file, slot }, t) {
       : Button.new(id).flex().items_center().cursor_pointer().accessibility_label(`${said}. ${open ? "Open" : "Closed"}`)
         .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).on_click((_e, cx) => fold(cx));
     return h_flex().flex_none().min_h(42).pl(8).pr(14).gap(8).items_center()
-      .child(main.flex_1().min_w(0).px(5).py(4).gap(8).rounded(6).border_1().border_color(edge(chosen === id, t)).tooltip(`${server.target}\n${server.where}`)
+      .child(main.flex_1().min_w(0).px(5).py(4).gap(8).rounded(4).border_1().border_color(edge(chosen === id, t)).tooltip(`${server.target}\n${server.where}`)
         .child(logo(toolBrand(tool), t)).child(words)
         .when(!alone, (el) => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.muted))))
       .when(Boolean(login), (el) => el.child(button(/** @type {Press} */ (login), t, chosen)))

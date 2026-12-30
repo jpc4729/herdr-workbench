@@ -326,11 +326,11 @@ export class Detail {
     };
     const step = h_flex().gap(6).items_center().flex_none().flex_wrap()
       .child(ui.button("previous", "Previous", go(at - 1), { disabled: !at }))
-      .child(div().font_medium().child(`Message ${at + 1} of ${total}`))
+      .child(div().child(`Message ${at + 1} of ${total}`))
       .child(ui.button("next", "Next", go(at + 1), { disabled: at + 1 >= total }));
     const label = `Jump to message 1–${total}`;
     const jump = h_flex().items_center().gap(6).flex_none().flex_wrap().child(`Jump to 1–${total}`)
-      .child(ui.bind("jump", div().rounded(6).px(6).w(66).h(29).bg(ui.t.background)
+      .child(ui.bind("jump", div().rounded(4).px(6).w(66).h(29).bg(ui.t.background)
         .child(Input.new(this.jump).size_full().accessibility_label(label)), (cx) => this.submit(cx), { input: this.jump, tooltip: label }))
       .child(ui.button("go", "Go", (cx) => this.submit(cx), { tooltip: label }));
     return (width < 540 ? v_flex() : h_flex().items_center().justify_between()).flex_none().gap(6).child(step).child(jump);
@@ -370,7 +370,7 @@ export class Detail {
   /** @param {UI} ui @param {number} width @param {number} height @param {import("./review.js").Review} [review] */
   render(ui, width, height, review) {
     const { t } = ui, { page, failed } = this;
-    const root = v_flex().size_full().min_h(0).min_w(0).gap(height < 380 ? 4 : 6).text_size(12.5);
+    const root = v_flex().size_full().min_h(0).min_w(0).gap(height < 380 ? 4 : 6).text_size(12);
     if (!this.row) return root;
     if (this.check) return root.child(div().role("status").child("Verifying saved message…"));
     if (failed && this.pending) return root.child(div().role("status").child("Retrying…"));
@@ -395,7 +395,7 @@ export class Detail {
     if (!m) return root;
     const speaker = m.role === "user" ? "You" : "Assistant";
     const heading = this.prompt ? `Message ${m.at + 1} of ${count} · Unrated` : `${speaker} · ${prompts} indexed prompt${prompts === 1 ? "" : "s"}`;
-    const bar = h_flex().flex_none().items_center().flex_wrap().gap(6).child(div().font_medium().text_color(t.accent).child(heading));
+    const bar = h_flex().flex_none().items_center().flex_wrap().gap(6).child(div().font_semibold().text_color(t.accent).child(heading));
     if (this.prompt) {
       bar.child(ui.button("context", "View session", () => {
         if (this.page !== page || !this.prompt || this.pending) return;
@@ -423,7 +423,7 @@ export class Detail {
 
   /** @param {UI} ui @param {EditorState} state @param {string} label */
   body(ui, state, label) {
-    const box = div().relative().flex_1().min_w(0).min_h(0).rounded(6).p(6)
+    const box = div().relative().flex_1().min_w(0).min_h(0).rounded(4).p(6)
       .child(Editor.new(state).size_full().accessibility_label(label));
     return ui.bind("reader", box, () => state.focus(), { input: state });
   }

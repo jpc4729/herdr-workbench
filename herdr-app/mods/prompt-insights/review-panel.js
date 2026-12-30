@@ -14,7 +14,7 @@ function line(value) {
 function reader(review, value, label) {
   const { ui, text } = review;
   if (text.value() !== value) text.set_value(value);
-  const body = div().relative().min_h(68).min_w(0).flex_1().rounded(7).p(8).bg(ui.t.raised)
+  const body = div().relative().min_h(68).min_w(0).flex_1().rounded(4).p(8).bg(ui.t.raised)
     .child(Editor.new(text).size_full().accessibility_label(label));
   return ui.bind("review-text", body, () => text.focus(), { input: text, tooltip: label });
 }
@@ -42,7 +42,7 @@ function preview(review) {
   const expires = new Date(p.expires).toLocaleTimeString();
   const coverage = p.included + " messages included · " + p.omitted + " omitted";
   panel.child(h_flex().gap(8).items_center().flex_none()
-    .child(line(coverage).flex_1().font_medium())
+    .child(line(coverage).flex_1())
     .child(ui.button("destination", destination ? "Exact request" : "Destination", () => { review.destination = !destination; })))
     .child(line("Sending unavailable").tooltip(route(p)).flex_none())
     .child(line("Expires at " + expires + " · " + p.inputBytes + " bytes").text_color(ui.t.muted).flex_none());
@@ -65,7 +65,7 @@ export function reviewPanel(review) {
   const { ui, stage } = review;
   const title = stage === "preview" ? "Check the request" : stage === "failed" ? "No feedback received" : "Preparing preview…";
   const panel = v_flex().flex_1().min_w(0).min_h(0).px(16).py(12).gap(10)
-    .child(line(title).role("status").text_size(15).font_medium().flex_none());
+    .child(line(title).role("status").text_size(15).font_semibold().flex_none());
   const checking = !!review.detail.check;
   if (checking) panel.child(div().role("status").flex_1().child("Checking saved history…"));
   else if (stage === "preview") panel.child(preview(review));

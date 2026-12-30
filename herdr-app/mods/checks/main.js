@@ -118,7 +118,7 @@ export default class ChecksPanel extends View {
     return [
       ...input.lines.map((line, i) => div().child(`${i ? "  " : "$ "}${line}`)), ...input.hidden ? [muted(`  … ${counted(input.hidden, "line")} more`)] : [],
       ...[about, more && `… ${more}`].filter(Boolean).map(muted), ...(output?.lines ?? []).map((line) => muted(line || " ")),
-      div().text_color(exit ? t.ansi9 : t.muted).child(`exit code ${exit} at ${clock(command.end ?? command.at, Date.now())}${placeText(command, checkout, home())}`),
+      div().text_color(exit ? t.blocked : t.muted).child(`exit code ${exit} at ${clock(command.end ?? command.at, Date.now())}${placeText(command, checkout, home())}`),
     ];
   }
 
@@ -126,7 +126,7 @@ export default class ChecksPanel extends View {
   review({ at, ready, reason, report }, t) {
     const { lines, hidden } = linesOf(report, REPORT);
     return [
-      div().text_color(ready ? t.foreground : t.ansi9).child(`${ready ? "Ready" : "Not ready"} at ${clock(at, Date.now())}: ${reason}`),
+      div().text_color(ready ? t.foreground : t.blocked).child(`${ready ? "Ready" : "Not ready"} at ${clock(at, Date.now())}: ${reason}`),
       ...report.trim() ? lines.map((line) => div().text_color(t.muted).child(line || " ")) : [],
       ...hidden ? [div().text_color(t.muted).child(`… ${counted(hidden, "line")} more in the session`)] : [],
     ];
@@ -172,7 +172,7 @@ export default class ChecksPanel extends View {
           .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).when(chosen === id, (el) => el.bg(t.selected))
           .accessibility_label(spoken(`${check.failed ? "Failed" : "Passed"}: ${text}`, `Proof: ${proof}`, open ? "Open" : "Closed")).on_click((_e, cx) => press(cx))
           // A check with no proof but the word of the agent, or from another checkout, is not green.
-          .child(div().flex_none().w(MARK).text_color(check.failed ? t.ansi9 : proof === "note" || proof === "elsewhere" ? t.muted : t.ansi2).child(check.failed ? "✗" : "✓"))
+          .child(div().flex_none().w(MARK).text_color(check.failed ? t.blocked : proof === "note" || proof === "elsewhere" ? t.muted : t.ansi2).child(check.failed ? "✗" : "✓"))
           .child(div().flex_1().min_w(0).text_color(t.foreground).child(text))
           .child(div().flex_none().text_color(t.muted).child(proof)))
         .when(open, (el) => el.child(v_flex().id(`proof-${id}`).role("group").pl(PAD + MARK + GAP).pr(PAD).pt(6).pb(10).items_start()
@@ -188,9 +188,9 @@ export default class ChecksPanel extends View {
       stops: [{ id }],
       draw: (chosen) => h_flex().id(id).role("list_item").flex_none().items_start().gap(GAP).px(PAD).py(4).when(chosen === id, (el) => el.bg(t.selected))
         .accessibility_label(spoken(`Missing: ${text}`, why, blocks ? "Needed before the release" : ""))
-        .child(div().flex_none().w(MARK).text_color(blocks ? amber(t) : t.muted).child("–"))
+        .child(div().flex_none().w(MARK).text_color(blocks ? amber() : t.muted).child("–"))
         .child(v_flex().flex_1().min_w(0).child(div().child(text)).child(div().text_color(t.muted).child(why)))
-        .when(blocks, (el) => el.child(div().flex_none().text_color(amber(t)).child("blocker"))),
+        .when(blocks, (el) => el.child(div().flex_none().text_color(amber()).child("blocker"))),
     };
   }
 
@@ -211,10 +211,10 @@ export default class ChecksPanel extends View {
     const later = work?.status === "ok" ? changedText(changedAfter(work, tree, at)) : "", summary = summaryOf(report);
     return v_flex().id("checks-result").role("status").flex_none().px(PAD).pt(12).pb(8).gap(2).accessibility_label(spoken(`Rate ${rate} of 10`, verdict, summary, later))
       .child(h_flex().items_start().gap(GAP).font_bold()
-        .child(div().flex_none().text_color(bad ? t.ansi9 : rate <= 7 ? amber(t) : t.ansi2).child(`${rate}/10`))
+        .child(div().flex_none().text_color(bad ? t.blocked : rate <= 7 ? amber() : t.ansi2).child(`${rate}/10`))
         .child(div().flex_1().min_w(0).child(verdict)))
       .child(div().text_color(t.muted).child(summary))
-      .when(Boolean(later), (el) => el.child(div().id("checks-later").text_color(amber(t)).child(later)));
+      .when(Boolean(later), (el) => el.child(div().id("checks-later").text_color(amber()).child(later)));
   }
 
   /** @param {string[]} why @param {boolean} again @param {Theme} t */

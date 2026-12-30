@@ -12,6 +12,7 @@ import { spacesIcon } from "../../shared/paths.js";
 import { workers } from "../../shared/runs.js";
 import { dot, logo, machineRows, note, number, stateIcon, symbol, total } from "../../shared/status.js";
 import { RowFocus, RING } from "../../shared/focus.js";
+import { ROW_HEIGHT } from "../../shared/layout.js";
 import { MENU_WIDTH, menuHeight } from "../../shared/popup-menu.js";
 import { popupSize } from "../../shared/popup.js";
 import { agentItems } from "./menu.js";
@@ -322,7 +323,7 @@ export class AgentList {
     const tip = [text.tip, machine(a.address), this.paths.get(a.address), children].filter(Boolean).join("\n");
     const id = rowId(a.address);
     const show = () => run("pane.focus", { pane: a.pane }), menu = () => this.openMenu(a.address, id);
-    const row = h_flex().id(id).h(26).gap(5).rounded(7).flex_none().items_center().text_size(12)
+    const row = h_flex().id(id).h(ROW_HEIGHT).gap(5).rounded(4).flex_none().items_center().text_size(12)
       .role("button").accessibility_label(tip).tooltip(tip)
       .when(a.focused, el => el.bg(t.selected))
       .when(!a.focused, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
@@ -340,7 +341,7 @@ export class AgentList {
         .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(text.title))
         .when(Boolean(text.secondary) && !this.tight, el => el.child(div().min_w(0).max_w(72).truncate().text_color(t.muted).child(text.secondary))))
       .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(3).flex_none().items_center()
-        .text_color(t.foreground).bg("#FFFFFF0D").h(19).px(4).rounded(5)
+        .text_color(t.foreground).bg("#FFFFFF0D").h(19).px(4).rounded(4)
         .when(!forced, btn => btn.cursor_pointer()
           .hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(toggle))
@@ -367,14 +368,14 @@ export class AgentList {
     // Herdr can show no terminal that finished, so that row only has its details.
     const show = () => run(pane ? "pane.focus" : "terminal.peek", { terminal: k.address }), menu = () => this.openMenu(k.address, id);
     // As in Spaces, limit the visible tree lines so the state and pin always fit.
-    const row = h_flex().id(id).h(26).pl(11 - RING).pr(2 - RING).gap(5).rounded(7).flex_none().items_center().text_size(11.5)
+    const row = h_flex().id(id).h(ROW_HEIGHT).pl(11 - RING).pr(2 - RING).gap(5).rounded(4).flex_none().items_center().text_size(11)
       .role(exited ? "group" : "button").tooltip(tip).accessibility_label(tip)
       .when(k.address === shown, el => el.bg(t.selected)).when(k.address !== shown, el => el.hover(s => s.bg(t.hover)))
       .when(!exited, el => el.cursor_pointer().on_click(show).on_mouse_down("right", menu))
-      .children(lines.slice(-3).map((line, i, visible) => div().self_start().mt(-4).w(9).h(17).flex_none()
+      .children(lines.slice(-3).map((line, i, visible) => div().self_start().mt(-4).w(9).h(15).flex_none()
         .when(i < visible.length - 1, el => el.mr(3))
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
-        .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
+        .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(4))))
       .child(stateIcon(status))
       .child(logo(pane?.program ?? k.program, t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(name))
@@ -463,13 +464,13 @@ export class AgentList {
         cx.notify();
       };
       const selected = !open && members.some(({ agent, kids }) => agent.focused || kids.some((k) => k.terminal.address === shown));
-      const header = h_flex().id(key).mt(4).h(26).pl(6 - RING).pr(2 - RING).gap(5).flex_none().items_center().text_size(12)
+      const header = h_flex().id(key).mt(4).h(ROW_HEIGHT).pl(6 - RING).pr(2 - RING).gap(5).flex_none().items_center().text_size(12)
         .role("button").tooltip(tip).accessibility_label(tip).text_color(t.foreground)
-        .rounded(7).when(selected, el => el.bg(t.selected)).when(!selected, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
+        .rounded(4).when(selected, el => el.bg(t.selected)).when(!selected, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
         .on_click((_e, cx) => toggle(cx))
         .child(chevron(open).text_color(t.muted))
-        .when(!state, el => el.child(symbol(isCheckout ? "git-branch" : "folder").text_color("#A3A5A7")))
-        .child(div().flex_1().min_w(0).font_medium().truncate().child(label))
+        .when(!state, el => el.child(symbol(isCheckout ? "git-branch" : "folder").text_color(t.muted)))
+        .child(div().flex_1().min_w(0).font_semibold().truncate().child(label))
         .when(!open, el => el.child(stateIcon(top)).child(number(members.length)).child(dot(top)).child(div().w(18).flex_none()));
       this.focus.focusable(header, key, { activate: toggle, fold: (folded, cx) => { if (folded === open) toggle(cx); } }, t, tip);
       return [header, ...(open ? members.flatMap(item => {

@@ -1,6 +1,6 @@
 // Each view owns a search. The helper joins live and saved sessions on one
 // machine. Only machine-qualified hits cross between the sidebar and popup.
-import { agents, appHome, checking, exec, machines, panes, run, spaces, terminals } from "herdr";
+import { agents, appHome, checking, exec, machines, panes, run, shared, spaces, terminals } from "herdr";
 import { managedId, workbenchPath } from "./paths.js";
 import { childTitle, clean, givenName, isChild, sessionName } from "./place.js";
 
@@ -8,18 +8,34 @@ import { childTitle, clean, givenName, isChild, sessionName } from "./place.js";
 /** @import { Titled } from "./place.js" */
 /** @typedef {{tool: string, profile: string, id: string, name: string, time: number, cwd: string}} Session */
 /** @typedef {Session & {terminal: string, state: string, pid: number, terminalPid: number, created: number}} Live */
-/** @typedef {Session & {key: string, role: "name" | "user" | "assistant", nameMatch?: boolean, excerpt: string, at: number, count: number, terminal?: string, state?: string}} Match */
+/** @typedef {Session & {key: string, role: "name" | "user" | "assistant", nameMatch?: boolean, excerpt: string, at: number, count: number, terminal?: string, state?: string, closed?: number, gone?: boolean}} Match */
 /** @typedef {Match & {machine: string, sourceKey: string, process: string, anchor?: string, byte?: number, sessionRevision?: string, turn?: string, savedTime?: number}} Hit */
 /** @typedef {{at: number, role: string, text: string}} Message */
 /** @typedef {{offset: number, byte: number, reverse: boolean}} Cursor */
+/** @typedef {{hit: Hit, acting: boolean, error: string}} Picked */
 /** @typedef {{hit: Hit, messages: Message[], prompts: boolean, cursor?: Cursor, prev?: Cursor, next?: Cursor, loading: boolean, acting: boolean, error: string}} Detail */
 
 export const SORTS = new Map([["best", "Best match"], ["recent", "Most recent"], ["oldest", "Oldest"], ["name", "Name"]]);
-const sortOrder = [...SORTS.keys()];
-/** @param {string} current */
-export const nextSort = (current) => sortOrder[(sortOrder.indexOf(current) + 1) % sortOrder.length];
+// Of the list of recent sessions, which has only those that are not open.
+export const RECENT_SORTS = new Map([["closed", "Last closed"], ["best", "Best match"], ["name", "Name"]]);
+/** @param {string} current @param {Map<string, string>} [sorts] */
+export function nextSort(current, sorts = SORTS) {
+  const order = [...sorts.keys()];
+  return order[(order.indexOf(current) + 1) % order.length];
+}
 /** @param {Hit} hit */
 export const searchCheckout = (hit) => hit.cwd.split("/").filter(Boolean).slice(-2).join(" › ");
+
+// Shared: the sessions that closed on this computer in the last days. Spaces writes them.
+export const CLOSED_KEY = "workbench-spaces.closed";
+// When each of them closed, by its key in the index.
+function closedTimes() {
+  const list = shared(CLOSED_KEY);
+  return Object.fromEntries((Array.isArray(list) ? list : []).map(({ profile, id, at }) => [`${profile}:${id}`, at]));
+}
+// When a session closed, else its last message. It can go on elsewhere after its terminal closed.
+/** @param {Hit} hit */
+export const lastOpen = (hit) => Math.max(hit.closed ?? 0, hit.time);
 
 // Older helpers and live-only titles remain searchable. A saved session can
 // also have a terminal, so check the source identity, not the pane status.
@@ -179,7 +195,7 @@ const lower = (name) => name.replace(/[A-Z]/g, (c) => c.toLowerCase());
 /** @param {string} sort @param {Hit} a @param {Hit} b */
 function order(sort, a, b) {
   const first = sort === "name" ? compare(lower(a.name), lower(b.name))
-    : sort === "best" ? rank(a) - rank(b) : 0;
+    : sort === "best" ? rank(a) - rank(b) : sort === "closed" ? lastOpen(b) - lastOpen(a) : 0;
   return first || (sort === "oldest" ? a.time - b.time : b.time - a.time)
     || compare(a.sourceKey, b.sourceKey) || compare(a.machine, b.machine);
 }
@@ -187,7 +203,7 @@ function order(sort, a, b) {
 /** @param {string} machine @param {string} layout */
 function source(machine, layout) {
   return {
-    machine, layout, live: /** @type {Live[]} */ ([]), rows: /** @type {Hit[]} */ ([]), counts: totals(), more: false,
+    machine, layout, live: /** @type {Live[]} */ ([]), closed: /** @type {ReturnType<typeof closedTimes>} */ (undefined), rows: /** @type {Hit[]} */ ([]), counts: totals(), more: false,
     request: /** @type {symbol} */ (null), revision: "", refreshing: false, error: "", warnings: /** @type {string[]} */ ([]),
     updates: /** @type {string[]} */ ([]),
   };
@@ -197,8 +213,13 @@ function source(machine, layout) {
 export class SessionSearch {
   /** @type {symbol} */
   pending = null;
+  /** The result that `resume` starts, or why it could not. @type {Picked | null} */
+  picked = null;
 
-  constructor() {
+  // `recent`: for the list of recent sessions, the helper also gets the close times.
+  /** @param {{recent?: boolean}} [options] */
+  constructor({ recent = false } = {}) {
+    this.recent = recent;
     /** @type {Map<string, Source>} */
     this.sources = new Map();
     /** @type {Detail | null} */
@@ -216,6 +237,7 @@ export class SessionSearch {
   close() {
     this.active = false;
     this.pending = null;
+    this.picked = null;
     this.detail = null;
     this.selected = "";
     this.sources.clear();
@@ -241,6 +263,7 @@ export class SessionSearch {
     if (!this.active && checking()) return;
     if (this.active && query === this.query && status === this.status && sort === this.sort) return;
     if (query !== this.query || status !== this.status) this.selected = "";
+    this.picked = null;
     const editing = !this.active || status === this.status && sort === this.sort;
     this.active = true;
     this.query = query;
@@ -279,17 +302,20 @@ export class SessionSearch {
     let changed = Boolean(action);
     for (const { name, layout } of machines()) {
       const machine = name ?? "", live = groups.get(machine) ?? [];
+      // A close can become known after the list opened.
+      const closed = !this.recent ? undefined : machine ? {} : closedTimes();
       gone.delete(machine);
       let s = this.sources.get(machine);
       const moved = s?.layout !== layout;
       if (moved) {
         s = { ...(s ?? source(machine, layout)), layout, request: null, refreshing: false };
         this.sources.set(machine, s);
-      } else if (!action && (layout !== "ready" || JSON.stringify(live) === JSON.stringify(s.live)
+      } else if (!action && (layout !== "ready" || JSON.stringify([live, closed]) === JSON.stringify([s.live, s.closed])
         || (s.request && statusKey(live) === statusKey(s.live)))) continue;
       changed = true;
       if (layout !== "ready") continue;
       s.live = live;
+      s.closed = closed;
       this.fetch(cx, s);
       if (moved || action === "retry") this.refresh(cx, s);
     }
@@ -330,7 +356,7 @@ export class SessionSearch {
     if (this.pending) return;
     const token = s.request = Symbol();
     const current = () => this.sources.get(s.machine) === s && s.request === token;
-    const params = { op: "query", q: this.query, sort: this.sort, state: this.status === "all" ? undefined : this.status, live: s.live };
+    const params = { op: "query", q: this.query, sort: this.sort, state: this.status === "all" ? undefined : this.status, live: s.live, closed: s.closed };
     s.error = "";
     cx.spawn(async (cx) => {
       if (!current()) return;
@@ -396,7 +422,13 @@ export class SessionSearch {
   /** @param {Context} cx */
   retry(cx) {
     if (this.detail) return this.read(cx, this.detail.hit, this.detail.prompts, this.detail.cursor);
+    this.clearFailure();
     this.sync(cx, "retry");
+  }
+
+  // Forgets why a result could not resume. One that still starts goes on.
+  clearFailure() {
+    if (!this.picked?.acting) this.picked = null;
   }
 
   /** @param {Context} cx @param {Hit} hit @param {boolean} [prompts] @param {Cursor} [cursor] */
@@ -450,17 +482,30 @@ export class SessionSearch {
   /** @param {Context} cx @param {(cx: Context) => void} [onSuccess] */
   act(cx, onSuccess) {
     const d = this.detail;
-    if (!d || d.loading || d.acting || d.error || checking()) return;
+    if (!d || d.loading || d.acting || d.error || d.hit.gone || checking()) return;
+    this.perform(cx, d, () => this.detail === d, onSuccess);
+  }
+
+  // Resumes a result without its reader. Another query or a close stops it.
+  /** @param {Context} cx @param {Hit} hit @param {(cx: Context) => void} [onSuccess] */
+  resume(cx, hit, onSuccess) {
+    if (this.detail || this.picked?.acting || hit.gone || checking()) return;
+    const picked = this.picked = { hit, acting: false, error: "" };
+    this.perform(cx, picked, () => this.picked === picked, onSuccess);
+  }
+
+  /** @param {Context} cx @param {Picked} d @param {() => boolean} current @param {(cx: Context) => void} [onSuccess] */
+  perform(cx, d, current, onSuccess) {
     d.acting = true;
     cx.spawn(async (cx) => {
-      if (this.detail !== d) return;
+      if (!current()) return;
       try {
         const perform = await action(d.hit);
-        if (this.detail !== d) return;
+        if (!current()) return;
         if (!ready(d.hit.machine)) throw new Error("Machine offline.");
         perform();
       } catch (e) {
-        if (this.detail !== d) return;
+        if (!current()) return;
         d.acting = false;
         d.error = reason(e);
         cx.notify();

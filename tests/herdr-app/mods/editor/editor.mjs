@@ -370,6 +370,7 @@ test("the keyboard also goes to a pane that has no name yet, and to a tab when i
 test("the indent comes from the content", () => {
   assert.deepEqual(indentOf("a\n  b\n    c\nd\n  e\n"), { tab_size: 2 });
   assert.deepEqual(indentOf("a\n    b\n        c\r\n"), { tab_size: 4 });
+  assert.deepEqual(indentOf("1. a\n   - b\n2. c\n   - d\n"), { tab_size: 3 }, "a list in Markdown");
   assert.deepEqual(indentOf("/**\n * a\n */\n"), {});
   assert.deepEqual(indentOf(""), {});
 });
@@ -393,7 +394,7 @@ test("the language comes from the name, then from the first line", () => {
 
 test("no language loses its colors", () => {
   // A wrong color name would silently become the color of the text.
-  for (const [name, plain] of [["a.hs", "punctuation variable"], ["a.go", "punctuation"], ["a.html", "punctuation variable"], ["a.md", "emphasis punctuation strong variable"]]) {
+  for (const [name, plain] of [["a.hs", "punctuation variable"], ["a.go", "punctuation"], ["a.html", "punctuation variable"], ["a.md", "link punctuation variable"]]) {
     const groups = Object.entries(syntaxOf(name, "", true, "#f").syntax).filter(([, color]) => color === "#f").map(([group]) => group);
     assert.equal(groups.sort().join(" "), plain, name);
   }
@@ -1188,12 +1189,12 @@ test("a note that cannot save keeps its draft and saves it after a restart", asy
   assert.deepEqual(app.shared[DIRTY], {});
 });
 
-test("only files in the notes folder wrap, have Markdown colors and save by themselves", async () => {
+test("Markdown wraps, and only files in the notes folder have the accent in headings and save by themselves", async () => {
   for (const [path, language, note] of [[NOTE, "md", true], [`${NOTES}/plan.txt`, "md", true], ["/home/me/notes.md", "md", false], ["/home/me/notes2/a.txt", "txt", false]]) {
     app.disk.set(path, "old");
     const ui = await start({ path });
     const { options } = ui.field;
-    assert.deepEqual([options.language, options.soft_wrap, options.syntax.heading === "#a"], [language, note, note], path);
+    assert.deepEqual([options.language, options.soft_wrap, options.syntax.heading === "#a"], [language, language === "md", note], path);
     ui.field.edit("new");
     await advance(1000);
     ui.field.emit("blur", app.cx);

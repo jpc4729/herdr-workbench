@@ -596,13 +596,13 @@ await test("Sessions and Spaces keep separate scroll positions and last keyboard
     assert.notEqual(results.scroll, tree);
     assert.equal(results.scroll.at, 60);
     assert.equal(tree.at, 23);
-    results.scroll.y = 48 * 30;
+    results.scroll.y = 44 * 30;
     results.wheel({}, cx);
     tick(16);
     const rows = getRow(draw(), "sessions-list").kids;
     assert.equal(rows.length, 100);
     assert.ok(images(rows[30]).length && !images(rows[55]).length);
-    assert.ok(rows.every((row) => row.tabIndex === 0 && row.height === 48));
+    assert.ok(rows.every((row) => row.tabIndex === 0 && row.height === 44));
     rows[89].focusHandle.focus();
     key(rows[89], "enter");
     assert.deepEqual(app.runs, [["pane.focus", { pane: "Task 89-p0" }]]);

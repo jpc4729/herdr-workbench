@@ -15,8 +15,8 @@ export const lineSize = () => Math.round(textSize() * 1.5);
 /** A button does not take it from what is around it. @returns {`${number}px`} */
 export const lineHeight = () => `${lineSize()}px`;
 
-/** The yellow of a dark theme is as bright as a warning. @param {Record<string, Color>} t @returns {Color} */
-export const amber = (t) => settings().dark ? "#E0B264" : t.ansi3;
+/** The yellow of a terminal is too bright for a warning, so this is the one of VS Code. @returns {Color} */
+export const amber = () => settings().dark ? "#E5BA7D" : "#667309";
 
 /** Each part as a sentence. @param {(string | null)[]} parts */
 export const spoken = (...parts) => parts.filter(Boolean).map((part) => part.replace(/[.:]?$/, ".")).join(" ");

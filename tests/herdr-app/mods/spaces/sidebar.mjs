@@ -28,7 +28,7 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
   const draw = () => panel.render(cx);
   const scroller = (tree) => [...nodes(tree)].find((el) => el.scroll === panel.scroll);
   const paint = (tree, id) => images(getRow(tree, id)).length > 0;
-  const scrollTo = (row) => { y = row * 26; scroller(draw()).wheel({}, cx); tick(); return draw(); };
+  const scrollTo = (row) => { y = row * 22; scroller(draw()).wheel({}, cx); tick(); return draw(); };
   await withStandIn("home", () => home, () => withStandIn("window", () => ({ visible }), () => withSpaces(list, [], () => {
     let tree = draw();
     assert.ok(images(tree).length < 160, "the first frame is bounded before anything is measured");
@@ -59,7 +59,7 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
     panel.closeMenu(cx);
 
     visible = false;
-    y = 90 * 26;
+    y = 90 * 22;
     draw();
     tick();
     visible = true;

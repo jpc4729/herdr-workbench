@@ -110,7 +110,7 @@ export class ModelPicker {
     const { width, height } = window.viewport_size(), zoom = Number(settings().zoom) || 1;
     const rows = this.rows(), targets = rows.filter((row) => !("head" in row)), efforts = findModel(choice, groups)?.efforts ?? [];
     const empty = this.input.value().trim() ? "No model has this name" : loading ? "Loading models…" : "No agent CLI gave its models";
-    return v_flex().id("sharpen-menu").w(Math.min(412, Math.max(0, width / zoom - 16))).p(6).gap(2).rounded(10).bg(t.popover).border_1().border_color(t.border).shadow_lg()
+    return v_flex().id("sharpen-menu").w(Math.min(412, Math.max(0, width / zoom - 16))).p(6).gap(2).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_down_out((_e, cx) => this.close(cx, false))
       .on_key_down((e, cx) => {
@@ -120,7 +120,7 @@ export class ModelPicker {
         else return;
         cx.stop_propagation();
       })
-      .child(Input.new(this.input).accessibility_label("Search models").h(32).flex_none().px(10).rounded(6).bg(t.background).text_size(textSize()).text_color(t.foreground))
+      .child(Input.new(this.input).accessibility_label("Search models").h(32).flex_none().px(10).rounded(4).bg(t.background).text_size(textSize()).text_color(t.foreground))
       .child(v_flex().id("sharpen-model-list").role("list_box").accessibility_label("Models")
         .max_h(Math.max(60, Math.min(340, height / zoom - 180))).min_h(0).overflow_y_scroll().track_scroll(this.scroll)
         .when(!targets.length, (el) => el.child(div().p(10).text_size(textSize()).text_color(t.muted).child(empty)))
@@ -131,7 +131,7 @@ export class ModelPicker {
           const title = "group" in row ? row.group.name : row.model.name;
           const detail = "group" in row ? String(row.group.models.length) : selected ? "Selected" : row.detail;
           const said = "group" in row ? `${title}, ${detail} models, ${row.open ? "open" : "closed"}` : [title, detail].filter(Boolean).join(", ");
-          return h_flex().id(`sharpen-row-${at}`).h(30).flex_none().px(10).gap(10).items_center().rounded(6).cursor_pointer().text_size(textSize()).text_color(t.foreground)
+          return h_flex().id(`sharpen-row-${at}`).h(30).flex_none().px(10).gap(10).items_center().rounded(4).cursor_pointer().text_size(textSize()).text_color(t.foreground)
             .role("list_box_option").aria_selected(selected).accessibility_label(said)
             .hover((el) => el.bg(t.hover)).when(at === this.popup.at, (el) => el.bg(t.selected).aria_active_descendant())
             .on_click((_e, cx) => { cx.stop_propagation(); this.pick(at, cx); })

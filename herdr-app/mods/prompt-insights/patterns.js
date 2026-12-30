@@ -41,11 +41,11 @@ export class Patterns {
   /** @param {UI} ui @param {Pattern} p @param {boolean} selected @param {(cx: Context) => void} open @param {() => void} reveal */
   item(ui, p, selected, open, reveal) {
     const status = p.feedback === "dismissed" ? "Dismissed" : p.feedback === "useful" ? "✓ Useful" : "";
-    const row = v_flex().flex_none().rounded(7).gap(3).px(8).py(7).aria_selected(selected)
+    const row = v_flex().flex_none().rounded(4).gap(3).px(8).py(7).aria_selected(selected)
       .when(selected, (el) => el.bg(ui.t.selected))
       .child(h_flex().min_w(0).items_center().gap(6)
         .when(selected, (el) => el.child(div().flex_none().text_color(ui.t.accent).child("✓")))
-        .child(div().flex_1().min_w(0).truncate().font_medium().child(p.name))
+        .child(div().flex_1().min_w(0).truncate().child(p.name))
         .when(!!status, (el) => el.child(div().flex_none().text_size(12).child(status))))
       .child(div().truncate().text_size(12).text_color(ui.t.muted).child(counts(p)))
       .child(div().truncate().text_size(12).text_color(ui.t.muted).child(origins(p)));
@@ -79,8 +79,8 @@ export class Patterns {
       .child(ui.button("restore", "Restore", mark(""))));
     if (this.rule.value() !== p.rule) this.rule.set_value(p.rule);
     return section
-      .child(div().font_medium().child("Suggested instruction"))
-      .child(ui.bind("rule", div().h(58).min_w(0).rounded(7).p(8).bg(ui.t.raised)
+      .child(div().font_semibold().child("Suggested instruction"))
+      .child(ui.bind("rule", div().h(58).min_w(0).rounded(4).p(8).bg(ui.t.raised)
         .child(Editor.new(this.rule).size_full().accessibility_label("Suggested instruction")),
         () => this.rule.focus(), { input: this.rule }))
       .child(h_flex().items_center().flex_wrap().gap(6)
@@ -103,7 +103,7 @@ export class Patterns {
   render(ui, m, example) {
     const p = m.pattern, { t } = ui;
     const panel = v_flex().flex_1().min_w(0).min_h(0).p(p ? 14 : 22).gap(p ? 10 : 12);
-    if (!p) return panel.child(div().font_medium().text_size(14)
+    if (!p) return panel.child(div().font_semibold().text_size(14)
       .child(m.loading || m.patterns.length ? "Select an item to inspect its examples" : "How a pattern becomes a recommendation"))
       .child(div().whitespace_normal().text_color(t.muted)
         .child("A phrase counts once per prompt. A rule needs three independent sessions on one machine, with no conflicting instructions."));
@@ -114,7 +114,7 @@ export class Patterns {
     const showRule = (m.view === "recommendations") !== this.alternate;
     const ready = !m.loading && !m.evidenceLoading && !!m.examples.length;
     const title = h_flex().items_center().gap(8).flex_none()
-      .child(div().flex_1().min_w(0).truncate().text_size(17).font_medium().tooltip(p.name).child(p.name));
+      .child(div().flex_1().min_w(0).truncate().text_size(17).font_semibold().tooltip(p.name).child(p.name));
     if (ready && p.rule) title.child(ui.button(showRule ? "show-pattern" : "show-recommendation",
       showRule ? "View pattern" : "View recommendation", () => this.toggle(ui, m)).flex_none());
     panel.child(v_flex().flex_none().min_w(0).gap(4).child(title)
@@ -125,7 +125,7 @@ export class Patterns {
       .child(p.reason || "These examples do not establish a rule."));
     else if (showRule) panel.child(this.recommendation(ui, m, p));
     const heading = h_flex().items_center().gap(8).flex_none().flex_wrap()
-      .child(div().flex_1().min_w(0).truncate().font_medium().child("Matching prompts"));
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child("Matching prompts"));
     if (m.examplePage || m.moreExamples) {
       /** @param {number} delta */
       const page = (delta) => /** @param {Context} cx */ (cx) => {

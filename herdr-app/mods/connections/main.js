@@ -589,15 +589,15 @@ export default class ConnectionsPanel extends View {
     const line = h_flex().h(22).gap(6).items_center();
     if (!here || !this.form && !group) {
       const add = { id: "add", text: "Add…", about: "Add a server to an account", off: Boolean(this.busy) || !accounts.length, press: (/** @type {Context} */ cx) => this.openForm(cx) };
-      return line.child(div().flex_1().min_w(0).truncate().font_medium().child("Connections")).when(here, (el) => el.child(this.filter.button(t)))
+      return line.child(div().flex_1().min_w(0).truncate().font_semibold().child("Connections")).when(here, (el) => el.child(this.filter.button(t)))
         .child(button(check, t)).child(button(add, t));
     }
     const toPage = Boolean(this.form && this.page), said = toPage ? "Back to the service (Esc)" : "Back to all connections (Esc)", title = this.form ? "Add a server" : group?.name ?? "";
-    return line.child(Button.new("back").flex().flex_none().h(22).pl(4).pr(8).gap(3).items_center().rounded(5).text_size(12).bg(t.raised).cursor_pointer()
+    return line.child(Button.new("back").flex().flex_none().h(22).pl(4).pr(8).gap(3).items_center().rounded(4).text_size(12).bg(t.raised).cursor_pointer()
       .tooltip(said).accessibility_label(said).border_1().border_color(CLEAR).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
       .on_click((_e, cx) => this.back(cx)).child(svg("mods/workspace-chrome/chevron-left.svg").size(12).flex_none()).child(toPage ? "Back" : "All"))
       .when(!this.form && Boolean(group), (el) => el.child(picture(/** @type {Group} */ (group), t)))
-      .child(div().id("title").flex_1().min_w(0).truncate().font_medium().tooltip(title).child(title))
+      .child(div().id("title").flex_1().min_w(0).truncate().font_semibold().tooltip(title).child(title))
       .when(!this.form, (el) => el.child(button(check, t)));
   }
 
@@ -608,7 +608,7 @@ export default class ConnectionsPanel extends View {
     const { found } = this.result, here = Boolean(found) && !machine && folder === this.result.folder, all = here ? this.groups() : [];
     const group = this.form ? undefined : all.find(({ key }) => key === this.page), whole = here && !this.form && !group, place = tilde(folder, home());
     const accounts = found?.accounts ?? [], width = whole && all.length ? column(this.width, accounts) : 0;
-    return v_flex().id("connections").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+    return v_flex().id("connections").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
       .accessibility_label("Connections").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .on_size_change(({ width }, cx) => {
         const now = Math.round(width / (Number(settings().zoom) || 1));

@@ -24,6 +24,7 @@ const COLORS = {
   operator: ["#d4d4d4", "#000000"],
   comment: ["#8b949e", "#6e7781"],
   quote: ["#7ee787", "#116329"],
+  strong: ["#c9d1d9", "#1f2328"], // bold and italic text in Markdown
 };
 
 // Herdr's groups and their colors. Punctuation includes quotes and the marks of
@@ -76,7 +77,7 @@ const LANGUAGES = [
   [".html .htm .xhtml .vue .svelte .hbs .handlebars .ejs .aspx .cshtml .razor", "html", { type: "property", string: "value", constant: "cssValue" }],
   [".xaml .xsl .csproj .fsproj .vbproj .vcxproj .props .targets .plist .storyboard .xib", "xml"],
   [".md .markdown .mdown .mkd .mdx .mdc", "md",
-    { heading: "name", code: "name", quote: "quote", list: "parameter", link: "string", strong: "text", emphasis: "text" }],
+    { heading: "name", code: "name", quote: "quote", list: "parameter", link: "text", strong: "strong", emphasis: "strong" }],
   ["makefile gnumakefile .mk .mak justfile .just", "makefile", { string: "text", keyword: "string", constant: "control", number: "text" }],
   ["dockerfile containerfile .dockerfile .containerfile", "rb", { variable: "keyword", number: "text", operator: "text", constant: "text" }],
 ];
@@ -115,7 +116,8 @@ export function syntaxOf(name, text, dark, foreground) {
 // Each line that goes deeper than the one before votes for its step.
 /** @param {string} text @returns {{ tab_size?: number, hard_tabs?: boolean }} */
 export function indentOf(text) {
-  let tabs = 0, two = 0, four = 0, previous = 0;
+  let tabs = 0, previous = 0;
+  const steps = Array(9).fill(0);
   for (const line of text.split("\n", 2000)) {
     const [, indent, start] = /^([ \t]*)(\S?)/.exec(line);
     // Blank lines have no indent, and a block comment's body has one more space.
@@ -126,11 +128,11 @@ export function indentOf(text) {
       continue;
     }
     const step = indent.length - previous;
-    if (step === 2) two++;
-    if (step === 4) four++;
+    if (step >= 2 && step <= 8) steps[step]++;
     previous = indent.length;
   }
-  if (tabs > two + four) return { tab_size: 4, hard_tabs: true };
-  if (tabs === two + four || two === four) return {};
-  return { tab_size: two > four ? 2 : 4 };
+  const spaces = steps.reduce((sum, count) => sum + count, 0), most = Math.max(...steps);
+  if (tabs > spaces) return { tab_size: 4, hard_tabs: true };
+  if (tabs === spaces || steps.indexOf(most) !== steps.lastIndexOf(most)) return {};
+  return { tab_size: steps.indexOf(most) };
 }

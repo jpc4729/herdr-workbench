@@ -8,7 +8,7 @@ import { shortcut } from "./shortcut.js";
 /** @import { Color, Context } from "gpui-kit" */
 /** `icon` is one of workspace-chrome or a path. `keys` names the command whose key shows, and `chosen` is for a choice that holds now. @typedef {{ label: string, icon: string, run: () => void, keys?: string, chosen?: boolean }} Item */
 
-const ROW = 29, LINE = 9, PADDING = 10;
+const ROW = 24, LINE = 9, PADDING = 10;
 export const MENU_WIDTH = 260;
 
 /** @param {Item[][]} groups */
@@ -34,7 +34,7 @@ export class PopupMenu {
     const t = /** @type {Record<string, Color>} */ (theme());
     const groups = this.groups(), items = groups.flat();
     let i = -1;
-    return v_flex().id("popup-menu").role("menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+    return v_flex().id("popup-menu").role("menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.at = (this.at + 1) % Math.max(1, items.length);
         else if (e.key === "up") this.at = (this.at + items.length - 1) % Math.max(1, items.length);
@@ -50,12 +50,12 @@ export class PopupMenu {
         ...(g ? [div().flex_none().mx(7).my(4).h(1).bg(t.border)] : []),
         ...group.map((item) => {
           const mine = ++i;
-          return h_flex().id(`item-${mine}`).role("menu_item").accessibility_label(item.chosen ? `${item.label}, chosen` : item.label).h(ROW).px(8).gap(9).rounded(7).items_center().flex_none()
+          return h_flex().id(`item-${mine}`).role("menu_item").accessibility_label(item.chosen ? `${item.label}, chosen` : item.label).h(ROW).px(8).gap(9).rounded(4).items_center().flex_none()
             .text_color(t.foreground).cursor_pointer().when(mine === this.at, (el) => el.bg(t.selected).aria_active_descendant()).hover((s) => s.bg(t.hover))
             .on_click(() => this.choose(item))
             .child(svg(item.icon.includes("/") ? item.icon : `mods/workspace-chrome/${item.icon}.svg`).size(14).flex_none().text_color(t.muted))
             .child(div().flex_1().min_w(0).truncate().child(item.label))
-            .child(div().flex_none().text_size(11).text_color(t.dim).child(item.keys ? shortcut(item.keys) : ""));
+            .child(div().flex_none().text_size(11).text_color(mine === this.at ? t.foreground : t.dim).child(item.keys ? shortcut(item.keys) : ""));
         }),
       ]));
   }

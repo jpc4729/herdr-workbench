@@ -128,8 +128,8 @@ impl Account {
                     cmd.env("HERD_WORKER", "1");
                 }
                 // Codex takes these options before and after its resume command.
-                self.load_setup(&mut cmd, &Session::Worker)?;
-                exec(cmd.args(args))
+                let setup = self.load_setup(&mut cmd, &Session::Worker)?;
+                exec(cmd.args(setup.with_settings(args)?))
             }
             Some((action, paths))
                 if action == "sessions" && matches!(self.tool, "codex" | "agy") =>

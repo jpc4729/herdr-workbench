@@ -64,7 +64,7 @@ export default class RepoAgents extends View {
 
   /** @param {Palette} t @param {string} id @param {string} glyph @param {string} label @param {() => void} action */
   button(t, id, glyph, label, action) {
-    return h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(7)
+    return h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(4)
       .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip(label)
       .role("button").accessibility_label(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(icon(glyph, 14));
@@ -84,7 +84,7 @@ export default class RepoAgents extends View {
   /** @param {Palette} t @param {Element} title */
   heading(t, title) {
     return h_flex().h(30).flex_none().px(8).items_center().justify_between()
-      .text_size(11.5).font_medium().text_color(t.dim).child(title);
+      .text_size(11).font_semibold().text_color(t.dim).child(title);
   }
 
   /** @param {Palette} t */
@@ -95,7 +95,7 @@ export default class RepoAgents extends View {
       `Sort agents: ${grouped ? "Grouped by checkout" : "Priority"}`,
       () => {
         this.agents.focus.overlayOpening();
-        openOverlay({ mod: "workbench-agents", kind: "popup", ...popupSize(200, 140), props: { sortMenu: true } });
+        openOverlay({ mod: "workbench-agents", kind: "popup", ...popupSize(200, 119), props: { sortMenu: true } });
       });
     return v_flex().size_full().min_h(0).text_size(13)
       .on_key_down((e, cx) => this.agents.focus.keyMoved(e, cx))
@@ -115,14 +115,14 @@ export default class RepoAgents extends View {
       .w_full().min_h(0).overflow_y_scrollbar()
       .p(5)
       .bg(t.popover)
-      .text_size(12.8)
+      .text_size(12)
       .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Sort agents"))
       .children(SORTS.map((s) => h_flex()
         .id(`sort-${s.id}`)
-        .h(31).flex_none()
+        .h(24).flex_none()
         .px(8)
         .gap(9)
-        .rounded(7)
+        .rounded(4)
         .items_center()
         .text_color(t.foreground)
         .hover((el) => el.bg(t.hover))

@@ -38,15 +38,15 @@ function shownTarget() {
 }
 
 /** @param {string} id @param {string} text @param {string} said @param {Record<string, Color>} t @param {boolean} [off] */
-const button = (id, text, said, t, off = false) => Button.new(id).disabled(off).flex().flex_none().items_center().h(20).px(7).rounded(5).text_size(12)
+const button = (id, text, said, t, off = false) => Button.new(id).disabled(off).flex().flex_none().items_center().h(20).px(7).rounded(4).text_size(12)
   .bg(t.raised).text_color(off ? t.dim : t.foreground).tooltip(said).accessibility_label(said).focus((s) => s.bg(t.selected))
   .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))).child(text);
 
 /** A button of the editor. `block` says why it is off. @param {string} id @param {{ text: string, about: string, block: string, primary?: boolean }} action @param {Record<string, Color>} t */
 function editorButton(id, { text, about, block, primary }, t) {
-  const [back, ink] = block ? [t.raised, t.dim] : primary ? [t.accent, t.accent_foreground] : [t.raised, t.foreground];
-  return Button.new(id).disabled(Boolean(block)).flex().flex_none().items_center().h(28).px(10).rounded(7).border_1().border_color(back === t.accent ? back : t.border)
-    .bg(back).text_color(ink).font_medium().tooltip(block || about).accessibility_label(`${text}. ${block || about}`)
+  const [back, ink] = block ? [t.raised, t.dim] : primary ? [t.solid, t.solid_foreground] : [t.raised, t.foreground];
+  return Button.new(id).disabled(Boolean(block)).flex().flex_none().items_center().h(28).px(10).rounded(4).border_1().border_color(back === t.solid ? back : t.border)
+    .bg(back).text_color(ink).tooltip(block || about).accessibility_label(`${text}. ${block || about}`)
     .focus((s) => s.border_color(t.foreground)).when(!block, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88))).child(text);
 }
 
@@ -182,7 +182,7 @@ export default class SourcesPanel extends View {
       .tooltip(group.folder).accessibility_label(`${group.name}, ${group.shown}, ${total}, ${folded ? "folded" : "open"}`)
       .focus((s) => s.bg(t.selected)).when(chosen === id, (el) => el.bg(t.selected))
       .when(!filtered, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => press(cx)))
-      .child(div().flex_none().font_medium().child(group.name))
+      .child(div().flex_none().font_semibold().child(group.name))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(group.shown))
       .child(div().flex_none().text_size(12).text_color(t.muted).child(filtered ? total : `${total} · ${folded ? "Show" : "Hide"}`)) };
   }
@@ -197,11 +197,11 @@ export default class SourcesPanel extends View {
     return {
       stops: [{ id, press: opens ? open : undefined }, ...item.switch ? [{ id: turn, press }] : []],
       draw: (chosen) => h_flex().role("list_item").flex_none().px(14).gap(8).items_center().when(chosen === id, (el) => el.bg(t.selected))
-        .child(Button.new(id).flex().flex_1().min_w(0).py(4).gap(8).items_center().rounded(5).accessibility_label(words.join(". ")).tooltip(words.slice(1).join("\n"))
+        .child(Button.new(id).flex().flex_1().min_w(0).py(4).gap(8).items_center().rounded(4).accessibility_label(words.join(". ")).tooltip(words.slice(1).join("\n"))
           .focus((s) => s.bg(t.selected)).when(opens, (el) => el.cursor_pointer().hover((s) => s.text_color(t.accent)).on_click((_e, cx) => open(cx)))
           .child(v_flex().flex_1().min_w(0).line_height("18px")
             .child(div().truncate().when(!live, (el) => el.text_color(t.dim)).child(name))
-            .when(Boolean(note), (el) => el.child(div().text_size(12).line_height("16px").text_color(missing ? t.ansi1 : t.muted).child(note))))
+            .when(Boolean(note), (el) => el.child(div().text_size(12).line_height("16px").text_color(missing ? t.blocked : t.muted).child(note))))
           .child(div().flex_none().text_size(12).text_color(t.muted).child(KIND[kind])))
         .when(Boolean(item.switch), (el) => el.child(button(turn, on ? "On" : "Off", switchAbout(item), t, this.busy).w(34).justify_center()
           .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
@@ -241,7 +241,7 @@ export default class SourcesPanel extends View {
       stops: [{ id }, ...edit ? [{ id: turn, press }] : []],
       draw: (chosen) => h_flex().id(id).role("list_item").accessibility_label([`${name}: ${text}`, ...details].join(". ")).flex_none().px(14).py(6).gap(8).items_center().when(chosen === id, (el) => el.bg(t.selected))
         .child(v_flex().flex_1().min_w(0).line_height("18px")
-          .child(div().font_medium().child(name))
+          .child(div().child(name))
           .children([text, ...details].map((line) => div().text_size(12).line_height("16px").text_color(t.muted).child(line))))
         .when(Boolean(edit), (el) => el.child(button(turn, "Edit", "Edit the verify recipe in this panel", t)
           .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
@@ -254,11 +254,11 @@ export default class SourcesPanel extends View {
     const close = dirty ? { text: "Discard edits", about: "Closes the editor and drops your edits." } : { text: "Close", about: "Closes the editor." };
     return v_flex().id("recipe-editor").flex_1().min_h(0).px(14).pb(12).gap(10)
       .child(v_flex().flex_none().gap(1).line_height("19px")
-        .child(div().font_medium().child(title))
+        .child(div().child(title))
         .child(div().text_size(12).line_height("17px").text_color(t.muted).child("Agents follow it when they try a change. It stays on this Mac, outside the repository.")))
-      .child(div().flex_1().min_h(0).p(10).rounded(10).bg(t.canvas).border_1().border_color(t.border)
+      .child(div().flex_1().min_h(0).p(10).rounded(8).bg(t.canvas).border_1().border_color(t.border)
         .child(Textarea.new(recipe.input).accessibility_label(title).size_full().text_size(13).line_height("19px").text_color(t.foreground)))
-      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(amber(t)).child(recipe.error)))
+      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(amber()).child(recipe.error)))
       .child(h_flex().flex_none().gap(8)
         .child(editorButton("recipe-save", { text: "Save", about: "Saves the recipe for all agents.", block: busy || (dirty ? "" : "Nothing changed."), primary: true }, t).on_click((_e, cx) => recipe.save(cx, (cx) => this.recipeClosed(cx))))
         .child(editorButton("recipe-close", { ...close, block: busy }, t).on_click((_e, cx) => this.closeRecipe(cx, true))));
@@ -289,10 +289,10 @@ export default class SourcesPanel extends View {
 
   /** @param {Target} target @param {Record<string, Color>} t */
   tools(target, t) {
-    return h_flex().id("sources-tools").flex_none().mx(14).mb(8).p(2).gap(2).rounded(7).bg(t.canvas).text_size(12).line_height("18px")
+    return h_flex().id("sources-tools").flex_none().mx(14).mb(8).p(2).gap(2).rounded(8).bg(t.canvas).text_size(12).line_height("18px")
       .children(TOOLS.map(({ id, name, full }) => {
         const on = id === target.tool, said = `What ${full} loads here`;
-        return Button.new(`sources-${id}`).selected(on).flex().flex_1().justify_center().py(2).rounded(5).cursor_pointer().tooltip(said).accessibility_label(said)
+        return Button.new(`sources-${id}`).selected(on).flex().flex_1().justify_center().py(2).rounded(4).cursor_pointer().tooltip(said).accessibility_label(said)
           .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected)).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover))
           .on_click((_e, cx) => { this.chosen = id; this.follow(cx); cx.notify(); }).child(name);
       }));
@@ -321,10 +321,10 @@ export default class SourcesPanel extends View {
     this.opening.now(cx, (cx) => this.focus(cx));
     const { sources } = this.result, place = target.folder === home() ? "~" : tilde(target.folder, home());
     const which = sources ? [target.pid ? target.name : "New session", sources.account || "no account", place].filter(Boolean).join(" · ") : place;
-    return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+    return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
       .accessibility_label("Rules & skills").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
-        .child(h_flex().justify_between().child(div().font_medium().child("Rules & skills")).when(!editing, (el) => el.child(this.filter.button(t))))
+        .child(h_flex().justify_between().child(div().font_semibold().child("Rules & skills")).when(!editing, (el) => el.child(this.filter.button(t))))
         .child(div().id("sources-session").truncate().text_size(12).text_color(t.muted).tooltip(which).child(which)))
       .when(!editing, (el) => el.child(this.tools(target, t)))
       .when(this.filter.open && !editing, (el) => el.child(this.filter.field(t)))

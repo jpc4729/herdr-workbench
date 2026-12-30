@@ -1,4 +1,5 @@
 // What Git's status of a file means, as one letter.
+import { settings } from "herdr";
 
 /** @import { Color } from "gpui-kit" */
 /** Conflicted, modified, added, untracked or deleted. @typedef {"!" | "M" | "A" | "U" | "D"} Letter */
@@ -8,6 +9,9 @@ export const LETTER_COLORS = {
   dark: { M: "#e5ba7d", A: "#73c991", U: "#73c991", D: "#f48771", "!": "#f48771" },
   light: { M: "#667309", A: "#587c0c", U: "#587c0c", D: "#ad0707", "!": "#ad0707" },
 };
+
+/** The color of added or deleted lines and their counts. @param {"A" | "D"} letter */
+export const lineColor = (letter) => LETTER_COLORS[settings().dark ? "dark" : "light"][letter];
 
 const CONFLICTS = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 

@@ -184,7 +184,7 @@ export class RecentNotes {
       : all.length > notes.length ? `${all.length - notes.length} more. Search to find them.` : "");
     return anchor.content(v_flex().id("recent-notes").role("dialog").accessibility_label("Recent notes")
       .w(Math.min(WIDTH, Math.max(0, width / zoom - 16))).max_h(Math.min(420, Math.max(0, height / zoom - 56))).min_h(0)
-      .p(6).rounded(9).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(13).text_color(t.foreground)
+      .p(6).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(13).text_color(t.foreground)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_down_out((_e, cx) => { if (this.menu === menu) this.close(cx); })
       .on_key_down((e, cx) => {
@@ -205,7 +205,7 @@ export class RecentNotes {
         .children(notes.map((note, i) => {
           const chosen = i === menu.at, fresh = note === NEW, deletes = !fresh && !note.unsaved && onMac() && (chosen || menu.over === note.path), date = fresh ? "" : noteDate(note.at, now);
           return h_flex().id(fresh ? "new-note" : `note-${note.path}`).role("list_box_option").aria_selected(chosen).accessibility_label(fresh ? note.title : `${note.title}, ${date}`)
-            .h(ROW).flex_none().px(10).gap(16).rounded(6).items_center().cursor_pointer().when(!fresh, (el) => el.tooltip(baseName(note.path)))
+            .h(ROW).flex_none().px(10).gap(16).rounded(4).items_center().cursor_pointer().when(!fresh, (el) => el.tooltip(baseName(note.path)))
             .hover((el) => el.bg(t.hover)).when(chosen, (el) => el.bg(t.selected))
             .on_hover((over, cx) => {
               if (this.menu !== menu || (over ? menu.over === note.path : menu.over !== note.path)) return;
@@ -213,12 +213,12 @@ export class RecentNotes {
               cx.notify();
             })
             .on_click((_e, cx) => { if (this.menu === menu) this.pick(note, cx); })
-            .child(div().flex_1().min_w(0).truncate().when(chosen, (el) => el.font_medium().text_color(t.accent)).child(note.title))
+            .child(div().flex_1().min_w(0).truncate().when(chosen, (el) => el.text_color(t.accent)).child(note.title))
             .child(fresh ? svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted)
               : div().flex_none().text_size(12).text_color(t.muted).child(date))
             // On the row under the pointer and on the chosen one, where Tab reaches it.
             .when(deletes, (el) => el.pr(5).gap(8).child(Button.new(`trash-${note.path}`).tooltip("Move to Trash…").accessibility_label(`Move ${note.title} to the Trash…`)
-              .flex().flex_none().items_center().justify_center().size(24).rounded(5).cursor_pointer().text_color(t.muted)
+              .flex().flex_none().items_center().justify_center().size(24).rounded(4).cursor_pointer().text_color(t.muted)
               .hover((el) => el.bg(t.hover).text_color(t.foreground)).focus((el) => el.bg(t.raised).text_color(t.foreground))
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
               .on_click((_e, cx) => {

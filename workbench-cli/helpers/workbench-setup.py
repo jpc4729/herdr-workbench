@@ -8,6 +8,7 @@ the profile folder of the user. The flow comes before the rules of the user:
   roles.md            more limits for the worker and the reviewer
   roles.json          {"claude": {"worker": {"model": "…", "effort": "…"}}, "codex": {…}}
   options.json        {"claude": ["--permission-mode", "auto"]}, start options for each tool
+  theme.json          {"theme": "dark-2026"}, the colors of Claude Code, Codex and Grok. The names are in <root>/themes.
   branches.json       {"pattern": "…", "help": "…"}, the names that a new branch can have
   skills/<name>/      more skills. One with the name of an installed skill replaces it.
   ui/<name>/          the same, for skills about interfaces. A name can be in only one of the two.
@@ -112,7 +113,7 @@ def profile_folder(choices):
 
 def profile_names(profile):
     """The names that count in a profile, to see later that one is new or gone. The Sources panel has the same."""
-    return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md", "ui/*/SKILL.md")
+    return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "theme.json", "branches.json", "skills/*/SKILL.md", "ui/*/SKILL.md")
                   for path in profile.glob(pattern))
 
 
@@ -130,6 +131,18 @@ def start_options(profile):
                 isinstance(option, str) and option and option.isprintable() for option in options):
             raise Failure(f"{profile}/options.json takes a list of options for {', '.join(TOOLS)}")
     return found
+
+
+def theme_choice(profile):
+    """The theme that the profile chooses for each session, or None. Then each tool keeps its own."""
+    path = profile and profile / "theme.json"
+    if not path or not path.is_file():
+        return None
+    names = sorted(theme.stem for theme in (ROOT / "themes/claude").glob("*.json"))
+    found = load(path)
+    if set(found) != {"theme"} or found["theme"] not in names:
+        raise Failure(f"{path} takes a theme, which is one of {', '.join(names)}")
+    return found["theme"]
 
 
 def branch_rule(profile):
@@ -254,6 +267,7 @@ def build(new, choices):
     profile = profile_folder(choices)
     options = load(profile / "roles.json") if profile else {}
     at_start = start_options(profile)
+    theme = theme_choice(profile)
     branches = branch_rule(profile)
     off = choices.get("off") or {}
     if not isinstance(off, dict) or not isinstance(off.get("skills", []), list):
@@ -281,6 +295,10 @@ def build(new, choices):
         if at_start:
             items.append({"kind": "options", "name": "options.json", "origin": "profile", "replaces": None,
                           "tools": list(at_start), "source": str(profile / "options.json"), "on": True})
+        if theme:
+            sources.append(profile / "theme.json")
+            items.append({"kind": "theme", "name": "theme.json", "origin": "profile", "replaces": None,
+                          "tools": ["claude", "codex", "grok"], "source": str(profile / "theme.json"), "on": True})
         if branches:
             sources.append(profile / "branches.json")
             items.append({"kind": "branches", "name": "branches.json", "origin": "profile", "replaces": None,
@@ -326,6 +344,7 @@ def build(new, choices):
     link_skills(folder / "skills", active)
     write(folder / ".claude-plugin/plugin.json", PLUGIN)
     write(folder / "rules.md", rules["claude"] + "\n")
+    (folder / "themes").symlink_to(ROOT / "themes/claude")
     # A second plugin has the skills that the other tools share. Its link is to the whole folder, so that a new
     # skill needs no build, and one that is broken or gone stops nothing. Claude Code accepts a link to no folder.
     write(new / "claude-shared/.claude-plugin/plugin.json", SHARED)
@@ -384,6 +403,15 @@ def build(new, choices):
     words = "\n\n".join(part for part in (rules["grok"], "\n".join(listing)) if part)
     start["grok"] = {"args": [], "rules": {"args": ["--rules", words], "env": {}},
                      "needs": [str(SETUP / f"grok/{role}.md") for role in ROLES]}
+
+    # The launcher adds these to each session, also of a worker. Antigravity takes no theme of a file at a start.
+    if theme:
+        start["claude"]["settings"] = {"theme": f"custom:workbench:{theme}"}
+        # Codex loads a theme only from its own home, where the launcher makes the links.
+        start["codex"]["args"] += ["-c", f"tui.theme={json.dumps(theme)}"]
+        start["codex"]["themes"] = [str(path) for path in sorted((ROOT / "themes/codex").glob("*.tmTheme"))]
+        # Grok has no themes of a file. This one takes the colors of the terminal, and is hidden without the second variable.
+        start["grok"]["env"] = {"GROK_THEME": "terminal", "GROK_TERMINAL_THEME": "1"}
 
     for tool in TOOLS:
         start[tool]["needs"] += [str(skill["folder"] / "SKILL.md") for skill in active.values()]

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import { banner, count, isLoaded, ordered, switchArgs } from "../../../../herdr-app/mods/sources/model.js";
+import { KIND, banner, count, isLoaded, ordered, switchArgs } from "../../../../herdr-app/mods/sources/model.js";
 import { fakeHerdr, fakeStorage, find, text } from "../../support/herdr.mjs";
 
 const item = (kind, name, more = {}) => ({ kind, name, source: `/x/${name}`, note: "", about: "", ...more });
@@ -19,6 +19,7 @@ test("the banner says what to do about an answer", () => {
 
 test("what is on comes first, and only a loaded group counts it", () => {
   assert.deepEqual(ordered(workbench).map(({ name }) => name), ["r", "worker", "demo", "off"]);
+  assert.equal(ordered({ ...workbench, items: Object.keys(KIND).map((kind) => ({ ...workbench.items[0], kind })) }).length, Object.keys(KIND).length, "the list shows each kind");
   assert.equal(count(answer("new"), workbench), "2 of 4");
   assert.equal(count(answer("not"), workbench), "Not loaded");
   assert.equal(count(answer("not"), group("tool", item("skill", "a"))), "1");

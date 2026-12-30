@@ -471,13 +471,13 @@ export default class PromptInsights extends View {
     const row = h_flex().h(48).flex_none().items_center().gap(width < 340 ? 4 : 12).px(this.compact ? width < 340 ? 8 : 12 : 32).border_b_1().border_color(t.border);
     if (this.menu) return row.child(ui.button("back", "Back", (cx) => this.back(cx),
       { tooltip: "Back · Esc", icon: "mods/workspace-chrome/chevron-left.svg" }).flex_none())
-      .child(div().min_w(0).truncate().font_medium().child(MENUS[this.menu]));
+      .child(div().min_w(0).truncate().font_semibold().child(MENUS[this.menu]));
     if (this.compactPlaces) row.child(ui.button("places", PLACES[this.place], () => this.openMenu("places"), { tooltip: "Change section", menu: true }))
       .child(div().flex_1());
     else row.child(h_flex().flex_1().min_w(0).h_full().items_center().gap(this.compact ? 0 : 4).role("tab_list").accessibility_label("Insights")
       .children(Object.entries(PLACES).map(([key, label]) => {
         const selected = this.place === key;
-        const button = h_flex().h(28).flex_none().items_center().px(this.compact ? 6 : 9).rounded(6).font_medium().aria_selected(selected)
+        const button = h_flex().h(28).flex_none().items_center().px(this.compact ? 6 : 9).rounded(4).aria_selected(selected)
           .text_color(selected ? t.foreground : t.muted).when(selected, (el) => el.bg(t.selected)).child(label);
         return ui.bind("tab-" + key, button, (cx) => this.go(cx, /** @type {Place} */ (key)), { role: "tab", group: "tabs", tooltip: label });
       })));
@@ -517,11 +517,11 @@ export default class PromptInsights extends View {
         .when(search, (el) => el.child(this.searchBar(h_flex().h(44).flex_none().items_center().gap(8).px(12))));
     }
     // Back follows the lists so that they stay in place when a row opens.
-    row.child(h_flex().flex_none().rounded(7).p(2).gap(2).bg(t.raised).role("tab_list").accessibility_label("Prompts")
+    row.child(h_flex().flex_none().rounded(4).p(2).gap(2).bg(t.raised).role("tab_list").accessibility_label("Prompts")
       .children(Object.entries(VIEWS).map(([key, label]) => {
         const selected = m.view === key;
-        const button = h_flex().h(24).items_center().px(8).rounded(5).text_size(12.5).aria_selected(selected)
-          .when(selected, (el) => el.bg(t.selected).font_medium()).text_color(selected ? t.foreground : t.muted).child(label);
+        const button = h_flex().h(24).items_center().px(8).rounded(4).text_size(12).aria_selected(selected)
+          .when(selected, (el) => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted).child(label);
         return ui.bind("view-" + key, button, (cx) => this.changeView(cx, /** @type {List} */ (key)), { role: "tab", group: "tabs-views", tooltip: label });
       }))).when(open, (el) => el.child(back()));
     return search ? this.searchBar(row) : row;
@@ -544,7 +544,7 @@ export default class PromptInsights extends View {
   /** @param {import("gpui-kit").Element} row */
   searchBar(row) {
     const ui = this.ui, { t } = ui;
-    const input = h_flex().h(32).min_w(0).flex_1().items_center().px(8).gap(6).bg(t.background).rounded(7)
+    const input = h_flex().h(32).min_w(0).flex_1().items_center().px(8).gap(6).bg(t.background).rounded(4)
       .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.muted))
       .child(Input.new(this.query).id("search-input").flex_1().min_w(0).h_full().accessibility_label("Search saved prompts"));
     return row.child(ui.bind("query", input, (cx) => this.search(cx), { input: this.query }))
@@ -602,7 +602,7 @@ export default class PromptInsights extends View {
         .when(!!help, (el) => el.child(div().whitespace_normal().text_size(12).text_color(t.muted).child(help)))));
     if (menu === "filters") return pane.child(this.filters()).child(ui.button("done", "Done", (cx) => this.back(cx)));
     const project = menu === "project";
-    if (project) pane.child(ui.bind("path", div().h(34).px(8).flex_none().rounded(6)
+    if (project) pane.child(ui.bind("path", div().h(34).px(8).flex_none().rounded(4)
       .child(Input.new(this.path).id("project-input").accessibility_label("Full project path").size_full()),
       () => {}, { input: this.path }));
     const current = menu === "views" ? m.view : menu === "places" ? this.place
@@ -611,7 +611,7 @@ export default class PromptInsights extends View {
       .children(this.choices(menu).map((choice, i) => {
         const selected = choice.value === current && (choice.host ?? m.scope.machine) === m.scope.machine
           && !(this.project && choice.host !== undefined);
-        const item = h_flex().h(36).flex_none().items_center().gap(8).px(8).rounded(6).aria_selected(selected)
+        const item = h_flex().h(36).flex_none().items_center().gap(8).px(8).rounded(4).aria_selected(selected)
           .when(selected, (el) => el.bg(t.selected))
           .child(div().w(16).flex_none().text_color(t.accent).child(selected ? "✓" : ""))
           .child(div().min_w(0).truncate().child(choice.label));
@@ -623,7 +623,7 @@ export default class PromptInsights extends View {
 
   /** @param {string} title */
   heading(title) {
-    return div().min_w(0).truncate().text_size(14).font_medium().child(title);
+    return div().min_w(0).truncate().text_size(14).font_semibold().child(title);
   }
 
   chart() {
@@ -638,7 +638,7 @@ export default class PromptInsights extends View {
           .child(div().w(110).truncate().child(label))
           .child(div().flex_1().min_w(0).rounded(3).bg(t.selected).h(8)
             .child(div().bg(t.accent).h_full().rounded(3).w(`${n * 100 / max}%`)))
-          .child(div().w(65).text_right().font_medium().child(value));
+          .child(div().w(65).text_right().child(value));
       }));
   }
 
@@ -679,11 +679,11 @@ export default class PromptInsights extends View {
     const id = [...row.id].slice(-7).join("");
     const identity = (prompt ? "Turn " + (row.at + 1) + " · " : "") + id + " · " + machine;
     const tip = [title, prompt && row.excerpt, identity, row.id, row.cwd, tool, date, summary].filter(Boolean).join("\n");
-    const item = v_flex().flex_none().rounded(7).gap(3).px(8).py(7).aria_selected(selected)
+    const item = v_flex().flex_none().rounded(4).gap(3).px(8).py(7).aria_selected(selected)
       .when(selected, (el) => el.bg(t.selected));
     const line = h_flex().items_center().gap(8).min_w(0)
       .when(selected, (el) => el.child(div().text_color(t.accent).flex_none().child("✓")))
-      .child(div().flex_1().min_w(0).truncate().font_medium().child(main));
+      .child(div().flex_1().min_w(0).truncate().child(main));
     item.child(line)
       .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().child(tool + " · " + date + (project ? " · " + project : "")))

@@ -5,6 +5,8 @@ package_app() {
   # Bash 3.2 of macOS does not expand braces in a list after `local`.
   local emit=$1 tab_files
   "$emit" herdr-app/layouts/workbench.jq bin/workbench.jq
+  "$emit" herdr-app/themes/dark-2026.json herdr-app/themes/dark-2026.json
+  "$emit" herdr-app/themes/light-2026.json herdr-app/themes/light-2026.json
   package_mod "$emit" spaces model.js \
     {bar,closed,drag,finish,finish-run,git,git-actions,git-commands,git-io,git-reads,host,idle,live-accounts,marks,menus,outline,rows}.js \
     {session-search,sessions,start-data,toasts,worktree,worktree-run}.js \

@@ -36,7 +36,7 @@ Keep this directory and its backups private. Workbench stores the following data
 
 `<root>/setup.json` keeps your choices: the `--projects` folder, the `--profile` folder and what you switched off. `workbench --setup` builds `<root>/setup` from them, and each start reads it. The build never writes in your profile. [What each session loads](../README.md#rules-skills-and-roles) lists the files.
 
-The setup changes one thing outside `<root>`: a Codex account that you added with `--use` gets the link `plugins/cache/workbench` in its own folder. It points at `<root>/setup/codex`, and Codex reads it only when Workbench starts it. If something else has that name, Workbench stops and leaves it. `--remove-account` removes the link.
+The setup changes only a Codex account outside `<root>`, one that you added with `--use`. It gets the link `plugins/cache/workbench` in its own folder. It points at `<root>/setup/codex`, and Codex reads it only when Workbench starts it. If something else has that name, Workbench stops and leaves it. With a [`theme.json`](accounts.md#use-the-colors-of-vs-code), it also gets the links `themes/dark-2026.tmTheme` and `themes/light-2026.tmTheme`, and a file of yours with such a name stays. `--remove-account` removes the links.
 
 ## Provider credentials
 

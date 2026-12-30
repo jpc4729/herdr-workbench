@@ -65,8 +65,8 @@ impl Account {
         let own = self.start_options()?;
         let mut cmd = self.command(self.tool);
         draft_editor(&mut cmd, self.tool, self.root(), |name| env::var_os(name));
-        let shared = self.load_setup(&mut cmd, &Session::Main)?;
-        let options = own.unwrap_or(shared);
+        let setup = self.load_setup(&mut cmd, &Session::Main)?;
+        let options = setup.with_settings(&own.unwrap_or_else(|| setup.options.clone()))?;
         if self.tool == "codex" {
             codex_options(&mut cmd, &options);
         }

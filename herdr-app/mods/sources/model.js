@@ -1,6 +1,6 @@
 // What the Rules & skills panel says, without the native parts. workbench-sources.py finds the data.
 
-/** `on` is set only for what the setup of Workbench gives, and `switch` says if the user can turn it off. @typedef {{ kind: "flow" | "rules" | "skill" | "role" | "plugin" | "options" | "branches", name: string, source: string, note: string, about: string, missing?: boolean, on?: boolean, switch?: boolean }} Item */
+/** `on` is set only for what the setup of Workbench gives, and `switch` says if the user can turn it off. @typedef {{ kind: "flow" | "rules" | "skill" | "role" | "plugin" | "options" | "theme" | "branches", name: string, source: string, note: string, about: string, missing?: boolean, on?: boolean, switch?: boolean }} Item */
 /** `shown` is the folder as a person reads it. @typedef {{ id: "workbench" | "profile" | "tool" | "shared" | "folder" | "managed", name: string, folder: string, shown: string, items: Item[] }} Group */
 /** @typedef {"none" | "new" | "not" | "old" | "loaded" | "worker"} State */
 /** `stale`: a file of the setup changed after the build. @typedef {{ tool: string, account: string, state: State, stale: boolean, groups: Group[] }} Sources */
@@ -19,9 +19,9 @@ export const TOOLS = [
 /** @param {string} tool */
 export const isTool = (tool) => TOOLS.some(({ id }) => id === tool);
 
-const KINDS = ["flow", "rules", "options", "branches", "role", "skill", "plugin"];
+const KINDS = ["flow", "rules", "options", "theme", "branches", "role", "skill", "plugin"];
 /** @type {Record<Item["kind"], string>} */
-export const KIND = { flow: "Flow", rules: "Rules", options: "Options", branches: "Branch names", role: "Role", skill: "Skill", plugin: "Plugin" };
+export const KIND = { flow: "Flow", rules: "Rules", options: "Options", theme: "Theme", branches: "Branch names", role: "Role", skill: "Skill", plugin: "Plugin" };
 
 /** What the user must know before the list, or null. @param {Sources} sources @returns {Banner | null} */
 export function banner({ tool, state, stale }) {

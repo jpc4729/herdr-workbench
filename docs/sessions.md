@@ -9,6 +9,7 @@ Spaces groups paths under `<root>/projects/<owner>/<repo>/<folder>` by repositor
 - In the folder menu, “Saved sessions” shows the ten newest saved sessions below the live ones. The list updates every 30 seconds and when live sessions change. Click a session to resume it. Right-click a saved Claude session to select another profile. Saved Claude and Codex worker titles begin with `worker:`. Handoff sessions keep their titles.
 - To start a new session from another one, right-click a live session, a sub-agent, a saved session or a search result. See [Start from another session](#start-from-another-session).
 - “Recently closed” shows up to five sessions from the last seven days. If a session’s folder was removed, the menu disables its entry. To reopen the last session, choose “Agents: Reopen last closed session” in the command palette.
+- To find any session that is not open, choose “All recent sessions…” in the menu of a repository. See [Find a session to resume](#find-a-session-to-resume).
 - To end many sessions at once, choose “Close … idle sessions…” in the menu of a checkout or folder on this Mac. A question lists them first. Sessions that work, wait for you or are pinned, also by their tab, stay open. So does one with a sub-agent that works, waits or stopped on an error, or a program that still runs.
 - To name a session, choose “Rename…” in its menu, in Spaces or in Agents. Both lists and the search show the same name. In Agents, a sub-agent with a pane has “Rename pane…”. An empty name brings the title of the tool back. The tooltip keeps that title.
 - “Close space…” in the menu of a session first lists the agents, their sub-agents and the programs that stop with the space.
@@ -18,6 +19,18 @@ Spaces groups paths under `<root>/projects/<owner>/<repo>/<folder>` by repositor
 Spaces checks several folders in one request. Each folder keeps its own results and limit. “Recently closed” keeps separate entries when accounts share a session ID. Spaces checks Claude Code again after `/clear` and skips a process ID that appears in more than one account. For Codex and Antigravity, Spaces checks the running terminal. If it cannot confirm the account and session before you close the terminal, use “Saved sessions” and select the correct account. Closing a folder clears its cached list. The conversations stay on disk.
 
 The picker skips Codex threads with an active writer. On Linux, it reads `/proc/locks` without taking a lock. If it cannot read that file, it skips threads with an existing lock file.
+
+## Find a session to resume
+
+“All recent sessions…” in the `…` menu of a repository opens a list of the sessions of all repositories, tools and accounts that are not open. The last closed session is first. Type to search names and messages, with the same words and filters as in [Search conversations](#search-conversations), such as `tool:codex` or `repo:aspen`.
+
+- Press Enter or click a session to resume it in a new space, in its original folder and account.
+- Press `Ctrl O` or right-click it to read it first.
+- “Folder removed” marks a session whose folder is gone, such as a removed worktree. You can read it but not resume it.
+
+Spaces knows when a Claude Code, Codex or Antigravity session closed on this Mac in the last seven days, for up to 30 sessions of each repository. For all others, such as older or Grok sessions, the time is that of the last message. Point at a row to see which of the two it is. The order and `after:7d` use the same time.
+
+Workbench cannot always tell that a session is open, for example for Grok. The list can then show it, but it does not start a second time.
 
 ## Start from another session
 

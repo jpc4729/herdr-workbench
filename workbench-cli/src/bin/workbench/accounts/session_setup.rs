@@ -7,6 +7,7 @@ use crate::paths;
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{FlockOperation, flock};
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::os::unix::fs::{DirBuilderExt, symlink};
@@ -15,13 +16,43 @@ use std::process::Command;
 use std::{env, fs};
 
 #[derive(Default, Deserialize)]
-struct Start {
+pub struct Start {
     args: Vec<String>,
     rules: Rules,
     needs: Vec<PathBuf>,
     // From options.json of the profile, for each account without its own.
     #[serde(default)]
-    options: Vec<String>,
+    pub options: Vec<String>,
+    // The next three are the theme of the profile, which a worker gets too.
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    settings: Map<String, Value>,
+    #[serde(default)]
+    themes: Vec<PathBuf>,
+}
+
+impl Start {
+    // Claude Code uses only the last --settings, so the theme joins the one that the
+    // user or a worker already has. Their own values win, and a file stays as it is.
+    pub fn with_settings(&self, args: &[String]) -> Result<Vec<String>> {
+        let mut args = args.to_vec();
+        if self.settings.is_empty() {
+            return Ok(args);
+        }
+        let last = args.iter().rposition(|arg| arg == "--settings");
+        if let Some(value) = last.and_then(|index| args.get_mut(index + 1)) {
+            if let Ok(own) = serde_json::from_str::<Map<String, Value>>(value) {
+                let mut all = self.settings.clone();
+                all.extend(own);
+                *value = serde_json::to_string(&all)?;
+            }
+        } else {
+            let settings = serde_json::to_string(&self.settings)?;
+            args.splice(0..0, ["--settings".to_owned(), settings]);
+        }
+        Ok(args)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -83,18 +114,52 @@ impl Account {
         }
     }
 
-    pub fn unlink_plugin(&self) -> Result<()> {
+    // Codex loads a theme only from its own home. A file of the user with the same name
+    // stays, and a missing theme only changes colors, so nothing here stops a start.
+    fn link_themes(&self, themes: &[PathBuf]) {
+        let folder = self.config.join("themes");
+        for theme in themes {
+            let Some(name) = theme.file_name() else {
+                continue;
+            };
+            let link = folder.join(name);
+            if link.exists() {
+                continue;
+            }
+            // An install that is gone left it. Another broken link is the user's.
+            if fs::read_link(&link)
+                .is_ok_and(|to| to.ends_with(Path::new("themes/codex").join(name)))
+            {
+                let _ = fs::remove_file(&link);
+            }
+            let _ = paths::create(&folder);
+            let _ = symlink(theme, &link);
+        }
+    }
+
+    pub fn unlink_setup(&self) -> Result<()> {
+        if self.tool != "codex" {
+            return Ok(());
+        }
         let link = self.plugin_link();
-        if self.tool == "codex"
-            && fs::read_link(&link).is_ok_and(|found| found == self.root().join("setup/codex"))
-        {
+        if fs::read_link(&link).is_ok_and(|found| found == self.root().join("setup/codex")) {
             fs::remove_file(link)?;
+        }
+        let themes = self.root().join("themes/codex");
+        for link in fs::read_dir(self.config.join("themes"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if fs::read_link(link.path()).is_ok_and(|found| found.starts_with(&themes)) {
+                fs::remove_file(link.path())?;
+            }
         }
         Ok(())
     }
 
-    // Adds the setup to a start of the tool, and gives the options of the profile. Only a build that is not installed can start plain.
-    pub fn load_setup(&self, cmd: &mut Command, session: &Session) -> Result<Vec<String>> {
+    // Adds the setup to a start of the tool, and gives it back for its options. Only a build that is not installed can start plain.
+    pub fn load_setup(&self, cmd: &mut Command, session: &Session) -> Result<Start> {
         let folder = self.root().join("setup");
         // A build replaces the folder. Wait for it, and never start plain in between.
         let lock = fs::File::open(self.root().join(".setup-lock")).ok();
@@ -107,7 +172,7 @@ impl Account {
                 "no session started, because {} is missing. {REBUILD}",
                 folder.display()
             );
-            return Ok(Vec::new());
+            return Ok(Start::default());
         }
         let file = folder.join(format!("{}.json", self.tool));
         let start: Start = fs::read(&file)
@@ -129,7 +194,8 @@ impl Account {
         if self.tool == "codex" {
             self.link_plugin(&folder.join("codex"))?;
         }
-        cmd.args(&start.args);
+        self.link_themes(&start.themes);
+        cmd.args(&start.args).envs(&start.env);
         if *session == Session::Main {
             cmd.args(&start.rules.args).envs(&start.rules.env);
             if !start.rules.text.is_empty() {
@@ -150,7 +216,7 @@ impl Account {
         search.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
         cmd.env("PATH", env::join_paths(search)?);
         self.record_start(session)?;
-        Ok(start.options)
+        Ok(start)
     }
 
     // The tool replaces this process and keeps its ID. So Sources can tell which

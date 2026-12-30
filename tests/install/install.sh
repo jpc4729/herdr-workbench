@@ -17,7 +17,7 @@ cp "$repo"/{install.sh,package.sh,LICENSE} "$fixture/"
 mkdir -p "$fixture/workbench-cli/assets"
 cp "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$fixture/workbench-cli/assets/"
 cp -R "$repo/herdr-app" "$repo/herdr-core" "$repo/bin" "$repo/skills" "$repo/roles" "$repo/rules" "$fixture/"
-cp -R "$repo/workbench-cli/helpers" "$fixture/workbench-cli/"
+cp -R "$repo"/workbench-cli/{helpers,themes} "$fixture/workbench-cli/"
 touch "$fixture/herdr-app/mods/vitals/private" "$fixture/workbench-cli/helpers/private" \
   "$fixture/herdr-app/mods/files/icons/private.svg" "$fixture/skills/artifact/private"
 

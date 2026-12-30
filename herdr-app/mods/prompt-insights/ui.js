@@ -82,7 +82,7 @@ export class UI {
     const { t } = this;
     const { icon, menu, disabled } = options, primary = options.primary && !disabled;
     const color = disabled ? t.muted : primary ? t.solid_foreground : t.foreground;
-    const button = h_flex().min_w(0).h(29).px(9).gap(5).items_center().justify_center().rounded(6).text_size(12.5)
+    const button = h_flex().min_w(0).h(29).px(9).gap(5).items_center().justify_center().rounded(4).text_size(12)
       .bg(primary ? t.solid : t.raised).text_color(color)
       .when(!!icon, (el) => el.child(svg(icon).size(13).flex_none().text_color(color)))
       .when(!!label, (el) => el.child(div().min_w(0).truncate().child(label)))

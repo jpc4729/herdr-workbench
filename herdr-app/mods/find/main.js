@@ -195,7 +195,7 @@ export default class Finder extends View {
     for (let i = 1; i <= text.length; i++) {
       if (i < text.length && on.has(i) === on.has(from)) continue;
       const part = text.slice(from, i);
-      parts.push(div().flex_none().whitespace_nowrap().when(on.has(from), (el) => el.text_color(t.accent).font_medium()).child(part));
+      parts.push(div().flex_none().whitespace_nowrap().when(on.has(from), (el) => el.text_color(t.accent).font_semibold()).child(part));
       from = i;
     }
     return h_flex().min_w(0).overflow_hidden().children(parts);
@@ -203,17 +203,18 @@ export default class Finder extends View {
 
   /** @param {Row} row @param {number} i @param {Record<string, Color>} t */
   row(row, i, t) {
-    const el = h_flex().id(row.key).role("list_box_option").aria_selected(i === this.at).h(ROW).w_full().px(10).gap(9).items_center().rounded(6).cursor_pointer()
+    const el = h_flex().id(row.key).role("list_box_option").aria_selected(i === this.at).h(ROW).w_full().px(10).gap(9).items_center().rounded(4).cursor_pointer()
       .when(i === this.at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover));
+    const faint = i === this.at ? t.foreground : t.dim; // the gray is hard to read on the chosen row
     /** @param {string} text */
-    const dim = (text) => div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(text);
+    const dim = (text) => div().flex_1().min_w(0).truncate().text_size(11).text_color(faint).child(text);
     if (row.kind === "tab") {
       const { name, where, program, status, file, active } = row.tab;
       return el.accessibility_label(`Tab ${name}, ${where}`)
         .child(file ? fileGlyph(name) : div().size(14).flex_none().when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
         .child(this.marked(name, row.hits, t).max_w(360)).child(dim(where))
         .when(status === "working" || status === "blocked" || status === "done", (el) => el.child(div().size(6).rounded(3).flex_none().bg(t[status]).tooltip(status)))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(active ? "this tab" : "tab"));
+        .child(div().flex_none().text_size(11).text_color(faint).child(active ? "this tab" : "tab"));
     }
     if (row.kind === "file") {
       const start = row.path.lastIndexOf("/") + 1, folder = row.path.slice(0, Math.max(0, start - 1));
@@ -227,7 +228,7 @@ export default class Finder extends View {
     return el.accessibility_label(`${path}, line ${line}: ${text.trim()}`).tooltip(`${path}:${line}`)
       .child(h_flex().w(190).flex_none().gap(6).items_center().when(row.first, (el) => el.child(fileGlyph(baseName(path))))
         .child(div().min_w(0).truncate().text_color(row.first ? t.foreground : t.dim).child(row.first ? baseName(path) : "")))
-      .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.dim).child(String(line)))
+      .child(div().w(40).flex_none().text_right().text_size(11).text_color(faint).child(String(line)))
       .child(div().flex_1().min_w(0).overflow_hidden().child(this.marked(shown, place < 0 ? [] : Array.from(words, (_, i) => at + i), t)));
   }
 
@@ -249,9 +250,9 @@ export default class Finder extends View {
   render() {
     const t = /** @type {Record<string, Color>} */ (theme());
     const rows = this.rows(), note = this.note(rows.length), { width, height } = overlaySize(this.size);
-    return v_flex().id("workbench-find").w(width).h(height).min_h(0).bg(t.popover).text_color(t.foreground).text_size(12.8).p(8).gap(6)
+    return v_flex().id("workbench-find").w(width).h(height).min_h(0).bg(t.popover).text_color(t.foreground).text_size(12).p(8).gap(6)
       .on_key_down((e, cx) => this.key(e, cx))
-      .child(h_flex().h(34).flex_none().px(10).gap(8).items_center().rounded(7).border_1().border_color(t.input).bg(t.background)
+      .child(h_flex().h(34).flex_none().px(10).gap(8).items_center().rounded(4).border_1().border_color(t.input).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.muted))
         .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground).accessibility_label("Find a file, tab or agent. Start with % for text in files")))
       .when(rows.length > 0, (el) => el.child(div().id("found").role("list_box").accessibility_label("Results").relative().flex_1().min_h(0)

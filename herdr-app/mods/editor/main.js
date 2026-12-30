@@ -4,7 +4,7 @@
 // A note in the app's notes folder saves by itself, and other files do if the person chose it.
 import { View, div } from "gpui-kit";
 import { Button, Editor, EditorState, Input, InputState, TextView, h_flex, v_flex } from "gpui-base";
-import { checking, exec, nextCommand, notify, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, window as appWindow, writeTextFile } from "herdr";
+import { checking, exec, layoutOptions, nextCommand, notify, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, window as appWindow, writeTextFile } from "herdr";
 import { readDraft, removeDraft, writeDraft } from "./draft.js";
 import { NEW_NOTE, checkNote, makeFolder, noteTitle, notesFolder } from "../../shared/notes.js";
 import { AUTOSAVE, DIRTY, EDITOR, GOTO, SAVE_ALL, TITLES, baseName, errorMessage, fileKey, isKey, keepOpen, keyPlace, saveAll } from "../../shared/open.js";
@@ -308,7 +308,7 @@ export default class FileEditor extends View {
     const { foreground, accent } = theme();
     const { language, syntax } = syntaxOf(this.note ? "note.md" : baseName(this.path), value, Boolean(settings().dark), foreground);
     const editor = EditorState.new({
-      value, readonly: Boolean(this.on), soft_wrap: Boolean(this.note), ...indentOf(value),
+      value, readonly: Boolean(this.on), soft_wrap: this.isMarkdown(), ...indentOf(value),
       language, syntax: this.note ? { ...syntax, heading: accent } : syntax,
     });
     editor.on("change", (_e, cx) => {
@@ -727,7 +727,7 @@ export default class FileEditor extends View {
   /** @param {Action} action @param {Record<string, Color>} t @param {boolean} [disabled] */
   button({ id, text, tip, click }, t, disabled = false) {
     return Button.new(id).disabled(disabled).tooltip(tip).accessibility_label(text).flex().flex_none().items_center()
-      .h(22).px(9).rounded(5).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
+      .h(22).px(9).rounded(4).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
       .text_color(disabled ? t.dim : t.foreground)
       .when(!disabled, (el) => el.bg(t.raised).cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => {
@@ -765,8 +765,8 @@ export default class FileEditor extends View {
   jumpField(t) {
     const error = "Type a line, such as 12 or 12:5";
     return h_flex().absolute().top(8).left(0).right(0).justify_center()
-      .child(v_flex().id("go-to-line").w(220).p(6).gap(4).rounded(7).bg(t.popover).border_1().border_color(t.border).shadow_lg()
-        .child(h_flex().h(26).px(8).items_center().rounded(5).bg(t.background).border_1().border_color(this.jumpError ? t.blocked : t.accent)
+      .child(v_flex().id("go-to-line").w(220).p(6).gap(4).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg()
+        .child(h_flex().h(26).px(8).items_center().rounded(4).bg(t.background).border_1().border_color(this.jumpError ? t.blocked : t.accent)
           .child(Input.new(this.jump).accessibility_label("Go to line, or line:column").w_full()))
         .when(this.jumpError, (el) => el.child(div().role("alert").px(2).child(error))));
   }
@@ -781,16 +781,16 @@ export default class FileEditor extends View {
       const { title, detail } = this.message;
       const drafts = /** @type {Record<string, boolean>} */ (shared(DIRTY));
       return root.items_center().justify_center().gap(4).p(16)
-        .child(div().text_size(13).font_medium().child(title))
+        .child(div().text_size(13).font_semibold().child(title))
         .when(Boolean(detail), (el) => el.child(div().text_color(t.muted).child(detail)))
         .when(Boolean(drafts?.[this.key]), (el) => el.child(div().text_color(t.muted).child("Your unsaved edits are kept.")));
     }
     const font = /** @type {{ font_family: string, font_size: number }} */ (settings());
-    const notices = this.notices(), place = keyPlace(this.key), bar = !this.note || notices.length > 0, autosave = Boolean(shared(AUTOSAVE));
+    const notices = this.notices(), bar = !this.note || notices.length > 0, autosave = Boolean(shared(AUTOSAVE));
     return root.relative()
       .on_key_down((e, cx) => this.keyPressed(e, cx))
       .when(!this.rendered, (el) => el.child(Editor.new(this.editor).accessibility_label(`Text of ${baseName(this.path)}`)
-        .font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)))
+        .font_family(font.font_family).text_size(Number(layoutOptions().editor_text) || font.font_size).line_height(1.5).flex_1().min_h(0)))
       .when(this.rendered, (el) => el.child(v_flex().id("markdown").role("document").accessibility_label(`Preview of ${baseName(this.path)}`)
         .track_focus(this.handle).tab_index(0).flex_1().min_h(0).overflow_y_scroll().px(24).py(16).text_size(13)
         // The files of a checkout are not all the person's own, so their HTML stays text.
@@ -802,8 +802,6 @@ export default class FileEditor extends View {
       .when(Boolean(this.jump), (el) => el.child(this.jumpField(t)))
       .when(bar, (el) => el.child(h_flex().id("editor-bar").flex_none().items_end().gap(8).px(10).border_t_1().border_color(t.border)
         .child(v_flex().flex_1().min_w(0)
-          .when(!notices.length, (el) => el.child(h_flex().h(30).items_center().text_color(t.muted)
-            .child(div().id("place").min_w(0).truncate().tooltip(place).child(place))))
           .children(notices.map(({ text, alert, actions = [] }) =>
             h_flex().role(alert ? "alert" : "status").h(30).gap(8).items_center().text_color(alert ? t.foreground : t.muted)
               .when(Boolean(alert), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))

@@ -59,15 +59,18 @@ Press `Cmd S` or choose Save. A dot on the tab marks unsaved edits. `Cmd Option 
 - Files on another machine are read-only.
 - A text over 20,000 characters has no syntax colors, because coloring a long text makes typing slow.
 
-## Colors
+## The look of VS Code
 
-The colors and icons are the defaults of VS Code.
+The window has the shapes, sizes and colors of VS Code, with its themes Dark 2026 and Light 2026. A new install uses them, and the font of the system. In a window that you already have, choose “dark-2026” or “light-2026” in Settings > Look, and add `"ui_font": ".SystemUIFont"` to `<root>/herdr-app/settings.json` for the font. A color that you set yourself, such as the accent, stays. The file icons are the defaults of VS Code.
+
+The text of an open file has the size of the terminal. To give it another one, choose “Editor text” in Settings > Look. The zoom of the window applies to it too. Long lines wrap in Markdown and not in other files.
 
 In an open file, as in VS Code, the file's name picks the language, such as TypeScript, Python or Rust. If the name says nothing, the first line can pick it, such as `#!/bin/bash`. The colors are those of VS Code's themes Dark 2026 and Light 2026. Herdr colors fewer kinds of words than VS Code, so you can see these differences.
 
 - Quotes, the marks of comments, HTML tags and some names have the color of plain text. JSON and YAML keys have the color of strings.
 - Herdr has no grammar for TypeScript, TOML, Swift, Dart, SCSS and Dockerfiles. They use the closest one, so some words stay plain. In TypeScript and React files, an apostrophe or a backtick inside text or a regular expression can color what follows it as a string.
 - Languages without a close grammar, such as PowerShell, have no syntax colors.
+- Herdr cannot highlight the current line or the same words, and has no minimap.
 - An open file keeps its colors when you switch between a dark and a light theme. Close it and open it again.
 
 | Letter | State                                                 |

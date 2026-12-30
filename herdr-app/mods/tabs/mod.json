@@ -1,4 +1,4 @@
-{ "place": "none", "title": "Repo tabs", "overlay": { "width": 260, "height": 289 }, "palette": [
+{ "place": "none", "title": "Repo tabs", "overlay": { "width": 260, "height": 244 }, "palette": [
   { "title": "Open file…", "command": "workbench-tabs.open-file", "words": "edit pick tab" },
   { "title": "Go to file…", "command": "workbench-tabs.find", "words": "quick open find tab agent search" },
   { "title": "Find text in files…", "command": "workbench-tabs.find-text", "words": "search grep rg" },

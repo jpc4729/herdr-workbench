@@ -77,7 +77,7 @@ test("the arrows go through the rows that can run, and Enter runs the marked one
 test("the height has room for each agent, up to a limit", async () => {
   const height = async (count) => (await start(Array.from({ length: count }, (_, i) => agent(i + 1)))).menu.$h;
   const empty = await height(0);
-  assert.equal(await height(3), empty + 2 * 31, "a line about no agents takes the place of the first one");
+  assert.equal(await height(3), empty + 2 * 24, "a line about no agents takes the place of the first one");
   assert.equal(await height(20), await height(12));
 });
 

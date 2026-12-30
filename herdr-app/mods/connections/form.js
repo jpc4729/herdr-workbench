@@ -16,9 +16,9 @@ function field(panel, name, label, { error }, t) {
   const id = `form-${name}`, input = panel.fields[name], wrong = error.field === name;
   return [caption(name === "name" ? "Name" : "Address or command", t), {
     stops: [{ id, press: () => input.focus() }],
-    draw: (chosen) => h_flex().id(id).flex_none().h(28).mx(14).my(2).px(8).items_center().rounded(6).border_1().bg(t.background)
+    draw: (chosen) => h_flex().id(id).flex_none().h(28).mx(14).my(2).px(8).items_center().rounded(4).border_1().bg(t.background)
       .border_color(wrong ? t.blocked : chosen === id || panel.typing === name ? t.accent : t.muted)
-      .child(Input.new(input).flex_1().h_full().text_size(12.5).text_color(t.foreground).accessibility_label(wrong ? `${label}. ${error.text}` : label)),
+      .child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground).accessibility_label(wrong ? `${label}. ${error.text}` : label)),
   }, ...wrong ? [note(`wrong-${name}`, error.text, t, { wrong: true })] : []];
 }
 

@@ -198,7 +198,7 @@ export class QuickSharpen {
     if (this.near) this.look(cx);
     const target = shownTarget(), why = refusal(target), id = target && this.running.get(target.terminal), busy = id !== undefined && id !== null;
     const off = !busy && (Boolean(why) || this.reads().looking);
-    const action = Button.new("quick-sharpen").flex().w_full().h(32).px(10).gap(8).items_center().justify_start().rounded(7).font_medium().disabled(off || id === "")
+    const action = Button.new("quick-sharpen").flex().w_full().h(32).px(10).gap(8).items_center().justify_start().rounded(4).disabled(off || id === "")
       .text_color(off ? t.muted : t.foreground).accessibility_label(busy ? "Stop sharpening" : "Sharpen what I typed")
       .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected))
         .on_click((_e, cx) => {
@@ -222,7 +222,7 @@ export class QuickSharpen {
           this.held = false; // no click comes
         })
         .child(trigger))
-      .content(v_flex().id("quick-sharpen-menu").w(264).p(6).gap(4).mr(8).rounded(10).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(11).line_height("15px")
+      .content(v_flex().id("quick-sharpen-menu").w(264).p(6).gap(4).mr(8).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(11).line_height("15px")
         .child(action)
         .child(div().px(10).pb(6).text_color(t.muted).child(why || this.says()))
         .when(!off && !busy, (el) => el.child(div().px(10).pb(6).text_color(t.muted).child("You can also hold the icon for a second."))));

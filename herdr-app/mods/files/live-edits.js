@@ -153,7 +153,7 @@ export class LiveEdits {
       .child(svg(icon.path).size(18).mx(-1).flex_none().text_color(icon.color))
       .child(div().min_w(0).truncate().child(name.replace(/[\r\n\t]/g, " ")))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(project))
-      .child(div().flex_none().text_size(11).text_color(several ? amber(t) : t.muted).child(several ? `${by.length} sessions` : age));
+      .child(div().flex_none().text_size(11).text_color(several ? amber() : t.muted).child(several ? `${by.length} sessions` : age));
   }
 
   /** What the row of a file in the tree shows of its sessions, or null. @param {string} path its real path @param {Record<string, Color>} t */
