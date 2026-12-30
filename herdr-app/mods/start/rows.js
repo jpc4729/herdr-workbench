@@ -11,7 +11,7 @@ import { sessionsAt, gitLine, sessionsLine, submoduleText } from "./actions.js";
 
 /** @import { Color, Context, Element, MouseButtonEvent, MouseMoveEvent } from "gpui-kit" */
 /** @import { InputState } from "gpui-base" */
-/** @import { KnownAgent, Lists, ListLine, Repo, Row, Usage } from "./model.js" */
+/** @import { KnownAgent, Lists, ListLine, Profile, Repo, Row, Usage } from "./model.js" */
 /** @import { Hints } from "./branches.js" */
 /** @import { ActionInput, ActionRow, PendingLoss, Session } from "./actions.js" */
 /** @typedef {Record<string, Color>} Theme */
@@ -38,14 +38,16 @@ const iconAt = (path) => svg(path).size(14).flex_none();
 export const icon = (name) => iconAt(`mods/workspace-chrome/${name}.svg`);
 
 // The widths of the columns in a popup of `width` px. Below 300 px the regular
-// columns leave less than 82 px for a profile name.
-/** @param {number} width */
-export const rowSizes = (width) => ({
+// columns leave less than 82 px for a profile name. `project` leaves room for projectButton.
+/** @param {number} width @param {boolean} [project] */
+export const rowSizes = (width, project = false) => ({
   gap: width < 300 ? 4 : 9,
   hint: width / 3,
   usage: width < 300 ? 34 : 44,
   showResets: width >= 240,
   state: width < 300 ? 52 : 84,
+  button: project ? 22 : 0,
+  showTag: width >= 360,
 });
 
 // The tool's logo, as workbench-spaces draws it: a one-color glyph or a picture.
@@ -117,8 +119,11 @@ function rowParts({ repo, folder, checkout, branch, remote, session, profile, ho
   if (session) return { lead: h_flex().w(14).flex_none().justify_center().child(dot(t[session.status] ?? t.muted)), label: `Go to “${session.title}”`, hint: session.status };
   if (profile) return {
     lead: logo(context.agent(profile.tool), t), label: profile.label,
-    rest: usageCells(profile, context.sizes, t),
-    said: [how, `5-hour ${percent(profile.fiveHour)}`, `week ${percent(profile.week)}`, profile.resets && `resets ${profile.resets}`],
+    rest: [
+      ...(profile.project && context.sizes.showTag ? [div().flex_none().text_size(11).text_color(t.accent).child("This project")] : []),
+      ...usageCells(profile, context.sizes, t),
+    ],
+    said: [profile.project && "account of this project", how, `5-hour ${percent(profile.fiveHour)}`, `week ${percent(profile.week)}`, profile.resets && `resets ${profile.resets}`],
   };
   if (action === "connect") return { lead: icon("plus").text_color(t.muted), label: "Connect account…" };
   if (provider) return { lead: logo(context.agent(provider), t), label, hint: provider === "agy" ? "May share the system keyring" : null };
@@ -165,7 +170,12 @@ function actionsButton(r, t) {
 /** @param {Repo} repo @param {boolean} pending @param {(cx: Context) => void} toggle @param {Theme} t */
 export function pinButton({ key, pinned }, pending, toggle, t) {
   const tip = pinned ? "Unpin from the picker and Spaces (Ctrl-S)" : "Pin to the top and keep in Spaces (Ctrl-S)";
-  return div().id(`pin-${key}`).size(22).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+  return pinIcon(`pin-${key}`, tip, pinned, pending, toggle, t);
+}
+
+/** @param {string} id @param {string} tip @param {boolean} pinned @param {boolean} pending @param {(cx: Context) => void} toggle @param {Theme} t */
+function pinIcon(id, tip, pinned, pending, toggle, t) {
+  return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
     .text_color(pinned ? t.accent : t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
     .role("button").tooltip(tip).accessibility_label(tip)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -174,6 +184,13 @@ export function pinButton({ key, pinned }, pending, toggle, t) {
       toggle(cx);
     })
     .child(pending ? icon("spinner").spin(900) : icon(pinned ? "pin-off" : "pin"));
+}
+
+// The button that makes an account the one of this project, or clears that. It spins while its write is `pending`.
+/** @param {Profile} profile @param {boolean} pending @param {(cx: Context) => void} toggle @param {Theme} t */
+export function projectButton({ id, project }, pending, toggle, t) {
+  const tip = project ? `Stop using ${id} for this project (Ctrl-S)` : `Use ${id} for this project (Ctrl-S)`;
+  return pinIcon(`project-${id}`, tip, project, pending, toggle, t);
 }
 
 // An option of the list, as Accounts draws its rows: the cursor's row is
@@ -214,7 +231,8 @@ export function poolRow(p, sizes, t) {
   return h_flex().h(22).flex_none().pl(22 + sizes.gap).pr(8).gap(sizes.gap).items_center().text_color(t.dim)
     .child(div().flex_1().min_w(0).truncate().text_size(11.5).child(p.label))
     .when(Boolean(p.resets), (el) => el.tooltip(`${p.label}, resets ${p.resets}`))
-    .children(usageCells(p, sizes, t));
+    .children(usageCells(p, sizes, t))
+    .when(sizes.button > 0, (el) => el.child(div().w(sizes.button).flex_none()));
 }
 
 // The field for a new worktree's branch, with the rule's `message`, else a `help` line.

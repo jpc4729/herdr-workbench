@@ -1,7 +1,8 @@
 // Start's lists belong to one popup. Only display hints survive a load.
 import { appHome, exec } from "herdr";
+import { projectAccounts } from "../../shared/accounts.js";
 import { workbenchPath } from "../../shared/paths.js";
-import { forkProfiles, otherClaudeProfiles, profiles, repos, targetsBranch } from "./model.js";
+import { forkProfiles, otherClaudeProfiles, profiles, repos, targetsBranch, withProject } from "./model.js";
 import {
   actionFacts, branchesOf, cleanupFacts, errorMessage, failure, HINT_READS, primaryCheckout, readPrs, worktrees,
 } from "./git.js";
@@ -84,6 +85,16 @@ async function workbench(kind, cwd) {
   return r.stdout;
 }
 
+// The accounts of the project of `folder`. A failure is a problem too: Workbench cannot tell.
+/** @param {string} folder */
+export async function projectOf(folder) {
+  try {
+    return projectAccounts(await exec(workbenchPath(appHome()), ["--list", "project-accounts"], { cwd: folder }));
+  } catch (e) {
+    return projectAccounts({ code: 1, stdout: "", stderr: `cannot read the account of this project: ${errorMessage(e)}` });
+  }
+}
+
 /** @param {Target} target @param {RepoStart} view */
 async function profilesOf(target, view) {
   let folder = target.folder;
@@ -91,7 +102,8 @@ async function profilesOf(target, view) {
     target.primary = await primaryCheckout(view.repo.path, view.lists.checkouts?.local);
     folder = target.primary;
   }
-  return workbench("profiles", folder).then(profiles);
+  const [list, project] = await Promise.all([workbench("profiles", folder), projectOf(folder)]);
+  return withProject(profiles(list), project);
 }
 
 /** @param {RepoStart} view @param {Context} cx */

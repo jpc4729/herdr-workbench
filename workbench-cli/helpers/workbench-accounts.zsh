@@ -9,13 +9,12 @@ _workbench_agent() {
 # workbench --list profiles: the rows of the limits block of workbench --here, from the saved
 # limits, with no refresh, one line each with tab-separated fields: id, name,
 # tool (claude, codex, agy or grok), 5h used, week used and resets as the block shows
-# them, - for none, then 1 on the row that workbench --here selects, else 0,
-# and 1 on an account of the project of this folder that can start, else 0.
+# them, - for none, then 1 on the row that workbench --here selects, else 0.
 # The second agy pool has no ID because it shares the first pool's launch.
 _workbench_list_profiles() {
   emulate -L zsh
-  local tmp pick line shown tool picked project REPLY
-  local -a limits f chosen=(${(f)WORKBENCH_PROJECT_ACCOUNTS})
+  local tmp pick line shown tool picked REPLY
+  local -a limits f
   tmp=$(mktemp -d "$WORKBENCH_ROOT/tmp/workbench.XXXXXX") || return 1
   {
     _workbench_limits $tmp || return 1
@@ -28,8 +27,7 @@ _workbench_list_profiles() {
       _workbench_limit_cells "$line"
       picked=0
       [[ -n $f[1] && $f[1] == "$pick" ]] && picked=1
-      project=$(( ${chosen[(Ie)$f[1]]} > 0 ))
-      print -r -- "$f[1]"$'\t'"$shown"$'\t'"${(L)tool:-agy}"$'\t'"${${f[2]:+$f[2]%}:--}"$'\t'"${${f[4]:+$f[4]%}:--}"$'\t'"$REPLY"$'\t'$picked$'\t'$project
+      print -r -- "$f[1]"$'\t'"$shown"$'\t'"${(L)tool:-agy}"$'\t'"${${f[2]:+$f[2]%}:--}"$'\t'"${${f[4]:+$f[4]%}:--}"$'\t'"$REPLY"$'\t'$picked
     done
   } always {
     command rm -rf -- "$tmp"

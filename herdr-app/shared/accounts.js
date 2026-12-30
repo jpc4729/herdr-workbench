@@ -65,6 +65,28 @@ export function accounts(tsv) {
   return list;
 }
 
+// The accounts of the project of a folder, from the result of `workbench --list project-accounts`
+// there: `ready` has the IDs that can start, and `problem` says why another one cannot, or why
+// Workbench cannot tell. Then no account may start before the user chooses one. An older
+// Workbench does not know the option.
+/** @param {{code: number, stdout: string, stderr: string}} result */
+export function projectAccounts({ code, stdout, stderr }) {
+  /** @type {string[]} */
+  const ready = [];
+  if (code === 1 && stderr.includes("cannot use --list project-accounts")) return { ready, problem: null };
+  if (code !== 0) {
+    const why = stderr.trim().replace(/^workbench: /, "").replace(/\.$/, "") || "cannot read the account of this project";
+    return { ready, problem: `Workbench ${why}.` };
+  }
+  const problems = [];
+  for (const line of stdout.split("\n")) {
+    const [, id, state] = line.split("\t");
+    if (state === "ready") ready.push(id);
+    else if (id) problems.push(`${id} is the account of this project, but it cannot start: ${state}.`);
+  }
+  return { ready, problem: problems.join(" ") || null };
+}
+
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const DAY = 86400;
 

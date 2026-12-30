@@ -57,7 +57,7 @@ To turn it off, take `statusLine` out of the `settings.json` of the account.
 
 ## Choose the account of a project
 
-Workbench preselects the account with the lowest usage. For a project that one account must pay for, such as the work of a client, choose the account. Run one of these commands in the folder of the project:
+Workbench preselects the account with the lowest usage. For a project that one account must pay for, such as the work of a client, choose the account. In Herdr Desktop, click `+` on a checkout in Spaces, go to the account and press Ctrl-S, or click its pin. Ctrl-S again clears it. In a terminal, run one of these commands in the folder of the project:
 
 ```sh
 "$workbench" --project-account claude-team
@@ -68,9 +68,10 @@ Workbench preselects the account with the lowest usage. For a project that one a
 - All worktrees of a repository share the setting. Without Git, it counts for that folder only. If you move the repository, set it again.
 - A project can have one account for each tool. Workbench then preselects the one with the lowest usage.
 - In the picker with all repositories, the account follows the row that you are on. Ctrl-G starts the Codex account of that project, else `codex-default`. After Tab, your account stays for all rows.
+- The `+` menu of the tab row lists the account first in its tool, for the folder of the focused terminal.
 - It is a default. You can still select another account.
 - Workbench also remembers who is signed in: the user and organization of Claude Code, the workspace of Codex, the user and team of Grok and the email of Antigravity. If another person or team signs in to `claude-team`, choose the account again. Codex with an API key does not tell this, so it cannot be the account of a project.
-- If the account cannot start or Workbench cannot read the setting, it says why and asks before another account starts. `--account ID` and `--here --start ID` do not ask.
+- If the account cannot start or Workbench cannot read the setting, it says why and asks before another account starts. The popup of Spaces shows the reason, and Enter starts nothing until you move to an account. `--account ID` and `--here --start ID` do not ask.
 
 The setting is in `<root>/project-accounts.json`, and not in the repository. Delete that file to clear all of them.
 

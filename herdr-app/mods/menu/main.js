@@ -1,11 +1,11 @@
 // @ts-nocheck: Herdr ships this file without types.
 // The menu of the tab row's + button. A clone of Herdr 0.1.21's new-menu mod,
 // under the Apache License 2.0 in LICENSE, with an "Open file…" row,
-// Workbench accounts for managed agents, and ↑, ↓ and Enter.
+// Workbench accounts for managed agents with the account of the project first, and ↑, ↓ and Enter.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, spaces, panes, appHome, exec, knownAgents, run, openOverlay, closeOverlay, props, shared, setShared } from "herdr";
-import { accounts, TOOLS } from "../../shared/accounts.js";
+import { accounts, projectAccounts, TOOLS } from "../../shared/accounts.js";
 import { managedId, spacesIcon, workbenchPath } from "../../shared/paths.js";
 import { shortcut } from "../../shared/shortcut.js";
 
@@ -13,7 +13,8 @@ import { shortcut } from "../../shared/shortcut.js";
 const KNOWN = "new-menu.agents";
 const launcher = machine => machine ? "workbench" : workbenchPath(appHome());
 
-function agentChoices(agent, machine, list) {
+// `project` has the accounts of the project of `folder`, where they start.
+function agentChoices(agent, machine, list, project, folder) {
   const command = agent.run?.[0]?.split("/").at(-1);
   const managed = TOOLS.find(({ tool }) => tool === agent.key || tool === command || (tool === "agy" && agent.key === "antigravity"));
   if (!managed || !agent.installed) return [agent];
@@ -21,8 +22,13 @@ function agentChoices(agent, machine, list) {
   const matches = list.filter(a => a.tool === managed.tool && managedId(a.tool, a.id));
   // Before the list arrives, open the picker instead of starting a provider
   // with a personal home. Keep machine-specific account names out of shared().
-  if (!matches.length) return [{ ...agent, name: agent.name + "…", run }];
-  return matches.map(({ id }) => ({ ...agent, key: id, name: agent.name + " · " + id.slice(managed.tool.length + 1), run: [...run, "--start", id] }));
+  const pick = { ...agent, name: agent.name + "…", run, folder };
+  if (!matches.length) return [pick];
+  const start = ({ id }) => ({ ...agent, key: id, name: agent.name + " · " + id.slice(managed.tool.length + 1), project: project.ready.includes(id), run: [...run, "--start", id], folder });
+  const own = matches.filter(a => project.ready.includes(a.id)).map(start);
+  // The picker says why the account of the project cannot start, and asks before another one does.
+  if (project.problem) return [...own, pick];
+  return [...own, ...matches.filter(a => !project.ready.includes(a.id)).map(start)];
 }
 
 export default class NewMenu extends View {
@@ -31,15 +37,23 @@ export default class NewMenu extends View {
     const where = machine ?? "";
     this.machine = where;
     this.accounts = [];
+    this.project = { ready: [], problem: null };
+    // Read the project of one folder and start in the same one. tab.new has no documented default.
+    const tab = spaces().find(s => s.active)?.tabs?.find(t => t.active)?.id, places = panes().filter(p => p.cwd);
+    this.folder = (places.find(p => p.focused) ?? places.find(p => p.tab === tab))?.cwd;
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.at = "terminal"; // the row that Enter runs
     this.scroll = ScrollHandle.new();
     cx.spawn(async cx => {
+      const list = kind => exec(launcher(machine), ["--list", kind], { on: machine ?? null, ...(this.folder ? { cwd: this.folder } : {}) });
       try {
-        const result = await exec(launcher(machine), ["--list", "accounts"], { on: machine ?? null });
-        if (result.code === 0) this.accounts = accounts(result.stdout);
+        const [result, project] = await Promise.all([list("accounts"), list("project-accounts")]);
+        if (result.code === 0) {
+          this.project = this.folder ? projectAccounts(project) : { ready: [], problem: "No folder" };
+          this.accounts = accounts(result.stdout);
+        }
       } catch { /* The picker still works if the list is unavailable. */ }
       cx.notify();
     });
@@ -65,9 +79,9 @@ export default class NewMenu extends View {
     const t = theme();
     this.items = []; // the rows that can run, in their order: row() adds each
     const space = spaces().find(s => s.active);
-    const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run });
+    const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run, ...(agent.folder ? { folder: agent.folder } : {}) });
     const installed = (space?.machine ?? "") === this.machine
-      ? this.agents.filter(a => a.installed).flatMap(a => agentChoices(a, this.machine, this.accounts)) : [];
+      ? this.agents.filter(a => a.installed).flatMap(a => agentChoices(a, this.machine, this.accounts, this.project, this.folder)) : [];
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
     return v_flex().min_h(0).w_full().h(Math.min(522, 198 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
       .id("new-menu").track_focus(this.handle)
@@ -98,7 +112,7 @@ export default class NewMenu extends View {
       .child(div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child("Start an agent"))
       .child(v_flex().id("agents").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(choices.map((a, i) => this.row(a.key, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.name,
-          () => startAgent(a), a.installed ? (i < 9 ? String(i + 1) : "") : "not installed", a.installed)))
+          () => startAgent(a), a.installed ? [a.project && "This project", i < 9 && String(i + 1)].filter(Boolean).join(" · ") : "not installed", a.installed)))
         .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))))
       .child(div().h(1).mx(4).my(5).bg(t.border))
       .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new"), shortcut("space.new")))

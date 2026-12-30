@@ -15,7 +15,7 @@ package_app() {
     icons/{ellipsis,eye,folder,git-branch-plus,git-branch,git-commit,history,list,loader,message-square-warning,moon}.svg \
     icons/{panels-top-left,refresh-cw,server,square-pen,square-terminal,toast-warning,trash-2,triangle-alert,undo-2,users}.svg
   package_mod "$emit" start {actions,branches,finder,git,loading,model,rows}.js \
-    shared/{branch-name,github,insights,live,paths,place,popup,removal,runs,search}.js
+    shared/{accounts,branch-name,github,insights,live,paths,place,popup,removal,runs,search}.js
   package_mod "$emit" finish model.js shared/{branch-name,message,popup}.js
   package_mod "$emit" confirm model.js LICENSE shared/popup.js
   package_mod "$emit" git model.js shared/{paths,popup}.js

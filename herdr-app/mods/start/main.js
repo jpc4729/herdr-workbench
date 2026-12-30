@@ -2,7 +2,7 @@
 // pick a repo and one of its checkouts, a remote branch or a new branch.
 // Then pick a workbench profile or, for an existing folder, a terminal or its saved
 // sessions. ↑/↓ move, Enter picks, typing filters the repos and branches, Ctrl-S
-// pins or unpins a repo, ⌘K, a right-click or a row's "…" opens the actions
+// pins or unpins a repo and sets or clears the account of a project, ⌘K, a right-click or a row's "…" opens the actions
 // of a worktree or local branch, Esc goes back or closes. The branch list
 // has "Clean up N merged…". That step lists wt's prune preview, checked unless
 // skipped. Space unchecks, ⌘↵ sends one request for the checked ones.
@@ -39,15 +39,15 @@ import { tilde, workbenchRoot, workbenchPath, worktreeFolder } from "../../share
 import { overlaySize, START_SIZE } from "../../shared/popup.js";
 import {
   firstStep, enterAt, hasActions, targetsBranch, startAt, keyHints, ACTIONS_KEY, RUN_KEY,
-  profiles, cursorAt, withPins, expandHome, choices, loadingText, failedText, listsProfiles,
+  profiles, withProject, cursorAt, withPins, expandHome, choices, loadingText, failedText, listsProfiles,
 } from "./model.js";
 import { actionHints, mergedCount, mergedWithChanges, newWorktreeArgs } from "./branches.js";
 import { sessionsAt, sessionsIn, busyIn, lossOf, lossText, worktreeRequest, cleanupRequest } from "./actions.js";
 import { repoDir, dropStale, openPr, errorMessage } from "./git.js";
-import { loadStep, newHints } from "./loading.js";
+import { loadStep, newHints, projectOf } from "./loading.js";
 import { SearchPopup } from "./finder.js";
 import {
-  ROW_HEIGHT, SECTION_HEIGHT, BranchList, actionsNote, branchField, cleanupNote, icon, listRow, lossNote, pinButton, poolRow,
+  ROW_HEIGHT, SECTION_HEIGHT, BranchList, actionsNote, branchField, cleanupNote, icon, listRow, lossNote, pinButton, poolRow, projectButton,
   rowKey, rowSizes, sectionHeader,
 } from "./rows.js";
 
@@ -154,7 +154,58 @@ export default class RepoStart extends View {
       try { this.agents = await knownAgents(); } catch { this.agents = []; }
       cx.notify();
     });
-    if (!initial) loadStep(this, cx);
+    if (initial) this.readProject(cx);
+    else loadStep(this, cx);
+  }
+
+  // The folder whose project has the accounts of the profiles step.
+  get projectFolder() {
+    return targetsBranch(this.target) ? this.target.primary : this.target.folder;
+  }
+
+  // The list from the sidebar has the usage, but no project. Enter waits for this read. The
+  // cursor goes to the account of the project, unless the user `stays` on a row.
+  /** @param {Context} cx @param {boolean} [stays] */
+  readProject(cx, stays = false) {
+    this.readingProject = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const { target } = this;
+      const project = await projectOf(this.projectFolder);
+      this.readingProject = false;
+      if (this.closed || target !== this.target || !this.lists.profiles) return;
+      this.lists.profiles = withProject(this.lists.profiles, project);
+      if (this.step !== "profiles") return;
+      this.updateChoices();
+      if (!stays && !this.moved) this.at = this.lists.profiles.picked;
+      cx.notify();
+    });
+  }
+
+  // Makes `profile` the account of the project for its tool, or clears that.
+  /** @param {Profile} profile @param {Context} cx */
+  toggleProject({ id, tool, project }, cx) {
+    if (this.savingProject || this.readingProject) return;
+    this.savingProject = id;
+    this.focus();
+    cx.notify();
+    const args = project ? ["--project-account", tool, "--clear"] : ["--project-account", id];
+    const write = exec(workbenchPath(appHome()), args, { cwd: this.projectFolder });
+    // The write can finish after Esc. Only the list update belongs to this popup.
+    cx.spawn(async () => {
+      try {
+        const r = await write;
+        if (r.code !== 0) throw new Error(r.stderr.trim() || `workbench exited with ${r.code}`);
+      } catch (e) {
+        notify({ title: project ? "Couldn't clear the account of this project" : `Couldn't use ${id} for this project`, body: errorMessage(e), level: "error" });
+      }
+    }, { owner: null });
+    cx.spawn(async (cx) => {
+      const r = await write.catch(/** @returns {null} */ () => null);
+      this.savingProject = null;
+      if (r?.code === 0 && !this.closed) this.readProject(cx, true);
+      cx.notify();
+    });
   }
 
   get filterInput() {
@@ -334,6 +385,10 @@ export default class RepoStart extends View {
         .child(div().flex_1().min_w(0).truncate().child(`Couldn't read remote branches: ${list.warning}`));
     }
     if (this.step === "checkouts" && list && this.rows[0]?.action) return line.text_color(t.dim).child("No matching branches");
+    if (this.step === "profiles" && this.lists.profiles?.problem && this.lists.profiles.rows.length) {
+      return div().id("rs-project-problem").flex_none().px(8).py(6).text_size(11.5).text_color(t.blocked)
+        .child(`${this.lists.profiles.problem} Repair it, or move to another account and press Enter.`);
+    }
     if (this.step === "profiles" && list && !this.lists.profiles.rows.length) {
       return line.text_color(t.dim).child(icon("x")).child("No accounts connected");
     }
@@ -635,8 +690,9 @@ export default class RepoStart extends View {
     const at = enterAt({
       at: this.at,
       count,
-      loading: waits && this.lists[step] === null && !this.failures[step] && !this.rows[0]?.folder,
-      unmatched: this.step === "repos" && this.query.trim() !== "" && this.rows[0]?.action === "empty",
+      loading: (waits && this.lists[step] === null && !this.failures[step] && !this.rows[0]?.folder) || (step === "profiles" && this.readingProject),
+      unmatched: (this.step === "repos" && this.query.trim() !== "" && this.rows[0]?.action === "empty")
+        || (step === "profiles" && Boolean(this.lists.profiles?.problem) && !this.rows[this.at]?.profile?.project),
       moved: this.moved,
       held,
       step: this.step,
@@ -669,6 +725,9 @@ export default class RepoStart extends View {
     else if (this.step === "branch") return;
     else if (e.keystroke === "ctrl-s" && this.rows[this.at]?.repo) {
       if (!e.is_held) this.togglePin(this.rows[this.at].repo, cx);
+    }
+    else if (e.keystroke === "ctrl-s" && this.step === "profiles" && this.rows[this.at]?.profile) {
+      if (!e.is_held) this.toggleProject(this.rows[this.at].profile, cx);
     }
     else if (e.keystroke === ACTIONS_KEY.keystroke && this.step === "checkouts" && hasActions(this.rows[this.at])) {
       if (!e.is_held) this.openActions(this.at, cx);
@@ -704,13 +763,19 @@ export default class RepoStart extends View {
     return branchField(this.branchInput, this.focusedInput === this.branchInput, this.branchMessage, help, t);
   }
 
-  // The row `r`, at `i` in the list. A repo's has its pin.
+  // The row `r`, at `i` in the list. A repo's has its pin, and a profile's the button for the project.
   /** @param {string} id @param {number} i @param {Row} r @param {Theme} t */
   row(id, i, r, t) {
     const line = listRow(id, r, { selected: i === this.at, hovered: i === this.branchList.hovered }, {
       sizes: this.sizes, agent: (tool) => this.agent(tool), checkingFolder: Boolean(this.checkingFolder), sessions: this.sessions,
       upstreams: this.lists.checkouts?.upstreams, wt: this.hints.wt, prs: this.hints.prs,
     }, t);
+    if (r.profile && this.step === "profiles") return line.child(projectButton(r.profile, this.savingProject === r.profile.id, (cx) => {
+      if (this.rows[i] !== r) return;
+      this.at = i;
+      this.moved = true;
+      this.toggleProject(r.profile, cx);
+    }, t));
     if (!r.repo) return line;
     return line.child(pinButton(r.repo, this.pendingPins.has(r.repo.key), (cx) => {
       if (this.rows[i] !== r) return;
@@ -760,7 +825,7 @@ export default class RepoStart extends View {
     const t = /** @type {Theme} */ (theme());
     const { width, height } = overlaySize(this.openingSize);
     if (this.finder) return this.finder.render(t, width, height, cx);
-    this.sizes = rowSizes(width);
+    this.sizes = rowSizes(width, this.step === "profiles");
     // The frame has a 1 px border. Keep the filter and one option in short windows.
     const room = height - 2 - 10 - (this.filterInput ? 40 : 0);
     const minList = this.step === "checkouts" && this.lists.checkouts?.warning ? 2 * ROW_HEIGHT : ROW_HEIGHT;
@@ -773,7 +838,8 @@ export default class RepoStart extends View {
         .when(listsProfiles(this.step), (el) => el
           .child(div().w(this.sizes.usage).text_right().child("5h"))
           .child(div().w(this.sizes.usage).text_right().child("week"))
-          .when(this.sizes.showResets, (line) => line.child(div().w(52).text_right().child("resets"))))))
+          .when(this.sizes.showResets, (line) => line.child(div().w(52).text_right().child("resets")))
+          .when(this.sizes.button > 0, (line) => line.child(div().w(this.sizes.button))))))
       .when(Boolean(this.filterInput), (el) => el.child(h_flex().h(36).flex_none().mx(3).mb(4).px(8).gap(9).items_center().rounded(9).border_1()
         .border_color(this.focusedInput === this.filterInput ? t.accent : t.input).bg(t.background)
         .child(icon("search").text_color(t.dim))

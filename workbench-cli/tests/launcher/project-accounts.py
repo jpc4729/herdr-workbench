@@ -56,7 +56,7 @@ def main(w):
     def picked(cwd=repo):
         """The account that the lists preselect, and the accounts of the project."""
         rows = [line.split("\t") for line in run("--list", "profiles", cwd=cwd).stdout.splitlines()]
-        return [row[0] for row in rows if row[6] == "1"], [row[0] for row in rows if row[7] == "1"]
+        return [row[0] for row in rows if row[6] == "1"], [row[1] for row in listed(cwd) if row[2] == "ready"]
 
     def starts(config, *args, cwd=repo, key=b"\r", answer=()):
         want = ["claude", str(cwd), str(config)] if config.name == ".claude" else ["codex", str(cwd), str(config), CODEX_APPROVAL]

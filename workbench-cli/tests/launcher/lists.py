@@ -130,7 +130,7 @@ def managed_data(root, env, cwd):
         ]
         data("unpin", "acme/widgets", accounts=no_accounts)
     assert data("profiles", accounts="grok-default") == [
-        ["grok-default", "grok-default", "grok", "-", "-", "-", "1", "0"]
+        ["grok-default", "grok-default", "grok", "-", "-", "-", "1"]
     ]
     profiles = data("profiles")
     assert [row[0] for row in profiles if row[0]] == ids
@@ -139,11 +139,11 @@ def managed_data(root, env, cwd):
     ]
     assert [row[3] for row in profiles[:4]] == ["24%", "24%", "-", "42%"]
     assert profiles[4:] == [
-        ["agy-default", "agy-default · Gemini", "agy", "31%", "-", "-", "0", "0"],
-        ["", "Claude/GPT", "agy", "71%", "-", "-", "0", "0"],
-        ["agy-1", "agy-1 · Gemini", "agy", "32%", "-", "-", "0", "0"],
-        ["", "Claude/GPT", "agy", "72%", "-", "-", "0", "0"],
-        ["grok-default", "grok-default", "grok", "-", "-", "-", "0", "0"],
+        ["agy-default", "agy-default · Gemini", "agy", "31%", "-", "-", "0"],
+        ["", "Claude/GPT", "agy", "71%", "-", "-", "0"],
+        ["agy-1", "agy-1 · Gemini", "agy", "32%", "-", "-", "0"],
+        ["", "Claude/GPT", "agy", "72%", "-", "-", "0"],
+        ["grok-default", "grok-default", "grok", "-", "-", "-", "0"],
     ], profiles
     assert data("repos") == [["acme/widgets", "widgets", str(checkout), "0"]]
     data("pin", "acme/widgets")
@@ -475,8 +475,8 @@ def main(w):
 
     listed = direct("--list", "profiles", command=command)
     assert [row[:5] + row[6:] for row in listed] == [
-        ["claude-high", "claude-high", "claude", "60%", "60%", "0", "0"],
-        ["claude-low", "claude-low", "claude", "20%", "20%", "1", "0"],
+        ["claude-high", "claude-high", "claude", "60%", "60%", "0"],
+        ["claude-low", "claude-low", "claude", "20%", "20%", "1"],
     ], listed
     assert direct("--list", "repos") == []
     assert direct("--list", "pins") == []

@@ -17,8 +17,9 @@ import { actionRows, cleanupRows } from "./actions.js";
  * }} StartProps
  */
 /** @typedef {{label: string, tool: string, fiveHour: number | null, week: number | null, resets: string | null}} Usage */
-/** @typedef {Usage & {id: string, pools: Usage[]}} Profile */
-/** @typedef {ReturnType<typeof profiles>} Profiles */
+/** @typedef {Usage & {id: string, pools: Usage[], project?: boolean}} Profile */
+/** @typedef {{rows: Profile[], picked: number, problem?: string | null}} Profiles */
+/** @typedef {ReturnType<typeof import("../../shared/accounts.js").projectAccounts>} ProjectAccounts */
 /** @typedef {ReturnType<typeof forkProfiles>} ForkProfiles */
 /** @typedef {ReturnType<typeof repos>[number]} Repo */
 /** @typedef {Omit<CleanupFacts, "changed"> & {local: Branches["local"]}} CleanupPreview */
@@ -107,6 +108,20 @@ export function profiles(tsv) {
     if (tool === "agy") extraPool = rows.at(-1).pools;
   }
   return { rows, picked };
+}
+
+// The highest known usage of a profile, else Infinity.
+/** @param {Profile} p */
+const used = ({ fiveHour, week }) => (fiveHour == null && week == null ? Infinity : Math.max(fiveHour ?? 0, week ?? 0));
+
+// `list` with the accounts of the project of its folder. The one with the lowest usage is
+// picked, as `workbench --here` does. `problem` says why another one cannot start.
+/** @param {Profiles} list @param {ProjectAccounts} accounts @returns {Profiles} */
+export function withProject(list, { ready, problem }) {
+  const rows = list.rows.map((r) => ({ ...r, project: ready.includes(r.id) }));
+  // The sort is stable: the first one wins a tie.
+  const [first] = rows.filter((r) => r.project).sort((a, b) => (used(a) < used(b) ? -1 : used(a) > used(b) ? 1 : 0));
+  return { rows, picked: first ? rows.indexOf(first) : list.picked, problem };
 }
 
 // The profiles of `list` that can continue a Claude session of profile
@@ -289,7 +304,7 @@ export const RUN_KEY = { keystroke: "cmd-enter", label: "⌘↵" };
 
 /** @type {Partial<Record<Step, string[]>>} */
 const STEP_KEYS = {
-  repos: ["↵ open", "⌃S pin"], checkouts: ["↵ open", `${ACTIONS_KEY.label} actions`], actions: ["↵ run"], loss: ["↵ choose"],
+  repos: ["↵ open", "⌃S pin"], profiles: ["↵ open", "⌃S use for this project"], checkouts: ["↵ open", `${ACTIONS_KEY.label} actions`], actions: ["↵ run"], loss: ["↵ choose"],
   cleanup: ["space toggle", `${RUN_KEY.label} run`],
 };
 
@@ -322,7 +337,8 @@ export function cursorAt(rows, previous, fallback) {
 // None while the step's list is `loading`, so Enter never takes a row that is
 // there before the list (Empty space, Terminal) for one still to come;
 // none either when the repo filter has text that matches no repo
-// (`unmatched`), unless the arrows `moved` the cursor onto the row left;
+// (`unmatched`), or the account of the project has a problem, unless the arrows
+// `moved` the cursor onto the row;
 // and none for a `held` Enter at the `step` that runs, confirms or checks an
 // action, or that a menu item opens and that can use quota.
 /** @param {{at: number, count: number, loading?: boolean, unmatched?: boolean, moved?: boolean, held?: boolean, step?: Step}} input */

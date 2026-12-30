@@ -1314,6 +1314,175 @@ await startLoads("a session's menu opens the accounts for a new session from it,
   }
 });
 
+// The profiles step with the accounts of a project. `project` is what the launcher says of it now.
+const PROFILES = "claude-low\tLow\tclaude\t10\t20\t3h\t1\nclaude-team\tTeam\tclaude\t60\t30\t3h\t0\ncodex-team\tTeam\tcodex\t40\t5\t3h\t0\n";
+async function projectPopup(name, exercise) {
+  await startLoads(name, async ({ cx, replies }) => {
+    const { exec } = globalThis.herdrStandIn, runs = app.runs.length, state = { asked: [], project: { code: 0, stdout: "", stderr: "" }, write: { code: 0, stdout: "", stderr: "" } };
+    replies.profiles = PROFILES;
+    globalThis.herdrStandIn.exec = async (cmd, args, options) => {
+      const project = args.at(-1) === "project-accounts" || args[0] === "--project-account";
+      if (!project) return exec(cmd, args, options);
+      state.asked.push([args.slice(args[0] === "--list" ? 1 : 0).join(" "), options.cwd]);
+      return args[0] === "--list" ? state.project : state.write;
+    };
+    const view = (props = {}) => {
+      app.props = { overlay: "o1", folder: "/w", label: "w", agents: [{}], ...props };
+      const v = new RepoStart();
+      v.init({}, cx);
+      return v;
+    };
+    const press = (v, keystroke, is_held = false) => v.onKey({ key: keystroke.split("-").at(-1), keystroke, is_held }, cx);
+    const at = (v) => v.rows[v.at].profile?.id;
+    try {
+      await exercise({ view, press, at, cx, state, started: () => app.runs.splice(runs).map(([, { folder, argv }]) => [folder, argv?.at(-1)]) });
+    } finally {
+      app.runs.length = runs;
+      app.notes.length = 0;
+    }
+  });
+}
+const ready = (...ids) => ({ code: 0, stdout: ids.map((id) => `${id.split("-")[0]}\t${id}\tready\n`).join(""), stderr: "" });
+const broken = { code: 3, stdout: "", stderr: "workbench: cannot read the account of this project: project-accounts.json is not valid\n" };
+
+await projectPopup("the popup starts on the account of the project, also from the saved list of the sidebar", async ({ view, press, at, cx, state, started }) => {
+  for (const props of [{}, { profileTsv: PROFILES }]) {
+    state.project = ready("claude-team");
+    const v = view(props);
+    press(v, "enter");
+    assert.deepEqual(started(), [], "nothing starts before the setting is read");
+    await cx.settle();
+    assert.equal(at(v), "claude-team");
+    const shown = words(v.render(cx));
+    assert.ok(shown.includes("This project") && shown.includes("claude-team, account of this project, 5-hour 60%"));
+    press(v, "enter");
+    assert.deepEqual(started(), [["/w", "claude-team"]]);
+    // With accounts of two tools, the one with the lowest usage is first.
+    state.project = ready("claude-team", "codex-team");
+    const two = view(props);
+    await cx.settle();
+    assert.equal(at(two), "codex-team");
+    press(two, "up");
+    press(two, "enter");
+    assert.deepEqual(started(), [["/w", "claude-team"]]);
+    state.project = ready();
+    const none = view(props);
+    await cx.settle();
+    assert.equal(at(none), "claude-low");
+    press(none, "enter");
+    assert.deepEqual(started(), [["/w", "claude-low"]]);
+  }
+  assert.ok(state.asked.every(([what, cwd]) => what === "project-accounts" && cwd === "/w"));
+});
+
+await projectPopup("a cursor that moved stays when the setting arrives", async ({ view, press, at, cx, state }) => {
+  state.project = ready("claude-team");
+  const v = view({ profileTsv: PROFILES });
+  press(v, "down");
+  press(v, "down");
+  await cx.settle();
+  assert.equal(at(v), "codex-team");
+});
+
+await projectPopup("Enter starts no other account before the user moves, and the popup says why", async ({ view, press, at, cx, state, started }) => {
+  const away = { code: 0, stdout: "claude\tclaude-team\tanother person or team is signed in to it\n", stderr: "" };
+  for (const [project, why] of [
+    [away, /claude-team is the account of this project, but it cannot start: another person or team is signed in to it\. Repair it/],
+    [broken, /Workbench cannot read the account of this project: project-accounts\.json is not valid\. Repair it/],
+    [Promise.reject(Error("no such folder")), /cannot read the account of this project: no such folder/],
+  ]) {
+    if (project instanceof Promise) project.catch(() => {});
+    for (const props of [{}, { profileTsv: PROFILES }]) {
+      state.project = project;
+      const v = view(props);
+      await cx.settle();
+      assert.match(words(v.render(cx)), why);
+      press(v, "enter");
+      press(v, "enter", true);
+      assert.deepEqual(started(), []);
+      press(v, "down");
+      press(v, "up");
+      press(v, "enter");
+      assert.deepEqual(started(), [["/w", "claude-low"]]);
+    }
+  }
+  // An account of the project that is ready needs no choice.
+  state.project = { ...away, stdout: away.stdout + "codex\tcodex-team\tready\n" };
+  const v = view();
+  await cx.settle();
+  assert.equal(at(v), "codex-team");
+  press(v, "enter");
+  assert.deepEqual(started(), [["/w", "codex-team"]]);
+});
+
+await projectPopup("an older launcher has no setting", async ({ view, press, cx, state, started }) => {
+  state.project = { code: 1, stdout: "", stderr: "workbench: cannot use --list project-accounts. See workbench --help\n" };
+  const v = view();
+  await cx.settle();
+  press(v, "enter");
+  assert.deepEqual(started(), [["/w", "claude-low"]]);
+});
+
+await projectPopup("Ctrl-S and the button set and clear the account, and the cursor stays", async ({ view, press, at, cx, state }) => {
+  const v = view();
+  await cx.settle();
+  press(v, "down");
+  state.asked.length = 0;
+  press(v, "ctrl-s", true);
+  await cx.settle();
+  assert.deepEqual(state.asked, [], "a held key writes nothing");
+  press(v, "ctrl-s");
+  press(v, "ctrl-s");
+  state.project = ready("claude-team");
+  await cx.settle();
+  assert.deepEqual(state.asked, [["--project-account claude-team", "/w"], ["project-accounts", "/w"]], "one write at a time");
+  assert.ok(at(v) === "claude-team" && v.rows[v.at].profile.project);
+  state.asked.length = 0;
+  state.project = ready();
+  elements.clear();
+  v.render(cx);
+  const button = elements.get("project-claude-team");
+  assert.match(button.label, /Stop using claude-team for this project/);
+  button.on_click({}, cx);
+  await cx.settle();
+  assert.deepEqual(state.asked[0], ["--project-account claude --clear", "/w"]);
+  assert.equal(v.rows[v.at].profile.project, false);
+  // A write that fails changes nothing and says so.
+  app.notes.length = 0;
+  state.asked.length = 0;
+  state.write = { code: 1, stdout: "", stderr: "workbench: cannot use codex-team: its tool does not tell who is signed in\n" };
+  press(v, "down");
+  press(v, "ctrl-s");
+  await cx.settle();
+  assert.equal(state.asked.length, 1);
+  assert.match(app.notes[0].body, /does not tell who is signed in/);
+  assert.equal(at(v), "codex-team");
+  press(v, "down");
+  press(v, "ctrl-s");
+  await cx.settle();
+  assert.equal(state.asked.length, 1, "Connect account has no setting");
+});
+
+await projectPopup("a new worktree takes the account of its repository", async ({ view, press, at, cx, state }) => {
+  state.project = ready("claude-team");
+  const v = view({ folder: undefined, label: undefined, repo: "org/api", path: "/org/api/linked" });
+  await cx.settle();
+  v.newWorktree({ branch: "feat/new" }, cx);
+  await cx.settle();
+  assert.equal(at(v), "claude-team");
+  press(v, "ctrl-s");
+  await cx.settle();
+  assert.deepEqual(state.asked.map(([, cwd]) => cwd), ["/org/api/main", "/org/api/main", "/org/api/main"]);
+});
+
+await projectPopup("a session continues in the account of the project if it can", async ({ view, at, cx, state }) => {
+  state.project = ready("claude-team");
+  const v = view({ step: "continue", session: { target: "/t.jsonl", title: "Fix it", profile: "claude-low" } });
+  await cx.settle();
+  assert.equal(at(v), "claude-team");
+  assert.ok(!words(v.render(cx)).includes("project-claude-team"), "only the profiles of a folder have the button");
+});
+
 await startLoads("closing the owner of a stalled read cannot leave the next popup checking forever", async ({ open, cx, count, replies, advance }) => {
   replies.wt = new Promise(() => {});
   const first = open("org/stalled");

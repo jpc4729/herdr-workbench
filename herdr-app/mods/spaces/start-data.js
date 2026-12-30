@@ -50,7 +50,8 @@ export class StartData {
     });
   }
 
-  // Profiles are the same in every local folder. Only the popup parses them.
+  // The usage of the profiles is the same in every local folder, and the popup reads the account
+  // of the project itself. This runs in a folder that is no project. Only the popup parses it.
   // On a failed preload the popup retries and shows any error there.
   /** @param {Context} cx */
   preloadProfiles(cx) {
@@ -58,7 +59,7 @@ export class StartData {
     this.loadingProfiles = true;
     cx.spawn(async () => {
       try {
-        const r = await exec(workbenchPath(appHome()), ["--list", "profiles"]);
+        const r = await exec(workbenchPath(appHome()), ["--list", "profiles"], { cwd: appHome() });
         if (r.code === 0 && r.stdout.trim()) this.profileCache = { tsv: r.stdout, at: Date.now() };
       } catch {
         this.profileCache = null;
