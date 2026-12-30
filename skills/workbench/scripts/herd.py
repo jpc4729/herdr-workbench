@@ -980,8 +980,9 @@ def root_program(*args, **more):
     return done.returncode, done.stdout, done.stderr.strip().removeprefix("workbench: ")
 
 
-def project_account(tool, cwd):
-    """The account of the project of this folder for the tool, or None. Fail if it cannot start."""
+def project_account(tool, cwd, resumes=None):
+    """The account of the project of this folder for the tool, or None. Fail if it cannot start,
+    such as after another person signed in to it. A resume only needs that of the account it `resumes`."""
     root = shared_config().parent
     # Without this file, no project has one.
     if not os.path.lexists(root / "project-accounts.json"):
@@ -992,7 +993,7 @@ def project_account(tool, cwd):
     for line in out.splitlines():
         found, account, state = line.split("\t")
         if found == tool:
-            if state != "ready":
+            if state != "ready" and resumes in (None, account):
                 fail(f"{account} is the account of the project in {cwd}, but it cannot start: {state}", ACCOUNT_STEP, code="account")
             return account
     return None
@@ -3260,6 +3261,7 @@ def resume(args):
     settings = settings_part(model, effort, owns)
     task = task_line(brief, report, address, mode, settings)
     check_account(account)
+    project_account(tool, cwd, resumes=account)
     claim = claim_resume(logs, args.name, attempt, old["address"])
     message = None
 

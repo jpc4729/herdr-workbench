@@ -70,7 +70,7 @@ Workbench preselects the account with the lowest usage. For a project that one a
 - A project can have one account for each tool. Workbench then preselects the one with the lowest usage.
 - In the picker with all repositories, the account follows the row that you are on. Ctrl-G starts the Codex account of that project, else `codex-default`. After Tab, your account stays for all rows.
 - The `+` menu of the tab row lists the account first in its tool, for the folder of the focused terminal.
-- Workbench workers of the same tool use it too, else the account of the session that starts them. If Workbench cannot tell that account or it cannot start, they do not start.
+- Workbench workers of the same tool use it too, else the account of the session that starts them. If Workbench cannot tell that account or it cannot start, they do not start. A resumed worker keeps its account, and does not start either if that is the account of the project and another person signed in to it.
 - It is a default. You can still select another account.
 - Workbench also remembers who is signed in: the user and organization of Claude Code, the workspace of Codex, the user and team of Grok and the email of Antigravity. If another person or team signs in to `claude-team`, choose the account again. Codex with an API key does not tell this, so it cannot be the account of a project.
 - If the account cannot start or Workbench cannot read the setting, it says why and asks before another account starts. The popup of Spaces shows the reason, and Enter starts nothing until you move to an account. `--account ID` and `--here --start ID` do not ask.

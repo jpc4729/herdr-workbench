@@ -1272,6 +1272,25 @@ def test_resume_account(bench):
         _, labels, argv = launch(calls)
         check("it keeps its account and session",
               argv[2] == account == out["account"] and f"account={account}" in labels and session in argv, (argv, labels, out))
+    # The project now has the account of the worker, and then another person signs in to it.
+    bench.launcher("--project-account", "claude-team", cwd=cwd)
+    bench.can("events", {"terminals": [exited(bench, "t5", "login", "claude", account="claude-team", session=known)]})
+    bench.sign_in("claude-team", "somebody else")
+    result = bench.herd("resume", "--run", run, "login", "Go on.")
+    refused("a resume with an account of another login", result, "another person or team is signed in")
+    check("the user must hear why", result[2]["code"] == "account" and "Tell the user" in result[2]["next"], result[2])
+    check("it does not use up that resume", not (bench.logs / "login.a1.resume").exists())
+    # That problem is not one of a worker with another account, and a new choice repairs it.
+    bench.can("events", {"terminals": [exited(bench, "t5", "apart", "claude", account="claude-new", session=known)]})
+    code, _, err, calls = bench.herd("resume", "--run", run, "apart", "Go on.")
+    check("a worker with another account resumes", code == 0 and launch(calls)[2][2] == "claude-new", err)
+    bench.launcher("--project-account", "claude-team", cwd=cwd)
+    bench.can("events", {"terminals": [exited(bench, "t5", "login", "claude", account="claude-team", session=known)]})
+    code, _, err, _ = bench.herd("resume", "--run", run, "login", "Go on.")
+    check("a new choice of the account lets it resume", code == 0, err)
+    bench.sign_in("claude-team")
+    bench.launcher("--project-account", "claude-new", cwd=cwd)
+
     # From a session of a connected Antigravity account, whose HOME is in the Workbench folder.
     bench.can("events", {"terminals": [exited(bench, "t5", "nested", "claude", account="claude-team", session=known)]})
     code, _, err, calls = bench.herd("resume", "--run", run, "nested", "Go on.", HOME=str(accounts / "agy-1"))
