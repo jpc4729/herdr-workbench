@@ -6,6 +6,7 @@ pub mod imports;
 mod in_use;
 mod launch;
 mod login;
+mod project;
 pub mod remove;
 mod session_setup;
 mod template;
@@ -135,6 +136,9 @@ impl Accounts {
                 | cli::Mode::Removal(_)
                 | cli::Mode::Remove(..)
                 | cli::Mode::Start(_)
+                | cli::Mode::Project
+                | cli::Mode::ProjectAccount(_)
+                | cli::Mode::ClearProject(_)
                 | cli::Mode::Handoff(..)
         ) {
             return Ok(accounts);

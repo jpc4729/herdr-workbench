@@ -9,15 +9,18 @@ _workbench_agent() {
 # workbench --list profiles: the rows of the limits block of workbench --here, from the saved
 # limits, with no refresh, one line each with tab-separated fields: id, name,
 # tool (claude, codex, agy or grok), 5h used, week used and resets as the block shows
-# them, - for none, then 1 on the row that workbench --here selects, else 0.
+# them, - for none, then 1 on the row that workbench --here selects, else 0,
+# and 1 on an account of the project of this folder that can start, else 0.
 # The second agy pool has no ID because it shares the first pool's launch.
 _workbench_list_profiles() {
   emulate -L zsh
-  local tmp pick line shown tool picked REPLY
-  local -a limits f
+  local tmp pick line shown tool picked project REPLY
+  local -a limits f chosen
   tmp=$(mktemp -d "$WORKBENCH_ROOT/tmp/workbench.XXXXXX") || return 1
   {
     _workbench_limits $tmp || return 1
+    _workbench_project $tmp
+    chosen=(${(f)"$(<$tmp/project)"})
     _workbench_pick $tmp
     _workbench_chosen $tmp
     pick=$REPLY
@@ -26,7 +29,8 @@ _workbench_list_profiles() {
       _workbench_limit_cells "$line"
       picked=0
       [[ -n $f[1] && $f[1] == "$pick" ]] && picked=1
-      print -r -- "$f[1]"$'\t'"$shown"$'\t'"${(L)tool:-agy}"$'\t'"${${f[2]:+$f[2]%}:--}"$'\t'"${${f[4]:+$f[4]%}:--}"$'\t'"$REPLY"$'\t'$picked
+      project=$(( ${chosen[(Ie)$f[1]]} > 0 ))
+      print -r -- "$f[1]"$'\t'"$shown"$'\t'"${(L)tool:-agy}"$'\t'"${${f[2]:+$f[2]%}:--}"$'\t'"${${f[4]:+$f[4]%}:--}"$'\t'"$REPLY"$'\t'$picked$'\t'$project
     done
   } always {
     command rm -rf -- "$tmp"
@@ -165,12 +169,23 @@ _workbench_claude_accounts() {
   return 0
 }
 
-# Preselect the lowest usage. Break ties in the launcher's order and prefer
-# known usage. Replace the file atomically because previews read it too.
+# Keep the accounts of the project for the picker in the folder $1. The launcher gives
+# those that can start. Each key runs later, in another process.
+_workbench_project() {
+  print -r -- "$WORKBENCH_PROJECT_ACCOUNTS" > $1/project
+}
+
+# Preselect the account of the project, else of all accounts the one with the
+# lowest usage, also if the project has several. Break ties in the launcher's order and
+# prefer known usage. Replace the file atomically because previews read it too.
 _workbench_pick() {
   emulate -L zsh
   local line best REPLY
-  local -a rows=(${(f)"$(<$1/limits)"})
+  local -a rows=(${(f)"$(<$1/limits)"}) chosen=(${(f)"$(<$1/project)"}) own
+  for line in $rows; do
+    [[ -n ${line%%$'\t'*} ]] && (( ${chosen[(Ie)${line%%$'\t'*}]} )) && own+=("$line")
+  done
+  (( $#own )) && rows=($own)
   local -i low=-1
   best=${rows[1]%%$'\t'*}
   for line in $rows; do

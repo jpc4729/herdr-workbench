@@ -55,6 +55,24 @@ If you start with your own settings and they have a `settings.json`, Workbench l
 
 To turn it off, take `statusLine` out of the `settings.json` of the account.
 
+## Choose the account of a project
+
+Workbench preselects the account with the lowest usage. For a project that one account must pay for, such as the work of a client, choose the account. Run one of these commands in the folder of the project:
+
+```sh
+"$workbench" --project-account claude-team
+"$workbench" --project-account claude --clear
+"$workbench" --list project-accounts
+```
+
+- All worktrees of a repository share the setting. Without Git, it counts for that folder only. If you move the repository, set it again.
+- A project can have one account for each tool. Workbench then preselects the one with the lowest usage.
+- It is a default. You can still select another account.
+- Workbench also remembers who is signed in: the user and organization of Claude Code, the workspace of Codex, the user and team of Grok and the email of Antigravity. If another person or team signs in to `claude-team`, choose the account again. Codex with an API key does not tell this, so it cannot be the account of a project.
+- If the account cannot start or Workbench cannot read the setting, it says why and asks before another account starts. `--account ID` and `--here --start ID` do not ask.
+
+The setting is in `<root>/project-accounts.json`, and not in the repository. Delete that file to clear all of them.
+
 ## Set start options
 
 An account can have options that Workbench passes to the tool before its own each time it starts or resumes a session. Put them in `<root>/accounts/<id>/options.json` as a list of strings. Only your user can have access to the file, so set its mode to `0600`.

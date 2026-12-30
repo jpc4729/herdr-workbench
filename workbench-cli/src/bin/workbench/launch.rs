@@ -134,17 +134,33 @@ impl Workbench {
         exec(&mut cmd)
     }
 
-    pub fn open(&self, row: Selection) -> Result<ExitCode> {
+    // `asked` is the account that the user named on the command line, if any.
+    pub fn open(&self, row: Selection, asked: Option<&str>) -> Result<ExitCode> {
         let folder = Path::new(&row.folder);
+        let confirm = |folder: &Path, id: &str| {
+            if asked == Some(id) {
+                return Ok(());
+            }
+            self.accounts.confirm_for_project(folder, id)
+        };
         match row.key.as_str() {
             "ctrl-t" => return self.enter(folder, None),
-            "ctrl-g" => return self.start(folder, "codex-default"),
+            "ctrl-g" => {
+                confirm(folder, "codex-default")?;
+                return self.start(folder, "codex-default");
+            }
             "" => {}
             _ => bail!("unknown picker key"),
         }
         match row.kind.as_str() {
-            "n" => return exec(&mut self.accounts.get(&row.target)?.launch()?),
-            "p" | "c" => return self.start(folder, &row.pick),
+            "n" => {
+                confirm(&env::current_dir()?, &row.target)?;
+                return exec(&mut self.accounts.get(&row.target)?.launch()?);
+            }
+            "p" | "c" => {
+                confirm(folder, &row.pick)?;
+                return self.start(folder, &row.pick);
+            }
             "s" => return focus(self, &row.target),
             _ => {}
         }

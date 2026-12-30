@@ -59,6 +59,9 @@ _workbench_feed() {
     callback=_workbench_here_key
   fi
   : > $tmp/open
+  # The launcher tells the project of the current folder, which only this picker starts in.
+  [[ $layout == here ]] || local WORKBENCH_PROJECT_ACCOUNTS=
+  _workbench_project $tmp
   print -r -- "$layout" > $tmp/layout
   _workbench_renderer $tmp || return 1
   _workbench_prepare $tmp $callback || return 1

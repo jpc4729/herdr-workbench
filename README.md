@@ -115,6 +115,8 @@ With the optional repository tree, run `"$workbench"` to search by repository, b
 "$workbench" --here --account codex-team
 ```
 
+To put one account first in a project, run `"$workbench" --project-account codex-team` in its folder. See [the account of a project](docs/accounts.md#choose-the-account-of-a-project).
+
 The picker shows tool logos in Herdr Desktop on macOS. In another terminal it shows symbols, or the logos of the font [HerdrTools](workbench-cli/assets/HerdrTools.ttf) if you install it. Use `WORKBENCH_LOGOS=text` for text symbols. Set `WORKBENCH_LAYOUT` to `tree` (default) or `flat` and `WORKBENCH_BRANCH_INFO` to a space-separated selection of `base`, `merged` and `pr`.
 
 - Right expands a row. Left closes it. Ctrl-S changes its pin. Ctrl-/ toggles the preview. Clear the search and press Ctrl-O to select the next waiting agent.

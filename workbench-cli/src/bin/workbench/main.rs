@@ -46,6 +46,7 @@ impl Workbench {
             .env("WORKBENCH_BIN", &self.accounts.bin)
             .env("WORKBENCH_ACCOUNTS", &self.accounts.ids)
             .env("WORKBENCH_CONFIGS", &self.accounts.configs)
+            .env_remove("WORKBENCH_PROJECT_ACCOUNTS")
             .env_remove("WORKBENCH_LOGO_RGB");
         if let Some(images) = logos::IMAGES.as_ref() {
             cmd.env("WORKBENCH_LOGOS", "kitty")
@@ -109,7 +110,21 @@ impl Workbench {
         cmd.arg("-f")
             .arg(self.dir.join("workbench-data.zsh"))
             .arg(action);
+        if matches!(action, "profiles" | "prepare") {
+            cmd.env("WORKBENCH_PROJECT_ACCOUNTS", self.project_accounts());
+        }
         cmd
+    }
+
+    // The accounts of the project of this folder that can start. An account that cannot, or a
+    // setting that Workbench cannot read, brings the question of `open`.
+    fn project_accounts(&self) -> String {
+        let chosen = env::current_dir()
+            .map_err(Into::into)
+            .and_then(|folder| self.accounts.project(&folder))
+            .unwrap_or_default();
+        let ready = chosen.into_iter().filter(|c| c.problem.is_none());
+        ready.map(|c| c.id).collect::<Vec<_>>().join("\n")
     }
 
     fn run(&self, mode: Mode) -> Result<ExitCode> {
@@ -142,6 +157,9 @@ impl Workbench {
                     .helper(&self.dir, &self.accounts.root, &args);
             }
             Mode::Pin(action, key) => return exec(self.data(&action).arg(key)),
+            Mode::Project => return self.accounts.list_project(),
+            Mode::ProjectAccount(id) => return self.accounts.choose_for_project(&id),
+            Mode::ClearProject(tool) => return self.accounts.clear_project(&tool),
             Mode::Profiles => return exec(&mut self.data("profiles")),
             Mode::Repos => return exec(&mut self.data("repos")),
             Mode::Pins => return exec(&mut self.data("pins")),
@@ -173,7 +191,7 @@ impl Workbench {
                 }
                 let row = saved(&sessions.stdout, &target, &chosen, tool)
                     .with_context(|| format!("{target} is not a saved session of this folder"))?;
-                return self.open(row);
+                return self.open(row, Some(&chosen));
             }
             Mode::Here(chosen) => ("here".to_owned(), String::new(), String::new(), chosen),
             Mode::Browse(query, chosen)
@@ -193,7 +211,7 @@ impl Workbench {
         let Some(row) = picker::pick(self, &layout, &query, &info, chosen.as_deref())? else {
             return Ok(ExitCode::FAILURE);
         };
-        self.open(row)
+        self.open(row, chosen.as_deref())
     }
 }
 

@@ -145,7 +145,7 @@ fn run(
     // With an initial query, --select-1 needs the complete list.
     let discover = layout != "here" && query.is_empty() && io::stdin().is_terminal();
     let dir = &workbench.dir;
-    let mut prepare = workbench.command("zsh");
+    let mut prepare = workbench.data("prepare");
     if dir.ends_with("workbench-cli/helpers") && dir.join("../Cargo.toml").is_file() {
         prepare.env(
             "WORKBENCH_RENDERER",
@@ -153,9 +153,6 @@ fn run(
         );
     }
     prepare
-        .arg("-f")
-        .arg(dir.join("workbench-data.zsh"))
-        .arg("prepare")
         .arg(tmp)
         .args([layout, info, if discover { "1" } else { "0" }, query]);
     if run_child(&mut prepare, signals, Stage::Prepare).context("cannot run zsh")? != Some(0) {

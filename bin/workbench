@@ -30,6 +30,8 @@ Accounts
   --import ID                            copy the history of an existing folder to a new account
   --relogin ID                           sign in again
   --remove-account ID                    remove it (--show, --history keep|delete)
+  --project-account ID                   put this account first in the project of this folder
+  --project-account TOOL --clear         stop that for claude, codex, agy or grok
 
   A new account starts with the settings in accounts/TOOL of your profile, or with
   the defaults of the tool. --connect and --import ask, if the profile has them.
@@ -42,7 +44,7 @@ Setup
 
 Lists, as tab-separated fields
   --list accounts [--refresh]
-  --list imports|not-ready|profiles|repos|pins|sessions
+  --list imports|not-ready|profiles|project-accounts|repos|pins|sessions
   --pin KEY, --unpin KEY                 keep a repository, such as owner/repo, at the top
 TEXT
   exit

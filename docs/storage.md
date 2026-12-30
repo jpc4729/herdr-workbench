@@ -27,6 +27,10 @@ Keep this directory and its backups private. Workbench stores the following data
 - [Plans](workflows.md#plan-files) of large work are in `<root>/state/plans/`. They hold your request, your approvals and the results.
 - [Notes](notes.md) are in `<root>/herdr-app/notes/`. The [editor](files.md#edit-and-save) keeps unsaved drafts in the app’s data folder.
 
+## Accounts of projects
+
+`<root>/project-accounts.json` has the [account of each project](accounts.md#choose-the-account-of-a-project): the path of its shared Git folder, the account ID, and the ID or email of the login. It has no credentials, and only your user can read it.
+
 ## Rules, skills and roles
 
 `<root>/setup.json` keeps your choices: the `--projects` folder, the `--profile` folder and what you switched off. `workbench --setup` builds `<root>/setup` from them, and each start reads it. The build never writes in your profile. [What each session loads](../README.md#rules-skills-and-roles) lists the files.
