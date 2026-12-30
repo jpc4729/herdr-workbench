@@ -1,6 +1,6 @@
 # Workflows
 
-Workbench installs six skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them. [`skills/AGENTS.md`](../skills/AGENTS.md) says when to use a skill and when to add one. No session loads that page by itself.
+Workbench installs six skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them, and [the flow](../rules/flow.md) tells a main session when to use each one. You can [turn the flow off](sources.md#switches). [`skills/AGENTS.md`](../skills/AGENTS.md) says when to use a skill and when to add one. No session loads that page by itself.
 
 - **`triage`** rates how big and how risky a task is. It edits nothing and answers in one line.
 - **`plan-work`** keeps the plan of large work in a file, so that a new session or another account can go on from it. Its `plan.py` checks the plan, says which parts are ready and prints the brief of one part for a worker.

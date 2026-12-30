@@ -126,12 +126,13 @@ def main(tmp):
     manifest = put(root / "setup/manifest.json", json.dumps({"profile": str(rules.parent), "sources": {str(rules): hashlib.sha256(rules.read_bytes()).hexdigest()}, "items": [
         {**item, "kind": "skill", "name": "demo", "origin": "workbench", "source": str(source)},
         {**item, "kind": "role", "name": "worker", "origin": "workbench", "source": str(root / "roles/worker.md")},
+        {**item, "kind": "flow", "name": "flow.md", "origin": "workbench", "source": str(put(root / "rules/flow.md"))},
         {**item, "kind": "rules", "name": "rules.md", "origin": "profile", "source": str(rules)},
         {**item, "kind": "rules", "name": "rules.codex.md", "origin": "profile", "source": str(rules), "tools": ["codex"]}]}))
     found, groups = read("claude")
     assert (found["state"], found["stale"]) == ("new", False)
     assert groups["workbench"]["skill", "demo"]["note"] == "Also in your tool folder. This one is workbench:demo"
-    assert groups["workbench"]["skill", "demo"]["switch"] and not groups["workbench"]["role", "worker"]["switch"]
+    assert groups["workbench"]["skill", "demo"]["switch"] and groups["workbench"]["flow", "flow.md"]["switch"] and not groups["workbench"]["role", "worker"]["switch"]
     assert groups["workbench"]["role", "worker"]["missing"] and set(groups["profile"]) == {("rules", "rules.md")}
     assert groups["shared"]["skill", "shared"]["note"] == "" and not groups["shared"]["skill", "shared"].get("switch")
     twin = skill(home / ".agents/skills", "demo")

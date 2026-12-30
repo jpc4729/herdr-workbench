@@ -167,11 +167,12 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
     codex-1/
   herdr-app/              settings, 23 mods, layouts, notes, drafts and git.log
   setup.json              your projects and profile folders, and what is off
-  setup/                  what each session loads, built from the next two and your profile
+  setup/                  what each session loads, built from the next three and your profile
   roles/                  worker and reviewer
   skills/                 artifact, dev-sandbox, plan-work, report-checks, sharpen-prompt,
                           ship-check, triage, verify-app, verify-recipe and workbench
   config/ data/ state/    private XDG paths for the desktop, with links to your own entries
+  rules/                  the flow of a main session
   state/plans/            plans of large work
   state/workbench/recovery/  records for local session recovery
   state/workbench/insights/  daily totals and session details
@@ -204,13 +205,13 @@ Browser sessions, OS Keychain entries, the independent Herdr core, changes you m
 
 ## Rules, skills and roles
 
-Each session that you start from Workbench loads the skills of this repo and its `worker` and `reviewer` roles. A `claude` or `codex` that you start yourself does not. Workbench gives them as start options, so your own `CLAUDE.md`, `AGENTS.md` and skills stay as they are and still load.
+Each session that you start from Workbench loads the skills of this repo and its `worker` and `reviewer` roles. A main session also loads [the flow](rules/flow.md), which says how to split a task, when to use each skill and when to start a subagent. A `claude` or `codex` that you start yourself does not. Workbench gives them as start options, so your own `CLAUDE.md`, `AGENTS.md` and skills stay as they are and still load.
 
 To add your own, make a folder and name it once with `./install.sh --profile ~/my-workbench`. Each file is optional:
 
 | File               | Effect                                                                                         |
 | ------------------ | ---------------------------------------------------------------------------------------------- |
-| `rules.md`         | Rules for each main session. A worker does not get them.                                       |
+| `rules.md`         | Rules for each main session, after the flow. A worker does not get them.                       |
 | `rules.<tool>.md`  | More rules for `claude`, `codex`, `agy` or `grok`                                              |
 | `roles.md`         | More limits for the worker and the reviewer                                                    |
 | `roles.json`       | `{"claude": {"worker": {"model": "opus", "effort": "medium"}}}`, for each tool                 |
@@ -223,6 +224,8 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 Without a profile, a main session has no rules from Workbench about what needs your approval. Only the worker and the reviewer have [such limits](roles/limits.md). The permission mode of the tool still applies, but it can allow more than you expect, such as a push to Git. For your own limits, start with a `rules.md` such as this one:
 
 ```markdown
+If your `rules.md` has its own way of working, turn off the one of Workbench with `"$workbench" --setup off flow`.
+
 - Get my approval before irreversible data loss, spending money, changing production or shared systems, publishing as me, or changing credentials or access.
 - Commit, push and open pull requests only when I ask for it.
 ```

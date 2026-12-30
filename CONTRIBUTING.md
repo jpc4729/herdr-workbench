@@ -13,12 +13,13 @@ Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for 
 | `herdr-app/`     | The mods of the Herdr window, the modules that they share, the layout and their file list    |
 | `herdr-core/`    | The templates that start a worker or a reviewer in a Herdr terminal                          |
 | `roles/`         | The rules of the worker and the reviewer                                                     |
+| `rules/`         | The flow, which each main session loads. Test it for all four tools, and keep it short.      |
 | `skills/`        | The skills for the agents. `AGENTS.md` says when to use them and when to add one. `run-herdr-app` is only for this checkout and is not installed.   |
 | `docs/`          | One page for each part of the window                                                         |
 | `scripts/`       | `release`, which prepares a [release](#releases). It is not installed.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
 
-A session starts like this. `bin/workbench` runs the program `workbench`, or the window with `--desktop`. In the window, the mods call the same launcher. The program finds the account, adds what `workbench-setup.py` built from `skills/`, `roles/` and the profile of the user, and starts the tool.
+A session starts like this. `bin/workbench` runs the program `workbench`, or the window with `--desktop`. In the window, the mods call the same launcher. The program finds the account, adds what `workbench-setup.py` built from `rules/`, `skills/`, `roles/` and the profile of the user, and starts the tool.
 
 ### `workbench-cli/`
 

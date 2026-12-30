@@ -28,6 +28,8 @@ def main(tmp):
         folder.mkdir(mode=0o700)
     shutil.copy(CLI / "helpers/workbench-setup.py", install(root, *(f"{tool}-default" for tool in TOOLS)))
     shutil.copytree(REPO / "roles", root / "roles")
+    shutil.copytree(REPO / "rules", root / "rules")
+    flow = (root / "rules/flow.md").read_text().strip()
     shutil.copytree(REPO / "skills", root / "skills")
     python3(tools)
     for tool in TOOLS:
@@ -52,13 +54,14 @@ def main(tmp):
     # An install always has a setup. Without one, no session starts plain.
     assert "workbench --setup" in run("--here", "--start", "claude-default", error=True)
 
-    # Without a profile, a session has the skills and roles, and no rules.
+    # Without a profile, a session has the flow, skills and roles, and no other rules.
     assert "No profile" in run("--setup")
     args, seen = start("claude")
     folder = Path(options(args, "--plugin-dir")[0])
     assert json.loads((folder / ".claude-plugin/plugin.json").read_text())["name"] == "workbench"
     # --add-dir would ask about trust at each start.
-    assert "--add-dir" not in args and "--append-system-prompt-file" not in args
+    assert "--add-dir" not in args
+    assert Path(options(args, "--append-system-prompt-file")[0]).read_text() == f"{flow}\n"
     assert (folder / "skills/plan-work").resolve() == root / "skills/plan-work"
     plan = subprocess.run(["python3", "-I", folder / "skills/plan-work/scripts/plan.py", "--help"],
                           capture_output=True, text=True, check=True)
@@ -66,7 +69,10 @@ def main(tmp):
     agents = json.loads(options(args, "--agents")[0])
     assert set(agents) == {"worker", "reviewer"} and all(role["omitClaudeMd"] for role in agents.values())
     assert "model" not in agents["worker"] and "Start no agents" in agents["worker"]["prompt"]
-    assert not any(arg.startswith("developer_instructions") for arg in start("codex")[0])
+    assert f"developer_instructions={json.dumps(flow, ensure_ascii=False)}" in start("codex")[0]
+    # Each skill that the flow names is one of Workbench, because a session can have no profile.
+    named = set(re.findall(r"`([a-z-]+)` skill", flow))
+    assert named and all((root / f"skills/{name}/SKILL.md").is_file() for name in named), named
 
     # Claude Code gets the folder that the other tools read by themselves. It can be missing, and a skill in it needs no build.
     shared = Path(options(args, "--plugin-dir")[1])
@@ -101,7 +107,7 @@ def main(tmp):
     choices = root / "setup.json"
     choices.touch(mode=0o600)
     choices.write_text(json.dumps({"profile": str(profile), "off": {"skills": ["triage"]}}))
-    assert "and your rules" in run("--setup")
+    assert "the flow and your rules." in run("--setup")
     manifest = json.loads((root / "setup/manifest.json").read_text())
     items = {(item["kind"], item["name"]): item for item in manifest["items"]}
     assert items["skill", "own"]["origin"] == "profile" and items["skill", "artifact"]["replaces"] == "workbench"
@@ -113,7 +119,7 @@ def main(tmp):
     skills = root / "setup/claude/skills"
     assert (skills / "own").resolve() == profile / "skills/own" == (skills / "artifact").resolve().with_name("own")
     assert not (skills / "triage").exists()
-    assert Path(options(args, "--append-system-prompt-file")[0]).read_text() == f"{secret}\n"
+    assert Path(options(args, "--append-system-prompt-file")[0]).read_text() == f"{flow}\n\n{secret}\n"
     worker = json.loads(options(args, "--agents")[0])["worker"]
     assert (worker["model"], worker["effort"]) == ("opus", "medium") and "Use the Trash." in worker["prompt"]
     assert seen["PATH"].startswith(f"{root}/bin:") and seen["WORKBENCH_MAIN_CONFIG"] == f"{root}/config"
@@ -123,7 +129,7 @@ def main(tmp):
     args, seen = start("codex")
     values = tomllib.loads("\n".join(options(args, "-c")[1:]))
     assert options(args, "-c")[0] == "plugins.workbench@workbench.enabled=true"
-    assert values["developer_instructions"] == f"Mine.\n\n{secret}\n\nOnly Codex."
+    assert values["developer_instructions"] == f"Mine.\n\n{flow}\n\n{secret}\n\nOnly Codex."
     role = tomllib.loads(Path(values["agents"]["reviewer"]["config_file"]).read_text())
     assert (role["model"], role["model_reasoning_effort"]) == ("gpt-x", "xhigh") and "Use the Trash." in role["developer_instructions"]
     assert json.loads((root / "setup/models.json").read_text()) == {"worker": "gpt-x", "reviewer": "gpt-x"}
@@ -133,7 +139,7 @@ def main(tmp):
 
     args, seen = start("agy")
     folder = Path(options(args, "--add-dir")[0])
-    assert (folder / "AGENTS.md").read_text() == f"{secret}\n" 
+    assert (folder / "AGENTS.md").read_text() == f"{flow}\n\n{secret}\n"
     # Antigravity skips a skill that is a link out of its folder. A script must still find its install.
     own = folder / ".agents/skills/own"
     assert not own.is_symlink() and (own / "SKILL.md").is_file() and not (own / "SKILL.md").is_symlink()
@@ -141,12 +147,12 @@ def main(tmp):
     assert script.resolve() == (root / "skills/plan-work/scripts/plan.py").resolve()
     assert "send_message" in (folder / ".agents/agents/worker.md").read_text()
     (words,) = options(start("grok")[0], "--rules")
-    assert words.startswith(secret) and f"{profile}/skills/own/SKILL.md" in words and "- `own`: My own skill." in words
+    assert words.startswith(f"{flow}\n\n{secret}\n\n") and f"{profile}/skills/own/SKILL.md" in words and "- `own`: My own skill." in words
     assert "- `asked`: Only when the user names it. Asked." in words
     for path in re.findall(r"File: `(.*?)`", words):
         assert Path(path).is_file(), path
 
-    # A resume has the same setup. A worker has the roles and no rules.
+    # A resume has the same setup. A worker has the roles and no flow or rules.
     uuid = "01234567-89ab-7def-8123-456789abcdef"
     for tool, last in (("claude", ["--resume", uuid]), ("codex", ["resume", uuid]), ("grok", ["--resume", uuid])):
         args, seen = start(tool, "--account-helper", f"{tool}-default", "recover", uuid)
@@ -276,20 +282,28 @@ def main(tmp):
     choices.write_text(json.dumps({**json.loads(choices.read_text()), "projects": "/p"}))
     run("--setup", "off", "skill", "artifact")
     run("--setup", "off", "rules")
-    assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {"skills": ["artifact", "triage"], "rules": True}}
+    # The flow and the rules of the user each have their own switch.
+    assert Path(options(start("claude")[0], "--append-system-prompt-file")[0]).read_text() == f"{flow}\n"
+    run("--setup", "off", "flow")
+    assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {"skills": ["artifact", "triage"], "rules": True, "flow": True}}
     args, seen = start("claude")
     assert not (skills / "artifact").exists() and "--append-system-prompt-file" not in args
-    for args in (("rules",), ("skill", "artifact"), ("skill", "triage")):
+    run("--setup", "on", "rules")
+    assert Path(options(start("claude")[0], "--append-system-prompt-file")[0]).read_text() == f"{secret}\n"
+    for args in (("flow",), ("skill", "artifact"), ("skill", "triage")):
         run("--setup", "on", *args)
     assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {}}
     assert (skills / "artifact").exists() and (skills / "triage").exists() and choices.stat().st_mode & 0o777 == 0o600
     saved = choices.read_text()
-    for args in (("off", "skill", "nothing"), ("off", "skill"), ("off", "role", "worker"), ("off", "rules", "x"), ("off", "skill", "../x")):
+    for args in (("off", "skill", "nothing"), ("off", "skill"), ("off", "role", "worker"), ("off", "rules", "x"), ("off", "flow", "x"), ("off", "skill", "../x")):
         run("--setup", *args, error=True)
         assert choices.read_text() == saved
 
     # A bad source leaves the last good setup.
     before = (root / "setup/manifest.json").read_text()
+    lost = (root / "rules/flow.md").rename(tmp / "flow")
+    assert "flow.md is missing or empty" in run("--setup", error=True) and (root / "setup/manifest.json").read_text() == before
+    lost.rename(root / "rules/flow.md")
     for path, bad in ((profile / "roles.json", '{"claude": {"model": "a b"}}'), (profile / "roles.json", "["),
                       (profile / "skills/own/SKILL.md", "no frontmatter"), (choices, '{"profile": "/missing"}')):
         saved = path.read_text()

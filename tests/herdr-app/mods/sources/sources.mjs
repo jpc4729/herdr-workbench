@@ -26,6 +26,7 @@ test("what is on comes first, and only a loaded group counts it", () => {
   assert.deepEqual(switchArgs(workbench.items[0]), ["--setup", "off", "skill", "demo"]);
   assert.deepEqual(switchArgs(workbench.items[2]), ["--setup", "on", "skill", "off"]);
   assert.deepEqual(switchArgs(item("rules", "rules.md", { on: true })), ["--setup", "off", "rules"]);
+  assert.deepEqual(switchArgs(item("flow", "flow.md", { on: false })), ["--setup", "on", "flow"]);
 });
 
 // ---- The panel, with a fake helper ---------------------------------------------

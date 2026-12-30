@@ -31,6 +31,7 @@ def files(folder, pattern="*"):
 assert files(root / "bin") == files(Path("workbench-cli/helpers")) | files(Path("bin")) | {"workbench.jq"}
 assert files(root / "skills") == {file for file in files(Path("skills")) if not file.startswith("run-herdr-app/")}
 assert files(root / "roles") == files(Path("roles"))
+assert files(root / "rules") == files(Path("rules"))
 assert files(root / "config/herdr-core/templates") == files(Path("herdr-core/templates"))
 
 mods = root / "herdr-app/mods"

@@ -16,7 +16,7 @@ mkdir -p "$HOME" "$tmp/bin" "$fixture/workbench-cli"
 cp "$repo"/{install.sh,package.sh,LICENSE} "$fixture/"
 mkdir -p "$fixture/workbench-cli/assets"
 cp "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$fixture/workbench-cli/assets/"
-cp -R "$repo/herdr-app" "$repo/herdr-core" "$repo/bin" "$repo/skills" "$repo/roles" "$fixture/"
+cp -R "$repo/herdr-app" "$repo/herdr-core" "$repo/bin" "$repo/skills" "$repo/roles" "$repo/rules" "$fixture/"
 cp -R "$repo/workbench-cli/helpers" "$fixture/workbench-cli/"
 touch "$fixture/herdr-app/mods/vitals/private" "$fixture/workbench-cli/helpers/private" \
   "$fixture/herdr-app/mods/files/icons/private.svg" "$fixture/skills/artifact/private"
@@ -176,6 +176,7 @@ echo 'My rule.' > "$tmp/profile/rules.md"
 apply normal --profile "$tmp/profile" || fail 'install with a profile failed'
 [[ $(jq -r .projects "$root/setup.json") == "$code" ]] || fail 'the profile replaced the projects folder'
 grep -Fxq 'My rule.' "$root/setup/claude/rules.md" || fail 'the setup has no rules'
+grep -Fxq '# The flow' "$root/setup/claude/rules.md" || fail 'the setup has no flow'
 [[ $(ls "$tmp/profile") == rules.md ]] || fail 'the install wrote in the profile'
 [[ -z $(ls -A "$code") ]] || fail 'the install wrote in the projects folder'
 echo '{"projects": 1}' > "$root/setup.json"

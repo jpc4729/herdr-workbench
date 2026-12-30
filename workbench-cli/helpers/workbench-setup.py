@@ -1,7 +1,7 @@
 """Build <root>/setup, the rules, skills and roles that each Workbench session loads.
 
-The sources are the skills and roles of this install and, if setup.json names one,
-the profile folder of the user:
+The sources are the flow, skills and roles of this install and, if setup.json names one,
+the profile folder of the user. The flow comes before the rules of the user:
 
   rules.md            rules for each tool
   rules.<tool>.md     more rules for claude, codex, agy or grok
@@ -20,9 +20,9 @@ read it by themselves. Claude Code does not, so its setup has a link to that fol
 
 Skills are links, so an edit counts at once. Only Antigravity needs a copy of each
 SKILL.md. Run this again after any other edit.
-setup.json can also turn things off: {"off": {"skills": ["artifact"], "rules": true}}.
-"workbench --setup off skill artifact" and "workbench --setup off rules" change that
-choice and build again. The same with "on" takes it back.
+setup.json can also turn things off: {"off": {"skills": ["artifact"], "flow": true, "rules": true}}.
+"workbench --setup off skill artifact", "workbench --setup off flow" and "workbench
+--setup off rules" change that choice and build again. The same with "on" takes it back.
 """
 
 import fcntl
@@ -238,11 +238,11 @@ def copy_skills(folder, found):
 
 
 def switch(choices, state, kind, name=None):
-    """The choices with one skill, or the rules, on or off."""
+    """The choices with one skill, the flow or the rules on or off."""
     off = choices.get("off")
     off = dict(off) if isinstance(off, dict) else {}
-    if kind == "rules":
-        off["rules"] = state == "off"
+    if kind != "skill":
+        off[kind] = state == "off"
     else:
         names = off.get("skills", [])
         names = [known for known in names if known != name] if isinstance(names, list) else []
@@ -286,6 +286,14 @@ def build(new, choices):
             items.append({"kind": "branches", "name": "branches.json", "origin": "profile", "replaces": None,
                           "tools": list(TOOLS), "source": str(profile / "branches.json"), "on": True})
 
+    path = ROOT / "rules/flow.md"
+    flow = text(path)
+    if not flow:
+        raise Failure(f"{path} is missing or empty")
+    sources.append(path)
+    items.append({"kind": "flow", "name": "flow.md", "origin": "workbench", "replaces": None, "tools": list(TOOLS),
+                  "source": str(path), "on": not off.get("flow")})
+
     rules = {}
     for tool in TOOLS:
         parts = []
@@ -301,7 +309,7 @@ def build(new, choices):
             else:
                 items.append({"kind": "rules", "name": name, "origin": "profile", "replaces": None, "tools": [tool],
                               "source": str(path), "on": not off.get("rules")})
-        rules[tool] = "" if off.get("rules") else "\n\n".join(parts)
+        rules[tool] = "\n\n".join(([] if off.get("flow") else [flow]) + ([] if off.get("rules") else parts))
 
     def role_text(tool, role):
         return f"{bodies[role][1]}\n\n{RETURNS[tool]}"
@@ -394,8 +402,8 @@ def build(new, choices):
 
 def main(args):
     os.umask(0o077)
-    if args and not (args[0] in ("on", "off") and (args[1:] == ["rules"] or (args[1:2] == ["skill"] and len(args) == 3))):
-        raise Failure("usage: workbench --setup [on|off rules | on|off skill NAME]")
+    if args and not (args[0] in ("on", "off") and (args[1:] in (["flow"], ["rules"]) or (args[1:2] == ["skill"] and len(args) == 3))):
+        raise Failure("usage: workbench --setup [on|off flow | on|off rules | on|off skill NAME]")
     with (ROOT / ".setup-lock").open("w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         make(args)
@@ -425,9 +433,10 @@ def make(args):
             (folder / "old").rename(SETUP)
         shutil.rmtree(folder)
     items = json.loads((SETUP / "manifest.json").read_text(encoding="utf-8"))["items"]
-    count = {kind: sum(item["kind"] == kind and item["on"] for item in items) for kind in ("rules", "skill")}
-    print(f"Workbench sessions load {count['skill']} skills, the worker and reviewer roles"
-          + (" and your rules." if count["rules"] else ". No profile gives rules."))
+    count = {kind: sum(item["kind"] == kind and item["on"] for item in items) for kind in ("flow", "rules", "skill")}
+    parts = [f"{count['skill']} skills", "the worker and reviewer roles", *(["the flow"] if count["flow"] else []),
+             *(["your rules"] if count["rules"] else [])]
+    print(f"Workbench sessions load {', '.join(parts[:-1])} and {parts[-1]}." + ("" if count["rules"] else " No profile gives rules."))
 
 
 if __name__ == "__main__":

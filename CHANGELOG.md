@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Main sessions now load [the flow](rules/flow.md): how to split a task, when to use each skill and when to start a subagent. It comes before the rules of your profile. Turn it off in Rules & skills or with `workbench --setup off flow`, for example if your `rules.md` has its own.
 - A new account can start with your own settings. Put them in `accounts/<tool>/` of your profile, and Workbench asks at each connection if the account gets them or the defaults of the tool. For Claude Code it also installs the plugins that they turn on.
 - A new Claude Code account shows a status line with the account, folder, branch, model, context, usage limits and more. Your own `settings.json` stays as it is. See [how to add it to an account that you already have](docs/accounts.md#the-status-line-of-claude-code).
 - A first sign-in that stops halfway keeps its account. Accounts shows it with “Retry”, and connecting the tool again goes on with it, so `claude-default` stays free for workers. This also works for accounts from an earlier version. An unknown account ID now gives an error that says how to connect it. An Antigravity or Grok account whose first sign-in did not finish can be removed in Accounts or with `--remove-account`, and Workbench logs nothing out.

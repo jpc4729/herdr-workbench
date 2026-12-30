@@ -174,7 +174,7 @@ def prepare(run, mods, light, size):
             shutil.rmtree(target)
             shutil.copytree(mod, target, symlinks=True)
         shutil.copy(REPO / "LICENSE", source)
-        for name in ("package.sh", "bin", "workbench-cli", "skills", "roles", "herdr-core"):
+        for name in ("package.sh", "bin", "workbench-cli", "skills", "roles", "rules", "herdr-core"):
             (source / name).symlink_to(REPO / name)
         subprocess.run(["bash", "-c", STAGE], cwd=source, env=environment(run), check=True, timeout=CALL_SECONDS)
     shutil.copytree(ASSETS / "themes", home / "themes")

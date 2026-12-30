@@ -352,8 +352,8 @@ def setup(add, tool, manifest, worker, own):
             continue
         add.group(origin, name, ROOT if origin == "workbench" else manifest["profile"])
         for item in manifest["items"]:
-            # A worker gets the skills and roles, and no rules.
-            if item["origin"] != origin or tool not in item["tools"] or (worker and item["kind"] in ("rules", "options", "branches")):
+            # A worker gets the skills and roles, and no flow or rules.
+            if item["origin"] != origin or tool not in item["tools"] or (worker and item["kind"] in ("flow", "rules", "options", "branches")):
                 continue
             path = Path(item["source"])
             note = "Replaces the one of Workbench" if item["replaces"] else ""
@@ -363,7 +363,7 @@ def setup(add, tool, manifest, worker, own):
                 note = "Not used, because this account has its own options.json"
             add.add(item["kind"], item["name"], path, note if path.is_file() else "The file is missing",
                     matter(path, "description") if item["kind"] == "skill" else "",
-                    on=item["on"] and not unused, switch=item["kind"] in ("skill", "rules"), missing=not path.is_file())
+                    on=item["on"] and not unused, switch=item["kind"] in ("skill", "flow", "rules"), missing=not path.is_file())
 
 
 def same_names(groups, tool):

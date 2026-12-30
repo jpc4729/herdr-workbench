@@ -37,7 +37,7 @@ Accounts
   the defaults of the tool. --connect and --import ask, if the profile has them.
 
 Setup
-  --setup                                build the rules, skills and roles again
+  --setup                                build the flow, rules, skills and roles again
   --root                                 print the Workbench folder
   --version                              print the installed version
   --login-plist                          print a macOS login item
