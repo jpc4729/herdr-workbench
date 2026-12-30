@@ -4,7 +4,7 @@
     "dark": "dark-2026"
   },
   "font": "Menlo",
-  "font_size": 11,
+  "font_size": 12,
   "font_weight": 400,
   "sounds": {
     "enabled": false

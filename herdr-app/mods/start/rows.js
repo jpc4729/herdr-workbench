@@ -45,7 +45,7 @@ export const rowSizes = (width, project = false) => ({
   hint: width / 3,
   usage: width < 300 ? 34 : 44,
   showResets: width >= 240,
-  state: width < 300 ? 52 : 84,
+  state: width < 300 ? 52 : 90,
   button: project ? 22 : 0,
   showTag: width >= 360,
 });

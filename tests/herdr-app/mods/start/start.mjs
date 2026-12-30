@@ -1181,7 +1181,8 @@ await searchPopup("All recent sessions shows the logo of each tool, at once with
 await searchPopup("Insights returns to All recent sessions, still without commands and in its order", async ({ open, key, results, fixture, calls, cx }) => {
   const original = fixture.reply;
   fixture.reply = (r) => r.op === "query" ? searchPage([{ ...saved, sessionRevision: "rev", turn: "t", anchor: "a" }]) : original(r);
-  open(undefined, undefined, true);
+  const agents = [{ key: "codex", run: ["codex"], icon: "icons/of-the-sidebar.svg", tint: false }];
+  open(undefined, undefined, true, agents);
   await cx.settle();
   results();
   key("ctrl-o");
@@ -1194,6 +1195,8 @@ await searchPopup("Insights returns to All recent sessions, still without comman
   await cx.settle();
   assert.deepEqual([calls[0].q.trim(), calls[0].sort, calls[0].closed], ["is:saved", "closed", {}]);
   assert.doesNotMatch(results().text, /Commands/);
+  const files = (node) => typeof node?.file === "string" ? [node.file] : Array.isArray(node?.parts) ? node.parts.flatMap(files) : [];
+  assert.deepEqual(results().rows.flatMap(files), [agents[0].icon], "with the logos that the sidebar knows");
 });
 
 await searchPopup("a verified sidebar hit opens Insights by pointer and returns to the sidebar without invoking Focus or Resume", async ({ open, render, click, cx, runs }) => {

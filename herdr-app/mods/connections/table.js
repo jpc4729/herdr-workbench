@@ -16,9 +16,9 @@ import { button, buttons, caption, copying, edge, note, picture, quiet, sign, wa
 /** @import ConnectionsPanel from "./main.js" */
 
 const ROW = 26; // the px of a service in the table
-const COL = 26; // the px of an account in the table, for most names of 4 letters
+const COL = 29; // the px of an account in the table, for most names of 4 letters
 const SMALL = 24; // of a column, if the panel has less room
-const LONG = 62; // of a column with a longer name, if all accounts have room for it
+const LONG = 68; // of a column with a longer name, if all accounts have room for it
 const NAME = 120; // the least room for the name of a service
 const MOST = 3; // of the services that need the user, before “more”
 const BESIDE = 480; // from this width, the account is beside the name of what needs the user
@@ -78,7 +78,7 @@ function needs(panel, list, t) {
     const name = h_flex().min_w(0).gap(8).items_center().child(div().flex_1().min_w(0).line_height("17px").child(group.name)).child(warned(state, t));
     // The account wraps, because a sign-in for another account than the user thinks is wrong.
     const account = h_flex().min_w(0).gap(5).items_center().when(Boolean(brand), (el) => el.child(logo(brand, t)))
-      .child(div().flex_1().min_w(0).text_size(13).line_height("16px").text_color(t.foreground).child(whose));
+      .child(div().flex_1().min_w(0).text_size(13).line_height("18px").text_color(t.foreground).child(whose));
     return h_flex().pr(3).gap(6).items_center()
       .child(Button.new(id).flex().flex_1().min_w(0).min_h(beside ? 26 : 40).px(5).py(2).gap(8).items_center().rounded(4).cursor_pointer()
         .border_1().border_color(edge(chosen === id, t)).tooltip(about.join("\n")).accessibility_label(`${about.join(". ")}.`)
@@ -97,7 +97,7 @@ function needs(panel, list, t) {
 
 /** The names of the columns, which stay above the list. A click filters it by the account. @param {ConnectionsPanel} panel @param {Account[]} accounts @param {number} width of a column @param {Theme} t */
 export function heads(panel, accounts, width, t) {
-  const long = width === LONG, size = long ? 10 : 9, names = labels(accounts, long ? 9 : 4, (text) => widthOf(text, size) <= width), query = panel.filter.query();
+  const long = width === LONG, size = long ? 11 : width === SMALL ? 9 : 10, names = labels(accounts, long ? 9 : 4, (text) => widthOf(text, size) <= width), query = panel.filter.query();
   return h_flex().id("heads").flex_none().pl(14).pr(10).pb(2).items_end().text_color(t.muted)
     .child(div().flex_1().min_w(0).pb(2).truncate().text_size(13).child("Service"))
     .children(accounts.map(({ id, tool, shown }) => {
@@ -106,7 +106,7 @@ export function heads(panel, accounts, width, t) {
       return Button.new(`head-${id}`).selected(only).flex().flex_col().w(width).flex_none().items_center().gap(2).py(2).rounded(4).cursor_pointer()
         .border_1().border_color(edge(only, t)).tooltip(about).accessibility_label(about).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
         .on_click((_e, cx) => only ? panel.filter.hide(cx) : panel.filter.show(cx, id))
-        .child(logo(toolBrand(tool), t)).child(div().whitespace_nowrap().text_size(size).line_height("11px").text_color(quiet(only, t)).child(names.get(id) ?? ""));
+        .child(logo(toolBrand(tool), t)).child(div().whitespace_nowrap().text_size(size).line_height("13px").text_color(quiet(only, t)).child(names.get(id) ?? ""));
     }));
 }
 

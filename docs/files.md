@@ -63,7 +63,7 @@ Press `Cmd S` or choose Save. A dot on the tab marks unsaved edits. `Cmd Option 
 
 The window has the shapes, sizes and colors of VS Code, with its themes Dark 2026 and Light 2026. A new install uses them, and the font of the system. In a window that you already have, choose “dark-2026” or “light-2026” in Settings > Look, and add `"ui_font": ".SystemUIFont"` to `<root>/herdr-app/settings.json` for the font. A color that you set yourself, such as the accent, stays. The file icons are the defaults of VS Code.
 
-The text of an open file has the size of the terminal. To give it another one, choose “Editor text” in Settings > Look. The zoom of the window applies to it too. Long lines wrap in Markdown and not in other files.
+The text of an open file has the size of the terminal, which is 14 px in a new install. For the 12 px that VS Code has on macOS, add `"font": "Menlo", "font_size": 12` to `<root>/herdr-app/settings.json`. This changes the terminals and diffs too. To change only open files, choose “Editor text” in Settings > Look. The zoom of the window applies to it too. Long lines wrap in Markdown and not in other files.
 
 In an open file, as in VS Code, the file's name picks the language, such as TypeScript, Python or Rust. If the name says nothing, the first line can pick it, such as `#!/bin/bash`. The colors are those of VS Code's themes Dark 2026 and Light 2026. Herdr colors fewer kinds of words than VS Code, so you can see these differences.
 

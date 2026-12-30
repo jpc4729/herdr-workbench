@@ -46,7 +46,7 @@ const tick = async () => { app.tick(cx); await settle(); }, draw = () => panel.r
 const press = async (id) => { assert.ok(find(id)?.$on_click, id); find(id).$on_click({}, cx); await settle(); };
 const shows = (words) => text(draw()).includes(words), said = (id) => find(id)?.$accessibility_label ?? "";
 const key = (name) => { draw(); panel.keyPressed({ key: name }, cx); };
-const signs = (id) => all(find(id)).filter((node) => node.$w === 26).map((node) => text(node) || (all(node).some((kid) => kid.$bg && kid.$size === 8) ? "on" : all(node).some((kid) => kid.$size === 8) ? "off" : all(node).some(picture) ? "ok" : "-")).join(" ");
+const signs = (id) => all(find(id)).filter((node) => node.$w === 29).map((node) => text(node) || (all(node).some((kid) => kid.$bg && kid.$size === 8) ? "on" : all(node).some((kid) => kid.$size === 8) ? "off" : all(node).some(picture) ? "ok" : "-")).join(" ");
 const pictures = (id) => all(find(id)).map(picture).filter(Boolean);
 const shared = "repo-/home/me/repo/.mcp.json-shared";
 const sentry = sid("claude-default", "sentry");

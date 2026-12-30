@@ -46,9 +46,9 @@ export class Patterns {
       .child(h_flex().min_w(0).items_center().gap(6)
         .when(selected, (el) => el.child(div().flex_none().text_color(ui.t.accent).child("✓")))
         .child(div().flex_1().min_w(0).truncate().child(p.name))
-        .when(!!status, (el) => el.child(div().flex_none().text_size(13).child(status))))
-      .child(div().truncate().text_size(13).text_color(ui.t.muted).child(counts(p)))
-      .child(div().truncate().text_size(13).text_color(ui.t.muted).child(origins(p)));
+        .when(!!status, (el) => el.child(div().flex_none().text_size(12).child(status))))
+      .child(div().truncate().text_size(12).text_color(ui.t.muted).child(counts(p)))
+      .child(div().truncate().text_size(12).text_color(ui.t.muted).child(origins(p)));
     return ui.bind("pattern-" + p.key, row, open, {
       group: "results", role: "list_box_option", reveal,
       tooltip: [p.name, counts(p), origins(p), status].filter(Boolean).join("\n"),
@@ -95,7 +95,7 @@ export class Patterns {
         }, { primary: true, tooltip: "Copy rule to the clipboard" }))
         .child(ui.button("useful", useful ? "✓ Useful" : "Useful", mark("useful"), { disabled: useful }))
         .child(ui.button("dismiss", "Dismiss", mark("dismissed"))))
-      .child(div().role("status").text_size(13).text_color(ui.t.muted)
+      .child(div().role("status").text_size(12).text_color(ui.t.muted)
         .child(this.copyStatus || "Copying leaves project files unchanged."));
   }
 

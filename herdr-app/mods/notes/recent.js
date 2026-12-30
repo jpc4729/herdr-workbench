@@ -215,7 +215,7 @@ export class RecentNotes {
             .on_click((_e, cx) => { if (this.menu === menu) this.pick(note, cx); })
             .child(div().flex_1().min_w(0).truncate().when(chosen, (el) => el.text_color(t.accent)).child(note.title))
             .child(fresh ? svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted)
-              : div().flex_none().text_size(13).text_color(t.muted).child(date))
+              : div().flex_none().text_size(12).text_color(t.muted).child(date))
             // On the row under the pointer and on the chosen one, where Tab reaches it.
             .when(deletes, (el) => el.pr(5).gap(8).child(Button.new(`trash-${note.path}`).tooltip("Move to Trash…").accessibility_label(`Move ${note.title} to the Trash…`)
               .flex().flex_none().items_center().justify_center().size(24).rounded(4).cursor_pointer().text_color(t.muted)

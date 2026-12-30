@@ -73,7 +73,7 @@ export default class NewMenu extends View {
     return h_flex().id(id).h(24).px(9).gap(10).rounded(4).items_center().flex_none()
       .text_color(enabled ? t.foreground : t.dim).when(enabled && id === this.at, el => el.bg(t.selected)).when(enabled, el => el.hover(s => s.bg(t.selected)))
       .on_click(() => { if (enabled) start(); })
-      .child(icon).child(div().flex_1().child(name)).child(div().text_size(12).text_color(id === this.at ? t.foreground : t.dim).child(hint));
+      .child(icon).child(div().flex_1().min_w(0).truncate().child(name)).child(div().flex_none().text_size(12).text_color(id === this.at ? t.foreground : t.dim).child(hint));
   }
   render() {
     const t = theme();
@@ -83,6 +83,7 @@ export default class NewMenu extends View {
     const installed = (space?.machine ?? "") === this.machine
       ? this.agents.filter(a => a.installed).flatMap(a => agentChoices(a, this.machine, this.accounts, this.project, this.folder)) : [];
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
+    // The height of what is around the agents, and the most that fits in the popup, which has 445 in workbench-tabs.
     return v_flex().min_h(0).w_full().h(Math.min(424, 173 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 24)).bg(t.popover).p(5).text_size(13)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e, cx) => {

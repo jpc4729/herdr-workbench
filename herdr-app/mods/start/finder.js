@@ -15,7 +15,7 @@ import { openInsights } from "../../shared/insights.js";
 /** @import { KnownAgent } from "./model.js" */
 /** @typedef {Record<string, Color>} Theme */
 /** `agent` is the tool of a recent session. @typedef {{key: string, label: string, height: number, header?: boolean, command?: string, hit?: Hit, recent?: boolean, agent?: KnownAgent}} Line */
-/** @typedef {{step: "search", hit?: Hit, recent?: boolean, agents?: KnownAgent[], restore?: {recent?: boolean, query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */
+/** @typedef {{step: "search", hit?: Hit, recent?: boolean, agents?: KnownAgent[], restore?: {recent?: boolean, agents?: KnownAgent[], query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */
 
 // Only actions that open a view or navigate. The system palette owns the rest.
 const COMMANDS = [
@@ -107,7 +107,7 @@ export class SearchPopup {
   lines = [];
 
   /** @param {SearchProps} props @param {Context} cx @param {() => void} dismiss */
-  constructor({ hit, restore, recent = restore?.recent ?? false, agents = [] }, cx, dismiss) {
+  constructor({ hit, restore, recent = restore?.recent ?? false, agents = restore?.agents ?? [] }, cx, dismiss) {
     this.recent = recent;
     this.agents = agents;
     this.sorts = recent ? RECENT_SORTS : SORTS;
@@ -245,7 +245,7 @@ export class SearchPopup {
     else {
       const { sort, limit } = this.search;
       const first = lineAt(this.lines.map((line) => line.height), this.scroll.offset().y);
-      restore = { ...(this.recent && { recent: true }), query: this.query, prompts: this.prompts, sort, limit, selected: hit.key, top: this.lines[first]?.key };
+      restore = { ...(this.recent && { recent: true }), agents: this.agents, query: this.query, prompts: this.prompts, sort, limit, selected: hit.key, top: this.lines[first]?.key };
     }
     this.dismiss();
     openInsights({ hit, caller, restore });

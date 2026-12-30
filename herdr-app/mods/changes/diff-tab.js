@@ -342,9 +342,9 @@ export class DiffTab {
     const staged = file?.group === "staged", off = !this.canTake();
     return h_flex().id("diff-bar").h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(13)
       .child(h_flex().id("diff-title").flex_1().min_w(0).gap(8).items_center().tooltip(`${title}\n${about}`)
-        .child(div().min_w(0).truncate().child(title)).child(div().min_w(0).truncate().text_size(13).text_color(t.muted).child(about)))
+        .child(div().min_w(0).truncate().child(title)).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(about)))
       .child(div().flex_none().text_size(12).text_color(lineColor("A")).child(`+${this.added}`)).child(div().flex_none().text_size(12).text_color(lineColor("D")).child(`−${this.removed}`))
-      .child(div().id("diff-count").role("status").flex_none().text_size(13).text_color(t.muted).child(count ? `${this.at + 1} of ${count}` : "No changes"))
+      .child(div().id("diff-count").role("status").flex_none().text_size(12).text_color(t.muted).child(count ? `${this.at + 1} of ${count}` : "No changes"))
       .child(this.button("diff-previous", "↑", "Previous change (⇧⌥F5)", t, (cx) => this.go(-1, cx), !count))
       .child(this.button("diff-next", "↓", "Next change (⌥F5)", t, (cx) => this.go(1, cx), !count))
       .when(file?.status === "M", (el) => el

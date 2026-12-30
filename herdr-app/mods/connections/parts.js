@@ -50,7 +50,7 @@ export function sign(mark, t, many = 1) {
 }
 
 /** The state of a service that needs the user. Red text would be hard to read on a dark panel. @param {string} state @param {Theme} t */
-export const warned = (state, t) => h_flex().flex_none().gap(5).items_center().text_size(13).line_height("16px").text_color(t.foreground)
+export const warned = (state, t) => h_flex().flex_none().gap(5).items_center().text_size(13).line_height("18px").text_color(t.foreground)
   .child(sign("wants", t)).child(state);
 
 /** The logo of a service, or the saved icon of its website. @param {Group} group @param {Theme} t */

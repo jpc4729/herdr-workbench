@@ -95,7 +95,7 @@ export default class RepoFinish extends View {
             .when(on, (el) => el.child(div().size(6).rounded(3).bg(t.accent))))
           .child(div().flex_initial().min_w(0).truncate().tooltip(label).text_color(reason ? t.dim : t.foreground).when(on, (el) => el.font_semibold()).child(label))
           .child(div().flex_1().min_w(0))
-          .child(div().id(`hint-${id}`).min_w(0).truncate().tooltip(about).text_size(13).text_color(t.muted).child(about));
+          .child(div().id(`hint-${id}`).min_w(0).truncate().tooltip(about).text_size(12).text_color(t.muted).child(about));
       }));
   }
 
@@ -122,7 +122,7 @@ export default class RepoFinish extends View {
   field(t, label, input, frame, hint) {
     return v_flex().gap(6).flex_none()
       .child(h_flex().gap(8).child(div().text_size(13).font_semibold().child(label))
-        .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_size(13).text_color(t.muted).child(hint))))
+        .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(hint))))
       .child(frame.accessibility_label([label, hint].filter(Boolean).join(". ")).px(10).rounded(4).border_1()
         .border_color(this.focused === input ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground));
   }
@@ -163,13 +163,13 @@ export default class RepoFinish extends View {
           .child(div().min_w(0).truncate().child(p.path ?? ""))
           .child(div().flex_none().text_color(t.muted).child("›"))
           .child(div().min_w(0).truncate().child(p.branch ?? "")))
-        .child(div().min_w(0).truncate().tooltip(counts).text_size(13).child(counts)))
+        .child(div().min_w(0).truncate().tooltip(counts).text_size(12).child(counts)))
       .child(this.options(t))
       .child(this.paths(t))
       .when(this.action === "pr", (el) => el.child(this.field(t, "New branch", this.branch, Input.new(this.branch).h(36))))
       .child(this.field(t, "Commit message", this.message, Textarea.new(this.message).py(8).line_height("18px"),
         this.action === "pr" ? "The first line is the PR title and the rest is its text" : "The first line is the subject"))
-      .child(div().flex_none().text_size(13).text_color(error ? t.blocked : t.muted).child(error || detail));
+      .child(div().flex_none().text_size(12).text_color(error ? t.blocked : t.muted).child(error || detail));
     return root.child(form)
       .child(h_flex().flex_none().justify_end().gap(8)
         .child(button("cancel", "Cancel", () => this.cancel()))

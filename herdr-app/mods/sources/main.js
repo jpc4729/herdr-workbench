@@ -201,7 +201,7 @@ export default class SourcesPanel extends View {
           .focus((s) => s.bg(t.selected)).when(opens, (el) => el.cursor_pointer().hover((s) => s.text_color(t.accent)).on_click((_e, cx) => open(cx)))
           .child(v_flex().flex_1().min_w(0).line_height("18px")
             .child(div().truncate().when(!live, (el) => el.text_color(t.dim)).child(name))
-            .when(Boolean(note), (el) => el.child(div().text_size(13).line_height("16px").text_color(missing ? t.blocked : t.muted).child(note))))
+            .when(Boolean(note), (el) => el.child(div().text_size(12).line_height("17px").text_color(missing ? t.blocked : t.muted).child(note))))
           .child(div().flex_none().text_size(13).text_color(t.muted).child(KIND[kind])))
         .when(Boolean(item.switch), (el) => el.child(button(turn, on ? "On" : "Off", switchAbout(item), t, this.busy).w(34).justify_center()
           .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
@@ -242,7 +242,7 @@ export default class SourcesPanel extends View {
       draw: (chosen) => h_flex().id(id).role("list_item").accessibility_label([`${name}: ${text}`, ...details].join(". ")).flex_none().px(14).py(6).gap(8).items_center().when(chosen === id, (el) => el.bg(t.selected))
         .child(v_flex().flex_1().min_w(0).line_height("18px")
           .child(div().child(name))
-          .children([text, ...details].map((line) => div().text_size(13).line_height("16px").text_color(t.muted).child(line))))
+          .children([text, ...details].map((line) => div().text_size(12).line_height("17px").text_color(t.muted).child(line))))
         .when(Boolean(edit), (el) => el.child(button(turn, "Edit", "Edit the verify recipe in this panel", t)
           .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
     }];

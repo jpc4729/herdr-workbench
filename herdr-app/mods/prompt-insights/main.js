@@ -584,7 +584,7 @@ export default class PromptInsights extends View {
     const part = (/** @type {boolean} */ problem) => lines.filter((line) => !!line.problem === problem).map((line) => line.label).join(" · ");
     const problems = part(true), limits = part(false);
     return h_flex().flex_none().h(36).px(this.compact ? 12 : 20).gap(6).items_center()
-      .child(h_flex().role("status").min_w(0).flex_1().text_size(13).tooltip(note)
+      .child(h_flex().role("status").min_w(0).flex_1().text_size(12).tooltip(note)
         .when(!!problems, (el) => el.child(div().min_w(0).truncate().text_color(t.blocked).child(problems)))
         // The limits get only the width that the problems leave.
         .when(!!limits, (el) => el.child(div().min_w(0).flex_1().truncate().text_color(t.muted).child((problems && " · ") + limits))))
@@ -685,10 +685,10 @@ export default class PromptInsights extends View {
       .when(selected, (el) => el.child(div().text_color(t.accent).flex_none().child("✓")))
       .child(div().flex_1().min_w(0).truncate().child(main));
     item.child(line)
-      .child(h_flex().gap(8).items_center().text_size(13).text_color(t.muted)
+      .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().child(tool + " · " + date + (project ? " · " + project : "")))
         .child(div().flex_none().child(summary)))
-      .child(div().truncate().text_size(13).text_color(t.muted).child(identity + (prompt ? " · " + title : "")));
+      .child(div().truncate().text_size(12).text_color(t.muted).child(identity + (prompt ? " · " + title : "")));
     const scroll = this.grouped ? this.patterns.scroll : this.listScroll;
     return ui.bind("row-" + row.key, item, (cx) => this.inspect(cx, row), {
       group: this.grouped ? "examples" : "results", role: "list_box_option", tooltip: tip,
@@ -718,8 +718,8 @@ export default class PromptInsights extends View {
       .when(!this.compact, (el) => el.border_r_1().border_color(t.border))
       .child(h_flex().h(36).flex_none().items_center().justify_between().px(9)
         .child(this.heading(title))
-        .when(!this.grouped, (el) => el.child(div().text_color(t.muted).text_size(13).child("Recent"))))
-      .when(this.grouped, (el) => el.child(div().flex_none().px(9).pb(8).whitespace_normal().text_size(13).text_color(t.muted).child(note)))
+        .when(!this.grouped, (el) => el.child(div().text_color(t.muted).text_size(12).child("Recent"))))
+      .when(this.grouped, (el) => el.child(div().flex_none().px(9).pb(8).whitespace_normal().text_size(12).text_color(t.muted).child(note)))
       .when(!size, (el) => el.child(this.empty()))
       .when(!!size, (el) => el.child(v_flex().id("results").role("list_box").accessibility_label(title)
         .flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).gap(2).pr(4)

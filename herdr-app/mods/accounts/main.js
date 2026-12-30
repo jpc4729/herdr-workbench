@@ -55,9 +55,9 @@ async function listAccounts(refresh = false) {
 }
 
 // The widths of the usage columns, which the headings share.
-const FIVE_HOUR = 52;
-const WEEK = 64;
-const UPDATED = 44;
+const FIVE_HOUR = 58;
+const WEEK = 74;
+const UPDATED = 54;
 
 /** @param {string} name */
 const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).flex_none();
@@ -664,7 +664,7 @@ export default class Accounts extends View {
   /** @param {Account["pools"][number]} p @param {string} key @param {Theme} t @param {number} now */
   pool(p, key, t, now) {
     const label = div().min_w(0).truncate().text_size(13).text_color(t.muted).child(p.label);
-    const row = h_flex().h(36).flex_none().pr(10).gap(10).items_center()
+    const row = h_flex().h(44).flex_none().pr(10).gap(10).items_center()
       .when(!this.narrow, (el) => el.pl(34).child(label.flex_1()))
       .child(this.usageCell(`acc-5h-${key}-${p.label}`, p.fiveHour, "5h", t, now))
       .child(this.usageCell(`acc-week-${key}-${p.label}`, p.week, "week", t, now));

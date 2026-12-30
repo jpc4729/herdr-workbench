@@ -107,7 +107,7 @@ export class Filter {
   }
 
   /** The field. Draw it only while `open`. @param {Record<string, Color>} t @param {number} size of its text, in px */
-  field(t, size = 12) {
+  field(t, size = 13) {
     return h_flex().id("filter").flex_none().h(28).mx(14).mb(8).pl(8).pr(3).gap(6).items_center().rounded(4).border_1().border_color(this.typing ? t.accent : t.input).bg(t.background)
       .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h(24).text_size(size).text_color(t.foreground).accessibility_label(`${this.fixed ? "Search" : "Filter"} ${this.name}. Escape clears it`)))

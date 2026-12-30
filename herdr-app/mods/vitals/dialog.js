@@ -161,16 +161,16 @@ export class ProcessDialog {
       .accessibility_label([name, `process ${pid}`, numbers, block].filter(Boolean).join(". ")).tooltip([comm, block].filter(Boolean).join("\n"))
       .hover((s) => s.bg(t.hover)).when(chosen === key, (el) => el.bg(t.selected))
       .child(div().flex_1().min_w(0).truncate().text_color(block ? t.muted : t.foreground).child(name))
-      .child(div().w(56).flex_none().text_right().text_size(13).text_color(t.muted).child(`${pid}`))
+      .child(div().w(56).flex_none().text_right().text_size(12).text_color(t.muted).child(`${pid}`))
       .child(div().w(56).flex_none().text_right().child(`${cpu.toFixed(1)}%`))
       .child(div().w(66).flex_none().text_right().child(memoryText(memory)))
-      .child(h_flex().w(88).flex_none().justify_end().when(!block, (el) => el.child(at && !stuck ? div().text_size(13).text_color(t.muted).child(text) : button(`end-${pid}`, text, about, t).on_click((_e, cx) => press(cx))))) };
+      .child(h_flex().w(88).flex_none().justify_end().when(!block, (el) => el.child(at && !stuck ? div().text_size(12).text_color(t.muted).child(text) : button(`end-${pid}`, text, about, t).on_click((_e, cx) => press(cx))))) };
   }
 
   /** @param {Record<string, Color>} t @returns {Line[]} */
   list(t) {
     /** @param {string} text @returns {Line} */
-    const note = (text) => ({ height: 30, draw: () => div().px(16).py(6).text_size(13).text_color(t.muted).child(text) });
+    const note = (text) => ({ height: 30, draw: () => div().px(16).py(6).text_size(12).text_color(t.muted).child(text) });
     if (!this.all) return this.error ? [] : [note("Reading…")];
     const found = this.all.filter(({ name, pid, comm }) => this.filter.matches(name, `${pid}`, comm)), rows = sorted(found, this.sort).slice(0, MOST).map((process) => this.row(process, t));
     if (!rows.length) return [note(this.filter.nothing())];
@@ -183,7 +183,7 @@ export class ProcessDialog {
     const detail = force ? "It did not end after the normal signal. It gets no chance to save, so you can lose work." : "It can save and close first. You can lose work that it does not save.";
     return v_flex().id("processes-question").role("alert").accessibility_label(`${verb}: ${name}, process ${pid}? ${detail}`).flex_none().px(16).py(12).gap(8).border_t_1().border_color(t.border).bg(t.raised)
       .child(div().child(`${force ? "Force end" : "End"} ${name} (${pid})?`))
-      .child(div().text_size(13).line_height("17px").text_color(t.muted).child(detail))
+      .child(div().text_size(12).line_height("17px").text_color(t.muted).child(detail))
       .child(h_flex().justify_end().gap(8)
         .child(button("processes-cancel", "Cancel", "End nothing", t).bg(t.popover).on_click((_e, cx) => { this.asking = null; this.handle.focus(); cx.notify(); }))
         .child(button("processes-end", verb, `${verb}: ${name}`, t).bg(t.blocked).text_color(DANGER_INK).hover((s) => s.opacity(0.88)).on_click((_e, cx) => { this.handle.focus(); this.end(cx); })));
@@ -201,15 +201,15 @@ export class ProcessDialog {
       .accessibility_label("Processes").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .child(h_flex().flex_none().h(44).pl(16).pr(12).gap(8).items_center()
         .child(div().flex_none().text_size(14).font_semibold().child("Processes"))
-        .child(div().flex_1().text_size(13).text_color(t.muted).child(this.all ? `${this.all.length}` : ""))
+        .child(div().flex_1().text_size(12).text_color(t.muted).child(this.all ? `${this.all.length}` : ""))
         .child(this.filter.button(t))
         .child(button("processes-close", "Close", "Close (Esc)", t).on_click(() => closeOverlay(props().overlay))))
       .when(this.filter.open, (el) => el.child(this.filter.field(t)))
-      .child(h_flex().flex_none().px(16).pb(4).gap(10).text_size(13).text_color(t.muted)
+      .child(h_flex().flex_none().px(16).pb(4).gap(10).text_size(12).text_color(t.muted)
         .child(div().flex_1().child("Name")).child(div().w(56).flex_none().text_right().child("ID"))
         .child(sort("cpu", "CPU", "Sort by CPU. 100% is one core", 56)).child(sort("memory", "Memory", "Sort by memory", 66)).child(div().w(88).flex_none()))
       .child(this.lines.draw("processes-list", this.list(t), !this.asking && !checking() && (this.filter.typing || this.handle.is_focused()), cx))
-      .when(Boolean(said), (el) => el.child(div().id("processes-said").role("status").flex_none().px(16).py(8).text_size(13).text_color(t.muted).child(said)))
+      .when(Boolean(said), (el) => el.child(div().id("processes-said").role("status").flex_none().px(16).py(8).text_size(12).text_color(t.muted).child(said)))
       .when(Boolean(this.asking), (el) => el.child(this.question(this.asking, t)));
   }
 }

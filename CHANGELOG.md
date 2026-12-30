@@ -2,8 +2,7 @@
 
 ## Unreleased
 
-- The window looks like VS Code: the new themes `dark-2026` and `light-2026`, lower rows, fewer text sizes, small corners, quieter headers, and a gray path above an open file in place of the bold name. A new install uses the themes. In a window that you already have, choose one in Settings > Look. See [the look of VS Code](docs/files.md#the-look-of-vs-code).
-- The text of the bar, the tabs, the sidebar and the panels is 1 px larger: 13 px for names, as in VS Code, and 12 px for details. Rows keep their height. If you raised the zoom to read it, `Cmd 0` sets it back.
+- The window looks like VS Code: the new themes `dark-2026` and `light-2026`, lower rows, text of 13 px for names and 12 px for details, small corners, quieter headers, and a gray path above an open file in place of the bold name. If you raised the zoom to read the text, `Cmd 0` sets it back. A new install uses the themes. In a window that you already have, choose one in Settings > Look. See [the look of VS Code](docs/files.md#the-look-of-vs-code).
 - “All recent sessions…” in the menu of a repository lists the sessions of all repositories, tools and accounts that are not open, the last closed first. Type to search, and press Enter to resume one. See [how to find a session to resume](docs/sessions.md#find-a-session-to-resume).
 - An open file has the line height of VS Code, Markdown wraps, and “Editor text” in Settings > Look sets the text size of files apart from the terminal.
 - Claude Code, Codex, Grok and Antigravity can have the colors of the VS Code themes “Dark 2026” and “Light 2026”. Put `{"theme": "dark-2026"}` in `theme.json` of your profile and run `workbench --setup`. It counts for all accounts and workers of the first three. Antigravity needs one `/theme import` in each account. Without the file, each tool keeps its own theme. See [the colors of VS Code](docs/accounts.md#use-the-colors-of-vs-code).
