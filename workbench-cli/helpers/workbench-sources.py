@@ -301,33 +301,43 @@ def alive(pid):
 
 
 def begun(pids):
-    """When each process started, in seconds."""
+    """When each process started, in seconds, and the leader of its group."""
     if not pids:
         return {}
-    done = subprocess.run(["ps", "-o", "pid=,etime=", "-p", ",".join(map(str, pids))], capture_output=True, text=True, check=False)
+    done = subprocess.run(["ps", "-o", "pid=,pgid=,etime=", "-p", ",".join(map(str, pids))], capture_output=True, text=True, check=False)
     now, times = time.time(), {}
     for line in done.stdout.splitlines():
-        found = re.fullmatch(r"\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*", line)
+        found = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*", line)
         if found:
-            pid, days, hours, minutes, seconds = (int(part or 0) for part in found.groups())
-            times[pid] = now - (((days * 24 + hours) * 60 + minutes) * 60 + seconds)
+            pid, leader, days, hours, minutes, seconds = (int(part or 0) for part in found.groups())
+            times[pid] = now - (((days * 24 + hours) * 60 + minutes) * 60 + seconds), leader
     return times
 
 
 def started(pids):
     """The records that the launcher made for these processes: the account, its role and when."""
-    for path in listed(STARTED, "*"):
-        if path.name.isdecimal() and not alive(int(path.name)):
-            path.unlink(missing_ok=True)
     records = {}
-    for pid in pids:
-        path = STARTED / str(pid)
+    for path in listed(STARTED, "*"):
+        if not path.name.isdecimal():
+            continue
+        if not alive(int(path.name)):
+            path.unlink(missing_ok=True)
+            continue
         name, _, role = text(path).strip().partition(" ")
         if name.partition("-")[0] in TOOLS:
-            records[pid] = (name, role, path.stat().st_mtime)
+            records[int(path.name)] = (name, role, path.stat().st_mtime)
     # The system can use the ID of an ended process again.
     times = begun(records)
-    return {pid: record for pid, record in records.items() if pid in times and times[pid] <= record[2] + 2}
+    records = {pid: record for pid, record in records.items() if pid in times and times[pid][0] <= record[2] + 2}
+    found = {}
+    for pid in pids:
+        # Herdr names the leader of the group in front. For a new worktree that is wt, and the session is one of its children.
+        near = [record for other, record in records.items() if times[other][1] == pid]
+        if pid in records:
+            found[pid] = records[pid]
+        elif len({record[:2] for record in near}) == 1:
+            found[pid] = near[0]
+    return found
 
 
 def setup(add, tool, manifest, worker, own):

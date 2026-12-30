@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess as sp
 import sys
@@ -1140,13 +1141,13 @@ def test_worker_account(bench):
     records = bench.workbench / "state/workbench/started"
     records.mkdir(parents=True)
 
-    def session(record):
-        """A main session with this start record, whose process is this test."""
-        pid = os.getpid()
-        (records / str(pid)).unlink(missing_ok=True)
+    def session(record, app="claude-code", program="claude", pid=None):
+        """A main session with this start record, whose process is this test, or one that `pid` leads."""
+        own = os.getpid()
+        (records / str(own)).unlink(missing_ok=True)
         if record:
-            (records / str(pid)).write_text(f"{record}\n")
-        bench.can("get", {**coordinator("claude-code"), "foreground": {"argv": ["claude"], "pid": pid}})
+            (records / str(own)).write_text(f"{record}\n")
+        bench.can("get", {**coordinator(app), "foreground": {"argv": [program], "pid": pid or own}})
 
     def started(template, folder, *more):
         code, out, err, calls = bench.start("build", template, "--cwd", str(folder), *more)
@@ -1166,6 +1167,26 @@ def test_worker_account(bench):
           json.loads(value(argv, "--settings")) == worker_settings(bench, "claude-main"), argv)
     bench.check_command("claude-worker", argv, argv[4:], account)
     check("a worker of another tool has the default account", started("codex-worker", plain)[0] == "codex-default")
+
+    # The dialog for a new worktree runs the session below wt, and Herdr names wt.
+    group = sp.Popen(["sh", "-c", "sleep 60 & echo $!; wait"], stdout=sp.PIPE, text=True, start_new_session=True)
+    try:
+        (records / group.stdout.readline().strip()).write_text("claude-main main\n")
+        session(None, program="wt", pid=group.pid)
+        check("a session below another program gives its account too", started("claude-worker", plain)[0] == "claude-main")
+    finally:
+        os.killpg(group.pid, signal.SIGKILL)
+        group.wait()
+
+    # Workbench started this session, so it must know the account. The user started one without the variable.
+    ours = {"WORKBENCH_MAIN_CONFIG": str(bench.workbench / "config")}
+    session(None)
+    result = bench.start("build", "claude-worker", "--cwd", str(plain), **ours)
+    refused("a start from a session of Workbench without a record", result, "cannot tell the account of the main session")
+    check("the user must hear that too", result[2]["code"] == "account" and "--project-account" in result[2]["next"], result[2])
+    code, _, err, calls = bench.start("build", "codex-worker", "--cwd", str(plain), **ours)
+    check("it does not matter for another tool", code == 0 and launch(calls)[2][2] == "codex-default", err)
+
     # An account in the folder of the user.
     own = bench.home / ".claude-own"
     own.mkdir(mode=0o700, parents=True)
@@ -1186,6 +1207,11 @@ def test_worker_account(bench):
     for template, account in (("claude-worker", "claude-team"), ("codex-reviewer", "codex-team"), ("grok-worker", "grok-1"), ("agy-worker", "agy-default")):
         check("the account of the project comes first", started(template, project)[0] == account, template)
     check("a dry run names the account", started("claude-worker", project, "--dry-run")[0] == "claude-team")
+    # A session of a connected Antigravity account has its own HOME, in the Workbench folder.
+    private = bench.workbench / "accounts/agy-1"
+    private.mkdir(mode=0o700, exist_ok=True)
+    code, _, err, calls = bench.start("build", "claude-worker", "--cwd", str(project), HOME=str(private))
+    check("the HOME of an Antigravity account does not matter", code == 0 and launch(calls)[2][2] == "claude-team", err)
     check("a handoff uses it too", started("claude-worker", project, "--handoff")[0] == "claude-team")
 
     # No other account pays when this one cannot start, and the task keeps its attempts.
@@ -1246,6 +1272,10 @@ def test_resume_account(bench):
         _, labels, argv = launch(calls)
         check("it keeps its account and session",
               argv[2] == account == out["account"] and f"account={account}" in labels and session in argv, (argv, labels, out))
+    # From a session of a connected Antigravity account, whose HOME is in the Workbench folder.
+    bench.can("events", {"terminals": [exited(bench, "t5", "nested", "claude", account="claude-team", session=known)]})
+    code, _, err, calls = bench.herd("resume", "--run", run, "nested", "Go on.", HOME=str(accounts / "agy-1"))
+    check("the HOME of an Antigravity account does not matter", code == 0 and launch(calls)[2][2] == "claude-team", err)
     bench.can("events", {"terminals": [exited(bench, "t5", "gone", "claude", account="claude-gone", session=known)]})
     for _ in range(2):
         refused("a resume in an account that cannot start", bench.herd("resume", "--run", run, "gone", "Go on."), "there is no account claude-gone")

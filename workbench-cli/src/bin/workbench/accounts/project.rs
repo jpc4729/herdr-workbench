@@ -155,10 +155,13 @@ impl Accounts {
         Ok(store)
     }
 
-    // <projects>/<owner>/<repo> is the folder above the checkouts of a repository.
+    // <projects>/<owner>/<repo> is the folder above the checkouts of a repository, or a checkout itself.
     fn checkouts(&self, folder: &Path) -> Result<Option<Vec<PathBuf>>> {
         let above = folder.parent().and_then(Path::parent);
-        if above.is_none() || above != self.projects.canonicalize().ok().as_deref() {
+        if above.is_none()
+            || above != self.projects.canonicalize().ok().as_deref()
+            || folder.join(".git").exists()
+        {
             return Ok(None);
         }
         let mut found = Vec::new();

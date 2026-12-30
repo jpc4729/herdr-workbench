@@ -116,6 +116,15 @@ def main(w):
     assert "separate clones" in run("--list", "project-accounts", cwd=above, code=3).stderr
     refuses(cwd=above)
 
+    # With a checkout in that place, a repository inside it is another project.
+    alone = root / "projects/acme/alone"
+    inside = alone / "vendor"
+    inside.mkdir(parents=True)
+    for repo in (alone, inside):
+        git(repo, "init", "-q")
+    run("--project-account", "claude-high", cwd=alone)
+    assert listed(alone) == [["claude", "claude-high", "ready"]] and listed(inside) == []
+
     # Each case where the account of the project cannot start. No other account starts without a yes.
     def blocked(reason):
         rows = listed()

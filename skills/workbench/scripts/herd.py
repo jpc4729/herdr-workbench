@@ -76,6 +76,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 import re
 import shlex
 import sqlite3
@@ -160,7 +161,6 @@ QUIET_APPS = {
     "antigravity": "agy",
     "antigravity-cli": "agy",
 }
-QUIET_PROGRAMS = {"claude", "grok", "agy"}
 # How each quiet coordinator runs a command in the background.
 WAIT_TOOLS = {
     "claude": "Bash and `run_in_background: true`",
@@ -910,13 +910,19 @@ def check_failed_starts(logs, name, terminals, record):
 # ---- How the coordinator learns of news --------------------------------------
 
 
-def quiet_tool(info):
-    """The tool in the coordinator's terminal if hc types nothing into it, else None."""
+def session_tool(info):
+    """The tool in the coordinator's terminal, or None if nothing names it."""
     status = info.get("status")
     app = status.get("app") if isinstance(status, dict) else None
     argv = (info.get("foreground") or {}).get("argv") or [""]
     program = Path(argv[0]).name
-    return QUIET_APPS.get(app) or (program if program in QUIET_PROGRAMS else None)
+    return QUIET_APPS.get(app) or next((name for name in (app, program) if name in TOOLS), None)
+
+
+def quiet_tool(info):
+    """The tool in the coordinator's terminal if hc types nothing into it, else None."""
+    tool = session_tool(info)
+    return tool if tool in WAIT_TOOLS else None
 
 
 def report_mode(info):
@@ -955,12 +961,18 @@ def linked_folder(home):
 ACCOUNT_STEP = "Tell the user the reason and stop. Never choose another account for them. This is not a failed start."
 
 
+def user_home(root):
+    """The user's own HOME. A session of a connected Antigravity account has one in this root, which the launcher refuses."""
+    home = Path.home()
+    return Path(pwd.getpwuid(os.getuid()).pw_dir) if root in home.resolve().parents else home
+
+
 def root_program(*args, **more):
     """Run a program of this install, not one of the same name on PATH."""
     root = shared_config().parent
     try:
         done = sp.run(
-            args, env={**os.environ, "WORKBENCH_ROOT": str(root)}, check=False, capture_output=True, text=True,
+            args, env={**os.environ, "HOME": str(user_home(root)), "WORKBENCH_ROOT": str(root)}, check=False, capture_output=True, text=True,
             stdin=sp.DEVNULL, timeout=seconds("HERD_HC_SECONDS", HC_SECONDS), **more,
         )
     except (OSError, sp.TimeoutExpired) as error:
@@ -990,13 +1002,16 @@ def session_account(tool, info):
     """The account of the main session in this terminal if it runs the same tool, or None."""
     root = shared_config().parent
     pid = (info.get("foreground") or {}).get("pid")
-    # The launcher keeps a record for each session. The user started the others.
-    if not isinstance(pid, int) or not (root / f"state/workbench/started/{pid}").is_file():
-        return None
-    code, out, err = root_program(sys.executable, "-I", root / "bin/workbench-sources.py", "accounts", str(pid))
-    if code:
-        fail(f"cannot tell the account of the main session: {err}", ACCOUNT_STEP, code="account")
-    account = json.loads(out).get(str(pid), {}).get("account", "")
+    account = ""
+    if isinstance(pid, int) and (root / "state/workbench/started").is_dir():
+        code, out, err = root_program(sys.executable, "-I", root / "bin/workbench-sources.py", "accounts", str(pid))
+        if code:
+            fail(f"cannot tell the account of the main session: {err}", ACCOUNT_STEP, code="account")
+        account = json.loads(out).get(str(pid), {}).get("account", "")
+    # The launcher sets this variable and keeps a record. The user started a session with neither.
+    if not account and "WORKBENCH_MAIN_CONFIG" in os.environ and session_tool(info) in (tool, None):
+        fail("cannot tell the account of the main session: Workbench has no record of its start", ACCOUNT_STEP
+             + " They can start a new session, or give this project an account with workbench --project-account ID.", code="account")
     return account if account.startswith(f"{tool}-") else None
 
 
