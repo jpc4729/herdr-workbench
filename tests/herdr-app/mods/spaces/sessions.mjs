@@ -50,6 +50,14 @@ await test("a live row gives its account only when the tool has several, and one
     assert.deepEqual(await look([list[0], list[3]], ""), ["claude-work", "claude-default"], "two live accounts are several without a list");
   }));
 
+await test("a live session and a live worker of each tool give the account if that tool has two", () =>
+  withRecords(Object.fromEntries(["claude", "codex", "agy", "grok"].flatMap((tool, i) => [[10 + i, `${tool}-work`], [20 + i, `${tool}-default`]])), async ({ look }) => {
+    for (const [i, tool] of ["claude", "codex", "agy", "grok"].entries()) {
+      const rows = [terminal(tool, 10 + i, tool), terminal(`${tool}-worker`, 20 + i, tool, { parent: tool }), terminal("own", 30 + i, tool)];
+      assert.deepEqual(await look(rows, `${tool}-default\t\n${tool}-work\t\n`), [`${tool}-work`, `${tool}-default`, null], tool);
+    }
+  }));
+
 await test("a record that comes late and a new process in the same terminal change the account", () => {
   const records = {};
   return withRecords(records, async ({ calls, redraws, look }) => {

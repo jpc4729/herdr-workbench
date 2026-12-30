@@ -67,7 +67,7 @@ const RULE = { pattern: "(feat|fix)/[a-z0-9]+(-[a-z0-9]+){1,4}", help: "Use feat
 
 test("a new branch can have each name that Git takes, but none that means something else", () => {
   const good = [
-    "a", "feat", "feat/ui", "Feature/ABC-123_new.thing", "user/eng-142/token", "a@b", "é/ü", "日本語", "head", "x.lock.y", "a#b;c$d", "a'b", "refs", "b".repeat(200),
+    "a", "feat", "feat/ui", "fix/login", "feature/dark-mode", "fix/ENG-142-token-refresh", "Feature/ABC-123_new.thing", "user/eng-142/token", "a@b", "é/ü", "日本語", "head", "x.lock.y", "a#b;c$d", "a'b", "refs", "b".repeat(200),
   ];
   const bad = [
     "", " ", "a b", "a\tb", "a\u007fb", "a..b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a.lock/b", "a.", "a@{b", "-a", "HEAD",
