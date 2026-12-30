@@ -4,6 +4,7 @@ import { h_flex } from "gpui-base";
 import { LETTER_WORDS, letterColor } from "../git/letters.js";
 import { GAP, PANEL_ROW, SMALL, faint } from "./look.js";
 import { sectionTitle } from "./panel.js";
+import { thousands } from "./status.js";
 
 /** @import { Theme } from "./look.js" */
 /** @import { Letter } from "../git/letters.js" */
@@ -24,9 +25,6 @@ export const groupRows = (groups, totals = {}) => /** @type {Group[]} */ (Object
 
 /** The key of a row in its list. A title has no path. @param {Group} group @param {string} [path] */
 export const rowKey = (group, path = "") => path ? `${group}:${path}` : `#${group}`;
-
-/** A number with commas. The engine of Herdr has no locales, so there toLocaleString() gives the bare digits. @param {number} n */
-export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
 /** A path can have a line break or another character that does not show. @param {string} path */
 const shown = (path) => path.replace(/[\0-\x1f]/g, (c) => JSON.stringify(c).slice(1, -1));

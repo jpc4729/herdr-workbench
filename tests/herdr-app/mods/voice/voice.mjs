@@ -488,6 +488,22 @@ test("Escape closes the list of languages, and the card only when it is pressed 
   await until(() => app.closed.length);
 });
 
+test("the first word closes the list of languages, and a terminal that the user clicked keeps the keyboard", async () => {
+  for (const clicked of [true, false]) {
+    app.live = null;
+    const card = await open(true, SILENT);
+    talked();
+    release(card);
+    card.choose(cx);
+    if (clicked) app.keyboard = { is_focused: () => true };
+    const { keyboard } = app;
+    app.live = HEARD;
+    await until(() => card.live.text && !card.choosing);
+    assert.equal(app.keyboard, clicked ? keyboard : card.handle);
+    await card.close();
+  }
+});
+
 test("the language can change while the key is down, and the hold goes on", async () => {
   const card = await open(true, SILENT);
   let stopped = 0;

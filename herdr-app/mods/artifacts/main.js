@@ -4,7 +4,7 @@
 import { View, div, image } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, openOverlay, props, run, settings, theme, window as app } from "herdr";
-import { artifactPane } from "../../shared/window/artifact-pane.js";
+import { NO_ARTIFACT, artifactPane } from "../../shared/window/artifact-pane.js";
 import { copyText } from "../../shared/copy.js";
 import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/sessions/last-terminal.js";
 import { errorMessage } from "../../shared/window/open.js";
@@ -301,7 +301,7 @@ export default class ArtifactsPane extends View {
     if (this.away && this.shown()) this.asked.key = ""; // makes a drawing only if it is gone
     this.away = Boolean(this.page) && !this.shown();
     if (artifact) this.prepare(artifact, lookOf(t), cx);
-    if (!checking()) this.rename(artifact?.title ?? "Artifacts", cx);
+    if (!checking()) this.rename(artifact?.title ?? NO_ARTIFACT, cx);
     const page = this.shown(), { error } = this.asked;
     this.keepPlace(page?.artifact);
     return v_flex().id("artifacts").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT)

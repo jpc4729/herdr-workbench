@@ -70,10 +70,9 @@ export function drawTab(facts, row, stop) {
     .text_color(ink)
     .on_hover((over, cx) => pointer.hover(id, over, cx))
     .on_mouse_down("left", (e, cx) => pointer.down(facts, e, cx)).on_mouse_up("left", (e, cx) => pointer.up(id, e, cx))
-    .on_mouse_down("middle", (_e, cx) => pointer.middleButton(id, true, cx)).on_mouse_up("middle", (_e, cx) => pointer.middleButton(id, false, cx))
-    .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); row.openMenu(id, "pointer"); });
+    .on_mouse_down("middle", (_e, cx) => pointer.middleButton(id, true, cx)).on_mouse_up("middle", (_e, cx) => pointer.middleButton(id, false, cx));
   return h_flex().id(`tab-slot-${id}`).relative().h(TAB_HEIGHT).items_start().flex_none().when(feet, (el) => el.px(TAB.foot))
-    .child(focus.focusable(box, id, { activate: () => row.select(id), menu: () => row.openMenu(id) }, t).tab_stop(stop)
+    .child(focus.focusable(box, id, { activate: () => row.select(id), menu: () => row.openMenu(id), pointerMenu: (cx) => { cx.stop_propagation(); row.openMenu(id, "pointer"); } }, t).tab_stop(stop)
       .when(Boolean(picture), (el) => el.child(div().flex_none().opacity(active ? 1 : 0.6).child(picture)))
       .child(div().min_w(0).max_w(170).truncate().when(preview, (el) => el.italic()).when(facts.deleted, (el) => el.line_through()).child(name))
       .when(Boolean(note) && !tight, (el) => el.child(div().min_w(0).max_w(110).truncate().text_size(SMALL).text_color(gray).child(note)))

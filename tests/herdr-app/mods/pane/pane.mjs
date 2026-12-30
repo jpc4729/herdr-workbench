@@ -58,6 +58,7 @@ test("a document has its menu in the header, clear of the other buttons", () => 
   assert.deepEqual(app.runs, [["workbench-artifacts.menu"]]);
   const over = all(view).find((el) => el.$absolute);
   assert.ok(view.$pr >= over.$w, `${view.$pr} ${over.$w}`);
+  for (const name of [undefined, "Artifacts"]) assert.equal(find(draw({ mod: "workbench-artifacts", name }), "ph-more-p"), undefined, "no document, no menu");
 });
 
 test("the state of an agent has a name, and one that waits says so", () => {

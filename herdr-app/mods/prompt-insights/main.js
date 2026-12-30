@@ -1,5 +1,5 @@
 // The Insights tab: its four sections, the filters that they share, and how it opens, closes and goes back.
-import { View } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, run, setShared, settings, shared } from "herdr";
 import { insightsOpened } from "../../shared/insights.js";
@@ -63,7 +63,7 @@ export default class PromptInsights extends View {
         this.history.scroll.scroll_to_item(0);
       },
     });
-    this.history = new History(ui, { model, filters: this.filters, toWork: (row, cx) => {
+    this.history = new History(ui, { model, filters: this.filters, indexed: (cx) => this.look(cx), toWork: (row, cx) => {
       this.go(cx, "work");
       ui.focus(`look-${row.sourceKey}`);
     } });
@@ -220,7 +220,7 @@ export default class PromptInsights extends View {
     const missing = inHistory && history.canBrowse && !history.gaps ? incomplete(model) : "", rows = history.grouped ? model.patterns : model.rows;
     const keys = !inHistory || width < TABS ? [] : [...(rows.length && !model.selected && !model.pattern && !history.gaps ? ["↑↓ select", "↵ open"] : []), ...(history.inside ? ["Esc back"] : [])];
     return h_flex().flex_none().h(FOOTER).px(edge).items_center().gap(12).border_t_1().border_color(ui.t.border).text_size(SMALL).text_color(ui.t.muted)
-      .child(h_flex().id("footer-status").role("status").min_w(0).flex_initial().child(h_flex().min_w(0).truncate().tooltip(text).child(text)))
+      .child(h_flex().id("footer-status").role("status").min_w(0).flex_initial().child(div().min_w(0).truncate().tooltip(text).child(text)))
       .when(Boolean(missing), (el) => el.child(ui.link("incomplete", missing, () => history.showGaps("incomplete"), { tooltip: "What is missing" })))
       .child(spacer()).children(keys.map((key) => h_flex().flex_none().child(key)));
   }

@@ -54,9 +54,10 @@ function targets(arg) {
 }
 
 export class TabActions {
-  /** @param {TabHistory} history */
-  constructor(history) {
+  /** @param {TabHistory} history @param {() => void} opening runs before each popup or question */
+  constructor(history, opening) {
     this.history = history;
+    this.opening = opening;
     this.offered = false;
     this.looking = false; // whether offerKeys looks again soon
   }
@@ -115,6 +116,7 @@ export class TabActions {
     const lead = leadOf(closing[0], panes()), file = tabFiles(space.tabs, (tab) => leadOf(tab, panes())).get(closing[0].id);
     const what = closing.length === 1 ? `“${label(closing[0], lead, file)}”` : total(closing.length, "tab");
     const idle = ends.some((e) => !e.busy) ? " “Resume a session…” can reopen an idle Claude Code, Codex or Antigravity agent." : "";
+    this.opening();
     ask({
       title: whole ? `Close ${what} and the space “${space.name}”?` : `Close ${what}?`,
       detail: `${ends.length ? "This stops what runs there." : "These are all the tabs of the space."}${idle}`,
@@ -310,6 +312,7 @@ export class TabActions {
   /** @param {string} start what its field starts with */
   find(start) {
     const size = popupSize(FIND_SIZE.width, FIND_SIZE.height), zoom = Number(settings().zoom) || 1;
+    this.opening();
     // At the top, as in VS Code: a dialog would stand in the middle.
     openOverlay({ mod: "workbench-find", kind: "popup", at: { x: (window.viewport_size().width - size.width * zoom) / 2, y: 40 }, ...size, props: { start, recent: this.history.recent } });
   }
@@ -355,7 +358,7 @@ export class TabActions {
         const pane = arg || panes().find((p) => p.focused)?.pane;
         const tab = panes().find((p) => p.pane === pane)?.tab;
         if (tab && inTab(tab).length === 1) this.closeTabs([tab]);
-        else if (pane) closePane(pane, nameOf);
+        else if (pane) closePane(pane, nameOf, this.opening);
       },
       "pin": () => this.pin(ids(), !ids().every(pinned)),
       "keep-open": () => { for (const id of ids()) for (const p of inTab(id)) if (p.name) keepOpen(p.name); },
@@ -375,11 +378,11 @@ export class TabActions {
       "find": () => this.find(arg),
       "find-text": () => this.find(`%${arg}`),
       "focus-mode": () => this.focus(),
-      "use-keys": () => later(askKeys),
+      "use-keys": () => later(() => askKeys(this.opening)),
       "use-keys-now": () => later(useKeys),
-      "use-close-keys": () => later(askCloseKeys),
+      "use-close-keys": () => later(() => askCloseKeys(this.opening)),
       "use-close-keys-now": () => later(useCloseKeys),
-      "use-voice-key": () => later(askVoiceKey),
+      "use-voice-key": () => later(() => askVoiceKey(this.opening)),
       "use-voice-key-now": () => later(useVoiceKey),
     };
     if (!name || !Object.hasOwn(commands, name)) return false;

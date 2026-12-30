@@ -105,19 +105,23 @@ async function save(text, plan, start) {
   await writeTextFile(path(), plan.text, text);
 }
 
-/** @param {{ title: string, detail: string, kept: string[], copy: string, command: string }} question */
-const ask = ({ title, detail, kept, copy, command }) => askFirst({
-  title, verb: "Set keys", command: { name: command }, lines: firstLines(kept.map((line) => `Stays yours: ${line}`)),
-  detail: `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`,
-});
+/** `opening` runs before the question. @param {{ title: string, detail: string, kept: string[], copy: string, command: string, opening: () => void }} question */
+function ask({ title, detail, kept, copy, command, opening }) {
+  opening();
+  askFirst({
+    title, verb: "Set keys", command: { name: command }, lines: firstLines(kept.map((line) => `Stays yours: ${line}`)),
+    detail: `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`,
+  });
+}
 
 const VSCODE_COPY = "keys.json.before-vscode";
 
-/** Asks. The answer runs `useKeys`. @returns {Promise<void>} */
-export async function askKeys() {
+/** Asks. The answer runs `useKeys`. @param {() => void} opening @returns {Promise<void>} */
+export async function askKeys(opening) {
   const { plan: { added, kept } } = await read(KEYS), copy = await freeCopy(VSCODE_COPY);
   if (!added.length) return void notify({ title: "The VS Code keys are on", body: kept.length ? `Yours stay: ${kept.join(", ")}` : undefined });
   ask({
+    opening,
     title: `Set ${added.length} VS Code key${added.length === 1 ? "" : "s"}?`, kept, copy, command: "workbench-tabs.use-keys-now",
     detail: "Such as ⌘P for Go to file, ⇧⌘F for text in files and ⇧⌘T to reopen a tab. They work in the layout of Workbench.",
   });
@@ -139,8 +143,8 @@ const closers = (keys) => keys.filter((one) => CLOSING.includes(one)).map((one) 
 // Shared: how often the offer showed. It stops at OFFERS, and once the question opened.
 const OFFERED = "workbench-tabs.close-keys-offers", OFFERS = 3;
 
-/** Asks. The answer runs `useCloseKeys`. @returns {Promise<void>} */
-export async function askCloseKeys() {
+/** Asks. The answer runs `useCloseKeys`. @param {() => void} opening @returns {Promise<void>} */
+export async function askCloseKeys(opening) {
   setShared(OFFERED, OFFERS);
   const { text, plan: { added, kept } } = await read(CLOSE_KEYS), names = closers(added);
   if (!names) {
@@ -149,6 +153,7 @@ export async function askCloseKeys() {
   }
   const one = !names.includes(" ");
   ask({
+    opening,
     title: `Make ${names} ask first?`, kept, copy: await freeCopy(CLOSE_COPY), command: "workbench-tabs.use-close-keys-now",
     detail: `${names} then ${one ? "asks" : "ask"} before ${one ? "it stops" : "they stop"} a program or a working agent, and ${one ? "leaves" : "leave"} a pinned tab open.${added.includes(REOPEN) ? ` ${formatShortcut(REOPEN, true)} reopens a closed tab.` : ""} The keys work in the layout of Workbench.`,
   });
@@ -165,11 +170,12 @@ export async function useCloseKeys() {
 const VOICE_KEYS = [["ctrl-space", "workbench-notes.voice"]];
 const VOICE_COPY = "keys.json.before-voice", VOICE = formatShortcut(VOICE_KEYS[0][0], true);
 
-/** Asks. The answer runs `useVoiceKey`. @returns {Promise<void>} */
-export async function askVoiceKey() {
+/** Asks. The answer runs `useVoiceKey`. @param {() => void} opening @returns {Promise<void>} */
+export async function askVoiceKey(opening) {
   const { plan: { added, kept } } = await read(VOICE_KEYS);
   if (!added.length) return void notify(kept.length ? { title: "Your own key stays", body: kept.join(", ") } : { title: `${VOICE} already talks to the agent` });
   ask({
+    opening,
     title: `Hold ${VOICE} to talk?`, kept, copy: await freeCopy(VOICE_COPY), command: "workbench-tabs.use-voice-key-now",
     detail: `Hold it, talk, and release it to paste your words. This needs macOS 27. If macOS changes the keyboard language with ${VOICE}, turn that off in System Settings first. Programs in a terminal no longer get ${VOICE}, such as Emacs.`,
   });

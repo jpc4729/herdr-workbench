@@ -179,7 +179,7 @@ export default class Voice extends View {
   watch(cx) {
     // A button that had the keyboard can go away, as after the first word.
     if (Object.entries(this.buttons).some(([name, handle]) => handle.is_focused() && !this.shown.has(name))) this.handle.focus();
-    if (this.choosing && !this.canChoose()) this.endChoice(cx);
+    if (this.choosing && !this.canChoose()) this.endChoice(cx, this.menu.handle.is_focused());
     const typing = this.typingHere();
     if (!typing) this.holding = "";
     if (this.down && !this.problem && window()?.active === false) this.finish(cx);
@@ -286,10 +286,10 @@ export default class Voice extends View {
     cx.notify();
   }
 
-  /** @param {Context} cx */
-  endChoice(cx) {
+  /** @param {Context} cx @param {boolean} [keys] whether the card takes the keyboard back. A terminal that the user clicked keeps it. */
+  endChoice(cx, keys = true) {
     this.choosing = false;
-    this.handle.focus();
+    if (keys) this.handle.focus();
     cx.notify();
   }
 

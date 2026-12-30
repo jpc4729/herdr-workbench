@@ -4,10 +4,11 @@ import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, exec, home, notify } from "herdr";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { SMALL, focusRing, font, lineHeight, textSize } from "../../shared/ui/look.js";
+import { total } from "../../shared/ui/status.js";
 import { errorMessage } from "../../shared/window/open.js";
 import { clock } from "../../shared/time.js";
 import { linesOf } from "./text.js";
-import { counted, placeText } from "./words.js";
+import { placeText } from "./words.js";
 
 /** @import { Color, Element } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
@@ -31,10 +32,10 @@ const terminal = (lines) => v_flex().w_full().font_family(font()).text_size(text
 /** @param {Command} command @param {string | null} checkout of the report @param {Output | null} output @param {Theme} t @returns {Element[]} */
 export function commandProof(command, checkout, output, t) {
   const { exit } = command, { lines, hidden } = linesOf(command.text, INPUT), printed = output?.lines ?? [];
-  const before = output?.hidden ? `${counted(output.hidden, "line")}${output.cut ? " or more" : ""} before this` : output?.cut ? "Some lines before this" : "";
+  const before = output?.hidden ? `${total(output.hidden, "line")}${output.cut ? " or more" : ""} before this` : output?.cut ? "Some lines before this" : "";
   const about = ABOUT[output?.state ?? "failed"] || before && `… ${before}`;
   return [
-    terminal([...lines.map((text, i) => line(`${i ? "  " : "$ "}${text}`, t.foreground)), ...hidden ? [line(`  … ${counted(hidden, "line")} more`, t.muted)] : []]),
+    terminal([...lines.map((text, i) => line(`${i ? "  " : "$ "}${text}`, t.foreground)), ...hidden ? [line(`  … ${total(hidden, "line")} more`, t.muted)] : []]),
     ...about ? [line(about, t.muted)] : [], ...printed.length ? [terminal(printed.map((text) => line(text || " ", t.muted)))] : [],
     line(`Exit code ${exit} at ${clock(command.end ?? command.at, Date.now())}${placeText(command, checkout, home())}`, exit ? t.blocked : t.muted),
   ];
@@ -45,7 +46,7 @@ export function reviewProof({ at, ready, reason, report }, t) {
   const { lines, hidden } = linesOf(report, REPORT);
   return [
     line(`${ready ? "Ready" : "Not ready"} at ${clock(at, Date.now())}: ${reason}`, ready ? t.foreground : t.blocked),
-    ...report.trim() ? lines.map((text) => line(text || " ", t.muted)) : [], ...hidden ? [line(`… ${counted(hidden, "line")} more in the session`, t.muted)] : [],
+    ...report.trim() ? lines.map((text) => line(text || " ", t.muted)) : [], ...hidden ? [line(`… ${total(hidden, "line")} more in the session`, t.muted)] : [],
   ];
 }
 

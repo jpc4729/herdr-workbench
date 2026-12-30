@@ -70,11 +70,12 @@ export function ask({ ends, destructive = true, ...rest }) {
   asked = askFirst({ ...rest, destructive, lines: firstLines(ends.map((e) => e.line).filter(Boolean)) });
 }
 
-/** Closes a pane, after a question if that stops work. @param {string} id @param {(pane: PaneInfo) => string} [nameOf] as for endings */
-export function closePane(id, nameOf) {
+/** Closes a pane, after a question if that stops work. @param {string} id @param {(pane: PaneInfo) => string} [nameOf] as for endings @param {() => void} [opening] runs before the question @returns {void} */
+export function closePane(id, nameOf, opening) {
   const pane = panes().find((p) => p.pane === id);
   if (!pane) return;
   const ends = endings([pane], nameOf).filter((e) => e.busy);
-  if (!ends.length) run("pane.close", { pane: id });
-  else ask({ title: "Close this pane?", detail: "This stops what runs in it.", ends, verb: "Close pane", command: { name: "pane.close", args: { pane: id } } });
+  if (!ends.length) return void run("pane.close", { pane: id });
+  opening?.();
+  ask({ title: "Close this pane?", detail: "This stops what runs in it.", ends, verb: "Close pane", command: { name: "pane.close", args: { pane: id } } });
 }

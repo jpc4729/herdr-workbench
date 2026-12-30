@@ -1,5 +1,6 @@
 // What the panel says of a report, in words.
 import { tilde } from "../../shared/paths.js";
+import { total } from "../../shared/ui/status.js";
 import { visible } from "./text.js";
 
 /** @import { Check, Command, Report } from "./report.js" */
@@ -17,13 +18,10 @@ const PROOFS = {
 /** @param {Check} check */
 export const proofOf = ({ picture, command, review }) => PROOFS[picture ? "picture" : command ? command.here ? "command" : "elsewhere" : review ? "review" : "note"];
 
-/** @param {number} count @param {string} one */
-export const counted = (count, one) => `${count.toLocaleString("en")} ${count === 1 ? one : `${one}s`}`;
-
 /** How many checks passed, failed and are missing, in words. @param {Report} report */
 export function summaryOf({ groups, missing }) {
   const checks = groups.flatMap(({ checks }) => checks), failed = checks.filter((check) => check.failed).length;
-  const done = !checks.length ? "Nothing checked" : failed ? `${failed} of ${counted(checks.length, "check")} failed` : `${counted(checks.length, "check")} passed`;
+  const done = !checks.length ? "Nothing checked" : failed ? `${failed} of ${total(checks.length, "check")} failed` : `${total(checks.length, "check")} passed`;
   return `${done}${missing.length ? `, ${missing.length} missing` : ""}.`;
 }
 
@@ -39,5 +37,5 @@ export function changedText(paths) {
   const names = [...new Set(paths.map((path) => visible(path.slice(path.lastIndexOf("/") + 1))))], shown = names.slice(0, 2), more = paths.length - shown.length;
   if (!shown.length) return "";
   const last = more ? `${more} more` : shown.length > 1 ? shown.pop() : "";
-  return `${counted(paths.length, "file")} changed after these checks: ${shown.join(", ")}${last ? ` and ${last}` : ""}.`;
+  return `${total(paths.length, "file")} changed after these checks: ${shown.join(", ")}${last ? ` and ${last}` : ""}.`;
 }

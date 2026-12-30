@@ -672,6 +672,24 @@ test("a question of another folder does nothing, and another folder closes the f
   assert.deepEqual([asked("check").map(([, id]) => id), panel.checks.queue.size], [["claude-default", "codex-default"], 0]);
 });
 
+test("an account that waits for its check leaves the queue also if the list cannot be read by then", async () => {
+  const gate = Promise.withResolvers();
+  let down = false;
+  app.reply = (args) => args[0] === "check" ? gate.promise : args[0] === "list" && down ? failed : undefined;
+  panel.checks.start(reply.accounts.filter(({ tool }) => tool === "claude"), cx);
+  assert.equal(panel.checks.queue.size, 2);
+  at("/elsewhere");
+  await reread();
+  down = true;
+  at("/home/me/repo/deep");
+  await reread();
+  assert.equal(panel.reads.found, null);
+  gate.resolve(ok({ sentry: "connected" }));
+  await settle();
+  await settle();
+  assert.deepEqual([asked("check").length, panel.checks.queue.size], [1, 0]);
+});
+
 test("a helper that fails, another computer, and a panel that closes during a change", async () => {
   at("/home/me/third");
   app.reply = () => ({ code: 1, stdout: "", stderr: "Workbench could not list the accounts.\n" });

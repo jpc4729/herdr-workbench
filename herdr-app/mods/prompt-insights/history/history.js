@@ -12,7 +12,7 @@ import { Detail } from "./detail.js";
 /** @import { Filters } from "./filters.js" */
 /** @typedef {Exclude<Section, "overview">} List */
 /** What a search opened, and how it goes on when the user comes back. @typedef {{ caller: "popup" | "sidebar", restore: Record<string, unknown>, target: Selection | null }} Entry */
-/** `toWork` shows the section Work again, with the keyboard on the session. @typedef {{ model: Insights, filters: Filters, toWork: (row: Selection, cx: Context) => void }} Source */
+/** `toWork` shows the section Work again, with the keyboard on the session, and `indexed` runs after the search index of this computer changed. @typedef {{ model: Insights, filters: Filters, toWork: (row: Selection, cx: Context) => void, indexed: (cx: Context) => void }} Source */
 
 /** @type {Record<List, string>} */
 export const LISTS = { prompts: "Prompts", sessions: "Sessions", patterns: "Patterns", recommendations: "Recommendations" };
@@ -37,13 +37,14 @@ export class History {
   closed = false;
 
   /** @param {UI} ui @param {Source} source */
-  constructor(ui, { model, filters, toWork }) {
+  constructor(ui, { model, filters, toWork, indexed }) {
     this.ui = ui;
     this.model = model;
     this.filters = filters;
     this.toWork = toWork;
     model.onHistoryChange = (cx, machine) => {
       if (machine === this.detail.row?.machine) this.detail.verify(cx);
+      if (!machine) indexed(cx);
     };
     for (const input of Object.values(this.queries)) {
       input.on("change", (_e, cx) => {

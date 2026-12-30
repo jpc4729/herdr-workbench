@@ -58,7 +58,7 @@ export default class Tabs extends View {
     this.strip = new Strip();
     this.focus = new RowFocus(cx.focus_handle());
     this.history = new TabHistory();
-    this.actions = new TabActions(this.history);
+    this.actions = new TabActions(this.history, () => this.opening());
     this.pointer = new TabPointer(this.actions);
     this.panels = new PanelMemory();
     this.room = new Room();
@@ -77,7 +77,7 @@ export default class Tabs extends View {
     const shown = this.strip.ids[this.strip.at];
     if (command === "focus") {
       // From a pane, or from a popup that closed over the row.
-      this.focus.enter(this.focus.handles.has(this.from) ? this.from : shown);
+      this.focus.focusCommand(this.focus.handles.has(this.from) ? this.from : shown);
       this.from = null;
     }
     else if (command === "new-tab") this.openNew();
@@ -86,9 +86,15 @@ export default class Tabs extends View {
     return true;
   }
 
+  /** Before a popup or a question, which gives the keyboard back when it closes: to the row only if the row had it. @param {boolean} [keys] */
+  opening(keys) {
+    this.from = this.keyed();
+    this.focus.overlayOpening(keys);
+  }
+
   /** @param {Parameters<typeof openOverlay>[0]} spec @param {number} [x] from the start of the row. Without it, it opens at the pointer. */
   open({ width, height, ...spec }, x) {
-    this.from = this.keyed();
+    this.opening(x === undefined ? false : undefined);
     const size = popupSize(width, height);
     openOverlay({ ...spec, kind: "popup", ...size, ...(x === undefined ? {} : { at: belowRow(x, size.width) }) });
   }

@@ -5,6 +5,7 @@ import { h_flex } from "gpui-base";
 import { panes, props, run, spaces, theme } from "herdr";
 import { shortFolder } from "../../shared/sessions/label.js";
 import { ARTIFACTS } from "../../shared/sessions/last-terminal.js";
+import { NO_ARTIFACT } from "../../shared/window/artifact-pane.js";
 import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/window/open.js";
 import { hasAgent, sessionName } from "../../shared/sessions/place.js";
 import { withKey } from "../../shared/window/shortcut.js";
@@ -93,7 +94,7 @@ export default class Pane extends View {
         // The title of a document stands above its headings.
         .when(document, (name) => name.font_semibold()).text_color(document || p.focused && !path ? t.foreground : t.muted).tooltip(about).child(name)))
       // The buttons never cover the menu of a document.
-      .when(document, (el) => el.pr(BUTTONS).child(iconButton({ id: `ph-more-${pane}`, icon: ICON.more, about: "More actions", glyph: MARK, inRow: true, press: () => { run(`${ARTIFACTS}.menu`); } }, t)))
+      .when(document && Boolean(p.name) && p.name !== NO_ARTIFACT, (el) => el.pr(BUTTONS).child(iconButton({ id: `ph-more-${pane}`, icon: ICON.more, about: "More actions", glyph: MARK, inRow: true, press: () => { run(`${ARTIFACTS}.menu`); } }, t)))
       .when(Boolean(state), (el) => el.child(state))
       .when(p.zoomed, (el) => el.child(this.zoomed(p, count, t)))
       .when(Boolean(place), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(place)))

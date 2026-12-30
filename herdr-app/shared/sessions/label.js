@@ -87,8 +87,10 @@ export function tabNotes(tabs, lead, files) {
   return notes;
 }
 
-/** The icon of a tab that shows a view of Workbench. @param {PaneInfo | undefined} lead */
-export const viewIcon = (lead) => lead?.mod === "workbench-prompt-insights" ? ICON.insights : null;
+/** The views of Workbench that have a tab of their own. @type {Record<string, string>} */
+const VIEW_ICONS = { "workbench-prompt-insights": ICON.insights, "workbench-changes": ICON.diff };
+/** The icon of a tab that shows such a view. @param {PaneInfo | undefined} lead */
+export const viewIcon = (lead) => VIEW_ICONS[lead?.mod] ?? null;
 
 /** Whether the next file takes the place of this tab. @param {string} tab @param {PaneInfo[]} panes */
 export const showsPreview = (tab, panes) => panes.some((p) => p.tab === tab && p.name && isPreview(p.name));

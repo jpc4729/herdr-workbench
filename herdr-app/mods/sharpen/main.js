@@ -10,6 +10,7 @@ import { Lines } from "../../shared/ui/lines.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
 import { panelHeader } from "../../shared/ui/panel.js";
 import { stateNote, tryAgain } from "../../shared/ui/state.js";
+import { thousands } from "../../shared/ui/status.js";
 import { errorMessage } from "../../shared/window/open.js";
 import { Opening } from "../../shared/window/panels.js";
 import { modelName } from "./choice.js";
@@ -162,7 +163,7 @@ export default class Sharpen extends View {
   send(text, choice, { session = null, repo = null }, cx, { thread = null, typed = false, check = false } = {}) {
     const { history, threads, composer } = this, { space } = composer, prompt = text.trim();
     if (prompt.length > PROMPT_CHARACTERS) {
-      this.refuse(`Shorten the prompt to ${PROMPT_CHARACTERS.toLocaleString("en")} characters.`, cx, thread);
+      this.refuse(`Shorten the prompt to ${thousands(PROMPT_CHARACTERS)} characters.`, cx, thread);
       return false;
     }
     const at = Date.now(), id = entryId(at), { tool, model, effort } = choice;

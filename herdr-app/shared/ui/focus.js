@@ -11,7 +11,7 @@ import { Popup } from "gpui-base";
 
 /** @import { Color, Context, Element, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @typedef {(cx: Context) => void} RowAction */
-/** @typedef {{activate: RowAction, menu?: RowAction, pick?: RowAction, fold?: (folded: boolean, cx: Context) => void}} RowKeys */
+/** @typedef {{activate: RowAction, menu?: RowAction, pick?: RowAction, fold?: (folded: boolean, cx: Context) => void, pointerMenu?: RowAction}} RowKeys */
 
 // A row's focus ring is a 1 px border, clear until the row has the keyboard.
 // Each row takes it off its padding, so its lanes stay where they were.
@@ -134,9 +134,11 @@ export class RowFocus {
     });
   }
 
-  // Before this copy opens a popup or dialog, which sends "focus" when it closes.
-  overlayOpening() {
-    this.overlayKeys = this.hasKeyboard();
+  // Before this copy opens a popup or dialog, which sends "focus" when it closes. `keys` is false for one that a press of the
+  // pointer opens at once: GPUI has given the row the keyboard by then, but it goes back to the focused pane.
+  /** @param {boolean} [keys] whether the list has the keyboard */
+  overlayOpening(keys = this.hasKeyboard()) {
+    this.overlayKeys = keys;
   }
 
   // The "focus" command: pane navigation (pane.go) gave the list the
@@ -223,7 +225,7 @@ export class RowFocus {
   // the context-menu key or Shift-F10 runs `menu(cx)`, if any, as a
   // right-click does, Space runs `pick(cx)`, if any, and ← and → run `fold(folded, cx)`, if any, with true
   // and false. A key that reaches the row from inside it, such as from its
-  // "…" or its open menu, is theirs.
+  // "…" or its open menu, is theirs. `pointerMenu(cx)` opens a menu in an overlay on a right press, which must come after what the press does.
   /**
    * @param {Element} row
    * @param {string} id
@@ -245,7 +247,11 @@ export class RowFocus {
     return this.tabStop(row, handle, this.picks(id, actions))
       .border_1().border_color(NO_RING).focus((s) => s.border_color(this.keyboard ? t.accent : NO_RING))
       .on_mouse_down("left", (_e, cx) => this.pointerPressed(id, cx))
-      .on_mouse_down("right", (_e, cx) => this.pointerPressed(id, cx));
+      .on_mouse_down("middle", (_e, cx) => this.pointerPressed(id, cx))
+      .on_mouse_down("right", (_e, cx) => {
+        this.pointerPressed(id, cx);
+        actions.pointerMenu?.(cx);
+      });
   }
 
   /** @param {string} id @param {RowKeys} actions @returns {RowKeys} */

@@ -3,6 +3,7 @@
 import { View, image } from "gpui-kit";
 import { appHome, exec, knownAgents, panes, run, setShared, shared, spaces } from "herdr";
 import { accounts, projectAccounts } from "../../shared/accounts.js";
+import { shownTerminal } from "../../shared/sessions/last-terminal.js";
 import { managedId, srcRepo, workbenchPath } from "../../shared/paths.js";
 import { TOOLS, accountName } from "../../shared/tools.js";
 import { ICON } from "../../shared/ui/icon.js";
@@ -118,7 +119,8 @@ export default class NewMenu extends View {
 
   /** @returns {Group[]} */
   groups() {
-    const { space, pane } = this, repo = pane && (pane.branch || srcRepo(pane.cwd, appHome()));
+    // A file or a diff has no folder of its own. The sidebar then takes the repository of the last terminal.
+    const { space } = this, pane = this.pane ?? shownTerminal()?.pane, repo = pane && (pane.branch || srcRepo(pane.cwd, appHome()));
     /** @param {string} label @param {string} icon @param {string} command @param {Record<string, unknown>} [args] @returns {Item} */
     const item = (label, icon, command, args) => ({ label, icon, keys: command, run: () => { run(command, args); } });
     const worktree = { off: repo ? "" : "The folder of this tab is in no Git repository" };

@@ -389,6 +389,44 @@ test("the keys go over the tabs, show one and open its menu below it", async () 
   assert.deepEqual(app.log.at(-1), ["pane.focus", { pane: "p-b" }], "back to the pane");
 });
 
+test("a terminal keeps the keyboard after a popup or a question of the row", async () => {
+  /** @type {Record<string, (ui: ReturnType<typeof startSized>) => unknown>} */
+  const opens = {
+    "the +": (ui) => find(ui.draw(), "tab-new").$on_click({ standard_click: () => true }, cx),
+    "Go to file": () => send("find"),
+    "the question of a tab": () => send("close:d"),
+    "the question of a pane": () => { app.panes.push({ ...app.panes[1], pane: "p-e", tab: "d" }); return send("close-pane:p-d"); },
+    "a right-click": (ui) => {
+      ui.view.focus.handles.get("b").focus(); // as GPUI does on each press
+      ui.tab("b").$on_mouse_down.right({ modifiers: {} }, cx);
+      for (const fn of app.timers.splice(0)) fn(cx);
+      assert.deepEqual(app.log.pop(), ["pane.focus", { pane: "p-b" }]);
+    },
+  };
+  for (const [what, open] of Object.entries(opens)) {
+    const ui = startSized(400);
+    app.keyboard = null;
+    await open(ui);
+    assert.equal(app.log.at(-1)[0], "overlay", what);
+    app.keyboard = null;
+    await send("focus");
+    assert.equal(app.keyboard, null, what);
+    await send("focus");
+    assert.ok(app.keyboard, `${what}: the next one is of pane navigation`);
+  }
+});
+
+test("a press of each button on a tab gives the keyboard back to the terminal", () => {
+  for (const button of ["left", "middle", "right"]) {
+    const ui = startSized(400);
+    app.log.length = 0;
+    ui.view.focus.handles.get("b").focus();
+    ui.tab("b").$on_mouse_down[button]({ click_count: 1, modifiers: {} }, cx);
+    for (const fn of app.timers.splice(0)) fn(cx);
+    assert.ok(app.log.some(([name]) => name === "pane.focus"), button);
+  }
+});
+
 test("commands open the + menu and the menu of the shown tab at the row", async () => {
   startSized(400);
   const [[, plus]] = await did("new-tab"), [[, menu]] = await did("menu");
@@ -411,9 +449,11 @@ test("a failed save and a deleted file show on the tab and in the list", () => {
   assert.deepEqual(hidden("a", "c").map(struck), [false, true]);
 });
 
-test("the tab of Insights has the icon of its button", () => {
-  app.panes[1] = { ...terminal("b", null), mod: "workbench-prompt-insights", terminal: null };
-  assert.deepEqual([start().tab("b"), ...hidden("b")].map((el) => icon(el).path), Array(2).fill(ICON.insights));
+test("the tab of Insights has the icon of its button, and a diff has one too", () => {
+  for (const [mod, path] of [["workbench-prompt-insights", ICON.insights], ["workbench-changes", ICON.diff]]) {
+    app.panes[1] = { ...terminal("b", null), mod, terminal: null };
+    assert.deepEqual([start().tab("b"), ...hidden("b")].map((el) => icon(el).path), [path, path]);
+  }
 });
 
 test("the edge does not fade where the active tab ends", () => {

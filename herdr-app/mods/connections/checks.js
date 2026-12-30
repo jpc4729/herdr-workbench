@@ -85,7 +85,7 @@ export class Checks {
     for (const mine of grouped(waiting, ({ tool }) => tool).values()) {
       cx.spawn(async (cx) => {
         for (const { id } of mine) {
-          if (!reads.closed && folder === reads.folder) await this.run(id, cx);
+          if (!reads.closed && reads.found && folder === reads.folder) await this.run(id, cx);
           queue.delete(id);
         }
         if (!reads.closed) cx.notify();

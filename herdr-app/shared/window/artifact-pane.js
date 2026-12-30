@@ -2,6 +2,9 @@
 import { notify, panes, run, spaces } from "herdr";
 import { ARTIFACTS, keepTerminal, shownTerminal } from "../sessions/last-terminal.js";
 
+/** The name of the pane while the session has no artifact. */
+export const NO_ARTIFACT = "Artifacts";
+
 const OPENING = 500; // ms until Herdr shows a new pane
 let opening = { tab: "", at: 0 };
 

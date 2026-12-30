@@ -242,6 +242,24 @@ test("Delete takes the thread at once, and Undo brings it back with the text in 
   await idle();
 });
 
+test("a second Undo brings back what the first one could not save", async () => {
+  const { id } = entry(1), old = [entry(1), entry(2, { thread: id })], view = await panel(old), { write } = app;
+  click(view, `sharpen-delete-${id}`);
+  await idle();
+  app.write = async (path, ...rest) => {
+    if (path.includes(entry(2).id)) throw Error("disk full");
+    return write(path, ...rest);
+  };
+  click(view, "sharpen-undo");
+  await idle();
+  assert.match(says(view, "sharpen-problem"), /The thread is not back\. disk full/);
+  assert.deepEqual(app.entries, [entry(1)]);
+  app.write = write;
+  click(view, "sharpen-undo");
+  await idle();
+  assert.deepEqual([app.entries, drawn(view, "sharpen-undo")], [old, undefined]);
+});
+
 test("a thread stays if it cannot be deleted, and during a run", async () => {
   const { id } = entry(1), view = await panel([entry(1)]);
   field(view, id).type("shorter", cx);

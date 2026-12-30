@@ -430,3 +430,24 @@ test("the smallest parts of a share are one part that names them", async () => {
   assert.ok(labels(root).includes("Effort. Extra high 50%, High 30%, Medium 15%, Low 5%"));
   assert.equal(find(root, "part-Effort-2").$tooltip, "Medium 15%\nLow 5%");
 });
+
+test("Work finds its sessions again after the search index changed", async () => {
+  const [{ tool, profile, id }] = REPORT.sessions, slow = Promise.withResolvers();
+  let fresh = false;
+  const s = reports({}, null, async (input, on) => {
+    if (input.op === "refresh") {
+      await slow.promise;
+      fresh = true;
+      return { changed: true };
+    }
+    if (input.op !== "query") return sample(input, on);
+    const found = { cwd: "/repo", name: "Backtest", time: 5, sessionRevision: "rev", role: "name", excerpt: "", key: `${profile}:${id}`, tool, profile, id };
+    return { rows: fresh ? [found] : [], more: false, revision: "q", counts: {} };
+  });
+  await tick();
+  s.resize(1040);
+  assert.ok(!find(await s.command("work"), `look-${profile}:${id}`));
+  slow.resolve();
+  for (let i = 0; i < 10; i++) await tick();
+  assert.ok(find(s.draw(), `look-${profile}:${id}`));
+});

@@ -165,3 +165,15 @@ test("the setting and the start use one folder: a pane of the tab if a mod has t
   none.press("1");
   assert.deepEqual(did(), [["tab.new", { space: "s1", argv: ["/private/root/bin/workbench", "--here"] }]]);
 });
+
+test("a file or a diff has no folder, so the last terminal says if there is a repository", async (t) => {
+  t.after(() => { app.tabs = undefined; });
+  app.tabs = [{ id: "t1" }, { id: "t2", active: true }];
+  const file = { pane: "p2", focused: true, mod: "workbench-editor", tab: "t2" };
+  const worktrees = async (cwd, branch) => {
+    const { menu } = await start([agent(1)], {}, null, "", {}, [{ pane: "p1", terminal: "t1", cwd, branch, tab: "t1" }, file]);
+    return rows(menu).map(text).filter((name) => name.includes("worktree"));
+  };
+  assert.deepEqual(await worktrees("/repo", "main"), ["New worktree…", "Open worktree…"]);
+  assert.deepEqual(await worktrees("/tmp"), []);
+});

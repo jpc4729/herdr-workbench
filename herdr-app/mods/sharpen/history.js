@@ -145,10 +145,13 @@ export class History {
     }
   }
 
-  /** Save the entries of a deleted thread again. @param {Thread} thread @param {Context} cx */
+  /** Save the entries of a deleted thread again. A second try saves only those that the first one could not. @param {Thread} thread @param {Context} cx */
   async restore({ all }, cx) {
+    const back = new Set(this.entries.map(({ id }) => id));
     for (const entry of all) if (entry.unsaved) this.sent.set(entry.id, entry);
-    await Promise.all(all.filter(({ unsaved }) => !unsaved).map((entry) => this.save(entry.id, entry)));
+    const writes = await Promise.allSettled(all.filter(({ id, unsaved }) => !unsaved && !back.has(id)).map((entry) => this.save(entry.id, entry)));
     await this.read(cx);
+    const failed = writes.find((write) => write.status === "rejected");
+    if (failed) throw failed.reason;
   }
 }
