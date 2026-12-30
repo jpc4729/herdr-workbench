@@ -3,7 +3,7 @@
 ## Unreleased
 
 - A bar at the left edge opens Spaces, Sessions, the new Explorer and “Go to file…”, and closes the sidebar. CPU, RAM and disk, Accounts, the computer and Settings are at its bottom, so the sidebar has more room for its list. While the sidebar is closed, the bar shows each session that works, is done or needs you. It takes the place of the narrow sidebar with numbers. See [the bar](docs/sessions.md#use-the-bar).
-- The Explorer shows the files of all projects in Spaces, with their branches, changed files and the colors of Git. It takes the place of the Files panel at the right. See [the Explorer](docs/files.md).
+- The Explorer shows the files of all projects in Spaces and of all other repositories in your projects folder, with their branches, changed files and the colors of Git. It takes the place of the Files panel at the right. See [the Explorer](docs/files.md).
 - “Changing now” in the Explorer shows which files the working Claude Code and Codex sessions edit, and warns if two sessions edit the same one.
 - The icon of an open view or panel is filled, on a gray tile. The colored line at its edge is gone, and so are the lines below the chosen filter in Sessions and the chosen section in Insights.
 - Main sessions now load [the flow](rules/flow.md): how to split a task, when to use each skill and when to start a subagent. It comes before the rules of your profile. Turn it off in Rules & skills or with `workbench --setup off flow`, for example if your `rules.md` has its own.

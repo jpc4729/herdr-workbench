@@ -37,7 +37,7 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | Mod                                                                     | What it draws                                                                              |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `spaces`                                                                | The bar at the left edge, and Spaces and Sessions with their menus, Git actions and search |
-| `files`                                                                 | The Explorer in the sidebar: the files of all projects                                     |
+| `files`                                                                 | The Explorer in the sidebar: the files of all repositories                                 |
 | `agents`, `vitals`                                                      | The Agents list, and CPU, RAM and disk in the bar                                          |
 | `start`                                                                 | The popup that starts a session: folder, branch and account                                |
 | `finish`, `confirm`, `git`                                              | The dialogs of the sidebar: commit, a question before a risky action, Git settings         |

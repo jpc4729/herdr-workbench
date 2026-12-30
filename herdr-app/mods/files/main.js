@@ -1,9 +1,9 @@
-// The Explorer: all projects of Spaces with a lazy file tree for each one, which
+// The Explorer: the projects of Spaces and all other repos of the user, with a lazy file tree for each one, which
 // looks like VS Code's explorer. A clone of Herdr 0.1.21's files mod, under the
 // Apache License 2.0 in LICENSE. Its preview is gone: a file opens in its own tab.
 import { View, div, svg } from "gpui-kit";
 import { Button, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, home, nextCommand, notify, openOverlay, panes, props, run, setShared, settings, shared, spaces, theme, window } from "herdr";
+import { appHome, checking, exec, home, nextCommand, notify, openOverlay, panes, props, run, setShared, settings, shared, spaces, theme, window } from "herdr";
 import { PINNED, ask } from "../../shared/close.js";
 import { Filter } from "../../shared/filter.js";
 import { RING, giveKeyboardBack } from "../../shared/focus.js";
@@ -12,7 +12,7 @@ import { location } from "../../shared/last-terminal.js";
 import { LETTER_COLORS } from "../../shared/git-letters.js";
 import { DIRTY, EDITOR, baseName, errorMessage, fileKey, keyPath, openFile, replaceTab } from "../../shared/open.js";
 import { panelShown } from "../../shared/panels.js";
-import { spacesIcon, tilde } from "../../shared/paths.js";
+import { spacesIcon, tilde, workbenchPath } from "../../shared/paths.js";
 import { popupSize } from "../../shared/popup.js";
 import { MENU_WIDTH, PopupMenu, menuHeight } from "../../shared/popup-menu.js";
 import { reveal } from "../../shared/reveal.js";
@@ -38,6 +38,7 @@ const ACTION = 20; // the button of the row under the pointer
 const CONTROL = /[\x00-\x1f\x7f]/; // Herdr refuses to drag such a path
 const BRANCH = 110; // the widest name of a branch
 const SCANS = 2, UNSEEN = 2000; // the closed projects that Git reads at a time, and the wait before the next look at a hidden view
+const REPOS_EVERY = 60000; // how often it looks for new and deleted repos
 
 // VS Code's Dark 2026 and Light 2026 themes.
 /** @typedef {{ text: Color, hover: Color, selected: Color, selectedText: Color, guide: Color } & Record<State, Color>} Look */
@@ -56,12 +57,24 @@ const changedFiles = (count) => count ? `${count} changed ${count === 1 ? "file"
 const placeKey = ({ path, on }) => JSON.stringify([on, path]);
 /** @param {Place} place */
 const branchOf = ({ branch, label }) => branch || label || "";
+/** The repos of `workbench --list repos` as projects. Two with the same name also say their owner. @param {string} tsv @returns {Project[]} */
+function reposOf(tsv) {
+  const rows = tsv.split("\n").map((line) => line.split("\t")).filter(([key, name, path]) => key && name && path);
+  return rows.map(([key, name, path]) => ({
+    key, name: rows.some((row) => row[1] === name && row[0] !== key) ? key : name,
+    places: [{ path, on: /** @type {null} */ (null), branch: /** @type {null} */ (null), label: baseName(path) }],
+  }));
+}
 
 export default class RepoFiles extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
-    /** The projects in the order of Spaces. @type {Shown[]} */
+    /** The projects in the order of Spaces, then the other repos. @type {Shown[]} */
     this.projects = [];
+    /** All repos of the user, also those in Spaces. @type {Project[]} */
+    this.repos = [];
+    this.reposAt = 0; // when their last read ended, 0 for never
+    this.readingRepos = false;
     /** The tree of each checkout, which keeps its open folders. @type {Map<string, ProjectTree>} */
     this.trees = new Map();
     /** The checkout that the person chose for a project. @type {Map<string, string>} */
@@ -141,6 +154,8 @@ export default class RepoFiles extends View {
   /** Follows Spaces and the focused terminal: the projects, their checkouts and the one that opens by itself. It reads nothing. */
   sync() {
     const { cwd, on } = location(), list = projectList().filter(({ places }) => places.length);
+    const inSpaces = new Set(list.map(({ key }) => key));
+    list.push(...this.repos.filter(({ key }) => !inSpaces.has(key)));
     /** @type {{ key: string, place: Place } | null} */
     let here = null;
     for (const { key, places } of cwd ? list : []) for (const place of places) {
@@ -199,17 +214,35 @@ export default class RepoFiles extends View {
     this.scanClosed(cx);
   }
 
-  /** @param {Context} cx */
+  /** Finds all repos. After a failure, the last list stays. @param {Context} cx */
+  readRepos(cx) {
+    if (checking() || this.readingRepos) return;
+    this.readingRepos = true;
+    cx.spawn(async cx => {
+      const r = await exec(workbenchPath(appHome()), ["--list", "repos"]).catch(/** @returns {null} */ () => null);
+      this.readingRepos = false;
+      this.reposAt = Date.now();
+      if (r?.code !== 0) return;
+      const repos = reposOf(r.stdout);
+      if (JSON.stringify(repos) === JSON.stringify(this.repos)) return;
+      this.repos = repos;
+      cx.notify();
+    });
+  }
+
+  /** What no open tree reads: the list of repos, and the closed projects. @param {Context} cx */
   scanClosed(cx) {
     const now = Date.now();
-    if (this.scans >= SCANS || now < this.hiddenUntil || window()?.active === false) return;
+    if (now < this.hiddenUntil || window()?.active === false) return;
     const due = this.projects.filter(({ tree }) => tree.scanDue(now)).slice(0, SCANS - this.scans);
-    if (!due.length) return;
+    const list = !this.readingRepos && now >= this.reposAt + REPOS_EVERY;
+    if (!due.length && !list) return;
     // panelShown() reads the whole layout, so call it last and seldom.
     if (!panelShown("files")) {
       this.hiddenUntil = now + UNSEEN;
       return;
     }
+    if (list) this.readRepos(cx);
     for (const { tree } of due) {
       this.scans++;
       cx.spawn(async cx => {
@@ -778,6 +811,8 @@ export default class RepoFiles extends View {
     if (this.dialog) return this.dialog.render();
     this.sync();
     for (const { tree } of this.projects) tree.readFirst(cx);
+    // The first list comes with the draw, also in a window that is not active.
+    if (!this.reposAt && panelShown("files")) this.readRepos(cx);
     this.tick(cx);
     const t = /** @type {Record<string, Color>} */ (theme()), rows = this.rows = this.visibleRows();
     if (this.goTo) {

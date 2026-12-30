@@ -215,6 +215,53 @@ test("a project that closes ends its watch, and an open one on another machine i
   assert.ok(app.calls.every(([, cwd, on]) => cwd !== "/far" || on === "vps"));
 }));
 
+/** What `workbench --list repos` prints for [key, path]. */
+const listed = (...repos) => ({ code: 0, stdout: repos.map(([key, path]) => `${key}\t${key.split("/")[1]}\t${path}\t0\n`).join(""), stderr: "" });
+
+test("all other repos come after the projects of Spaces, and each repo once", async () => {
+  const [a, b, c, d] = [repository("a"), repository("b"), repository("c"), repository("d")];
+  const ui = await startWith([{ key: "me/beta", name: "beta", places: [place(b)] }], b);
+  app.repos = async (...command) => { app.asked = command; return listed(["me/alpha", a], ["me/beta", b], ["me/tool", c], ["you/tool", d]); };
+  ui.view.readRepos(cx);
+  await settle();
+  assert.deepEqual(app.asked, ["/root dir/bin/workbench", ["--list", "repos"]]);
+  const names = () => ui.projects().map((said) => said.split(",")[0]);
+  assert.deepEqual(names(), ["beta", "alpha", "me/tool", "you/tool"], "two with the same name say their owner");
+  await ui.click("", "alpha");
+  assert.deepEqual(ui.names(), ["b", "a"]);
+  // A session there puts it into Spaces. Its files stay open.
+  app.shared["workbench-spaces.projects"].push({ key: "me/alpha", name: "alpha", places: [place(a)] });
+  assert.deepEqual([names(), ui.names()], [["beta", "alpha", "me/tool", "you/tool"], ["b", "a"]]);
+  // A terminal in a repo that Spaces does not have opens that one, and gets no row of its own.
+  await go(ui, d);
+  assert.deepEqual([names().length, ui.names()], [4, ["a", "d"]]);
+});
+
+test("the list of repos comes with the first draw, and then every minute while someone can see it", () => onClock(app, cx, async (pass) => {
+  reset("/a");
+  app.layout = panel(false, "files");
+  app.active = false;
+  let reads = 0, answer = listed(["me/one", "/one"]);
+  app.repos = async () => { reads++; return answer; };
+  app.exec = async () => ({ code: 128, stdout: "", stderr: "" });
+  const ui = open(), names = () => ui.projects().map((said) => said.split(",")[0]);
+  ui.draw();
+  await pass(1000);
+  assert.deepEqual([reads, names()], [1, ["one", "a"]], "also in an inactive window");
+  await pass(130000);
+  assert.equal(reads, 1);
+  app.active = true;
+  answer = listed(["me/one", "/one"], ["me/two", "/two"]);
+  await pass(3000);
+  assert.deepEqual([reads, names()], [2, ["one", "two", "a"]], "a new clone");
+  answer = { code: 1, stdout: "", stderr: "broken" };
+  await pass(61000);
+  assert.deepEqual([reads, names()], [3, ["one", "two", "a"]], "a failure keeps the last list");
+  app.layout = panel(false, "changes");
+  await pass(130000);
+  assert.equal(reads, 3, "a hidden view reads nothing");
+}));
+
 test("a machine that does not answer says so in its own tree", async () => {
   const root = repository("x");
   reset(root);

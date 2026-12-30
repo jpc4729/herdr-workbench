@@ -77,7 +77,7 @@ Click `+` in the sidebar header to start in any accessible folder, including one
 
 - [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see the agents of all projects by state, such as “Needs you” or “Done”, including sub-agents in folded groups.
-- [See the files of all projects](docs/files.md) in the Explorer, in the colors of Git. “Changing now” shows which files the agents edit, and warns if two sessions edit the same one.
+- [See the files of all your repositories](docs/files.md) in the Explorer, in the colors of Git. “Changing now” shows which files the agents edit, and warns if two sessions edit the same one.
 - [Search conversations](docs/sessions.md#search-conversations). Use “Search or run” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
 - [Work with Git and worktrees](docs/git.md). In the Git panel, stage files, commit and push, and see the open pull request with its CI. “Commit and push…” there reviews the files and can also move changes to a new worktree for a pull request.
 

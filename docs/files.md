@@ -1,12 +1,12 @@
 # Explorer
 
-Choose the Explorer in the [bar at the left edge](sessions.md#use-the-bar), or “Sidebar: Show Explorer” in the command palette (`Cmd Shift P`). It lists all projects of Spaces in the same order, each with its branch and its number of changed files. Click a project to open its files.
+Choose the Explorer in the [bar at the left edge](sessions.md#use-the-bar), or “Sidebar: Show Explorer” in the command palette (`Cmd Shift P`). It lists the projects of Spaces in the same order, and then all other repositories in your [projects folder](projects.md), also those without a session. Each one has its branch and its number of changed files. A repository without a session shows the name of its folder in place of the branch. Click a project to open its files.
 
 The project of the focused terminal opens by itself. When you go to another project, it closes again, unless you opened or closed something in it. A project shows the checkout of that terminal. To see another one, click the branch in its row, or choose it in the `…` menu of the row.
 
 In a small window, the sidebar and an open panel leave little room for the terminal. Click the icon of the Explorer again to close the sidebar, or choose “Focus mode” in the command palette to hide both.
 
-While the window is active, open projects and Git refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. The color and the number of a closed project on this computer refresh every minute. All of this stops while the Explorer or the panel is closed. One that you open again can take about two seconds to catch up. A new folder, a commit in Git and a return to the window can refresh sooner.
+While the window is active, open projects and Git refresh when a file in the folder changes, and every 10 seconds. A folder on another machine refreshes only every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. The color and the number of a closed project on this computer refresh every minute, and so does the list of repositories. All of this stops while the Explorer or the panel is closed. One that you open again can take about two seconds to catch up. A new folder, a commit in Git and a return to the window can refresh sooner.
 
 A file tab has no folder of its own. While you are in one, or in an Insights tab, the Explorer, Git, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
 

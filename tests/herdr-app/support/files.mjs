@@ -8,7 +8,9 @@ import { all, fakeHerdr, find, realExec, until } from "./herdr.mjs";
 import { scratch } from "./scratch.mjs";
 
 export const app = {};
-fakeHerdr(app, { theme: () => ({ accent: "#ring" }), layout: () => { app.reads++; return app.layout; } });
+fakeHerdr(app, { theme: () => ({ accent: "#ring" }), layout: () => { app.reads++; return app.layout; },
+  // The list of all repos is no command of a tree, so `calls` does not have it.
+  exec: (command, args, options) => args[0] === "--list" ? app.repos(command, args) : app.exec(command, args, options) });
 export const { default: RepoFiles } = await import("../../../herdr-app/mods/files/main.js");
 export const { fileKey } = await import("../../../herdr-app/shared/open.js");
 
@@ -48,7 +50,7 @@ export function reset(cwd, machine = null) {
   // A command of an older view can end later, and does not count here.
   const running = new Set();
   Object.assign(app, {
-    dark: true, active: true, layout: null, props: {}, overlays: [], closed: [], copied: [], reads: 0, view: { width: 200, height: 72 }, stopped: 0, screen: null, running, crash: null, redraws: 0, keys: null, runs: [], notices: [], shared: {}, calls: [], exec: (command, args, options) => {
+    dark: true, active: true, layout: null, props: {}, overlays: [], closed: [], copied: [], reads: 0, view: { width: 200, height: 72 }, stopped: 0, screen: null, running, crash: null, redraws: 0, keys: null, runs: [], notices: [], shared: {}, calls: [], repos: async () => ({ code: 1, stdout: "", stderr: "" }), exec: (command, args, options) => {
       app.calls.push([command, args, options]);
       const work = shell(command, args, options).finally(() => { running.delete(work); });
       running.add(work);
@@ -76,7 +78,7 @@ export async function settle() {
 export function open() {
   const view = new RepoFiles();
   view.init({}, cx);
-  app.loads = () => [...view.trees.values()].some((tree) => tree.loading || tree.scanning || tree.pending.size > 0);
+  app.loads = () => view.readingRepos || [...view.trees.values()].some((tree) => tree.loading || tree.scanning || tree.pending.size > 0);
   const ui = {
     view,
     draw: () => view.render(cx),
