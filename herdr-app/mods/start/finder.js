@@ -37,7 +37,7 @@ const canOpenInsights = (d) => !d.error && !d.loading && !d.acting && canAnalyze
  * @param {(cx: Context) => void} click @param {boolean} [active] */
 function button(t, id, label, tip, click, active = false) {
   return Button.new("search-" + id).h(25).min_w(0).px(6).rounded(4).tab_index(0)
-    .accessibility_label(tip).tooltip(tip).cursor_pointer().text_size(11)
+    .accessibility_label(tip).tooltip(tip).cursor_pointer().text_size(12)
     .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
     .text_color(active ? t.accent : t.foreground).bg(active ? t.selected : t.raised).hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -56,7 +56,7 @@ function lastOpenWords(hit) {
 /** @param {Line} line @param {boolean} selected @param {Theme} t @param {boolean} compact */
 function option({ key, height, label, header, hit, recent, agent }, selected, t, compact) {
   const row = v_flex().id(key).h(height).flex_none().justify_center().pl(8).pr(12);
-  if (header) return row.text_size(11).font_semibold().text_color(t.dim).child(label);
+  if (header) return row.text_size(12).font_semibold().text_color(t.dim).child(label);
   const matches = !hit?.count ? "" : hit.count === 1 ? "1 match" : hit.count + " matches";
   const excerpt = hit && hit.role !== "name" ? speaker(hit.role) + " · " + hit.excerpt : "";
   const detail = hit ? identity(hit, recent ? "" : undefined) : "";
@@ -69,11 +69,11 @@ function option({ key, height, label, header, hit, recent, agent }, selected, t,
     .child(h_flex().items_center().gap(6)
       .when(Boolean(recent), (el) => el.child(logo(agent, t)))
       .child(div().flex_1().min_w(0).truncate().when(Boolean(hit?.gone), (el) => el.text_color(t.muted)).child(label))
-      .when(Boolean(matches), (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(matches)))
-      .when(Boolean(last?.short), (el) => el.child(div().flex_none().text_size(11).text_color(selected ? t.foreground : t.dim).child(last.short)))
-      .when(key === "app.palette" && !compact, (el) => el.child(div().text_color(selected ? t.foreground : t.dim).text_size(11).child("⌘⇧P"))))
-    .when(Boolean(detail), (el) => el.child(div().truncate().text_size(11).text_color(t.muted).child(detail)))
-    .when(Boolean(excerpt), (el) => el.child(div().truncate().text_size(12).text_color(t.foreground).child(excerpt)));
+      .when(Boolean(matches), (el) => el.child(div().flex_none().text_size(12).text_color(t.accent).child(matches)))
+      .when(Boolean(last?.short), (el) => el.child(div().flex_none().text_size(12).text_color(selected ? t.foreground : t.dim).child(last.short)))
+      .when(key === "app.palette" && !compact, (el) => el.child(div().text_color(selected ? t.foreground : t.dim).text_size(12).child("⌘⇧P"))))
+    .when(Boolean(detail), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(detail)))
+    .when(Boolean(excerpt), (el) => el.child(div().truncate().text_size(13).text_color(t.foreground).child(excerpt)));
 }
 
 // scroll_to_item reveals one direct child. Keep the heading and the start
@@ -360,12 +360,12 @@ export class SearchPopup {
         }, this.prompts))
         .child(button(t, "sort", compact ? sort.replace(" match", "").replace("Most recent", "Recent") : sort,
           "Sort by " + sort + " · ⌃S to change", (cx) => this.sort(cx)))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(warning ? t.blocked : t.muted)
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(warning ? t.blocked : t.muted)
           .tooltip(status || filters.full).child(status || (compact ? "" : filters.short)))
         .when(s.warnings.length > 0, (el) => el.child(button(t, "retry", "Retry", "Retry search · ⌃R", (cx) => s.retry(cx))))))
       .child(this.results(t, compact, Math.max(0, height - 36 - (controls ? 32 : 0) - (footer ? 24 : 0))))
       .when(footer, (root) => root.child(div().h(24).pt(5).px(8).flex_none().truncate().border_t_1().border_color(t.border)
-        .text_size(11).text_color(failed ? t.blocked : t.dim).when(Boolean(failed), (el) => el.tooltip(failed)).child(failed || this.keys(compact))));
+        .text_size(12).text_color(failed ? t.blocked : t.dim).when(Boolean(failed), (el) => el.tooltip(failed)).child(failed || this.keys(compact))));
   }
 
   /** @param {Detail} d @param {Theme} t @param {number} width @param {number} height */
@@ -384,7 +384,7 @@ export class SearchPopup {
       .when(!messages.length && !d.error, (el) => el.child(div().px(8).py(6).text_color(t.muted).child(note)))
       .children(this.blocks.map(({ text, heading, match, last }) =>
         v_flex().flex_none().px(8).when(match, (el) => el.bg(t.selected)).when(last, (el) => el.pb(8))
-          .when(Boolean(heading), (el) => el.child(div().h(24).pt(5).text_size(11).font_semibold()
+          .when(Boolean(heading), (el) => el.child(div().h(24).pt(5).text_size(12).font_semibold()
             .text_color(match ? t.accent : t.muted).child(heading)))
           .child(div().whitespace_normal().child(text || " "))));
   }
@@ -407,12 +407,12 @@ export class SearchPopup {
         .when(d.acting, (el) => el.child("Checking…"))
         .when(Boolean(d.error), (el) => el.child(button(t, "retry", "Retry", "Retry · ⌃R", (cx) => s.retry(cx)))))
       .when(height >= 135 || Boolean(d.error), (el) => el.child(div().flex_none().h(22).px(6).truncate()
-        .tooltip(d.error || meta + "\n" + hit.cwd).text_size(11).text_color(d.error ? t.blocked : t.muted).child(d.error || meta)))
+        .tooltip(d.error || meta + "\n" + hit.cwd).text_size(12).text_color(d.error ? t.blocked : t.muted).child(d.error || meta)))
       .child(this.messages(d, t, width, height))
       .when(height >= 100, (root) => root.child(h_flex().flex_none().h(32).items_center().gap(4).border_t_1().border_color(t.border)
         .child(button(t, "full", "Full", "Show full conversation · ⌃P", (cx) => s.prompts(cx, false), !d.prompts))
         .child(button(t, "you", "You", "Show your prompts only · ⌃P", (cx) => s.prompts(cx, true), d.prompts))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(compact || d.error || d.acting || d.loading || hit.gone ? "" : "⌘↵ " + verb))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(compact || d.error || d.acting || d.loading || hit.gone ? "" : "⌘↵ " + verb))
         .when(Boolean(d.prev), (el) => el.child(button(t, "earlier", compact ? "←" : "← Earlier", "Earlier messages", (cx) => s.page(cx, -1))))
         .when(Boolean(d.next), (el) => el.child(button(t, "later", compact ? "→" : "Later →", "Later messages", (cx) => s.page(cx, 1))))));
   }
@@ -422,7 +422,7 @@ export class SearchPopup {
     const s = this.search;
     s.sync(cx);
     return v_flex().id("workbench-start").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))
-      .size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(12).text_color(t.foreground)
+      .size_full().max_w(width - 2).max_h(height - 2).min_h(0).p(5).bg(t.popover).text_size(13).text_color(t.foreground)
       .child(s.detail ? this.reader(s.detail, t, width, height - 12) : this.browser(t, width < 300, height - 12));
   }
 }

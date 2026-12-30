@@ -40,10 +40,10 @@ export const NOTE_WIDTH = 250;
 
 // What a worker's row says before its dot, such as "Not checked".
 /** @param {string} text @param {import("gpui-kit").Color} tint */
-export const note = (text, tint) => div().flex_none().text_size(11).text_color(tint).child(text);
+export const note = (text, tint) => div().flex_none().text_size(12).text_color(tint).child(text);
 
 /** @param {number} count */
-export const number = (count) => div().flex_none().min_w(9).text_center().text_size(11)
+export const number = (count) => div().flex_none().min_w(9).text_center().text_size(12)
   .text_color(/** @type {Palette} */ (theme()).foreground).child(count > 99 ? "99+" : String(count));
 
 /** @param {number} n @param {string} noun */
@@ -57,7 +57,7 @@ export function machineRows(offline, rail, t, visible) {
     const tip = `${name} · ${state}`;
     const row = h_flex().id(`machine-${name}`).h(ROW_HEIGHT).flex_none().role("group").accessibility_label(tip);
     if (visible && !visible(index)) return row;
-    return row.items_center().gap(5).text_size(12).tooltip(tip)
+    return row.items_center().gap(5).text_size(13).tooltip(tip)
       .when(rail, (el) => el.justify_center())
       .when(!rail, (el) => el.px(6))
       .child(symbol("server").text_color(t.muted))

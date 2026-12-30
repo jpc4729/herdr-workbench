@@ -55,7 +55,7 @@ function preview(review) {
     .child(ui.button("previous-preview", "Previous", (cx) => review.move(cx, -1), { disabled: cursors.length === 1 }))
     .child(div().child("Page " + cursors.length))
     .child(ui.button("next-preview", "Next", (cx) => review.move(cx, 1), { disabled: !p.next })));
-  return panel.child(div().flex_none().gap(4).whitespace_normal().text_size(12)
+  return panel.child(div().flex_none().gap(4).whitespace_normal().text_size(13)
     .child("Messages may contain secrets. Sending shares this request with the provider and may use your quota."))
     .child(div().role("status").flex_none().whitespace_normal().text_color(ui.t.blocked).child(p.reason));
 }

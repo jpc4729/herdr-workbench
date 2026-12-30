@@ -688,7 +688,7 @@ export default class RepoFiles extends View {
         : svg(icon.path).size(BOX + 2).mx(-1).flex_none().text_color(icon.color))
       .child(div().flex_1().min_w(0).ml(GAP).truncate().text_color(color).when(gone, el => el.line_through()).child(label))
       .when(Boolean(live), el => el.child(live.logos().ml(GAP)))
-      .when(Boolean(state) && state !== "I", el => el.child(div().ml(GAP).flex_none().text_size(11).font_semibold().text_color(color).child(state)));
+      .when(Boolean(state) && state !== "I", el => el.child(div().ml(GAP).flex_none().text_size(12).font_semibold().text_color(color).child(state)));
     return done();
   }
 
@@ -712,14 +712,14 @@ export default class RepoFiles extends View {
   /** The branch at the right of a project, with a sign if it has more checkouts. @param {Row} row */
   branchName({ tree, branch }) {
     const t = /** @type {Record<string, Color>} */ (theme());
-    return h_flex().flex_none().items_center().gap(2).text_size(11).text_color(t.dim)
+    return h_flex().flex_none().items_center().gap(2).text_size(12).text_color(t.dim)
       .child(div().max_w(BRANCH).truncate().child(branch))
       .when(this.projectOf(tree.project).places.length > 1, el => el.child(svg("mods/workspace-chrome/chevron-down.svg").size(10).flex_none().text_color(t.dim)));
   }
 
   /** @param {Row} row @param {Look} look */
   changeCount({ state, count }, look) {
-    return div().ml(GAP).flex_none().text_size(11).font_semibold().text_color(state ? look[state] : look.text).child(String(count));
+    return div().ml(GAP).flex_none().text_size(12).font_semibold().text_color(state ? look[state] : look.text).child(String(count));
   }
 
   /** A message in the tree of a project, or the way to a first file. @param {Row} row @param {Look} look @param {boolean} current @param {Color | null} ring */
@@ -801,7 +801,7 @@ export default class RepoFiles extends View {
   /** What the view shows without rows. It has the ring of the keyboard. @param {Record<string, Color>} t @param {Color | null} ring */
   emptyList(t, ring) {
     const [title, more] = this.filter.query() ? [this.filter.nothing(), "It looks only in open projects and folders."] : ["No projects yet", "Start a session with + and its files show here."];
-    return v_flex().size_full().p(14 - RING).gap(4).rounded(4).border_1().border_color(ring ?? "#00000000").text_size(12).text_color(t.dim)
+    return v_flex().size_full().p(14 - RING).gap(4).rounded(4).border_1().border_color(ring ?? "#00000000").text_size(13).text_color(t.dim)
       .child(div().text_color(t.foreground).child(title)).child(more);
   }
 
@@ -824,7 +824,7 @@ export default class RepoFiles extends View {
     const ring = this.keyboard && this.hasKeyboard() ? t.accent : null;
     if (ring) this.watchRing(cx);
     const action = this.rowButton(t), branch = this.branchButton(t, look), live = this.live.draw(t, look === DARK);
-    return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
+    return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       // After a press that ended outside its button, a key such as Tab comes before the next click from the keyboard.
       .on_key_up(() => { this.pointer = false; })
       .when(this.filter.open, el => el.child(div().id("files-filter").flex_none().on_key_down((e, cx) => this.anyKey(e, cx)).child(this.filter.field(t))))

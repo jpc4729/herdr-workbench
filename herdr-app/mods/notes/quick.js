@@ -222,7 +222,7 @@ export class QuickSharpen {
           this.held = false; // no click comes
         })
         .child(trigger))
-      .content(v_flex().id("quick-sharpen-menu").w(264).p(6).gap(4).mr(8).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(11).line_height("15px")
+      .content(v_flex().id("quick-sharpen-menu").w(264).p(6).gap(4).mr(8).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(12).line_height("15px")
         .child(action)
         .child(div().px(10).pb(6).text_color(t.muted).child(why || this.says()))
         .when(!off && !busy, (el) => el.child(div().px(10).pb(6).text_color(t.muted).child("You can also hold the icon for a second."))));

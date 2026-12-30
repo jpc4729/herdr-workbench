@@ -155,7 +155,7 @@ export default class Notes extends View {
     /** @param {Element} el */
     const sized = (el) => names ? el.px(9 - RING).gap(6) : el.w(ICON);
 
-    return h_flex().id("repo-tools").size_full().min_w(0).items_end().justify_end().text_size(12)
+    return h_flex().id("repo-tools").size_full().min_w(0).items_end().justify_end().text_size(13)
       // The names are an estimate. If they need more room, they scroll.
       .child(h_flex().id("toolbar-buttons").h(32).flex_none().max_w(room).gap(2).pr(10).items_center().overflow_x_scroll()
         .on_size_change(({ width }) => {

@@ -95,7 +95,7 @@ export default class RepoFinish extends View {
             .when(on, (el) => el.child(div().size(6).rounded(3).bg(t.accent))))
           .child(div().flex_initial().min_w(0).truncate().tooltip(label).text_color(reason ? t.dim : t.foreground).when(on, (el) => el.font_semibold()).child(label))
           .child(div().flex_1().min_w(0))
-          .child(div().id(`hint-${id}`).min_w(0).truncate().tooltip(about).text_size(12).text_color(t.muted).child(about));
+          .child(div().id(`hint-${id}`).min_w(0).truncate().tooltip(about).text_size(13).text_color(t.muted).child(about));
       }));
   }
 
@@ -113,7 +113,7 @@ export default class RepoFinish extends View {
       }));
     // Give the virtual list a definite height even when the outer form scrolls.
     return v_flex().id("paths").relative().flex_auto().h(MIN_PATHS_HEIGHT).min_h(MIN_PATHS_HEIGHT)
-      .pt(8).border_t(1).border_color(t.border).text_size(12)
+      .pt(8).border_t(1).border_color(t.border).text_size(13)
       .child(list.size_full())
       .child(Scrollbar.vertical("finish-files").absolute().inset_0());
   }
@@ -121,8 +121,8 @@ export default class RepoFinish extends View {
   /** @param {Record<string, Color>} t @param {string} label @param {InputState | TextareaState} input @param {Element} frame @param {string} [hint] */
   field(t, label, input, frame, hint) {
     return v_flex().gap(6).flex_none()
-      .child(h_flex().gap(8).child(div().text_size(12).font_semibold().child(label))
-        .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(hint))))
+      .child(h_flex().gap(8).child(div().text_size(13).font_semibold().child(label))
+        .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_size(13).text_color(t.muted).child(hint))))
       .child(frame.accessibility_label([label, hint].filter(Boolean).join(". ")).px(10).rounded(4).border_1()
         .border_color(this.focused === input ? t.accent : t.input).bg(t.background).text_size(13).text_color(t.foreground));
   }
@@ -132,7 +132,7 @@ export default class RepoFinish extends View {
     const p = this.p;
     /** @param {string} id @param {string} label @param {() => void} click */
     const button = (id, label, click, primary = false, disabled = false) =>
-      Button.new(id).disabled(disabled).accessibility_label(label).tooltip(primary ? `${label} (⌘↵)` : label).h(32).min_w(0).px(14).rounded(4).text_size(12)
+      Button.new(id).disabled(disabled).accessibility_label(label).tooltip(primary ? `${label} (⌘↵)` : label).h(32).min_w(0).px(14).rounded(4).text_size(13)
         .bg(primary && !disabled ? t.solid : t.raised)
         .text_color(disabled ? t.dim : primary ? t.solid_foreground : t.foreground)
         .border_1().border_color(t.popover).focus((s) => s.border_color(t.accent))
@@ -151,7 +151,7 @@ export default class RepoFinish extends View {
       })
       .when(!short, (el) => el.child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().child("Commit changes"))
         .child(Button.new("esc").accessibility_label("Close").px(7).rounded(4).border_1().border_color(t.border)
-          .text_size(11).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
+          .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
           .on_click(() => this.cancel()).child("Esc"))));
     if (!p.command && !checking()) return root.child(div().child("Select a branch in the Workbench layout."));
     const { label, detail, error, request } = this.selection();
@@ -163,13 +163,13 @@ export default class RepoFinish extends View {
           .child(div().min_w(0).truncate().child(p.path ?? ""))
           .child(div().flex_none().text_color(t.muted).child("›"))
           .child(div().min_w(0).truncate().child(p.branch ?? "")))
-        .child(div().min_w(0).truncate().tooltip(counts).text_size(12).child(counts)))
+        .child(div().min_w(0).truncate().tooltip(counts).text_size(13).child(counts)))
       .child(this.options(t))
       .child(this.paths(t))
       .when(this.action === "pr", (el) => el.child(this.field(t, "New branch", this.branch, Input.new(this.branch).h(36))))
       .child(this.field(t, "Commit message", this.message, Textarea.new(this.message).py(8).line_height("18px"),
         this.action === "pr" ? "The first line is the PR title and the rest is its text" : "The first line is the subject"))
-      .child(div().flex_none().text_size(12).text_color(error ? t.blocked : t.muted).child(error || detail));
+      .child(div().flex_none().text_size(13).text_color(error ? t.blocked : t.muted).child(error || detail));
     return root.child(form)
       .child(h_flex().flex_none().justify_end().gap(8)
         .child(button("cancel", "Cancel", () => this.cancel()))

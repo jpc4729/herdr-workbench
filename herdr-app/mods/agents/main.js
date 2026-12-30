@@ -84,7 +84,7 @@ export default class RepoAgents extends View {
   /** @param {Palette} t @param {Element} title */
   heading(t, title) {
     return h_flex().h(30).flex_none().px(8).items_center().justify_between()
-      .text_size(11).font_semibold().text_color(t.dim).child(title);
+      .text_size(12).font_semibold().text_color(t.dim).child(title);
   }
 
   /** @param {Palette} t */
@@ -100,7 +100,7 @@ export default class RepoAgents extends View {
     return v_flex().size_full().min_h(0).text_size(13)
       .on_key_down((e, cx) => this.agents.focus.keyMoved(e, cx))
       .child(this.heading(t, this.agentsTitle(t)).pl(16).pr(HEADER_RIGHT).mt(6).child(sort))
-      .when(!this.agents.summary.count, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
+      .when(!this.agents.summary.count, el => el.child(div().px(16).text_size(13).line_height("18px").text_color(t.dim)
         .tooltip("Older versions and agents inside tmux may not report it.")
         .child("Agents show up here once they report their status.")))
       .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(8)
@@ -115,8 +115,8 @@ export default class RepoAgents extends View {
       .w_full().min_h(0).overflow_y_scrollbar()
       .p(5)
       .bg(t.popover)
-      .text_size(12)
-      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Sort agents"))
+      .text_size(13)
+      .child(div().px(8).pt(4).pb(6).text_size(12).text_color(t.dim).child("Sort agents"))
       .children(SORTS.map((s) => h_flex()
         .id(`sort-${s.id}`)
         .h(24).flex_none()

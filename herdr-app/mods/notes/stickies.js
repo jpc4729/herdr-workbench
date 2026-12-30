@@ -346,7 +346,7 @@ export class Stickies {
           .on_click((_e, cx) => { if (card.editable()) this.save(card, "delete", cx); })
           .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(close))));
     if (draft?.error) {
-      row.child(h_flex().h(25).pr(5).gap(5).items_center().text_size(12)
+      row.child(h_flex().h(25).pr(5).gap(5).items_center().text_size(13)
         .child(div().flex_1().text_color(close).child("Not saved"))
         .child(button(`retry-${id}`, `Retry saving this sticky\n${draft.error}`, t).px(9).h(25)
           .on_click((_e, cx) => {
@@ -363,7 +363,7 @@ export class Stickies {
 
   /** @param {Record<string, Color>} t @param {{width: number, height: number}} size */
   render(t, { width, height }) {
-    const panel = v_flex().id("stickies").w(width).max_h(height).px(6).gap(GAP).overflow_hidden().text_size(12).text_color(t.foreground);
+    const panel = v_flex().id("stickies").w(width).max_h(height).px(6).gap(GAP).overflow_hidden().text_size(13).text_color(t.foreground);
     if (this.error) return panel.child(h_flex().h(ADD).gap(GAP).items_center()
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(this.error).child(`Cannot open Stickies: ${this.error}`))
       .child(button("retry-load", "Retry opening Stickies", t).px(9).h(26).on_click((_e, cx) => {

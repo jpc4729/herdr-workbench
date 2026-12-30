@@ -618,7 +618,7 @@ export default class RepoSpaces extends View {
       this.closeMenu(cx);
       menu.choose(key, cx);
     };
-    const frame = v_flex().id(`menu-${id}`).track_focus(this.focus.menuFocus).w(width).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(12)
+    const frame = v_flex().id(`menu-${id}`).track_focus(this.focus.menuFocus).w(width).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(13)
       .role("menu").accessibility_label(menu.label)
       .on_mouse_down_out((_e, cx) => this.closeMenu(cx, false))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -635,7 +635,7 @@ export default class RepoSpaces extends View {
       });
     const body = rows.map((row) => {
       if (!row) return menuLine(t);
-      if (row.header) return div().h(24).flex_none().px(8).flex().items_center().text_size(11).text_color(t.dim).child(div().truncate().child(row.header));
+      if (row.header) return div().h(24).flex_none().px(8).flex().items_center().text_size(12).text_color(t.dim).child(div().truncate().child(row.header));
       const { key, label, icon, action, said, stop } = row;
       // A session title can fill the row. Keep its checkout and age visible.
       const recent = key.startsWith("closed:");
@@ -650,9 +650,9 @@ export default class RepoSpaces extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); pick(row, cx); }))
         .child(action.busy ? svg(chromeIcon("spinner")).size(14).flex_none().text_color(t.muted).spin(900) : svg(icon).size(14).flex_none().text_color(action.enabled ? t.muted : t.dim))
         .child(title.min_w(0).truncate().child(label))
-        .child(hint.min_w(0).text_right().truncate().when(recent, (el) => el.text_ellipsis_middle()).text_size(11).text_color(stop === at ? t.foreground : t.dim).child(action.hint));
+        .child(hint.min_w(0).text_right().truncate().when(recent, (el) => el.text_ellipsis_middle()).text_size(12).text_color(stop === at ? t.foreground : t.dim).child(action.hint));
     });
-    if (caption) body.unshift(div().h(26).flex_none().px(8).flex().items_center().text_size(11).text_color(t.dim).child(div().truncate().child(caption)));
+    if (caption) body.unshift(div().h(26).flex_none().px(8).flex().items_center().text_size(12).text_color(t.dim).child(div().truncate().child(caption)));
     return frame.child(menuList(`actions-${id}`, height - 12, scroll, body));
   }
 
@@ -708,7 +708,7 @@ export default class RepoSpaces extends View {
       },
     };
     const lanes = rowLanes("saved", { hovered: this.hovered === id, focused: this.holdsKeyboard(id), menuOpen: this.menu?.id === id });
-    const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl(pad(depth) - RING).pr(8 - RING).gap(6).items_center().rounded(4).text_size(12)
+    const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl(pad(depth) - RING).pr(8 - RING).gap(6).items_center().rounded(4).text_size(13)
       .tooltip(tip).accessibility_label(tip)
       .hover((st) => st.bg(t.hover))
       .on_hover((on, cx) => this.hover(id, on, cx))
@@ -717,7 +717,7 @@ export default class RepoSpaces extends View {
       .child(div().flex_none().w(12))
       .child(logo(this.agent(s.tool), t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(sessionLabel(s.title, place)))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(owner ? `${owner} · ${s.age}` : s.age))
+      .child(div().flex_none().text_size(12).text_color(t.dim).child(owner ? `${owner} · ${s.age}` : s.age))
       .children(this.trailing(id, lanes, {}, menu, t));
     return this.focus.focusable(row, id, keys, t);
   }
@@ -755,7 +755,7 @@ export default class RepoSpaces extends View {
     }
     const lanes = rowLanes(kind, { inline, hovered: this.hovered === id, focused: this.holdsKeyboard(id), menuOpen: this.menu?.id === id, parts: Object.keys(status) });
     const element = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl((this.tight ? 4 + 12 * depth : pad(depth)) - RING).pr(2 - RING)
-      .gap(this.tight ? 3 : 5).items_center().rounded(4).cursor_pointer().text_size(12)
+      .gap(this.tight ? 3 : 5).items_center().rounded(4).cursor_pointer().text_size(13)
       .tooltip(detail).role("button").accessibility_label(description)
       .when(Boolean(menu), (el) => el.on_mouse_down("right", (_e, cx) => openMenu(cx)))
       .when(folded && selected, (el) => el.bg(t.selected))
@@ -766,8 +766,8 @@ export default class RepoSpaces extends View {
       .child(h_flex().flex_1().min_w(this.tight ? 16 : 30).overflow_hidden().items_center().gap(4)
         .child(div().flex_initial().min_w(0).truncate().when(depth === 0, (el) => el.font_semibold()).text_color(t.foreground).child(label))
         .when(pinned && !start, (el) => el.child(svg(chromeIcon("pin")).size(11).flex_none().text_color(t.dim)))
-        .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`#${pr.number}`)))
-        .when(Boolean(branch && branch !== label), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(branch))))
+        .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`#${pr.number}`)))
+        .when(Boolean(branch && branch !== label), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(branch))))
       .children(lanes.status.flatMap((part) => status[part]));
     const parent = this.focus.focusable(this.drag.holdable(element, id, hold), id, keys, t, detail);
     return parent.children(this.trailing(id, lanes, actions, menu, t, count()))
@@ -923,7 +923,7 @@ export default class RepoSpaces extends View {
     const small = Boolean(lines);
     const lanes = rowLanes(kind, { hovered: this.hovered === id, focused: this.holdsKeyboard(id), menuOpen: this.menu?.id === id, parts: Object.keys(status) });
     const row = h_flex().id(id).h(ROW_HEIGHT).flex_none().pl((this.tight ? Math.min(left, 28) : left) - RING).pr(2 - RING).gap(this.tight ? 3 : 5).items_center().rounded(4)
-      .text_size(small ? 11 : 12)
+      .text_size(small ? 12 : 13)
       .role(inert ? "group" : "button").tooltip(tip).accessibility_label(tip)
       .when(x.selected, (el) => el.bg(t.selected))
       .when(!x.selected, (el) => el.hover((st) => st.bg(t.hover)))

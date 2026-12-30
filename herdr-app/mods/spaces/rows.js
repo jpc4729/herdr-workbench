@@ -33,7 +33,7 @@ export function search(t, open) {
     .bg(t.hover).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(open)
     .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
-    .child(div().flex_1().min_w(0).truncate().text_size(12).child("Search or run"));
+    .child(div().flex_1().min_w(0).truncate().text_size(13).child("Search or run"));
 }
 
 /** @typedef {{ id: string, icon: string, tip: string, command: string }} TitleButton */
@@ -90,7 +90,7 @@ export function filterTabs(current, counts, handle, t, choose, next) {
       const active = key === current();
       const label = filterLabel(key, counts);
       return Tab.new(`filter-${key}`).selected(active).set_position(i + 1, FILTERS.length).accessibility_label(label)
-        .h(26).px(7).flex().items_center().gap(5).rounded(4).text_size(12).cursor_pointer()
+        .h(26).px(7).flex().items_center().gap(5).rounded(4).text_size(13).cursor_pointer()
         .text_color(active ? t.foreground : t.muted)
         .when(active, (el) => el.bg(t.selected))
         .when(!active, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
@@ -121,7 +121,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
     update(picker ? null : { at: FILTERS.indexOf(current) }, cx);
   };
   const button = h_flex().id("session-picker").track_focus(handle).tab_index(0).role("button").accessibility_label(label).tooltip(label)
-    .h(26).px(7).gap(6).items_center().rounded(4).text_size(12).text_color(t.foreground).cursor_pointer()
+    .h(26).px(7).gap(6).items_center().rounded(4).text_size(13).text_color(t.foreground).cursor_pointer()
     .bg(t.selected).border_1().border_color(picker ? t.accent : "#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => toggle(cx))
@@ -143,7 +143,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
   if (!picker) return popup;
   const icons = { all: "list", blocked: "message-square-warning", running: "activity", completed: "circle-check" };
   return popup.content(v_flex().id("filter-options").role("list_box").accessibility_label("Session status")
-    .w(213).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(12).text_color(t.foreground)
+    .w(213).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border).text_size(13).text_color(t.foreground)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_mouse_down_out((_e, cx) => update(null, cx))
     .children(FILTERS.map((key, i) => h_flex().id(`filter-${key}`).h(32).px(8).gap(8).rounded(4).items_center().cursor_pointer()
@@ -157,7 +157,7 @@ export function filterPicker(current, counts, handle, t, picker, update) {
 /** @param {string} id @param {string} label @param {Palette} t @param {RowAction} click */
 function searchButton(id, label, t, click) {
   return Button.new(id).accessibility_label(label).tooltip(label).flex().flex_none().h(26).px(5).gap(4).items_center().rounded(4)
-    .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .text_size(13).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
     .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).on_click((_e, cx) => click(cx));
 }
 
@@ -170,7 +170,7 @@ export function searchField(results, input, focused, compact, t, key, clear) {
     .child(h_flex().flex_1().min_w(0).h(30).px(6).gap(5).items_center().rounded(4).bg(t.background)
       .border_1().border_color(focused ? t.accent : t.input)
       .child(svg(chromeIcon("search")).size(14).flex_none().text_color(t.muted))
-      .child(Input.new(input).id("session-query").accessibility_label("Search sessions").flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground))
+      .child(Input.new(input).id("session-query").accessibility_label("Search sessions").flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground))
       .when(results.active, (el) => el.child(searchButton("clear-search", "Clear search", t, clear).child(svg(chromeIcon("x")).size(13)))))
     .when(results.active, (el) => el.child(searchButton("search-sort", label, t, (cx) => {
       if (!results.active) return;
@@ -183,7 +183,7 @@ export function searchField(results, input, focused, compact, t, key, clear) {
 export function searchStatus(results, t) {
   const warnings = results.warnings.join("\n");
   const message = warnings || (results.loading ? "Searching…" : results.refreshing ? "Updating history…" : "");
-  return h_flex().id("search-status").flex_none().mx(8).px(5).h(28).items_center().text_size(12).text_color(t.muted)
+  return h_flex().id("search-status").flex_none().mx(8).px(5).h(28).items_center().text_size(13).text_color(t.muted)
     .child(div().flex_1().min_w(0).truncate().tooltip(message).accessibility_label(message).child(message.split("\n")[0]))
     .when(Boolean(warnings), (el) => el.child(searchButton("search-retry", "Retry", t, (cx) => {
       results.retry(cx);
@@ -218,9 +218,9 @@ export function searchResult(id, hit, selected, visible, t, open, menu) {
   const matches = hit.count === 1 ? "1 match" : `${hit.count} matches`;
   const tip = [title, [account, state, hit.machine].filter(Boolean).join(" · "), hit.cwd, hit.count && matches, excerpt].filter(Boolean).join("\n");
   return withMenu(row, menu).px(8).justify_center().rounded(4).cursor_pointer().tooltip(tip).accessibility_label(tip)
-    .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).text_color(t.muted).text_size(11).line_height("17px")
+    .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).text_color(t.muted).text_size(12).line_height("17px")
     .child(h_flex().items_center().gap(5)
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(title))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(title))
       .child(endOf(menu, div().child(state))))
     .child(h_flex().items_center().gap(5)
       .child(div().flex_1().min_w(0).truncate().child(meta))
@@ -234,10 +234,10 @@ export function emptySessions(current, counts, t, choose) {
   const none = current === "all" ? "No sessions" : current === "blocked" ? "No sessions need you" : `No ${filterWords(current).toLowerCase()} sessions`;
   return v_flex().id("sessions-empty").flex_none().py(30).px(8).gap(6).text_color(t.foreground)
     .child(div().text_size(14).font_semibold().child(none))
-    .when(Boolean(summary), (el) => el.child(div().text_size(12).text_color(t.muted).child(summary)))
+    .when(Boolean(summary), (el) => el.child(div().text_size(13).text_color(t.muted).child(summary)))
     .when(current !== "all", (el) => el.child(Button.new("show-all").self_start().h(28).px(9).mt(5).gap(6).flex().items_center()
       .rounded(4).bg(t.selected).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
-      .text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
+      .text_size(13).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => choose("all", cx)).child("Show all sessions").child(symbol("arrow-right", 13))));
 }
 
@@ -247,10 +247,10 @@ export function resumedSession(item, t, choose) {
   return v_flex().id("session-resumed").mx(8).flex_none().border_t(1).border_color(t.border).py(13).px(8).gap(5)
     .tooltip(`${text}\n${item.checkout}`).text_color(t.foreground)
     .child(h_flex().items_center().gap(8).child(symbol("activity", 15).text_color(t.accent))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).child(text)))
-    .child(div().pl(23).truncate().text_size(11).text_color(t.muted).child(item.checkout))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).child(text)))
+    .child(div().pl(23).truncate().text_size(12).text_color(t.muted).child(item.checkout))
     .child(Button.new("show-running").self_start().h(26).ml(23).gap(5).flex().items_center().rounded(4)
-      .text_color(t.accent).text_size(12).cursor_pointer().hover((s) => s.bg(t.hover))
+      .text_color(t.accent).text_size(13).cursor_pointer().hover((s) => s.bg(t.hover))
       .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent))
       .on_click((_e, cx) => choose("running", cx)).child("Show working sessions").child(symbol("arrow-right", 13)));
 }
@@ -286,9 +286,9 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, tight, pe
     .child(v_flex().flex_1().min_w(0).gap(1).text_color(t.muted)
       .child(h_flex().items_center().gap(4).line_height("18px")
         .child(logo(row.program, t.muted))
-        .child(div().flex_1().min_w(0).truncate().text_color(faded ? t.muted : t.foreground).text_size(12).child(row.title))
-        .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(11).child(ageText)))))
-      .child(h_flex().items_center().gap(4).text_size(11).line_height("16px")
+        .child(div().flex_1().min_w(0).truncate().text_color(faded ? t.muted : t.foreground).text_size(13).child(row.title))
+        .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(12).child(ageText)))))
+      .child(h_flex().items_center().gap(4).text_size(12).line_height("16px")
         .child(div().flex_1().min_w(0).truncate().child(checkout))
         .when(Boolean(account) && !tight, (el) => el.child(div().flex_none().max_w(96).truncate().child(account)).child("·"))
         .child(h_flex().flex_none().items_center().text_color(color)
@@ -341,7 +341,7 @@ export const pencil = (id, t) =>
 // A checkout row's count chip, muted like the other row chips. Not clickable.
 /** @param {string} id @param {Git} git @param {string[]} parts @param {Palette} t */
 export const countChip = (id, git, parts, t) =>
-  h_flex().id(`git-${id}`).h(20).flex_initial().min_w(0).overflow_hidden().gap(3).items_center().text_size(11)
+  h_flex().id(`git-${id}`).h(20).flex_initial().min_w(0).overflow_hidden().gap(3).items_center().text_size(12)
     .tooltip(countTip(git))
     .text_color(t.muted).children(parts.map((part) => div().child(part)));
 
@@ -372,7 +372,7 @@ export const menuLine = (t) => div().mx(7).my(4).h(1).flex_none().bg(t.border);
 // A dim one-line row under a place's live sessions, about its saved sessions.
 /** @param {string} id @param {string} text @param {number} depth @param {Palette} t */
 export const savedNote = (id, text, depth, t) =>
-  div().id(id).h(ROW_HEIGHT).flex_none().pl(pad(depth)).pr(8).flex().items_center().text_size(12).text_color(t.dim)
+  div().id(id).h(ROW_HEIGHT).flex_none().pl(pad(depth)).pr(8).flex().items_center().text_size(13).text_color(t.dim)
     .child(div().flex_1().min_w(0).truncate().child(text));
 
 /** @param {Row} row */
@@ -432,7 +432,7 @@ function waitingRow({ key, row, path }, active, pick, t) {
       .child(logo(row.program, t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.strong ?? t.foreground).child(row.title))
       .child(dot(row.status))
-      .child(div().flex_none().text_size(11).text_color(t.foreground).child(row.status === "blocked" ? "Needs you" : "Unread")))
+      .child(div().flex_none().text_size(12).text_color(t.foreground).child(row.status === "blocked" ? "Needs you" : "Unread")))
     .child(h_flex().items_center().gap(5).pl(41)
       .child(symbol("git-branch", 12).text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(active ? t.foreground : t.muted).child(path))
@@ -456,7 +456,7 @@ export function waitingList(row, items, selected, scroll, pick, close) {
   const body = items.map((item) => waitingRow(item, item.key === selected, (cx) => pick(item.key, cx), t));
   if (!body.length) body.push(h_flex().h(WAITING_ROW_HEIGHT).px(12).items_center().child("Nothing waiting"));
   return v_flex().id("waiting-menu").w(width).rounded(8).overflow_hidden().shadow_lg()
-    .bg(t.popover).border_1().border_color(t.border).text_color(t.foreground).text_size(12).line_height("18px")
+    .bg(t.popover).border_1().border_color(t.border).text_color(t.foreground).text_size(13).line_height("18px")
     .role("menu").accessibility_label(`Waiting in ${name}\n${summaryDetail(row)}`)
     .when(header > 0, (frame) => frame.child(v_flex().id("waiting-header").h(header).flex_none().px(12).pt(showTotals ? 11 : 7).gap(2).border_b(1).border_color(t.border)
       .child(h_flex().h(18).items_center().gap(7)
@@ -470,7 +470,7 @@ export function waitingList(row, items, selected, scroll, pick, close) {
     .when(showTotals, (frame) => frame.child(h_flex().id("waiting-footer").h(footer).flex_none().px(12).gap(7).items_center().border_t(1).border_color(t.border)
       .when(working > 0, (el) => el.child(stateIcon("working")).child(`${working} working`))
       .when(idle > 0, (el) => el.child(stateIcon("idle")).child(`${idle} idle`))
-      .child(div().flex_1()).child(div().flex_none().text_size(11).text_color(t.muted).child("Esc to close"))));
+      .child(div().flex_1()).child(div().flex_none().text_size(12).text_color(t.muted).child("Esc to close"))));
 }
 
 // What a screen reader announces for a herd's chip, such as
@@ -497,13 +497,13 @@ export function waitingLine(n, t, next, sessions) {
   /** @param {string} s @param {number} c */
   const words = (s, c) => (s === "done" ? "unread" : countWords("blocked", c));
   const tip = `Go to next waiting (${n.map(([s, c]) => `${c} ${words(s, c)}`).join(", ")})`;
-  const line = h_flex().id("waiting").h(26).flex_none().items_center().rounded(4).cursor_pointer().text_size(12)
+  const line = h_flex().id("waiting").h(26).flex_none().items_center().rounded(4).cursor_pointer().text_size(13)
     .tooltip(tip).role("button").accessibility_label(tip)
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => next(cx));
   if (sessions) return [line.justify_center().text_color(t.muted)
     .when(sessions === "icon", (el) => el.w(26))
-    .when(sessions === "label", (el) => el.px(5).gap(5).text_size(11).child("Next waiting"))
+    .when(sessions === "label", (el) => el.px(5).gap(5).text_size(12).child("Next waiting"))
     .child(symbol("arrow-right", 14))];
   return [line.mx(8).px(5).gap(5).text_color(t.foreground)
     .children(n.map(([s, c]) => h_flex().gap(5).items_center().child(dot(s === "done" ? "done" : "blocked")).child(`${c > 99 ? "99+" : c} ${words(s, c)}`)))

@@ -35,7 +35,7 @@ function card({ entry, place, row, status }, t) {
   const { ageText, reason, checkout } = row.session ?? {}, kids = kidsDetail(entry.kids);
   /** @param {string} text */
   const line = (text) => div().truncate().text_color(t.muted).child(text);
-  return v_flex().w(264).ml(8).p(10).gap(4).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(12)
+  return v_flex().w(264).ml(8).p(10).gap(4).rounded(8).bg(t.raised).border_1().border_color(t.border).shadow_lg().text_size(13)
     .child(h_flex().gap(6).items_center().child(logo(row.program, t.muted))
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(sessionLabel(row.title, place))))
     .child(h_flex().gap(6).items_center().child(stateIcon(status)).child(line(stateDetail(status, ageText, reason)).flex_1().min_w(0)))

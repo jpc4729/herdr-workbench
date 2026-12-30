@@ -63,11 +63,11 @@ export class History {
     const border = (stop) => ring === stop ? t.accent : "#00000000";
     /** @param {string} id @param {string} label @param {string} about @param {string} block @param {(commit: Commit, cx: Context) => void} click */
     const button = (id, label, about, block, click) => Button.new(id).disabled(off || Boolean(block)).accessibility_label(`${about}. ${block}`).tooltip(block || about)
-      .flex().flex_none().items_center().h(20).px(7).rounded(4).text_size(11).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
+      .flex().flex_none().items_center().h(20).px(7).rounded(4).text_size(12).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
       .text_color(off || block ? t.dim : t.foreground).when(!off && !block, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => click(last, cx))).child(label);
     const pushed = last?.pushed ? "This commit is already on a remote" : "";
     return v_flex().id("history").flex_none().border_t(1).border_color(t.border)
-      .child(h_flex().h(30).px(8).gap(6).items_center().text_size(12)
+      .child(h_flex().h(30).px(8).gap(6).items_center().text_size(13)
         .child(h_flex().id(HEADER).role("button").accessibility_label(`History, ${this.open ? "open" : "closed"}`).flex_1().min_w(0).h(24).px(4).gap(5).items_center().rounded(4)
           .border_1().border_color(border(HEADER)).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => toggle(cx))
           .child(svg(`mods/workspace-chrome/chevron-${this.open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.muted)).child("History"))
@@ -81,14 +81,14 @@ export class History {
             .tooltip(`${subject}\n${commit.author} · ${age} · ${where} · ${commit.id.slice(0, 7)}`)
             .flex_none().h(ROW).px(5).gap(8).items_center().rounded(4).border_1().border_color(border(commitStop(commit))).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => open(commit, cx))
             // The arrow is the one of Spaces for a commit to push.
-            .child(div().w(10).flex_none().text_size(11).text_color(t.accent).child(commit.pushed ? "" : "↑"))
-            .child(div().flex_1().min_w(0).truncate().text_size(12).child(subject))
-            .child(div().max_w(90).min_w(0).truncate().text_size(11).text_color(t.muted).child(commit.author))
-            .child(div().flex_none().text_size(11).text_color(t.dim).child(age));
+            .child(div().w(10).flex_none().text_size(12).text_color(t.accent).child(commit.pushed ? "" : "↑"))
+            .child(div().flex_1().min_w(0).truncate().text_size(13).child(subject))
+            .child(div().max_w(90).min_w(0).truncate().text_size(12).text_color(t.muted).child(commit.author))
+            .child(div().flex_none().text_size(12).text_color(t.dim).child(age));
         }))
         .when(this.hasMore, (el) => el.child(h_flex().id(MORE).role("button").accessibility_label("Show more commits").flex_none().h(ROW).px(23).items_center().rounded(4)
-          .border_1().border_color(border(MORE)).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => more(cx)).child("Show more")))
-        .when(!this.commits?.length || Boolean(this.error), (el) => el.child(div().p(5).text_size(12).text_color(t.dim).child(this.error || (this.commits ? "No commits yet" : "Loading commits…"))))));
+          .border_1().border_color(border(MORE)).text_size(13).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => more(cx)).child("Show more")))
+        .when(!this.commits?.length || Boolean(this.error), (el) => el.child(div().p(5).text_size(13).text_color(t.dim).child(this.error || (this.commits ? "No commits yet" : "Loading commits…"))))));
   }
 
   /** The user asks for more. */

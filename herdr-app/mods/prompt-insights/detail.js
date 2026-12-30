@@ -370,7 +370,7 @@ export class Detail {
   /** @param {UI} ui @param {number} width @param {number} height @param {import("./review.js").Review} [review] */
   render(ui, width, height, review) {
     const { t } = ui, { page, failed } = this;
-    const root = v_flex().size_full().min_h(0).min_w(0).gap(height < 380 ? 4 : 6).text_size(12);
+    const root = v_flex().size_full().min_h(0).min_w(0).gap(height < 380 ? 4 : 6).text_size(13);
     if (!this.row) return root;
     if (this.check) return root.child(div().role("status").child("Verifying saved message…"));
     if (failed && this.pending) return root.child(div().role("status").child("Retrying…"));

@@ -66,7 +66,7 @@ function repoRow({ path, name, files }, t, ring) {
     .when(ring, (el) => el.aria_active_descendant())
     .child(svg(spacesIcon("folder")).size(13).flex_none().text_color(t.muted))
     .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.dim).truncate().child(flat(name.slice(0, at)))).child(div().flex_none().min_w(0).max_w(at ? "75%" : "100%").truncate().child(flat(name.slice(at)))))
-    .child(div().flex_none().text_size(11).text_color(files ? t.foreground : t.dim).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
+    .child(div().flex_none().text_size(12).text_color(files ? t.foreground : t.dim).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
 }
 
 /**
@@ -81,7 +81,7 @@ export function repoList({ repos, more }, t, { ring, scroll, open }) {
         ({ start, end }) => repos.slice(start, end).map((repo) => repoRow(repo, t, ring === repo.path)))
         .size_full().p(6).track_scroll(scroll).on_item_click((path, cx) => open(path, cx))))
       .child(Scrollbar.vertical("changes-repos-list").viewport_from_layout().absolute().inset_0()),
-    ...more > 0 ? [div().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${MAX} repositories. ${more} more`)] : [],
+    ...more > 0 ? [div().px(12).py(4).text_size(12).text_color(t.dim).child(`Showing the first ${MAX} repositories. ${more} more`)] : [],
   ];
 }
 
@@ -89,7 +89,7 @@ export function repoList({ repos, more }, t, { ring, scroll, open }) {
 export function backRow(name, folder, t, { press, release, back }) {
   const tip = `Back to the repositories in ${flat(baseName(folder) || folder)}`;
   return h_flex().flex_none().border_b(1).border_color(t.border).child(Button.new("changes-back").accessibility_label(`${flat(name)}. ${tip}`).tooltip(`${tip} (Esc)`)
-    .flex().flex_1().min_w(0).items_center().h(32).px(13).gap(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).text_size(12)
+    .flex().flex_1().min_w(0).items_center().h(32).px(13).gap(8).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).text_size(13)
     .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_key_down(release).on_click((_e, cx) => back(cx))
     .child(svg("mods/workspace-chrome/chevron-left.svg").size(13).flex_none().text_color(t.muted))
     .child(div().flex_1().min_w(0).truncate().font_semibold().child(flat(name))));

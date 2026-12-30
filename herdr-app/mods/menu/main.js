@@ -73,7 +73,7 @@ export default class NewMenu extends View {
     return h_flex().id(id).h(24).px(9).gap(10).rounded(4).items_center().flex_none()
       .text_color(enabled ? t.foreground : t.dim).when(enabled && id === this.at, el => el.bg(t.selected)).when(enabled, el => el.hover(s => s.bg(t.selected)))
       .on_click(() => { if (enabled) start(); })
-      .child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(id === this.at ? t.foreground : t.dim).child(hint));
+      .child(icon).child(div().flex_1().child(name)).child(div().text_size(12).text_color(id === this.at ? t.foreground : t.dim).child(hint));
   }
   render() {
     const t = theme();
@@ -83,7 +83,7 @@ export default class NewMenu extends View {
     const installed = (space?.machine ?? "") === this.machine
       ? this.agents.filter(a => a.installed).flatMap(a => agentChoices(a, this.machine, this.accounts, this.project, this.folder)) : [];
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
-    return v_flex().min_h(0).w_full().h(Math.min(422, 171 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 24)).bg(t.popover).p(5).text_size(12)
+    return v_flex().min_h(0).w_full().h(Math.min(424, 173 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 24)).bg(t.popover).p(5).text_size(13)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
@@ -109,7 +109,7 @@ export default class NewMenu extends View {
       .child(this.row("terminal", svg("icons/shell.svg").size(14), "Terminal", () => run("tab.new", { space: space?.id }), shortcut("tab.new")))
       // The tab row asks for the file: this menu's own tasks stop when it closes.
       .child(this.row("open-file", svg("mods/files/file.svg").size(14), "Open file…", () => run("workbench-tabs.open-file")))
-      .child(div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child("Start an agent"))
+      .child(div().px(9).pt(8).pb(4).text_size(12).text_color(t.dim).child("Start an agent"))
       .child(v_flex().id("agents").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(choices.map((a, i) => this.row(a.key, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.name,
           () => startAgent(a), a.installed ? [a.project && "This project", i < 9 && String(i + 1)].filter(Boolean).join(" · ") : "not installed", a.installed)))

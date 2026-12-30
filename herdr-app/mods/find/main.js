@@ -207,14 +207,14 @@ export default class Finder extends View {
       .when(i === this.at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover));
     const faint = i === this.at ? t.foreground : t.dim; // the gray is hard to read on the chosen row
     /** @param {string} text */
-    const dim = (text) => div().flex_1().min_w(0).truncate().text_size(11).text_color(faint).child(text);
+    const dim = (text) => div().flex_1().min_w(0).truncate().text_size(12).text_color(faint).child(text);
     if (row.kind === "tab") {
       const { name, where, program, status, file, active } = row.tab;
       return el.accessibility_label(`Tab ${name}, ${where}`)
         .child(file ? fileGlyph(name) : div().size(14).flex_none().when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
         .child(this.marked(name, row.hits, t).max_w(360)).child(dim(where))
         .when(status === "working" || status === "blocked" || status === "done", (el) => el.child(div().size(6).rounded(3).flex_none().bg(t[status]).tooltip(status)))
-        .child(div().flex_none().text_size(11).text_color(faint).child(active ? "this tab" : "tab"));
+        .child(div().flex_none().text_size(12).text_color(faint).child(active ? "this tab" : "tab"));
     }
     if (row.kind === "file") {
       const start = row.path.lastIndexOf("/") + 1, folder = row.path.slice(0, Math.max(0, start - 1));
@@ -228,7 +228,7 @@ export default class Finder extends View {
     return el.accessibility_label(`${path}, line ${line}: ${text.trim()}`).tooltip(`${path}:${line}`)
       .child(h_flex().w(190).flex_none().gap(6).items_center().when(row.first, (el) => el.child(fileGlyph(baseName(path))))
         .child(div().min_w(0).truncate().text_color(row.first ? t.foreground : t.dim).child(row.first ? baseName(path) : "")))
-      .child(div().w(40).flex_none().text_right().text_size(11).text_color(faint).child(String(line)))
+      .child(div().w(40).flex_none().text_right().text_size(12).text_color(faint).child(String(line)))
       .child(div().flex_1().min_w(0).overflow_hidden().child(this.marked(shown, place < 0 ? [] : Array.from(words, (_, i) => at + i), t)));
   }
 
@@ -250,7 +250,7 @@ export default class Finder extends View {
   render() {
     const t = /** @type {Record<string, Color>} */ (theme());
     const rows = this.rows(), note = this.note(rows.length), { width, height } = overlaySize(this.size);
-    return v_flex().id("workbench-find").w(width).h(height).min_h(0).bg(t.popover).text_color(t.foreground).text_size(12).p(8).gap(6)
+    return v_flex().id("workbench-find").w(width).h(height).min_h(0).bg(t.popover).text_color(t.foreground).text_size(13).p(8).gap(6)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(h_flex().h(34).flex_none().px(10).gap(8).items_center().rounded(4).border_1().border_color(t.input).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(t.muted))
@@ -261,7 +261,7 @@ export default class Finder extends View {
           .on_item_click((key) => this.choose(false, rows.find((row) => row.key === key))))
         .child(Scrollbar.vertical("find-rows").viewport_from_layout().absolute().inset_0())))
       .when(!rows.length, (el) => el.child(div().flex_1()))
-      .child(h_flex().flex_none().h(20).px(4).gap(12).items_center().text_size(11).text_color(t.dim)
+      .child(h_flex().flex_none().h(20).px(4).gap(12).items_center().text_size(12).text_color(t.dim)
         .child(div().flex_1().min_w(0).truncate().role("status").child(note))
         .child("↵ open").child(`${window()?.platform === "macos" ? "⌘" : "Ctrl "}↵ open beside`).child("% text").child(":12 line"));
   }

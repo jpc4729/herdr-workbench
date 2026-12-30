@@ -78,7 +78,7 @@ function needs(panel, list, t) {
     const name = h_flex().min_w(0).gap(8).items_center().child(div().flex_1().min_w(0).line_height("17px").child(group.name)).child(warned(state, t));
     // The account wraps, because a sign-in for another account than the user thinks is wrong.
     const account = h_flex().min_w(0).gap(5).items_center().when(Boolean(brand), (el) => el.child(logo(brand, t)))
-      .child(div().flex_1().min_w(0).text_size(12).line_height("16px").text_color(t.foreground).child(whose));
+      .child(div().flex_1().min_w(0).text_size(13).line_height("16px").text_color(t.foreground).child(whose));
     return h_flex().pr(3).gap(6).items_center()
       .child(Button.new(id).flex().flex_1().min_w(0).min_h(beside ? 26 : 40).px(5).py(2).gap(8).items_center().rounded(4).cursor_pointer()
         .border_1().border_color(edge(chosen === id, t)).tooltip(about.join("\n")).accessibility_label(`${about.join(". ")}.`)
@@ -99,7 +99,7 @@ function needs(panel, list, t) {
 export function heads(panel, accounts, width, t) {
   const long = width === LONG, size = long ? 10 : 9, names = labels(accounts, long ? 9 : 4, (text) => widthOf(text, size) <= width), query = panel.filter.query();
   return h_flex().id("heads").flex_none().pl(14).pr(10).pb(2).items_end().text_color(t.muted)
-    .child(div().flex_1().min_w(0).pb(2).truncate().text_size(12).child("Service"))
+    .child(div().flex_1().min_w(0).pb(2).truncate().text_size(13).child("Service"))
     .children(accounts.map(({ id, tool, shown }) => {
       const busy = panel.queue.has(id), only = query === id;
       const about = `${panel.who(id)}, ${shown}${busy ? ". Checking…" : ""}. ${only ? "Shows only its services. Click to show all" : "Click to show only its services"}.`;
@@ -121,7 +121,7 @@ function row(panel, group, accounts, width, t) {
     const mine = group.places.filter((place) => place.account === account.id);
     return h_flex().w(width).flex_none().justify_center().child(sign(account.error ? "unread" : panel.mark(mine), t, mine.length));
   };
-  const total = () => h_flex().flex_none().gap(6).items_center().text_size(12).text_color(t.muted)
+  const total = () => h_flex().flex_none().gap(6).items_center().text_size(13).text_color(t.muted)
     .when(panel.mark(group.places) === "wants", (el) => el.child(sign("wants", t))).child(`On in ${on} of ${accounts.length}`);
   return {
     stops: [{ id, press }],
@@ -130,7 +130,7 @@ function row(panel, group, accounts, width, t) {
       .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).on_click((_e, cx) => press(cx))
       .child(h_flex().flex_1().min_w(0).pr(6).gap(8).items_center().child(picture(group, t))
         .child(div().min_w(0).truncate().text_color(quiet(on > 0, t)).child(group.name))
-        .when(Boolean(group.under), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(group.under))))
+        .when(Boolean(group.under), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(group.under))))
       .children(width ? accounts.map(cell) : [total()]),
   };
 }
@@ -143,10 +143,10 @@ function tiles(panel, account, list, first, t) {
   }));
   /** @param {typeof items[number]} item @param {string} chosen */
   const tile = ({ group, id, mark, about, press }, chosen) => Button.new(id).flex().flex_none().max_w("100%").h(26).px(7).gap(6).items_center().rounded(4)
-    .bg(t.raised).border_1().border_color(edge(chosen === id, t)).cursor_pointer().text_size(12).tooltip(about.join("\n")).accessibility_label(`${about.join(". ")}.`)
+    .bg(t.raised).border_1().border_color(edge(chosen === id, t)).cursor_pointer().text_size(13).tooltip(about.join("\n")).accessibility_label(`${about.join(". ")}.`)
     .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).on_click((_e, cx) => press(cx))
     .child(picture(group, t)).child(div().min_w(0).truncate().text_color(quiet(mark !== "off", t)).child(group.name))
-    .when(Boolean(group.under), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(group.under)))
+    .when(Boolean(group.under), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(group.under)))
     .when(mark !== "on" || group.places.length > 1, (el) => el.child(sign(mark, t, group.places.length)));
   return [caption(`Only in ${accountName(account)}`, t, { brand: toolBrand(account.tool), end: `${list.length}` }), {
     stops: [...items.map(({ id, press }) => ({ id, press })), ...more],
@@ -166,8 +166,8 @@ function throughCli(panel, services, t) {
     /** @param {string} chosen */
     const draw = (chosen) => h_flex().id(stop).role("list_item").flex_none().h(ROW).px(13).gap(8).items_center().border_1().border_color(edge(chosen === stop, t))
       .accessibility_label([name, under, shown, account].join(". ")).tooltip([name, under, tilde(source, home()), account].join("\n"))
-      .child(logo(id, t)).child(div().flex_none().child(name)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(under))
-      .child(div().flex_none().max_w("50%").truncate().text_size(12).text_color(t.muted).child(account));
+      .child(logo(id, t)).child(div().flex_none().child(name)).child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(under))
+      .child(div().flex_none().max_w("50%").truncate().text_size(13).text_color(t.muted).child(account));
     return { stops: [{ id: stop }], draw };
   })];
 }
@@ -229,7 +229,7 @@ export function legend(panel, list, accounts, t) {
   const marks = cells.map((mine) => panel.mark(mine)), twice = cells.some((mine, i) => mine.length > 1 && marks[i] !== "wants");
   /** @param {Element} el @param {string} text */
   const item = (el, text) => h_flex().gap(5).items_center().child(el).child(text);
-  return h_flex().id("legend").flex_none().flex_wrap().px(14).py(8).gap_x(14).gap_y(4).text_size(11).text_color(t.muted)
+  return h_flex().id("legend").flex_none().flex_wrap().px(14).py(8).gap_x(14).gap_y(4).text_size(12).text_color(t.muted)
     .child(item(sign("on", t), "On")).when(marks.includes("ok"), (el) => el.child(item(sign("ok", t), "Connects")))
     .child(item(sign("off", t), "Off or not loaded")).child(item(sign("wants", t), "Needs you"))
     .when(twice, (el) => el.child(item(sign("on", t, 2), "Added 2 times"))).child(item(sign("none", t), "Not added"))

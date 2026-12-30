@@ -520,7 +520,7 @@ export default class PromptInsights extends View {
     row.child(h_flex().flex_none().rounded(4).p(2).gap(2).bg(t.raised).role("tab_list").accessibility_label("Prompts")
       .children(Object.entries(VIEWS).map(([key, label]) => {
         const selected = m.view === key;
-        const button = h_flex().h(24).items_center().px(8).rounded(4).text_size(12).aria_selected(selected)
+        const button = h_flex().h(24).items_center().px(8).rounded(4).text_size(13).aria_selected(selected)
           .when(selected, (el) => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted).child(label);
         return ui.bind("view-" + key, button, (cx) => this.changeView(cx, /** @type {List} */ (key)), { role: "tab", group: "tabs-views", tooltip: label });
       }))).when(open, (el) => el.child(back()));
@@ -584,7 +584,7 @@ export default class PromptInsights extends View {
     const part = (/** @type {boolean} */ problem) => lines.filter((line) => !!line.problem === problem).map((line) => line.label).join(" · ");
     const problems = part(true), limits = part(false);
     return h_flex().flex_none().h(36).px(this.compact ? 12 : 20).gap(6).items_center()
-      .child(h_flex().role("status").min_w(0).flex_1().text_size(12).tooltip(note)
+      .child(h_flex().role("status").min_w(0).flex_1().text_size(13).tooltip(note)
         .when(!!problems, (el) => el.child(div().min_w(0).truncate().text_color(t.blocked).child(problems)))
         // The limits get only the width that the problems leave.
         .when(!!limits, (el) => el.child(div().min_w(0).flex_1().truncate().text_color(t.muted).child((problems && " · ") + limits))))
@@ -599,7 +599,7 @@ export default class PromptInsights extends View {
     const pane = v_flex().id("menu").flex_1().min_h(0).p(16).gap(6).overflow_y_scrollbar().track_scroll(this.menuScroll);
     if (menu === "status") return pane.gap(12).children(this.coverage().map(({ label, help, problem }) =>
       v_flex().flex_none().gap(3).child(div().whitespace_normal().text_color(problem ? t.blocked : t.foreground).child(label))
-        .when(!!help, (el) => el.child(div().whitespace_normal().text_size(12).text_color(t.muted).child(help)))));
+        .when(!!help, (el) => el.child(div().whitespace_normal().text_size(13).text_color(t.muted).child(help)))));
     if (menu === "filters") return pane.child(this.filters()).child(ui.button("done", "Done", (cx) => this.back(cx)));
     const project = menu === "project";
     if (project) pane.child(ui.bind("path", div().h(34).px(8).flex_none().rounded(4)
@@ -685,10 +685,10 @@ export default class PromptInsights extends View {
       .when(selected, (el) => el.child(div().text_color(t.accent).flex_none().child("✓")))
       .child(div().flex_1().min_w(0).truncate().child(main));
     item.child(line)
-      .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
+      .child(h_flex().gap(8).items_center().text_size(13).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().child(tool + " · " + date + (project ? " · " + project : "")))
         .child(div().flex_none().child(summary)))
-      .child(div().truncate().text_size(12).text_color(t.muted).child(identity + (prompt ? " · " + title : "")));
+      .child(div().truncate().text_size(13).text_color(t.muted).child(identity + (prompt ? " · " + title : "")));
     const scroll = this.grouped ? this.patterns.scroll : this.listScroll;
     return ui.bind("row-" + row.key, item, (cx) => this.inspect(cx, row), {
       group: this.grouped ? "examples" : "results", role: "list_box_option", tooltip: tip,
@@ -718,8 +718,8 @@ export default class PromptInsights extends View {
       .when(!this.compact, (el) => el.border_r_1().border_color(t.border))
       .child(h_flex().h(36).flex_none().items_center().justify_between().px(9)
         .child(this.heading(title))
-        .when(!this.grouped, (el) => el.child(div().text_color(t.muted).text_size(12).child("Recent"))))
-      .when(this.grouped, (el) => el.child(div().flex_none().px(9).pb(8).whitespace_normal().text_size(12).text_color(t.muted).child(note)))
+        .when(!this.grouped, (el) => el.child(div().text_color(t.muted).text_size(13).child("Recent"))))
+      .when(this.grouped, (el) => el.child(div().flex_none().px(9).pb(8).whitespace_normal().text_size(13).text_color(t.muted).child(note)))
       .when(!size, (el) => el.child(this.empty()))
       .when(!!size, (el) => el.child(v_flex().id("results").role("list_box").accessibility_label(title)
         .flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).gap(2).pr(4)
@@ -775,7 +775,7 @@ export default class PromptInsights extends View {
     const hint = this.menu || m.selected || width < 480 || !prompts ? "" : "↑ ↓  Select     ↵  Inspect      ";
     const text = scope.filter(Boolean).join(" · ");
     return h_flex().flex_none().h(32).px(this.compact ? 12 : 32).items_center().gap(10)
-      .border_t_1().border_color(ui.t.border).text_size(12).text_color(ui.t.muted)
+      .border_t_1().border_color(ui.t.border).text_size(13).text_color(ui.t.muted)
       .child(div().id("footer-status").role("status").flex_1().min_w(0).truncate().tooltip(text).child(text))
       .when(!!(hint || back), (el) => el.child(div().flex_none().child(hint + (back ? "Esc  Back" : ""))));
   }

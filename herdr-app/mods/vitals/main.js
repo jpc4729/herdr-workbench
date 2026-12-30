@@ -75,7 +75,7 @@ export default class Vitals extends View {
       // The tooltip's exact numbers can be older than the last read.
       .on_hover((over, cx) => { if (over && this.vitals !== this.drawn.vitals) cx.notify(); })
       .children(this.vitals ? parts(this.vitals).map(({ label, value, warn }) => v_flex().items_center().text_color(warn ? t.blocked : t.muted)
-        .child(div().text_size(10).line_height("13px").text_color(t.dim).child(label))
-        .child(div().text_size(11).line_height("13px").child(value))) : [div().text_size(11).text_color(t.dim).child(this.error ? "–" : "")]);
+        .child(div().text_size(11).line_height("13px").text_color(t.dim).child(label))
+        .child(div().text_size(12).line_height("13px").child(value))) : [div().text_size(12).text_color(t.dim).child(this.error ? "–" : "")]);
   }
 }

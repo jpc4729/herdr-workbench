@@ -507,8 +507,8 @@ export default class Accounts extends View {
     const label = this.narrow ? `${period} ` : "";
     return v_flex().id(id).w(width).flex_none().items_end().gap(2)
       .when(Boolean(tip), (el) => el.tooltip(tip))
-      .child(div().text_size(12).text_color(w.used == null ? t.dim : nearLimit(w.used) ? t.blocked : t.muted).child(label + percentText(w.used)))
-      .child(div().text_size(11).text_color(t.dim).child(line2(resetText(w.resets, now))));
+      .child(div().text_size(13).text_color(w.used == null ? t.dim : nearLimit(w.used) ? t.blocked : t.muted).child(label + percentText(w.used)))
+      .child(div().text_size(12).text_color(t.dim).child(line2(resetText(w.resets, now))));
   }
 
   // A cell with nothing in it, as the usage of agy's account, whose pools have it.
@@ -543,7 +543,7 @@ export default class Accounts extends View {
         .child(div().id(`acc-name-${key}`).truncate().text_size(13).text_color(t.foreground)
           .when(Boolean(a.home), (el) => el.tooltip(tilde(a.home, home())))
           .child(a.id))
-        .child(div().id(`acc-detail-${key}`).truncate().text_size(11).text_color(a.state === "unreadable" ? t.blocked : t.dim)
+        .child(div().id(`acc-detail-${key}`).truncate().text_size(12).text_color(a.state === "unreadable" ? t.blocked : t.dim)
           .when(Boolean(tip), (el) => el.tooltip(tip))
           .child(detail)))
       .when(Boolean(end), (el) => el.child(end));
@@ -553,7 +553,7 @@ export default class Accounts extends View {
   /** @param {string} id @param {string} text @param {string} label @param {Theme} t @param {(cx: Context) => void} onClick */
   rowButton(id, text, label, t, onClick) {
     return Button.new(id).h(26).px(10).flex().flex_none().items_center().rounded(4).border_1().border_color(t.input).bg(t.raised)
-      .text_size(12).text_color(t.foreground).cursor_pointer()
+      .text_size(13).text_color(t.foreground).cursor_pointer()
       .hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
       .accessibility_label(label)
       .on_click((_e, cx) => {
@@ -614,7 +614,7 @@ export default class Accounts extends View {
   /** @param {Account} a @param {string} key @param {Theme} t @param {number} now */
   ageCell(a, key, t, now) {
     const state = this.refreshState(a, now);
-    const cell = h_flex().id(`acc-age-${key}`).gap(3).items_center().text_size(11).text_color(t.dim);
+    const cell = h_flex().id(`acc-age-${key}`).gap(3).items_center().text_size(12).text_color(t.dim);
     if (state === "refreshing") return cell.accessibility_label("Refreshing").child(icon("spinner").size(12).text_color(t.working).spin(900));
     const age = ageText(a.saved, now);
     if (state === "failed") {
@@ -639,7 +639,7 @@ export default class Accounts extends View {
   // that runs, or the account that a login here has just connected.
   /** @param {Account} a @param {Theme} t */
   actionLine(a, t) {
-    const line = h_flex().flex_none().px(34).pb(6).gap(10).items_center().text_size(12);
+    const line = h_flex().flex_none().px(34).pb(6).gap(10).items_center().text_size(13);
     const key = keyOf(a);
     if (this.removing.has(key)) return line.child(this.progress("Removing…", t));
     if (key === this.connected) {
@@ -663,7 +663,7 @@ export default class Accounts extends View {
   // One of agy's pools: a line under its account that the cursor skips.
   /** @param {Account["pools"][number]} p @param {string} key @param {Theme} t @param {number} now */
   pool(p, key, t, now) {
-    const label = div().min_w(0).truncate().text_size(12).text_color(t.muted).child(p.label);
+    const label = div().min_w(0).truncate().text_size(13).text_color(t.muted).child(p.label);
     const row = h_flex().h(36).flex_none().pr(10).gap(10).items_center()
       .when(!this.narrow, (el) => el.pl(34).child(label.flex_1()))
       .child(this.usageCell(`acc-5h-${key}-${p.label}`, p.fiveHour, "5h", t, now))
@@ -673,7 +673,7 @@ export default class Accounts extends View {
 
   /** @param {Section} s @param {Theme} t */
   heading(s, t) {
-    const row = h_flex().flex_none().pt(16).pb(6).px(10).gap(10).items_center().text_size(11).font_semibold().text_color(t.dim)
+    const row = h_flex().flex_none().pt(16).pb(6).px(10).gap(10).items_center().text_size(12).font_semibold().text_color(t.dim)
       .child(div().flex_1().min_w(0).truncate().child(s.name));
     if (this.narrow) return row.child("updated");
     return row
@@ -688,9 +688,9 @@ export default class Accounts extends View {
   /** @param {Section[]} shown @param {Theme} t @param {number} now */
   body(shown, t, now) {
     /** @param {string} text */
-    const note = (text, color = t.muted) => div().flex_none().px(10).py(8).text_size(12).text_color(color).child(text);
+    const note = (text, color = t.muted) => div().flex_none().px(10).py(8).text_size(13).text_color(color).child(text);
     /** @param {string} text */
-    const message = (text) => div().flex_none().px(34).pb(6).text_size(12).text_color(t.foreground).child(text);
+    const message = (text) => div().flex_none().px(34).pb(6).text_size(13).text_color(t.foreground).child(text);
     if (this.failed) return { children: [note(`Couldn't load accounts: ${this.failed}`, t.foreground)], cursorAt: -1 };
     if (!shown.length) return { children: [note(this.list ? "No Claude Code, Codex, Antigravity or Grok is installed." : "Loading accounts…")], cursorAt: -1 };
     const children = [];
@@ -762,14 +762,14 @@ export default class Accounts extends View {
     const waits = running ? `Removing ${account}…` : this.refreshing?.has(keyOf(a)) ? "Waiting for the usage refresh to end…" : "Checking the account…";
     return [
       this.stepTitle(`${a.status === "removed" ? "Delete the history of" : "Remove"} ${account}`, t),
-      h_flex().pt(12).gap(8).items_center().text_size(12).text_color(t.muted)
+      h_flex().pt(12).gap(8).items_center().text_size(13).text_color(t.muted)
         .child(logo(this.agent(a.tool), t)).child(div().flex_1().min_w(0).truncate().child(known || "No saved email")),
-      ...(a.status === "removed" || !facts?.logsOut ? [] : [div().pt(6).text_size(12).text_color(t.muted).child("A removal logs the account out on this computer.")]),
+      ...(a.status === "removed" || !facts?.logsOut ? [] : [div().pt(6).text_size(13).text_color(t.muted).child("A removal logs the account out on this computer.")]),
       ...(list.length ? [
         div().pt(14).text_size(13).line_height("19px").role(error || facts.users ? "alert" : "status").accessibility_label(text).child(text),
         v_flex().pt(10).gap(6).role("list_box").accessibility_label("Answers").children(list.map((choice, i) => this.choice(step, choice, i, t))),
       ] : [h_flex().pt(14).text_size(13).child(this.progress(waits, t))]),
-      ...(running ? [div().pt(8).text_size(12).text_color(t.muted).child("You can close this window. The removal goes on.")] : []),
+      ...(running ? [div().pt(8).text_size(13).text_color(t.muted).child("You can close this window. The removal goes on.")] : []),
     ];
   }
 
@@ -785,7 +785,7 @@ export default class Accounts extends View {
       .child(h_flex().gap(6).items_center().text_size(13).font_semibold().text_color(t.foreground)
         .when(act === "delete", (el) => el.child(svg(spacesIcon("trash-2")).size(13).flex_none().text_color(t.blocked)))
         .child(label))
-      .when(Boolean(hint), (el) => el.child(div().text_size(11).text_color(chosen ? t.foreground : t.muted).child(hint)));
+      .when(Boolean(hint), (el) => el.child(div().text_size(12).text_color(chosen ? t.foreground : t.muted).child(hint)));
   }
 
   // The name step: the new account's name, its full ID or why it cannot have
@@ -804,7 +804,7 @@ export default class Accounts extends View {
       : `Full name: ${account}.`);
     return [
       this.stepTitle(`Connect a ${tool.name} account`, t),
-      div().pt(12).text_size(12).line_height("19px").text_color(t.muted)
+      div().pt(12).text_size(13).line_height("19px").text_color(t.muted)
         .child("Herdr sets up the account and opens a terminal. Log in there with your browser."),
       h_flex().pt(16).gap(8).items_center()
         .child(h_flex().flex_1().min_w(0).h(36).px(10).gap(8).items_center().rounded(4).border_1().bg(t.background)
@@ -812,13 +812,13 @@ export default class Accounts extends View {
           .child(logo(this.agent(tool.tool), t))
           .child(Input.new(input).flex_1().h_full().text_size(13).text_color(t.foreground)
             .accessibility_label(`Name of the new ${tool.name} account`)))
-        .child(Button.new("acc-connect-login").h(36).px(14).flex().items_center().rounded(4).text_size(12)
+        .child(Button.new("acc-connect-login").h(36).px(14).flex().items_center().rounded(4).text_size(13)
           .disabled(!typed)
           .when(Boolean(typed), (el) => el.bg(t.solid).text_color(t.solid_foreground).cursor_pointer())
           .when(!typed, (el) => el.bg(t.hover).text_color(t.dim))
           .accessibility_label(`${says} ${account}`).on_click((_e, cx) => this.submitName(cx))
           .child(action)),
-      div().pt(6).px(2).text_size(11).line_height("16px").text_color(failed ? t.foreground : t.muted)
+      div().pt(6).px(2).text_size(12).line_height("16px").text_color(failed ? t.foreground : t.muted)
         .role(failed ? "alert" : "status").accessibility_label(help).child(help),
     ];
   }
@@ -827,7 +827,7 @@ export default class Accounts extends View {
   // keeps its dim label on hover.
   /** @param {string} id @param {string} text @param {string} label @param {(cx: Context) => void} onClick @param {Theme} t */
   pill(id, text, label, onClick, t, disabled = false) {
-    return Button.new(id).px(6).py(2).rounded(4).text_size(11).text_color(t.dim)
+    return Button.new(id).px(6).py(2).rounded(4).text_size(12).text_color(t.dim)
       .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .focus((s) => s.bg(t.hover))
       .accessibility_label(label).on_click((_e, cx) => onClick(cx))
@@ -853,7 +853,7 @@ export default class Accounts extends View {
         .child(this.pill("acc-refresh", "Refresh", `Refresh. ${refreshLabel}`, (cx) => this.refresh(cx), t, !anyDue)
           .tooltip(refreshLabel))
         .child(this.pill("acc-esc", "Esc", "Close", () => this.close(), t)),
-      ...(this.short ? [] : [div().pt(12).text_size(12).line_height("19px").text_color(t.muted)
+      ...(this.short ? [] : [div().pt(12).text_size(13).line_height("19px").text_color(t.muted)
         .child("Your accounts and their limits. Usage refreshes when you open this, at most every 5 minutes per account.")]),
       // A scrollbar list scrolls only in a bounded box: the dialog's fixed height.
       v_flex().id("acc-list").flex_1().min_h(0).mt(8).pr(10).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)

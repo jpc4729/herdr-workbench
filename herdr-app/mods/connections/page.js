@@ -78,8 +78,8 @@ function member(panel, place, { alone, own, file, slot }, t) {
     // The names wrap: a change for another account than the user thinks is wrong.
     const words = v_flex().flex_1().min_w(0).line_height("17px")
       .child(h_flex().flex_wrap().gap_x(6).child(div().max_w("100%").child(name))
-        .when(Boolean(own), (el) => el.child(div().max_w("100%").text_size(12).text_color(quiet(chosen === id, t)).child(own))))
-      .child(wants ? warned(state, t) : div().text_size(12).line_height("16px").text_color(quiet(chosen === id, t)).child(state));
+        .when(Boolean(own), (el) => el.child(div().max_w("100%").text_size(13).text_color(quiet(chosen === id, t)).child(own))))
+      .child(wants ? warned(state, t) : div().text_size(13).line_height("16px").text_color(quiet(chosen === id, t)).child(state));
     const said = `${name}${own ? `, ${own}` : ""}. ${state}`;
     const main = alone ? h_flex().id(id).role("list_item").accessibility_label(said)
       : Button.new(id).flex().items_center().cursor_pointer().accessibility_label(`${said}. ${open ? "Open" : "Closed"}`)
@@ -133,7 +133,7 @@ function spare(panel, account, filled, t) {
     stops: account.add ? [] : [{ id: add.id, press: off ? undefined : add.press }],
     draw: (chosen) => h_flex().flex_none().min_h(32).px(14).py(3).gap(8).items_center().child(logo(toolBrand(account.tool), t))
       .child(v_flex().flex_1().min_w(0).child(div().child(name))
-        .when(Boolean(account.add), (el) => el.child(div().text_size(12).line_height("16px").text_color(t.muted).child(account.add))))
+        .when(Boolean(account.add), (el) => el.child(div().text_size(13).line_height("16px").text_color(t.muted).child(account.add))))
       .when(!account.add, (el) => el.child(button(add, t, chosen).border_color(chosen === add.id ? t.accent : CLEAR))),
   };
 }

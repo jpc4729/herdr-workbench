@@ -38,7 +38,7 @@ function shownTarget() {
 }
 
 /** @param {string} id @param {string} text @param {string} said @param {Record<string, Color>} t @param {boolean} [off] */
-const button = (id, text, said, t, off = false) => Button.new(id).disabled(off).flex().flex_none().items_center().h(20).px(7).rounded(4).text_size(12)
+const button = (id, text, said, t, off = false) => Button.new(id).disabled(off).flex().flex_none().items_center().h(20).px(7).rounded(4).text_size(13)
   .bg(t.raised).text_color(off ? t.dim : t.foreground).tooltip(said).accessibility_label(said).focus((s) => s.bg(t.selected))
   .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))).child(text);
 
@@ -154,7 +154,7 @@ export default class SourcesPanel extends View {
 
   /** @param {string} id @param {string} text @param {Record<string, Color>} t @returns {Line} */
   note(id, text, t) {
-    return { stops: [{ id }], draw: (chosen) => div().id(id).flex_none().px(14).py(9).text_size(12).line_height("17px").text_color(t.muted).when(chosen === id, (el) => el.bg(t.selected)).child(text) };
+    return { stops: [{ id }], draw: (chosen) => div().id(id).flex_none().px(14).py(9).text_size(13).line_height("17px").text_color(t.muted).when(chosen === id, (el) => el.bg(t.selected)).child(text) };
   }
 
   /** @param {Sources} sources @param {Record<string, Color>} t @returns {Line[]} */
@@ -166,7 +166,7 @@ export default class SourcesPanel extends View {
     const press = (cx) => this.setup(["--setup"], cx);
     return [{
       stops: [{ id, press: build && press }],
-      draw: (chosen) => h_flex().id(id).role("status").flex_none().mx(14).mb(4).px(10).py(8).gap(10).items_center().rounded(8).bg(t.raised).text_size(12).line_height("17px")
+      draw: (chosen) => h_flex().id(id).role("status").flex_none().mx(14).mb(4).px(10).py(8).gap(10).items_center().rounded(8).bg(t.raised).text_size(13).line_height("17px")
         .border_1().border_color(chosen === id ? t.accent : t.border)
         .child(div().flex_1().min_w(0).child(text))
         .when(Boolean(build), (el) => el.child(button("sources-build", this.busy ? "Building…" : build, build, t, this.busy).bg(t.selected).on_click((_e, cx) => press(cx)))),
@@ -183,8 +183,8 @@ export default class SourcesPanel extends View {
       .focus((s) => s.bg(t.selected)).when(chosen === id, (el) => el.bg(t.selected))
       .when(!filtered, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => press(cx)))
       .child(div().flex_none().font_semibold().child(group.name))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(group.shown))
-      .child(div().flex_none().text_size(12).text_color(t.muted).child(filtered ? total : `${total} · ${folded ? "Show" : "Hide"}`)) };
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(group.shown))
+      .child(div().flex_none().text_size(13).text_color(t.muted).child(filtered ? total : `${total} · ${folded ? "Show" : "Hide"}`)) };
   }
 
   /** @param {string} at the group and place of the item @param {Item} item @param {boolean} loaded @param {Record<string, Color>} t @returns {Line} */
@@ -201,8 +201,8 @@ export default class SourcesPanel extends View {
           .focus((s) => s.bg(t.selected)).when(opens, (el) => el.cursor_pointer().hover((s) => s.text_color(t.accent)).on_click((_e, cx) => open(cx)))
           .child(v_flex().flex_1().min_w(0).line_height("18px")
             .child(div().truncate().when(!live, (el) => el.text_color(t.dim)).child(name))
-            .when(Boolean(note), (el) => el.child(div().text_size(12).line_height("16px").text_color(missing ? t.blocked : t.muted).child(note))))
-          .child(div().flex_none().text_size(12).text_color(t.muted).child(KIND[kind])))
+            .when(Boolean(note), (el) => el.child(div().text_size(13).line_height("16px").text_color(missing ? t.blocked : t.muted).child(note))))
+          .child(div().flex_none().text_size(13).text_color(t.muted).child(KIND[kind])))
         .when(Boolean(item.switch), (el) => el.child(button(turn, on ? "On" : "Off", switchAbout(item), t, this.busy).w(34).justify_center()
           .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
     };
@@ -242,7 +242,7 @@ export default class SourcesPanel extends View {
       draw: (chosen) => h_flex().id(id).role("list_item").accessibility_label([`${name}: ${text}`, ...details].join(". ")).flex_none().px(14).py(6).gap(8).items_center().when(chosen === id, (el) => el.bg(t.selected))
         .child(v_flex().flex_1().min_w(0).line_height("18px")
           .child(div().child(name))
-          .children([text, ...details].map((line) => div().text_size(12).line_height("16px").text_color(t.muted).child(line))))
+          .children([text, ...details].map((line) => div().text_size(13).line_height("16px").text_color(t.muted).child(line))))
         .when(Boolean(edit), (el) => el.child(button(turn, "Edit", "Edit the verify recipe in this panel", t)
           .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
     }];
@@ -255,10 +255,10 @@ export default class SourcesPanel extends View {
     return v_flex().id("recipe-editor").flex_1().min_h(0).px(14).pb(12).gap(10)
       .child(v_flex().flex_none().gap(1).line_height("19px")
         .child(div().child(title))
-        .child(div().text_size(12).line_height("17px").text_color(t.muted).child("Agents follow it when they try a change. It stays on this Mac, outside the repository.")))
+        .child(div().text_size(13).line_height("17px").text_color(t.muted).child("Agents follow it when they try a change. It stays on this Mac, outside the repository.")))
       .child(div().flex_1().min_h(0).p(10).rounded(8).bg(t.canvas).border_1().border_color(t.border)
         .child(Textarea.new(recipe.input).accessibility_label(title).size_full().text_size(13).line_height("19px").text_color(t.foreground)))
-      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(amber()).child(recipe.error)))
+      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(13).line_height("17px").text_color(amber()).child(recipe.error)))
       .child(h_flex().flex_none().gap(8)
         .child(editorButton("recipe-save", { text: "Save", about: "Saves the recipe for all agents.", block: busy || (dirty ? "" : "Nothing changed."), primary: true }, t).on_click((_e, cx) => recipe.save(cx, (cx) => this.recipeClosed(cx))))
         .child(editorButton("recipe-close", { ...close, block: busy }, t).on_click((_e, cx) => this.closeRecipe(cx, true))));
@@ -289,7 +289,7 @@ export default class SourcesPanel extends View {
 
   /** @param {Target} target @param {Record<string, Color>} t */
   tools(target, t) {
-    return h_flex().id("sources-tools").flex_none().mx(14).mb(8).p(2).gap(2).rounded(8).bg(t.canvas).text_size(12).line_height("18px")
+    return h_flex().id("sources-tools").flex_none().mx(14).mb(8).p(2).gap(2).rounded(8).bg(t.canvas).text_size(13).line_height("18px")
       .children(TOOLS.map(({ id, name, full }) => {
         const on = id === target.tool, said = `What ${full} loads here`;
         return Button.new(`sources-${id}`).selected(on).flex().flex_1().justify_center().py(2).rounded(4).cursor_pointer().tooltip(said).accessibility_label(said)
@@ -321,11 +321,11 @@ export default class SourcesPanel extends View {
     this.opening.now(cx, (cx) => this.focus(cx));
     const { sources } = this.result, place = target.folder === home() ? "~" : tilde(target.folder, home());
     const which = sources ? [target.pid ? target.name : "New session", sources.account || "no account", place].filter(Boolean).join(" · ") : place;
-    return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
+    return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .accessibility_label("Rules & skills").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
         .child(h_flex().justify_between().child(div().font_semibold().child("Rules & skills")).when(!editing, (el) => el.child(this.filter.button(t))))
-        .child(div().id("sources-session").truncate().text_size(12).text_color(t.muted).tooltip(which).child(which)))
+        .child(div().id("sources-session").truncate().text_size(13).text_color(t.muted).tooltip(which).child(which)))
       .when(!editing, (el) => el.child(this.tools(target, t)))
       .when(this.filter.open && !editing, (el) => el.child(this.filter.field(t)))
       .child(editing ? this.recipeEditor(t) : this.lines.draw("sources-list", this.list(target, t), !checking() && (this.filter.typing || this.handle.is_focused()), cx));

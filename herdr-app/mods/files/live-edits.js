@@ -130,9 +130,9 @@ export class LiveEdits {
     this.drawn = this.look(files, now);
     if (!files.length) return null;
     return v_flex().id("files-live").role("group").accessibility_label(`Changing now: ${total(files.length, "file")}`).flex_none().px(4).pb(6).mb(4).border_b(1).border_color(t.border)
-      .child(h_flex().role("heading").h(ROW).px(8).items_center().text_size(11).text_color(t.muted).child("Changing now"))
+      .child(h_flex().role("heading").h(ROW).px(8).items_center().text_size(12).text_color(t.muted).child("Changing now"))
       .children(files.slice(0, SHOWN).map((file) => this.row(file, t, dark, now)))
-      .when(more > 0, (el) => el.child(h_flex().h(ROW).px(8).items_center().text_size(11).text_color(t.muted).child(`and ${total(more, "more file")}`)));
+      .when(more > 0, (el) => el.child(h_flex().h(ROW).px(8).items_center().text_size(12).text_color(t.muted).child(`and ${total(more, "more file")}`)));
   }
 
   /** @param {LiveFile} file @param {Record<string, Color>} t @param {boolean} dark @param {number} now */
@@ -152,8 +152,8 @@ export class LiveEdits {
       .child(logos(by, t))
       .child(svg(icon.path).size(18).mx(-1).flex_none().text_color(icon.color))
       .child(div().min_w(0).truncate().child(name.replace(/[\r\n\t]/g, " ")))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(project))
-      .child(div().flex_none().text_size(11).text_color(several ? amber() : t.muted).child(several ? `${by.length} sessions` : age));
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(project))
+      .child(div().flex_none().text_size(12).text_color(several ? amber() : t.muted).child(several ? `${by.length} sessions` : age));
   }
 
   /** What the row of a file in the tree shows of its sessions, or null. @param {string} path its real path @param {Record<string, Color>} t */

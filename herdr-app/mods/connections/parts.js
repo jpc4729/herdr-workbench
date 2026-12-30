@@ -26,7 +26,7 @@ export const edge = (chosen, t) => chosen ? t.accent : CLEAR;
 /** @param {Press} item @param {Theme} t @param {string} [chosen] the stop of the keys */
 export function button({ id, text, about, off = false, on = false, main = false, brand = "", press }, t, chosen = "") {
   const next = main && !off;
-  return Button.new(id).disabled(off).selected(on).flex().flex_none().items_center().h(22).px(8).gap(5).rounded(4).text_size(12)
+  return Button.new(id).disabled(off).selected(on).flex().flex_none().items_center().h(22).px(8).gap(5).rounded(4).text_size(13)
     .bg(next ? t.solid : on ? t.selected : t.raised).text_color(off ? t.dim : next ? t.solid_foreground : t.foreground)
     .border_1().border_color(edge(chosen === id, t)).focus((s) => s.border_color(t.accent)).tooltip(about).accessibility_label(`${text}. ${about}`)
     .when(!off, (el) => el.cursor_pointer().hover((s) => next ? s.opacity(0.88) : s.bg(t.hover)).on_click((_e, cx) => press(cx)))
@@ -41,16 +41,16 @@ export function sign(mark, t, many = 1) {
     return h_flex().size(14).flex_none().rounded(7).items_center().justify_center().bg(t.blocked)
       .text_size(10).line_height("14px").font_semibold().text_color("#FFFFFF").child("!");
   }
-  if (mark === "unread") return div().flex_none().text_size(11).text_color(t.muted).child("?");
+  if (mark === "unread") return div().flex_none().text_size(12).text_color(t.muted).child("?");
   if (mark === "none") return div().w(6).h(1).flex_none().bg(t.muted);
-  if (many > 1) return div().flex_none().text_size(11).text_color(mark === "off" ? t.muted : t.foreground).child(`${many}`);
+  if (many > 1) return div().flex_none().text_size(12).text_color(mark === "off" ? t.muted : t.foreground).child(`${many}`);
   if (mark === "ok") return svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.ansi2);
   const dot = div().size(8).flex_none().rounded(4);
   return mark === "on" ? dot.bg(t.muted) : dot.border_1().border_color(t.muted);
 }
 
 /** The state of a service that needs the user. Red text would be hard to read on a dark panel. @param {string} state @param {Theme} t */
-export const warned = (state, t) => h_flex().flex_none().gap(5).items_center().text_size(12).line_height("16px").text_color(t.foreground)
+export const warned = (state, t) => h_flex().flex_none().gap(5).items_center().text_size(13).line_height("16px").text_color(t.foreground)
   .child(sign("wants", t)).child(state);
 
 /** The logo of a service, or the saved icon of its website. @param {Group} group @param {Theme} t */
@@ -61,7 +61,7 @@ export function note(id, text, t, { wrong = false, inset = 14 } = {}) {
   return {
     stops: [{ id }],
     draw: (chosen) => h_flex().id(id).flex_none().items_start().ml(inset - 6).mr(8).px(5).py(4).gap(6).rounded(4).border_1().border_color(edge(chosen === id, t))
-      .text_size(12).line_height("17px").text_color(quiet(wrong || chosen === id, t)).role(wrong ? "alert" : "status").accessibility_label(text)
+      .text_size(13).line_height("17px").text_color(quiet(wrong || chosen === id, t)).role(wrong ? "alert" : "status").accessibility_label(text)
       .when(wrong, (el) => el.child(h_flex().h(17).flex_none().items_center().child(sign("wants", t))))
       .child(div().flex_1().min_w(0).child(text)),
   };
@@ -69,7 +69,7 @@ export function note(id, text, t, { wrong = false, inset = 14 } = {}) {
 
 /** @param {string} text @param {Theme} t @param {{ brand?: string, end?: string }} [more] @returns {Line} */
 export const caption = (text, t, { brand = "", end = "" } = {}) => ({
-  draw: () => h_flex().flex_none().px(14).pt(10).pb(3).gap(6).items_center().text_size(12).text_color(t.muted)
+  draw: () => h_flex().flex_none().px(14).pt(10).pb(3).gap(6).items_center().text_size(13).text_color(t.muted)
     .when(Boolean(brand), (el) => el.child(logo(brand, t))).child(div().flex_1().min_w(0).truncate().child(text)).child(div().flex_none().child(end)),
 });
 
@@ -79,7 +79,7 @@ export const caption = (text, t, { brand = "", end = "" } = {}) => ({
  */
 export const buttons = (list, t, { before = "", inset = 14, wide = false } = {}) => ({
   stops: list.map(({ id, off, press }) => ({ id, press: off ? undefined : press })),
-  draw: (chosen) => h_flex().flex_none().flex_wrap().pl(inset).pr(14).py(4).gap(6).items_center().text_size(12)
+  draw: (chosen) => h_flex().flex_none().flex_wrap().pl(inset).pr(14).py(4).gap(6).items_center().text_size(13)
     .when(Boolean(before), (el) => el.child(div().min_w(0).when(wide, (el) => el.w_full()).text_color(wide ? t.foreground : t.muted).child(before)))
     .children(list.map((item) => button(item, t, chosen))),
 });

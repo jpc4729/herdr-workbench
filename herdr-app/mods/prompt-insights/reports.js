@@ -162,7 +162,7 @@ export class Reports {
 
   /** @param {string} text */
   note(text) {
-    return div().text_size(12).text_color(this.ui.t.muted).whitespace_normal().child(text);
+    return div().text_size(13).text_color(this.ui.t.muted).whitespace_normal().child(text);
   }
 
   /** A failed refresh keeps the numbers and gives its reason. @param {Column} main */
@@ -240,7 +240,7 @@ export class Reports {
         .opacity(i < recent ? 0.5 : 1).h(bar.value ? Math.max(2, Math.round(CHART_HEIGHT * bar.value / max)) : 0)
         .tooltip(bar.label + "\n" + compact(bar.value) + " tokens")));
     const first = dayLabel(report.period.from), last = dayLabel(report.period.to);
-    const labels = h_flex().pt(8).text_size(12).text_color(t.muted);
+    const labels = h_flex().pt(8).text_size(13).text_color(t.muted);
     if (recent) labels.child(div().w(`${recent * 100 / list.length}%`).child(first))
       .child(h_flex().flex_1().min_w(0).justify_between().child(div().text_color(t.accent).child("Last 7 days")).child(last));
     else labels.justify_between().child(div().child(first)).when(first !== last, (el) => el.child(div().child(last)));
@@ -267,7 +267,7 @@ export class Reports {
     return h_flex().min_w(0).flex_wrap().rounded(4).p(2).gap(2).bg(t.raised).role("tab_list").accessibility_label("Group by")
       .children(Object.entries(choices).map(([key, label]) => {
         const selected = key === current;
-        return ui.bind(id + "-" + key, h_flex().h(24).px(8).items_center().rounded(4).text_size(12).aria_selected(selected)
+        return ui.bind(id + "-" + key, h_flex().h(24).px(8).items_center().rounded(4).text_size(13).aria_selected(selected)
           .when(selected, (el) => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted).child(label),
         () => choose(key), { role: "tab", group: "tabs-" + id, tooltip: "By " + label.toLowerCase(), reveal });
       }));
@@ -296,7 +296,7 @@ export class Reports {
     const words = (small ? v_flex() : h_flex().items_center().gap(18)).flex_1().min_w(0)
       .child(div().w(72).flex_none().text_size(14).font_semibold().child(value))
       .child(div().flex_1().min_w(0).whitespace_normal().child(text));
-    const link = h_flex().h(24).px(4).rounded(4).items_center().text_size(12).text_color(t.accent).child(capital(place));
+    const link = h_flex().h(24).px(4).rounded(4).items_center().text_size(13).text_color(t.accent).child(capital(place));
     return h_flex().items_center().gap(12).py(10).border_t_1().border_color(t.border).child(words)
       .child(ui.bind("finding-" + i, link, (cx) => this.source.go(cx, place),
         { tooltip: `${value} ${text}. Open ${capital(place)}`, reveal }).flex_none());
@@ -322,7 +322,7 @@ export class Reports {
       column.add(v_flex().gap(7).pb(22).role("label").accessibility_label([name, window, value, note].join(", "))
         .child(h_flex().items_center().gap(8)
           .child(h_flex().flex_1().min_w(0).flex_wrap().items_center().gap(8).child(div().child(name)).child(this.note(window)))
-          .child(div().flex_none().text_size(12).when(warn, (el) => el.text_color(color).font_semibold()).child(value)))
+          .child(div().flex_none().text_size(13).when(warn, (el) => el.text_color(color).font_semibold()).child(value)))
         .child(bar)
         .child(this.note(note).when(warn, (el) => el.text_color(color))));
     }
@@ -358,7 +358,7 @@ export class Reports {
     const choose = (/** @type {string} */ key) => { this.breakdown = /** @type {keyof typeof BREAKDOWNS} */ (key); };
     main.add(h_flex().flex_wrap().items_center().justify_between().gap(8).pb(10)
       .child(this.switcher("by", BREAKDOWNS, field, choose, reveal))
-      .when(!narrow, (el) => el.child(h_flex().gap(12).text_size(12).text_color(t.muted).child(cell("Tokens", 56))
+      .when(!narrow, (el) => el.child(h_flex().gap(12).text_size(13).text_color(t.muted).child(cell("Tokens", 56))
         .when(share, (el) => el.child(cell("Share", 44)))
         .when(field !== "day" && compared, (el) => el.child(cell("Change", 52))))));
     const rows = field === "day" ? report.days.map((day) => ({ ...day, name: dayLabel(day.day), previous: /** @type {Numbers} */ (null) })).reverse()
@@ -387,7 +387,7 @@ export class Reports {
     column.add(v_flex().gap(10).pt(apart ? 28 : 0).child(this.title(title))
       .child(h_flex().h(10).gap(2).role("image").accessibility_label(title + ". " + words.join(", "))
         .children(used.map((row, i) => div().h(10).min_w(2).rounded(1).bg(t.accent).opacity(step(i)).flex_basis(0).flex_grow(tokens(row) / all))))
-      .child(h_flex().flex_wrap().gap(12).children(words.map((text, i) => h_flex().items_center().gap(6).text_size(12)
+      .child(h_flex().flex_wrap().gap(12).children(words.map((text, i) => h_flex().items_center().gap(6).text_size(13)
         .child(div().size(8).flex_none().rounded(2).bg(t.accent).opacity(step(i))).child(text)))));
   }
 
@@ -406,7 +406,7 @@ export class Reports {
     const { reveal } = main;
     main.add(h_flex().flex_wrap().items_center().justify_between().gap(8).pb(16).child(this.title("Where agents get stuck", 18))
       .child(this.switcher("work", { project: "Project", model: "Model" }, field, (key) => { this.workBy = key === "model" ? "model" : "project"; }, reveal)));
-    if (table) main.add(h_flex().gap(6).pb(8).text_size(12).text_color(t.muted).child(div().flex_1())
+    if (table) main.add(h_flex().gap(6).pb(8).text_size(13).text_color(t.muted).child(div().flex_1())
       .children(["Failed tool calls", "You interrupted", "Compactions"].map((text) => div().w(112).flex_none().text_center().child(text))));
     const rows = report.by[field].filter((row) => row.calls || row.turns || row.sessions);
     for (const row of this.shown("work-" + field, rows, FIRST_ROWS)) {
@@ -422,7 +422,7 @@ export class Reports {
         .children(cells.map(({ short, high }) => h_flex().w(112).h(32).flex_none().items_center().justify_center().rounded(4).bg(high ? t.selected : t.raised)
           .when(high, (el) => el.text_color(t.blocked).font_semibold()).child(short))));
       else main.add(v_flex().id("work-row-" + row.name).gap(4).py(9).border_t_1().border_color(t.border).role("label").accessibility_label(label).child(name)
-        .children(cells.filter((cell) => cell.long).map(({ long, high }) => div().text_size(12).whitespace_normal().text_color(high ? t.blocked : t.muted).child(long))));
+        .children(cells.filter((cell) => cell.long).map(({ long, high }) => div().text_size(13).whitespace_normal().text_color(high ? t.blocked : t.muted).child(long))));
     }
     if (!rows.length) main.add(this.note("No tool calls or turns in this period."));
     this.more("work-" + field, rows.length, FIRST_ROWS, main);
@@ -469,7 +469,7 @@ export class Reports {
       const where = [session.project, SAVED.get(session.tool), timeLabel(session.last)].filter(Boolean).join(" · ");
       const row = v_flex().min_w(0).gap(3).py(10).px(6).rounded(4)
         .child(div().min_w(0).truncate().child(title))
-        .child(div().whitespace_normal().text_size(12).text_color(t.blocked).child(why))
+        .child(div().whitespace_normal().text_size(13).text_color(t.blocked).child(why))
         .child(this.note(where));
       const block = div().border_t_1().border_color(t.border).py(2), { reveal } = column;
       if (found) column.add(block.child(ui.bind("look-" + found.sourceKey, row, (cx) => this.source.openSession(cx, found),

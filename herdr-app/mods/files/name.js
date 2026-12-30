@@ -73,17 +73,17 @@ export class NameDialog {
     const button = (id, text, primary, press) => Button.new(id).flex().h(32).px(14).items_center().rounded(4).border_1().border_color(primary ? t.solid : t.input)
       .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground).cursor_pointer().hover((s) => s.opacity(0.88)).focus((s) => s.border_color(t.accent))
       .accessibility_label(text).on_click((_e, cx) => press(cx)).child(text);
-    return v_flex().id("file-name").size_full().min_h(0).p(18).gap(10).bg(t.popover).text_size(12).text_color(t.foreground)
+    return v_flex().id("file-name").size_full().min_h(0).p(18).gap(10).bg(t.popover).text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         close();
         cx.stop_propagation();
       })
-      .child(h_flex().flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child(title)).child(div().text_size(11).text_color(t.dim).child("Esc")))
+      .child(h_flex().flex_none().items_center().child(div().flex_1().text_size(15).font_semibold().child(title)).child(div().text_size(12).text_color(t.dim).child("Esc")))
       .child(div().id("file-name-where").flex_none().truncate().text_color(t.muted).tooltip(where).child(where))
       .child(Input.new(this.input).w_full().h(34).px(10).rounded(4).border_1().border_color(this.error ? t.blocked : t.accent).bg(t.background).text_color(t.foreground).accessibility_label(`${title}: name`))
       .child(h_flex().flex_1().min_h(0).gap(8).items_center()
-        .child(div().id("file-name-error").role("status").flex_1().min_w(0).truncate().text_size(12).text_color(t.blocked).tooltip(this.error).child(this.error))
+        .child(div().id("file-name-error").role("status").flex_1().min_w(0).truncate().text_size(13).text_color(t.blocked).tooltip(this.error).child(this.error))
         .child(button("name-cancel", "Cancel", false, close))
         .child(button("name-save", verb, true, (cx) => this.submit(cx))));
   }

@@ -240,7 +240,7 @@ export default class ArtifactsPane extends View {
         // Only with an ID does Herdr play an animated picture.
         .when(Boolean(clip), (el) => el.child(image(fileOf(id, clip)).id(`artifact-clip-${i}`).size_full()))
         .when(video && !clip, (el) => el.child(div().px(10).py(5).rounded(4).bg(t.background).text_color(t.foreground).child(on ? "Preparing the video…" : "▶"))))
-      .when(Boolean(clip), (el) => el.child(Button.new(`artifact-open-${i}`).absolute().right(6).bottom(6).px(8).py(3).rounded(4).cursor_pointer().bg(t.background).text_color(t.foreground).text_size(12)
+      .when(Boolean(clip), (el) => el.child(Button.new(`artifact-open-${i}`).absolute().right(6).bottom(6).px(8).py(3).rounded(4).cursor_pointer().bg(t.background).text_color(t.foreground).text_size(13)
         .border_1().border_color(t.border).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent)).tooltip("Open the video in its app").accessibility_label(`Open with sound: ${label}`)
         .on_click((_e, cx) => { this.playing = null; cx.notify(); openSpot(id, spot).catch((e) => failed("Cannot open the video", e)); }).child("Open with sound")));
   }
@@ -254,7 +254,7 @@ export default class ArtifactsPane extends View {
 
   /** The other documents of the session. @param {Artifact} shown @param {Record<string, Color>} t */
   others(shown, t) {
-    return h_flex().id("artifact-others").flex_none().flex_wrap().max_h(76).overflow_y_scroll().px(12).py(5).gap_x(12).gap_y(2).border_t_1().border_color(t.border).text_size(12).text_color(t.muted)
+    return h_flex().id("artifact-others").flex_none().flex_wrap().max_h(76).overflow_y_scroll().px(12).py(5).gap_x(12).gap_y(2).border_t_1().border_color(t.border).text_size(13).text_color(t.muted)
       .child("Also in this session")
       .children(this.artifacts.filter((one) => one !== shown).map((one) => Button.new(`artifact-${one.name}`).flex_none().max_w(320).truncate().cursor_pointer().text_color(t.accent)
         .tooltip(one.title).accessibility_label(`Show ${one.title}`).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected)).on_click((_e, cx) => this.choose(one, cx)).child(one.title)));

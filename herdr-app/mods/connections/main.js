@@ -593,7 +593,7 @@ export default class ConnectionsPanel extends View {
         .child(button(check, t)).child(button(add, t));
     }
     const toPage = Boolean(this.form && this.page), said = toPage ? "Back to the service (Esc)" : "Back to all connections (Esc)", title = this.form ? "Add a server" : group?.name ?? "";
-    return line.child(Button.new("back").flex().flex_none().h(22).pl(4).pr(8).gap(3).items_center().rounded(4).text_size(12).bg(t.raised).cursor_pointer()
+    return line.child(Button.new("back").flex().flex_none().h(22).pl(4).pr(8).gap(3).items_center().rounded(4).text_size(13).bg(t.raised).cursor_pointer()
       .tooltip(said).accessibility_label(said).border_1().border_color(CLEAR).hover((s) => s.bg(t.hover)).focus((s) => s.border_color(t.accent))
       .on_click((_e, cx) => this.back(cx)).child(svg("mods/workspace-chrome/chevron-left.svg").size(12).flex_none()).child(toPage ? "Back" : "All"))
       .when(!this.form && Boolean(group), (el) => el.child(picture(/** @type {Group} */ (group), t)))
@@ -608,7 +608,7 @@ export default class ConnectionsPanel extends View {
     const { found } = this.result, here = Boolean(found) && !machine && folder === this.result.folder, all = here ? this.groups() : [];
     const group = this.form ? undefined : all.find(({ key }) => key === this.page), whole = here && !this.form && !group, place = tilde(folder, home());
     const accounts = found?.accounts ?? [], width = whole && all.length ? column(this.width, accounts) : 0;
-    return v_flex().id("connections").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
+    return v_flex().id("connections").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .accessibility_label("Connections").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .on_size_change(({ width }, cx) => {
         const now = Math.round(width / (Number(settings().zoom) || 1));
@@ -617,7 +617,7 @@ export default class ConnectionsPanel extends View {
         cx.notify();
       })
       .child(v_flex().flex_none().pl(14).pr(10).pt(8).pb(5).gap(2).line_height("19px").child(this.head(group, here, t))
-        .child(div().id("connections-place").truncate().text_size(12).text_color(t.muted).tooltip(place).child(group?.file?.file ?? place)))
+        .child(div().id("connections-place").truncate().text_size(13).text_color(t.muted).tooltip(place).child(group?.file?.file ?? place)))
       .when(whole && this.filter.open, (el) => el.child(this.filter.field(t)))
       .when(width > 0, (el) => el.child(heads(this, accounts, width, t)))
       .child(this.lines.draw("connections-list", this.list(folder, machine, group, t), !checking() && (this.filter.typing || this.handle.is_focused()), cx))

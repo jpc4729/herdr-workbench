@@ -323,7 +323,7 @@ export class AgentList {
     const tip = [text.tip, machine(a.address), this.paths.get(a.address), children].filter(Boolean).join("\n");
     const id = rowId(a.address);
     const show = () => run("pane.focus", { pane: a.pane }), menu = () => this.openMenu(a.address, id);
-    const row = h_flex().id(id).h(ROW_HEIGHT).gap(5).rounded(4).flex_none().items_center().text_size(12)
+    const row = h_flex().id(id).h(ROW_HEIGHT).gap(5).rounded(4).flex_none().items_center().text_size(13)
       .role("button").accessibility_label(tip).tooltip(tip)
       .when(a.focused, el => el.bg(t.selected))
       .when(!a.focused, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
@@ -368,7 +368,7 @@ export class AgentList {
     // Herdr can show no terminal that finished, so that row only has its details.
     const show = () => run(pane ? "pane.focus" : "terminal.peek", { terminal: k.address }), menu = () => this.openMenu(k.address, id);
     // As in Spaces, limit the visible tree lines so the state and pin always fit.
-    const row = h_flex().id(id).h(ROW_HEIGHT).pl(11 - RING).pr(2 - RING).gap(5).rounded(4).flex_none().items_center().text_size(11)
+    const row = h_flex().id(id).h(ROW_HEIGHT).pl(11 - RING).pr(2 - RING).gap(5).rounded(4).flex_none().items_center().text_size(12)
       .role(exited ? "group" : "button").tooltip(tip).accessibility_label(tip)
       .when(k.address === shown, el => el.bg(t.selected)).when(k.address !== shown, el => el.hover(s => s.bg(t.hover)))
       .when(!exited, el => el.cursor_pointer().on_click(show).on_mouse_down("right", menu))
@@ -464,7 +464,7 @@ export class AgentList {
         cx.notify();
       };
       const selected = !open && members.some(({ agent, kids }) => agent.focused || kids.some((k) => k.terminal.address === shown));
-      const header = h_flex().id(key).mt(4).h(ROW_HEIGHT).pl(6 - RING).pr(2 - RING).gap(5).flex_none().items_center().text_size(12)
+      const header = h_flex().id(key).mt(4).h(ROW_HEIGHT).pl(6 - RING).pr(2 - RING).gap(5).flex_none().items_center().text_size(13)
         .role("button").tooltip(tip).accessibility_label(tip).text_color(t.foreground)
         .rounded(4).when(selected, el => el.bg(t.selected)).when(!selected, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
         .on_click((_e, cx) => toggle(cx))

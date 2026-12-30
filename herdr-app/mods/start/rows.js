@@ -64,21 +64,21 @@ export function logo(agent, t) {
 
 // A usage column: the percent, in the blocked color from 90%.
 /** @param {number} n @param {Theme} t @param {number} width */
-const usage = (n, t, width) => div().w(width).flex_none().text_right().text_size(11)
+const usage = (n, t, width) => div().w(width).flex_none().text_right().text_size(12)
   .text_color(n == null ? t.dim : n >= 90 ? t.blocked : t.muted).child(n == null ? "-" : `${n}%`);
 /** @param {string} s @param {Theme} t */
-const resets = (s, t) => div().w(52).flex_none().text_right().text_size(11).text_color(t.dim).child(s ?? "-");
+const resets = (s, t) => div().w(52).flex_none().text_right().text_size(12).text_color(t.dim).child(s ?? "-");
 /** @param {number} n */
 const percent = (n) => (n == null ? "unknown" : `${n}%`);
 /** @param {Color} color */
 const dot = (color) => div().size(6).flex_none().rounded(3).bg(color);
 // A line of the facts above the actions and cleanup rows, which the cursor skips.
 /** @param {string} text @param {Color} color */
-const fact = (text, color) => div().h(22).flex_none().truncate().text_size(11).text_color(color).child(text);
+const fact = (text, color) => div().h(22).flex_none().truncate().text_size(12).text_color(color).child(text);
 // The facts line of `step` while its read is not in: why it `failed`, else a spinner.
 /** @param {keyof Lists} step @param {string} failed @param {Theme} t */
 const unreadFact = (step, failed, t) => (failed ? fact(failedText(step, failed), t.blocked)
-  : h_flex().h(22).gap(6).items_center().text_size(11).text_color(t.dim).child(icon("spinner").spin(900)).child(loadingText(step)));
+  : h_flex().h(22).gap(6).items_center().text_size(12).text_color(t.dim).child(icon("spinner").spin(900)).child(loadingText(step)));
 // A cleanup row's box, with the check while `checked`.
 /** @param {boolean} checked @param {Theme} t */
 const checkBox = (checked, t) => h_flex().size(14).flex_none().items_center().justify_center().rounded(3).border_1()
@@ -86,7 +86,7 @@ const checkBox = (checked, t) => h_flex().size(14).flex_none().items_center().ju
   .when(checked, (el) => el.bg(t.accent).child(svg("mods/workspace-chrome/check.svg").size(10).text_color(t.background)));
 /** @param {string} id @param {string} name @param {Theme} t */
 export const sectionHeader = (id, name, t) => div().id(id).h(SECTION_HEIGHT).flex_none().pt(6).px(8)
-  .text_size(11).font_semibold().text_color(t.dim).child(name);
+  .text_size(12).font_semibold().text_color(t.dim).child(name);
 
 // A row's identity in a list, by its kind.
 /** @param {Row} r */
@@ -125,7 +125,7 @@ function rowParts({ repo, folder, checkout, branch, remote, session, profile, ho
   if (profile) return {
     lead: logo(context.agent(profile.tool), t), label: profile.label,
     rest: [
-      ...(profile.project && context.sizes.showTag ? [div().flex_none().text_size(11).text_color(t.accent).child("This project")] : []),
+      ...(profile.project && context.sizes.showTag ? [div().flex_none().text_size(12).text_color(t.accent).child("This project")] : []),
       ...usageCells(profile, context.sizes, t),
     ],
     said: [profile.project && "account of this project", how, `5-hour ${percent(profile.fiveHour)}`, `week ${percent(profile.week)}`, profile.resets && `resets ${profile.resets}`],
@@ -149,10 +149,10 @@ function branchLanes(r, shown, faint, context, t) {
   const actions = hasActions(r);
   return {
     cells: [
-      h_flex().w(22).flex_none().gap(3).items_center().text_size(11).text_color(t.muted)
+      h_flex().w(22).flex_none().gap(3).items_center().text_size(12).text_color(t.muted)
         .when(count > 0 || Boolean(c?.open), (el) => el.child(dot(t.muted)))
         .when(count > 0, (el) => el.child(String(count))),
-      div().w(context.sizes.state).flex_none().text_right().truncate().text_size(11).text_color(state?.tone && state.tone !== "dim" ? t[state.tone] : faint).child(state?.text ?? ""),
+      div().w(context.sizes.state).flex_none().text_right().truncate().text_size(12).text_color(state?.tone && state.tone !== "dim" ? t[state.tone] : faint).child(state?.text ?? ""),
       actions && shown ? actionsButton(r, t) : div().w(ACTIONS_LANE).flex_none(),
     ],
     said: [state?.text, count > 0 && `${count} ${count === 1 ? "session" : "sessions"}`, actions && `actions ${ACTIONS_KEY.label}`],
@@ -221,7 +221,7 @@ export function listRow(id, r, { selected, hovered = false }, context, t) {
     .child(div().flex_1().min_w(0).truncate().when(dim, (el) => el.text_color(t.muted)).when(Boolean(tone), (el) => el.text_color(tone)).child(label))
     .children(rest)
     .children(lanes.cells)
-    .when(note != null, (el) => el.child(div().flex_initial().min_w(0).max_w(context.sizes.hint).truncate().text_size(11).text_color(faint).child(note)));
+    .when(note != null, (el) => el.child(div().flex_initial().min_w(0).max_w(context.sizes.hint).truncate().text_size(12).text_color(faint).child(note)));
 }
 
 /** @param {Usage} p @param {Sizes} sizes @param {Theme} t */
@@ -235,7 +235,7 @@ function usageCells(p, sizes, t) {
 /** @param {Usage} p @param {Sizes} sizes @param {Theme} t */
 export function poolRow(p, sizes, t) {
   return h_flex().h(22).flex_none().pl(22 + sizes.gap).pr(8).gap(sizes.gap).items_center().text_color(t.dim)
-    .child(div().flex_1().min_w(0).truncate().text_size(11).child(p.label))
+    .child(div().flex_1().min_w(0).truncate().text_size(12).child(p.label))
     .when(Boolean(p.resets), (el) => el.tooltip(`${p.label}, resets ${p.resets}`))
     .children(usageCells(p, sizes, t))
     .when(sizes.button > 0, (el) => el.child(div().w(sizes.button).flex_none()));
@@ -248,8 +248,8 @@ export function branchField(input, focused, message, help, t) {
     .child(h_flex().h(36).px(8).gap(9).items_center().rounded(4).border_1()
       .border_color(message ? t.blocked : focused ? t.accent : t.input).bg(t.background)
       .child(iconAt(spacesIcon("git-branch-plus")).text_color(t.muted))
-      .child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)))
-    .child(div().px(8).text_size(11).text_color(message ? t.blocked : t.dim).when(!message, (el) => el.truncate()).child(message ?? help));
+      .child(Input.new(input).flex_1().h_full().text_size(13).text_color(t.foreground)))
+    .child(div().px(8).text_size(12).text_color(message ? t.blocked : t.dim).when(!message, (el) => el.truncate()).child(message ?? help));
 }
 
 // The facts above the actions, which the cursor skips: the folder, one git
@@ -278,7 +278,7 @@ export function cleanupNote({ rows, loaded, failed }, message, t) {
   const status = rows ? null : loaded ? fact("No merged worktrees or branches", t.dim)
     : unreadFact("cleanup", failed, t);
   return v_flex().flex_none().px(8).pb(4).gap(2)
-    .child(div().text_size(11).text_color(t.muted).child(CLEANUP_DETAIL))
+    .child(div().text_size(12).text_color(t.muted).child(CLEANUP_DETAIL))
     .when(Boolean(status), (el) => el.child(status))
     .when(Boolean(message), (el) => el.child(fact(message, t.blocked)));
 }
@@ -289,9 +289,9 @@ export function cleanupNote({ rows, loaded, failed }, message, t) {
 export function lossNote({ title, detail, files }, message, t) {
   return v_flex().flex_none().px(8).pb(6).gap(4)
     .child(div().text_size(13).font_semibold().text_color(t.foreground).child(title))
-    .child(div().text_size(11).text_color(t.muted).child(detail))
-    .children(files.map((f) => div().h(18).truncate().text_size(11).text_color(t.dim).child(f)))
-    .when(Boolean(message), (el) => el.child(div().text_size(11).text_color(t.blocked).child(message)));
+    .child(div().text_size(12).text_color(t.muted).child(detail))
+    .children(files.map((f) => div().h(18).truncate().text_size(12).text_color(t.dim).child(f)))
+    .when(Boolean(message), (el) => el.child(div().text_size(12).text_color(t.blocked).child(message)));
 }
 
 // Keep line numbers for the cursor until the rows or the pinning change.

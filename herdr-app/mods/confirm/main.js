@@ -39,7 +39,7 @@ export default class RepoConfirm extends View {
       h_flex().id(id).h(32).px(compact ? 4 : 14).items_center().rounded(4).border_1().border_color(id === "no" ? t.input : bg).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
     const heading = h_flex().flex_none().items_center()
       .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title))
-      .child(div().text_size(11).text_color(t.dim).child("Esc"));
+      .child(div().text_size(12).text_color(t.dim).child("Esc"));
     return v_flex()
       .id("workbench-confirm")
       .track_focus(this.handle)
@@ -75,7 +75,7 @@ export default class RepoConfirm extends View {
           .flex_none()
           .justify_end()
           .gap(8)
-          .text_size(12)
+          .text_size(13)
           .child(button("no", "Cancel", t.raised, t.foreground, () => closeOverlay(props().overlay)))
           .child(button("yes", verb, primary.bg, primary.fg, () => this.yes())),
       );

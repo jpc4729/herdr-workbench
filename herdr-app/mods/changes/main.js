@@ -748,14 +748,14 @@ export default class Changes extends View {
     return h_flex().id(`change-${f.key}`).role("list_item").aria_selected(open === f.key).accessibility_label(about).tooltip(about)
       .w_full().h(ROW).flex_none().px(7).when(pointed, (e) => e.pr(ACTIONS)).gap(8).items_center().rounded(4).border_1().border_color(ring === f.key ? t.accent : "#00000000").cursor_pointer().when(open === f.key, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .when(ring === f.key, (e) => e.aria_active_descendant())
-      .child(div().w(14).text_size(11).text_color(LETTER_COLORS[settings().dark ? "dark" : "light"][f.status]).child(f.status))
+      .child(div().w(14).text_size(12).text_color(LETTER_COLORS[settings().dark ? "dark" : "light"][f.status]).child(f.status))
       // A long path loses the end of its folder first.
       .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.dim).truncate().child(parts.length ? flat(parts.join("/")) + "/" : "")).child(div().flex_none().min_w(0).max_w(parts.length ? "75%" : "100%").truncate().child(flat(name))))
-      .when(!pointed && f.add > 0, (e) => e.child(div().text_size(11).text_color(lineColor("A")).child(`+${f.add}`))).when(!pointed && f.del > 0, (e) => e.child(div().text_size(11).text_color(lineColor("D")).child(`−${f.del}`)));
+      .when(!pointed && f.add > 0, (e) => e.child(div().text_size(12).text_color(lineColor("A")).child(`+${f.add}`))).when(!pointed && f.del > 0, (e) => e.child(div().text_size(12).text_color(lineColor("D")).child(`−${f.del}`)));
   }
 
   titleRow({ key, title, count }, t) {
-    return h_flex().id(key).w_full().h(ROW).flex_none().px(8).gap(6).items_center().text_size(11).text_color(t.muted)
+    return h_flex().id(key).w_full().h(ROW).flex_none().px(8).gap(6).items_center().text_size(12).text_color(t.muted)
       .child(div().font_semibold().child(title)).child(div().text_color(t.dim).child(String(count)));
   }
 
@@ -779,7 +779,7 @@ export default class Changes extends View {
   failure(failed, retrying, t) {
     const said = retrying ? "Trying again…" : "Try again";
     return v_flex().id("changes-failed").on_key_down(() => { this.retryPressed = false; }) // that press ended outside the button
-      .role("alert").flex_none().px(14).py(6).gap(4).border_b(1).border_color(t.border).text_size(11).text_color(t.blocked)
+      .role("alert").flex_none().px(14).py(6).gap(4).border_b(1).border_color(t.border).text_size(12).text_color(t.blocked)
       .child(div().w_full().child(`Git status failed.${this.files.length ? " This list can be out of date." : ""}`))
       .child(h_flex().w_full().gap(8).items_center().child(div().id("changes-failed-why").flex_1().min_w(0).truncate().tooltip(failed).child(flat(failed)))
         .child(Button.new("changes-retry").track_focus(this.retry).disabled(retrying).accessibility_label(said).flex().flex_none().items_center().h(22).px(8).rounded(4).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
@@ -805,15 +805,15 @@ export default class Changes extends View {
     if (ring) this.watchRing(cx);
     const { above, name } = this.location(), list = this.repos;
     const verb = staged ? "Commit staged" : "Commit all", working = this.root ? this.agents(false) : [];
-    return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(12)
+    return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .when(!bare, el => el.rounded(8).bg(t.background).border_1().border_color(t.border))
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
-        .when(bare, el => el.text_size(12))
+        .when(bare, el => el.text_size(13))
         .when(!bare, el => el.border_b(1).border_color(t.border))
         .child(div().font_semibold().child("Git"))
-        .when(Boolean(list), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${list.repos.length + list.more} ${list.repos.length + list.more === 1 ? "repository" : "repositories"}`)))
-        .when(!list && (files.length > 0 || !failed), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
-          .child(div().flex_1()).child(div().text_size(11).text_color(lineColor("A")).child(`+${add}`)).child(div().text_size(11).text_color(lineColor("D")).child(`−${del}`))))
+        .when(Boolean(list), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(`${list.repos.length + list.more} ${list.repos.length + list.more === 1 ? "repository" : "repositories"}`)))
+        .when(!list && (files.length > 0 || !failed), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
+          .child(div().flex_1()).child(div().text_size(12).text_color(lineColor("A")).child(`+${add}`)).child(div().text_size(12).text_color(lineColor("D")).child(`−${del}`))))
       .when(Boolean(above), (el) => el.child(backRow(name, above, t, {
         press: () => { this.backPressed = true; },
         release: () => { this.backPressed = false; }, // that press ended outside the button
@@ -855,21 +855,21 @@ export default class Changes extends View {
           .when(Boolean(actions), (e) => e.child(actions))
           .when(!files.length, (e) => e.child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).child(div().p(8).text_color(t.dim).child(text)))
             .child(Scrollbar.vertical("changes-list").absolute().inset_0())))
-        .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
+        .when(this.limited, el => el.child(div().px(12).py(4).text_size(12).text_color(t.dim).child("Showing the first 1,000 changed files")))
         .child(div().flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(size)
           .child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
             .child(div().w_full().min_w(Math.max(300, this.size.longest * charWidth(size) + gutterWidth(this.size.gutterChars, size) + 20)).h_full().child(v_virtual_list("changes-diff", this.rows.length, rowHeight(size), (i) => String(i),
               (range) => this.rows.slice(range.start, range.end).map((row) => drawRow(row, t, size, gutterWidth(this.size.gutterChars, size)))).size_full())))
           .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
-          .when(!this.open && files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_size(11).text_color(t.dim).child("Select a file to view its changes"))))
+          .when(!this.open && files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_size(12).text_color(t.dim).child("Select a file to view its changes"))))
         .when(Boolean(this.root), (el) => el.child(this.history.draw(t, {
           ring, off: Boolean(this.busy), amendable: staged || this.message.trim() ? "" : "Stage files or write a message first",
           toggle: (cx) => this.toggleHistory(cx), more: (cx) => this.showMore(cx), open: (commit) => this.openCommit(commit),
           undo: (commit, cx) => this.askUndo(commit, cx), amend: (commit, cx) => this.askAmend(commit, cx),
         })))))
-      .when(Boolean(this.note), (e) => e.child(v_flex().id("changes-note").role("alert").flex_none().max_h(NOTE_HEIGHT).overflow_y_scrollbar().track_scroll(this.noteScroll).px(10).py(6).text_size(11).text_color(t.blocked).tooltip(this.note)
+      .when(Boolean(this.note), (e) => e.child(v_flex().id("changes-note").role("alert").flex_none().max_h(NOTE_HEIGHT).overflow_y_scrollbar().track_scroll(this.noteScroll).px(10).py(6).text_size(12).text_color(t.blocked).tooltip(this.note)
         .children(shortNote(this.note).map((line) => div().flex_none().w_full().child(line)))))
-      .when(working.length > 0, (el) => el.child(div().id("changes-agents").role("status").flex_none().px(12).pt(6).truncate().text_size(11).text_color(t.muted).tooltip(working.join("\n")).child(`${agentCount(working.length)} ${above ? "here" : "in this checkout"}`)))
+      .when(working.length > 0, (el) => el.child(div().id("changes-agents").role("status").flex_none().px(12).pt(6).truncate().text_size(12).text_color(t.muted).tooltip(working.join("\n")).child(`${agentCount(working.length)} ${above ? "here" : "in this checkout"}`)))
       .when(!list, (el) => el.child(h_flex().flex_none().p(10).gap(8).items_end().border_t(1).border_color(t.border)
         .child(div().id("commit-message").flex_1().min_w(0).min_h(32).px(10).py(6).rounded(4).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .when(this.recalls(), (el) => el.key_context(FIELD))
@@ -880,8 +880,8 @@ export default class Changes extends View {
             this.typing = false; this.handle.focus(); this.keyboard = true;
             cx.stop_propagation(); cx.notify();
           })
-          .child(Textarea.new(this.input).accessibility_label("Commit message. Cmd+Enter commits, Up in the empty field brings earlier messages").w_full().text_size(12).line_height("18px").text_color(t.foreground)))
+          .child(Textarea.new(this.input).accessibility_label("Commit message. Cmd+Enter commits, Up in the empty field brings earlier messages").w_full().text_size(13).line_height("18px").text_color(t.foreground)))
         .child(Button.new("commit").disabled(!enabled).accessibility_label(verb).tooltip(failed ? "Git status failed. Try again before you commit." : staged ? "Commit only the staged files (⌘↵)" : "Stage and commit all files (⌘↵)")
-          .flex().flex_none().h(32).px(14).items_center().rounded(4).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb))));
+          .flex().flex_none().h(32).px(14).items_center().rounded(4).border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(13).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : verb))));
   }
 }

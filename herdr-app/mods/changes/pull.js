@@ -96,7 +96,7 @@ export class PullRequest {
 
   /** @param {Open | Unknown} pull @param {Branch} branch @param {Theme} t @returns {Element} */
   draw(pull, branch, t) {
-    const box = v_flex().id("changes-pull").role("group").flex_none().py(6).pl(14).pr(10).gap(1).border_b(1).border_color(t.border).text_size(12);
+    const box = v_flex().id("changes-pull").role("group").flex_none().py(6).pl(14).pr(10).gap(1).border_b(1).border_color(t.border).text_size(13);
     if (pull.state === "unknown") return box.accessibility_label(`Pull request: ${pull.text}`).child(div().id("changes-pull-unknown").truncate().text_color(t.muted).tooltip(pull.text).child(pull.text));
     const { ci } = pull, title = `#${pull.number} ${pull.title}`, other = otherCommit(pull, branch);
     return box.accessibility_label(`Pull request ${title}`).on_key_down(() => { this.pressed = false; }) // that press ended outside the button

@@ -28,7 +28,7 @@ const SAYS = {
 /** The name of a language in its short form, such as "EN". @param {string} id */
 const short = (id) => id.split("-")[0].toUpperCase();
 /** A quiet button of the card. While Control is down, macOS makes a click a right click. @param {string} id @param {FocusHandle} handle @param {string} said @param {Record<string, Color>} t @param {(cx: Context) => void} press */
-const button = (id, handle, said, t, press) => Button.new(id).track_focus(handle).flex_none().h(18).px(5).rounded(4).text_size(11).cursor_pointer().text_color(t.foreground)
+const button = (id, handle, said, t, press) => Button.new(id).track_focus(handle).flex_none().h(18).px(5).rounded(4).text_size(12).cursor_pointer().text_color(t.foreground)
   .border_1().border_color("#00000000").focus((s) => s.border_color(t.accent)).hover((s) => s.bg(t.hover)).accessibility_label(said)
   .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
   .on_mouse_down("right", (_e, cx) => {
@@ -311,7 +311,7 @@ export default class Voice extends View {
     const to = this.blocked ? `to the clipboard, the terminal waits for you · ${this.name}` : this.name ? `to ${this.name}` : "";
     const says = this.problem ? "Voice stopped" : this.ending && this.heard ? SAYS.finishing : SAYS[state] ?? SAYS.starting;
     return v_flex().id("voice").role("group").accessibility_label(spoken("Voice", this.problem || says, to, hint)).track_focus(this.handle).size_full().px(14).py(10).gap(6)
-      .rounded(8).bg(t.raised).border_1().border_color(on ? t.accent : t.border).shadow_lg().text_color(t.foreground).text_size(12)
+      .rounded(8).bg(t.raised).border_1().border_color(on ? t.accent : t.border).shadow_lg().text_color(t.foreground).text_size(13)
       .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => this.key(e, cx))
       .on_key_up((e, cx) => {
@@ -331,7 +331,7 @@ export default class Voice extends View {
       // The newest words stay in view: the text grows from the lower edge.
       .child(v_flex().id("voice-words").role("group").accessibility_label(text ? `Your words: ${text}` : "No words yet").flex_1().min_h(0).justify_end().overflow_hidden().text_size(13).line_height("19px")
         .when(!text, (el) => el.italic()).child(div().w_full().flex_none().child(text || (on ? "Say something…" : ""))))
-      .child(h_flex().h(18).flex_none().items_center().text_size(11).child(div().flex_1().min_w(0).truncate().child(hint))
+      .child(h_flex().h(18).flex_none().items_center().text_size(12).child(div().flex_1().min_w(0).truncate().child(hint))
         .when(Boolean(this.problem && text), (el) => el.child(show("copy", "Copy your words", (cx) => this.take(cx)).child("Copy your words")))
         .when(Boolean(this.problem), (el) => el.child(show("close", text ? "Close and drop your words" : "Close", (cx) => this.leave(cx)).child("Close")))
         // It closes the card, so not after the first word.

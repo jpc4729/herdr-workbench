@@ -776,7 +776,7 @@ export default class FileEditor extends View {
     this.followPane(cx);
     this.followSaveAll(cx);
     const t = /** @type {Record<string, Color>} */ (theme());
-    const root = v_flex().id("workbench-editor").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(12);
+    const root = v_flex().id("workbench-editor").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13);
     if (!this.editor) {
       const { title, detail } = this.message;
       const drafts = /** @type {Record<string, boolean>} */ (shared(DIRTY));
