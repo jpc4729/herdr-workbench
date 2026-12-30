@@ -1140,6 +1140,8 @@ def test_worker_account(bench):
     plain.mkdir()
     records = bench.workbench / "state/workbench/started"
     records.mkdir(parents=True)
+    for folder in (records, records.parent, records.parent.parent):
+        folder.chmod(0o700)
 
     def session(record, app="claude-code", program="claude", pid=None):
         """A main session with this start record, whose process is this test, or one that `pid` leads."""
@@ -1194,6 +1196,7 @@ def test_worker_account(bench):
     linked.mkdir(mode=0o700)
     (linked / ".ready").touch(mode=0o600)
     (linked / ".linked").write_text(f"{own}\n")
+    (linked / ".linked").chmod(0o600)
     session("claude-own main")
     _, argv, _ = started("claude-worker", plain)
     check("a linked account excludes the instructions in its own folder",
@@ -1258,6 +1261,7 @@ def test_resume_account(bench):
     (accounts / "codex-own").mkdir(mode=0o700)
     (accounts / "codex-own/.ready").touch(mode=0o600)
     (accounts / "codex-own/.linked").write_text(f"{own}\n")
+    (accounts / "codex-own/.linked").chmod(0o600)
     rollout(own / "sessions", known, "cli", [first_task(bench, "own")])
 
     for name, account, session in (
