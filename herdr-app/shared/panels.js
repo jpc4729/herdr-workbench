@@ -13,7 +13,6 @@ import { findNode } from "./layout.js";
 export const PANELS = [
   { id: "files", name: "Files", icon: "mods/files/file.svg", top: true },
   { id: "changes", name: "Changes", icon: "mods/workbench-tabs/changes.svg", top: true },
-  { id: "visuals", name: "Visuals", icon: "mods/workbench-visuals/visuals.svg" },
   { id: "checks", name: "Checks", icon: "mods/workbench-checks/checks.svg" },
   { id: "sharpen", name: "Sharpen", icon: "mods/workbench-sharpen/pencil.svg" },
   { id: "sources", name: "Sources", icon: "mods/workbench-sources/layers.svg" },
@@ -25,10 +24,10 @@ const ENABLED = "workspace.panels"; // Herdr's own key, which its tab row reads 
 const STORED = "panels";
 const FRESH = 5000; // an older opening is from before a restart
 
-/** The panels that can open. An older version saved "notes", which is no panel now. @returns {unknown[]} */
+/** The panels that can open. An older version saved "notes" and "visuals", which are no panels now. @returns {unknown[]} */
 export function enabledPanels() {
   const saved = shared(ENABLED);
-  const list = Array.isArray(saved) ? saved.filter((id) => id !== "notes") : PANELS.map((p) => p.id);
+  const list = Array.isArray(saved) ? saved.filter((id) => id !== "notes" && id !== "visuals") : PANELS.map((p) => p.id);
   return [...new Set([...list, ...PANELS.filter((p) => !p.top).map((p) => p.id)])];
 }
 

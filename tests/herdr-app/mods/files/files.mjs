@@ -301,8 +301,8 @@ test("a focused file tab keeps the folder and its open folders", async () => {
   ui.draw();
   await settle();
   assert.deepEqual(ui.names(), ["d", "d/a", "sub"], "its open folders return");
-  // A page of Visuals stands beside its own terminal, also when another tab had the last one.
-  const page = { pane: "v1", tab: "t2", mod: "workbench-visuals", name: "Page", terminal: null, cwd: null };
+  // The Artifacts pane stands beside its own terminal, also when another tab had the last one.
+  const page = { pane: "v1", tab: "t2", mod: "workbench-artifacts", name: "Webhooks", terminal: null, cwd: null };
   const [first, second] = ["p8", "p9"].map((pane) => ({ pane, terminal: `a${pane}`, tab: "t2", cwd: `/${pane}` }));
   app.panes.push(first, second, page);
   const { tabs } = app.spaces[0];

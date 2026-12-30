@@ -10,7 +10,11 @@
 - Sharpen has three scopes. Session continues the Claude Code or Codex session of the terminal from its transcript, and never changes that session. Repo writes a prompt for a new session in the repo, from its instructions and file names. Global gives a prompt that stands alone. The list shows only the prompts of the chosen scope, and each space keeps its own unsent text.
 - “Sharpen what I typed” rewrites the text in the input box of Claude Code, Codex, Grok or Antigravity, and never presses Enter. Hold the Sharpen icon for about a second, use the card beside it, or use the command palette, which can also stop the run. Resume older sessions once from Workbench. Sessions now have `VISUAL`, or `EDITOR` for Antigravity, set to a program that still starts your own editor.
 - The Sharpen history shows each older prompt as one line with a short title. A click opens it.
-- Visuals has pages: compact summaries, user flows and explanations of the current session. Each one opens whole in its own pane beside the terminal and fits its width. Make one in the panel, or let “Make visuals” save it. Ask a question about the open visual in the field below it. Both run outside the session and never change it.
+- Artifacts replaces the Visuals panel. One button opens a document that the agent wrote, at the right of its session and in the look of the terminal, with diagrams, screenshots and video that plays in the pane. The new `artifact` skill replaces `demo`. Ask for one, or let the agent decide.
+- The skills overlap less. `triage` only rates, and only `ship-check` decides the proof and the review. `verify-app` tests a migration on the old schema with rows in it. Each description has at most 40 words, and `skills/AGENTS.md` says when to use a skill and when to add one.
+- The new `dev-sandbox` skill lets an agent run the project that it works on with its own ports and test database, beside other worktrees and sessions. It starts only what the task needs, keeps production credentials and data out, and stops only what it started.
+- Checks is now the summary of the session. The claims with their evidence and the steps of the session, which were Proof and Map in Visuals, are below its results in one list.
+- An update removes the files of an earlier version that it does not have, but none that you edited.
 - The README shows how to open the spaces of Workbench in the Herdr phone app.
 - Tabs work more like in VS Code. The menu of a tab closes the others, those to the right, the saved files or all, and copies or reveals a path. You can pin tabs, mark several, reopen a closed one, go back and forward, and close with a middle-click.
 - Closing a tab or pane asks first if that stops an agent that works or a program. The shipped keys `Cmd W` and `Cmd Shift W` ask only after “Ask before ⌘W stops work…” or “Use VS Code keys…”. A notice offers the first one, at most three times.
@@ -18,7 +22,7 @@
 - Click a file for a preview tab, which the next preview replaces. The editor can go to a line, open a file beside the terminal, show Markdown as it reads, save all files and save by itself. `Cmd`-click a text file in a terminal to open it, with a line such as `src/main.ts:12` too.
 - Files has a menu for new files and folders, rename, Trash and paths. The tab of a renamed file follows it. You can drag a file into a terminal, type to find a row, and show the open file in the tree.
 - Changes stages, unstages and discards single files or single changes of a file, opens a diff in a tab, and shows the last commits with Undo and Amend. A commit message can have several lines, and Up brings back earlier ones.
-- A filter finds rows in Checks, Sources, Connections and the map of Visuals. Checks can run a failed test again.
+- A filter finds rows in Checks, Sources and Connections. Checks can run a failed test again.
 - A click on the line with CPU and RAM, or “Processes: Show or end…” in the command palette, shows the top processes and can end one.
 - Start a new session from the menu of a live or saved one or of a search result, in the same tool or another. “Fork session…” copies the conversation. Where the tool cannot copy it, as for another tool, the new session gets the newest part of the transcript. “New session from a summary…” gives it a short handoff that the first account writes. The original stays as it is. Live sessions also have “Copy session ID”.
 - Rows in Agents have a menu, and a checkout in Spaces can close its idle sessions.
@@ -29,7 +33,7 @@
 - Spaces, Sessions and Agents use the same words: Needs you, Working, Done and Idle. “All” in Sessions also shows idle agents. The number on a session counts the sub-agents in the state of its icon.
 - The quick `+` of a repository or checkout shows at each width of the sidebar, also for the keyboard. Agents rows have a `…` button, titles there get more room, and a pinned repository keeps its pin. The counts are readable in the light theme.
 - Tabs with the same name show their folder or position, a preview tab says “preview”, and each tab has a tooltip with its whole name, folder and state. The active tab keeps its × in a narrow window. “Reopen closed tab” is in the menu of a tab.
-- The buttons of Checks and Visuals that send a prompt say that your unsent text in the terminal can go out with it.
+- The buttons of Checks that send a prompt say that your unsent text in the terminal can go out with it.
 - Changes says when `git status` failed and the list can be old, and does not commit then. A file has a menu that can open it, long names stay readable, and “Stage all” no longer needs a staged file. Its letters have the colors of Files.
 - Files has a `…` button for the panel’s own folder, and an empty folder shows “New file…”.
 - The menus use the same words and icons for the same action. The branch button has a commit icon, and “Copy” in Sharpen confirms the copy.

@@ -6,7 +6,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { FIELDS } from "../../../../herdr-app/shared/pr.js";
-import { everythingPrompt, recipePrompt, reviewPrompt } from "../../../../herdr-app/shared/prompts.js";
+import { everythingPrompt, recipePrompt, reviewPrompt } from "../../../../herdr-app/mods/checks/prompts.js";
 import { at, edited, agent, testRun, step, work, tree, changed, A, pull, ran } from "../../support/checks.mjs";
 import { all, drawsAsHerdr, fakeHerdr, fakeStorage, find as findIn, focusHandle, inputState, takeKeyboard, text } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
@@ -17,7 +17,7 @@ const app = {};
 fakeHerdr(app, {
   // The box to edit a recipe says to `app` that it has the keyboard.
   TextareaState: { new: (options) => { const state = inputState(options); return Object.assign(state, { focus() { takeKeyboard(); app.keyboard = state; } }); } },
-  theme: () => ({ foreground: "ink", muted: "muted", selected: "selected" }), home: () => "/home/me", appHome: () => app.home, watchFolder: async () => [],
+  theme: () => ({ foreground: "ink", muted: "muted", selected: "selected" }), home: () => "/home/me", appHome: () => app.home,
   spaces: () => { app.looks++; return app.spaces; }, machines: () => [{ name: null, layout: "ready" }, { name: "box", layout: app.offline ? "unavailable" : "ready" }],
   run: (name, args) => {
     if (name === "tab.new") { // the tab of a file opens, with its key as the name
@@ -36,7 +36,7 @@ const kept = fakeStorage();
 localStorage.flush = async () => { app.flushed = new Map(kept); };
 const { default: Panel } = await import(new URL("checks/main.js", mods));
 drawsAsHerdr(Panel);
-const { alarm } = await import(new URL("../shared/parts.js", mods));
+const { alarm } = await import(new URL("checks/parts.js", mods));
 const { SessionData } = await import(new URL("../shared/session.js", mods));
 const { openPanel, togglePanel } = await import(new URL("../shared/panels.js", mods));
 const store = globalThis[Symbol.for("workbench-checks.session.v1")];
@@ -46,7 +46,9 @@ const realNow = Date.now;
 Date.now = () => app.now ?? realNow();
 
 const cx = {
-  notify() { app.redraws++; }, stop_propagation() {}, sleep: () => new Promise((resolve) => setImmediate(resolve)),
+  notify() { app.redraws++; }, stop_propagation() {},
+  // The look for new claims never ends, so it does not keep the test alive.
+  sleep: (ms) => new Promise((resolve) => ms < 1000 ? setImmediate(resolve) : setTimeout(resolve, 1).unref()),
   focus_handle: () => focusHandle(app),
   timer: { every(ms, fn) { app.timers.push(fn); }, after(ms, fn) { setImmediate(() => fn(cx)); return { cancel() {} }; } },
   open_url(url) { app.opened.push(url); },
@@ -106,7 +108,7 @@ function checkout(files = { "a.js": "1\n", "b.js": "1\n" }) {
 }
 function setup(root, more = {}) {
   answers.clear();
-  Object.assign(store, { key: "", work: null, tree: null, task: null });
+  Object.assign(store, { key: "", work: null, tree: null, task: null, treeAt: 0, bare: false });
   store.pulls.clear();
   globalThis[Symbol.for("workbench-checks.sends.v1")].clear();
   globalThis[Symbol.for("herdr.repoStatus.v2")]?.clear();
@@ -119,7 +121,7 @@ function setup(root, more = {}) {
       if (await app.read(path) !== expected) throw Error("stale");
       writeFileSync(path, text);
     },
-    now: at(59), checking: false, shared: {}, redraws: 0, looks: 0, timers: [], tasks: new Set(), calls: [], keyboard: null, revealed: null, visible: true, focused: null,
+    now: at(59), checking: false, shared: {}, redraws: 0, looks: 0, timers: [], tasks: new Set(), calls: [], keyboard: null, revealed: null, visible: true, focused: null, view: { width: 400, height: 9000 },
     layout: { id: "root", children: [{ id: "panel", children: [{ id: "checks" }, { id: "panel-body", hidden: true, active: "files", children: [{ id: "files" }, { id: "sharpen" }] }] }] },
     spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
     panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: root, title: "✳ Invoice table", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
@@ -317,13 +319,13 @@ test("the rows match the record, and the header names the session, its files and
   const { root, write } = checkout();
   write("a.js", "1\n".repeat(41), at(10));
   const view = await open(root, { reply: work({ files: [own(root, "a.js", 10)], agents: [agent("reviewer", 5)], tests: [testRun(20, 0, { folder: root })] }) });
-  assert.match(text(find(view, "checks")), /^Checks 1 file, \+40 −0 Invoice table Review Not reviewed since the last edit .* Tests Passed at 10:21, after the last edit cargo test All checks .* Changed by this session/);
+  assert.match(text(find(view, "checks")), /^Checks 1 file, \+40 −0 Invoice table Review Not reviewed since the last edit .* Tests Passed at 10:21, after the last edit cargo test Pull request .* Changed files By this session 1 · Hide a\.js \+40 −0 Activity .* Claims None yet .* Save proof All checks .* Verify recipe /);
   // The words say the state, and a screen reader gets all of them.
   for (const node of all(view.render(cx)).filter((node) => String(node.$id).startsWith("check-"))) {
     assert.equal(node.$role, "list_item");
     assert.ok(node.$accessibility_label.includes(text(node.kids[0].kids[1])), node.$accessibility_label);
   }
-  // The color only repeats a gap, and Visuals has the same one.
+  // The color only repeats a gap.
   assert.deepEqual(["review", "tests"].map((id) => find(view, `check-${id}`).kids[0].kids[1].$text_color), [alarm({}), "muted"]);
   assert.deepEqual(JSON.parse(reads()[0][1][0]), { op: "work", live: { tool: "claude", pid: 72, cwd: root } });
 });
@@ -350,7 +352,7 @@ test("Git gives the changes since the start of the session, also those in a comm
   // The commit does not hide what a command changed after the review.
   assert.deepEqual(rows.map(({ id, state }) => [id, state]), [["review", "old"], ["tests", "done"]]);
   const content = text(find(view, "checks-list"));
-  assert.match(content, /Source unknown 4 · Hide.*Changed outside this session 2 · Show$/s);
+  assert.match(content, /Source unknown 4 · Hide.*Outside this session 2 · Show Activity /s);
   assert.ok(!content.includes("before.js"), "the files of others start folded");
   find(view, "files-outside").$on_click({}, cx);
   assert.ok(text(find(view, "checks-list")).includes("before.js"));
@@ -609,6 +611,76 @@ test("two panels share one read and its result", async () => {
   assert.ok(reads().length >= 4);
 });
 
+test("only a panel that needs the checkout starts Git, and it never shows the work without it", async () => {
+  const { root } = checkout();
+  setup(root);
+  const [panel] = app.layout.children[0].children;
+  app.layout.children[0].children.push({ id: "other" });
+  panel.hidden = true;
+  const checks = new SessionData("checks"), other = new SessionData("other", { tree: false });
+  for (const data of [checks, other]) data.follow(cx);
+  await pass(30);
+  assert.deepEqual([other.now(cx).work.status, reads().length > 0, scans()], ["ok", true, []]);
+  // The user opens Checks: the work waits for the look at the checkout.
+  panel.hidden = false;
+  app.calls = [];
+  assert.equal(checks.now(cx).work, null);
+  await settle();
+  const { work: shown, tree: found } = checks.now(cx);
+  assert.deepEqual([shown.status, found.root, reads().length], ["ok", root, 0], "the session is not read again");
+  assert.ok(scans().length > 0);
+  // It closes again, and the session goes on.
+  panel.hidden = true;
+  await pass(3);
+  app.calls = [];
+  app.panes[0].status = "working";
+  app.reply = work({ files: [own(root, "a.js", 20)] });
+  app.reply.session.end = at(60);
+  await pass(20);
+  assert.deepEqual([reads().length > 5, scans(), other.now(cx).work.session.end], [true, [], at(60)]);
+  panel.hidden = false;
+  assert.equal(checks.now(cx).work, null, "no old look at the checkout with the new work");
+  await settle();
+  assert.equal(checks.now(cx).work.session.end, at(60), "it does not wait for the next read");
+});
+
+test("outside Git, Checks opened after Artifacts shows the work at once", async () => {
+  const root = join(temp, `plain ${++repos}`);
+  mkdirSync(root);
+  setup(root);
+  const [panel] = app.layout.children[0].children;
+  app.layout.children[0].children.push({ id: "other" });
+  panel.hidden = true;
+  const other = new SessionData("other", { tree: false });
+  other.follow(cx);
+  await pass(10);
+  panel.hidden = false;
+  const checks = new SessionData("checks"), { version } = store;
+  checks.follow(cx);
+  assert.equal(checks.now(cx).work, null);
+  await pass(1);
+  assert.ok(store.version > version, "it draws again");
+  assert.equal(checks.now(cx).work.status, "ok");
+});
+
+test("the session is read again if its agent changed files while no panel needed the checkout", async () => {
+  const { root, write } = checkout();
+  setup(root);
+  const [panel] = app.layout.children[0].children;
+  app.layout.children[0].children.push({ id: "other" });
+  panel.hidden = true;
+  app.reply = work({ files: [], agents: [agent("worker", 50, null, "running")] });
+  const checks = new SessionData("checks"), other = new SessionData("other", { tree: false });
+  for (const data of [checks, other]) data.follow(cx);
+  await pass(10);
+  write("b.js", "new\n", at(58));
+  app.reply = { ...app.reply, files: [own(root, "b.js", 58)] };
+  app.reply.session.end = at(58.5);
+  panel.hidden = false;
+  await pass(6);
+  assert.deepEqual(checks.now(cx).work.files.map(({ path }) => path), [join(root, "b.js")]);
+});
+
 test("a read that a closed panel started and did not end runs again", async () => {
   const { root } = checkout();
   setup(root);
@@ -644,7 +716,7 @@ test("the choice stays on its button when the rows sort again", async () => {
   app.keyboard = view.handle;
   const order = () => all(view.render(cx)).map(({ $id }) => $id).filter((id) => /^check-/.test(id)), press = (key) => view.render(cx).$on_key_down({ key }, cx);
   const ringed = () => all(view.render(cx)).filter((node) => node.$border === 2).map((node) => node.$id);
-  assert.deepEqual(order(), ["check-tests", "check-review", "check-everything", "check-pr", "check-recipe"]);
+  assert.deepEqual(order(), ["check-tests", "check-review", "check-pr", "check-claims", "check-everything", "check-recipe"]);
   for (const key of ["down", "down"]) press(key);
   assert.deepEqual(ringed(), ["review-action"]);
   // An edit makes the review old, so its row goes up, and all other rows go down.
@@ -688,16 +760,18 @@ test("Checks shows with another panel, and opens with the keyboard", async () =>
   assert.deepEqual(app.sent, [], "Enter on a row sends nothing");
   press("down");
   assert.deepEqual([chosen(), find(view, "review-action").$border_color, app.revealed], [[], "ink", 0], "the button is a stop of its own");
+  const go = (id) => { while (view.lines.chosen !== id) { const { chosen } = view.lines; press("down"); find(view, "checks-list"); assert.notEqual(view.lines.chosen, chosen, id); } };
   press("enter");
   await sent();
   assert.equal(app.sent.length, 1);
-  for (const key of ["down", "down", "down", "down", "down", "down", "down", "down"]) press(key);
-  assert.deepEqual([chosen(), app.revealed], [["files-session"], 5]);
+  for (const id of ["check-pr", "files-session"]) go(id);
+  assert.deepEqual(chosen(), ["files-session"]);
   press("enter");
   assert.equal(find(view, "file-a.js"), undefined);
   press("enter");
+  for (const id of ["file-a.js", "activity-none", "check-claims", "claims-action", "everything-action", "check-recipe", "recipe-action"]) go(id);
   press("end");
-  assert.deepEqual(chosen(), ["file-a.js"]);
+  assert.equal(view.lines.chosen, "recipe-action", "the recipe is the last row");
   press("home");
   assert.deepEqual(chosen(), ["check-review"]);
   app.keyboard = null;
@@ -952,7 +1026,7 @@ test("a click or Enter on a file opens it, also on another machine", async () =>
   const { exec } = app;
   app.exec = async (...args) => { app.calls.push(args); return args[0] === "sh" ? { code: 0, stdout: "/there/b.js\n", stderr: "" } : exec(...args); };
   const shown = { target: { machine: "box" }, tree: { root: "/there" } };
-  view.file(shown, { path: "b.js", added: 1, removed: 0 }, {}).stops[0].press(cx);
+  view.file(shown, { id: "file-b.js", path: "/there/b.js", name: "b.js", added: 1, removed: 0 }, {}).stops[0].press(cx);
   await sent();
   const [command, args, options] = app.calls.at(-1);
   assert.deepEqual([[command, args.at(-1), options], app.tabs.at(-1).props], [["sh", "/there/b.js", { on: "box" }], { on: "box", path: "/there/b.js" }]);
@@ -989,6 +1063,15 @@ test("the filter finds rows and files, also in a folded group", async () => {
   assert.ok(!find(view, "filter") && find(view, "file-a.js") && app.keyboard === view.handle);
   click(view, "filter-open");
   assert.equal(view.filter.query(), "", "Escape cleared the words");
+});
+
+test("many files of an unknown source start folded, above the activity", async () => {
+  const { root, write } = checkout({ "a.js": "1\n" });
+  for (let i = 0; i < 21; i++) write(`f-${i}`, "1\n", at(20));
+  const view = await open(root, { reply: work({ files: [], steps: [step(19, 21)] }) });
+  assert.match(text(find(view, "checks-list")), /Source unknown 21 · Show Activity /);
+  find(view, "files-unknown").$on_click({}, cx);
+  assert.match(text(find(view, "checks-list")), /Source unknown 21 · Hide.*f-7/s);
 });
 
 test("a long list draws a part, and a check of the mod starts nothing", async () => {

@@ -1,8 +1,8 @@
 # Checks
 
-Checks shows missing tests, old results and the findings of the latest independent review. It lists gaps first.
+Checks sums up a session in one list. From top to bottom, it shows the results of tests and reviews, what the agent [claims](#claims) and its evidence, the changed files, each [step](#activity) of the session, and what a click can start. Gaps come first.
 
-Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Files, Changes, Visuals or Sharpen, so you can keep one of them open with it.
+Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Files, Changes or Sharpen, so you can keep one of them open with it.
 
 The panel follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space. The header names the session and counts the files and lines that it changed.
 
@@ -16,7 +16,7 @@ The Tests row looks for a test runner, or a task named test or check, that ran i
 | Not ready at                                      | The reviewer found a problem or could not confirm a required result.                                                |
 | Review in progress                                | A reviewer has not finished yet.                                                                                    |
 | No verdict at                                     | The reviewer finished, but the panel could not read a final verdict.                                                |
-| Not reviewed since the last edit                  | Something changed after the check started. A change during a review also makes it old.                              |
+| Not reviewed or not run since the last edit       | Something changed after the check started. A change during a review also makes it old.                              |
 | Not reviewed yet, Not run yet                     | The session has changes, and no such check has finished.                                                            |
 | Failed with exit code                             | This test command failed and has not passed since. A pass of another command, or in another folder, does not count. |
 | Result hidden                                     | The record cannot tell if the test failed, for example because of a pipe to `tail`.                                 |
@@ -30,9 +30,47 @@ The Tests row looks for a test runner, or a task named test or check, that ran i
 
 To get a readable result, run the test with no pipe and no other command after it, or print its exit code on a line of its own, as in `npm test > log 2>&1; echo "exit=$?"`.
 
-The changed files are below the rows. “Source unknown” means that a file changed while a command ran, or that the record is not complete. “Changed outside this session” is folded. Click a file to open it.
+## Claims
 
-Choose the search button, or start to type, to filter the rows and files. Escape clears the filter.
+After its work, the agent can save what it claims, each with a picture, a command or no evidence. The [`ship-check` skill](../skills/ship-check/SKILL.md) says how. The panel shows the last save of this session.
+
+The agent chose the evidence, so the panel never says that a claim is true. Open the evidence to judge it. Times and exit codes of commands come from the session record.
+
+| The claim says                                   | Meaning                                                                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Screenshot or Exit code 0, after the last edit   | The evidence is from after the last edit. “With no edits in this session” means that nothing could make it old.                 |
+| Older than the last edit, From before the change | Something changed after the picture or the run started.                                                                         |
+| No evidence                                      | The agent gave none, its picture is missing, the record has no finished run of it, or the command ran outside of this checkout. |
+| In an unknown folder                             | The record cannot tell in which folder the command ran.                                                                         |
+| But a file changed during the command            | The command did more than the check, so the change can be from after the check.                                                 |
+| Failed with exit code                            | The command of this claim failed.                                                                                               |
+| Result hidden, Stopped                           | Nobody can tell if the command passed.                                                                                          |
+| The last edit is unknown                         | The panel cannot tell if the evidence is old.                                                                                   |
+
+- Click the picture of a claim to open it large. Escape closes it.
+- “Show step” goes to the step below that ran the command or looked at the picture.
+- “Ask to check” asks the session to check one claim and save the result. It sends the number of the claim, not its text.
+- “Save proof” shows when the session has no claims. It asks the session to save them.
+- “Other sessions on this branch” is folded. To check a claim there, ask in that session.
+
+## Changed files
+
+Click a file to open it. “Source unknown” means that a file changed while a command ran, or that the record is not complete. “Outside this session” is folded, and so are more than 20 files of an unknown source. Files that the session edited in other checkouts have their own group, and the results above do not cover them.
+
+## Activity
+
+Activity lists the recorded steps under each of your prompts, the newest prompt first and open. It uses no model and no quota. It also works when the panel cannot read Git.
+
+- Steps that ended with no failure and no known file change are grouped. Click a group to open it.
+- Click a step to see up to 12 lines of its output. “Open large” shows up to 2,000.
+- The row that starts an agent names its model.
+- A long session loads its newest steps first. Choose “Show older steps” for the rest.
+
+The list has the order of time. It does not show what caused what.
+
+## Search
+
+Choose the search button, or start to type, to filter the rows, claims, files and steps. It also finds steps under closed prompts. It does not search older steps until you show them, and says so. Escape clears the filter.
 
 ## Start checks
 
@@ -68,15 +106,20 @@ This row needs the GitHub CLI (`gh`), signed in on this Mac. It refreshes at mos
 - If the record leaves out agents, Checks cannot confirm a pass. It still shows a known failure. A file change during a review makes the result old.
 - Checks reads the verdict from the last line of the reviewer’s final answer. For Workbench, `herd.py ack` or a normal `herd.py stop` returns the first line and the verdict from the current report. If the session has no readable final verdict, the result stays unknown.
 - A failed command of more than 1,000 characters stays failed until a later change makes it old, also if it passes in between.
-- Checks compares one checkout. If the session also edited others, the panel names them.
+- Checks compares one checkout. It lists the files that the session edited in others, but gives no results for them.
 - It cannot read Antigravity CLI and Grok sessions.
-- For a session on another machine, put the remote Workbench `bin/` on that machine’s PATH.
+- For a session on another machine, put the remote Workbench `bin/` on that machine’s PATH. Claims work only for sessions on this Mac.
+- One save has up to 12 claims. A claim with a picture needs macOS, because its `sips` converts the picture.
 - It reads only while the panel and the window show, and at most every two seconds.
 
 ## Saved data and privacy
 
-Checks and [Visuals](visuals.md) read the session's own transcript. To read only new lines next time, Herdr keeps `work.sqlite3` in `<root>/cache/workbench-search/`, on the machine of the session. Only your account can read it.
+Checks and [Artifacts](artifacts.md) read the session's own transcript. To read only new lines next time, Herdr keeps `work.sqlite3` in `<root>/cache/workbench-search/`, on the machine of the session. Only your account can read it.
 
-It holds the start of each prompt, command and tool call, file paths, times and exit codes as plain text. It saves positions in the transcript to read review reports. It holds no output and no pictures.
+It holds the start of each prompt, command and tool call, file paths, times and exit codes as plain text. It saves positions in the transcript to read review reports. It holds no output and no pictures. The panel reads the output of a step from the transcript when you select the step, and does not save it.
 
 A later read removes a session when its transcript is gone, or 14 days after the last write to it. You can delete the file while Herdr is closed. The next read builds it again.
+
+Each save of claims is a folder in `<root>/herdr-app/data/session-visuals/`, outside Git. It holds the claims, their commands and pictures as plain files, with the paths, branch, commit and session ID. Only your account can read it. A picture is at most 1,600 px on its longest side.
+
+A new save replaces the earlier one of the same session, repository and branch. Each save also removes sets that are older than 90 days, and the oldest ones over 200 sets or 500 MB. To remove one sooner, move its folder to the Trash.

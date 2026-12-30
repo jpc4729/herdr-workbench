@@ -1,0 +1,519 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { all, drawsAsHerdr, fakeHerdr, fakeStorage, find as findIn, focusHandle, text } from "../../support/herdr.mjs";
+import { scratch as temp } from "../../support/scratch.mjs";
+
+const app = {};
+const colors = Object.fromEntries(["background", "foreground", "muted", "border", "raised", "accent", "hover", "selected", "terminal_foreground", "ansi2", "ansi3", "ansi9"].map((name) => [name, name]));
+fakeHerdr(app, {
+  appHome: () => app.home, theme: () => colors, openOverlay: (spec) => { app.overlays.push(spec); }, readTextFile: async (path) => {
+    app.files.push(path);
+    if (app.unreadable) throw Error("no");
+    return (await import("node:fs")).readFileSync(path, "utf8");
+  },
+  settings: () => ({ zoom: app.zoom, dark: true, font_family: "Menlo", font_size: 11, terminal_line_height: 1 }),
+  run: (...args) => {
+    app.runs.push(args);
+    if (args[0] === "pane.split") app.panes.push({ pane: "v", tab: "t", mod: args[1].mod, terminal: null, cwd: null, name: null, focused: true });
+    if (args[0] === "pane.close") app.panes = app.panes.filter(({ pane }) => pane !== args[1].pane);
+    if (args[0] === "pane.rename") app.panes.find(({ pane }) => pane === args[1].pane).name = args[1].name;
+  },
+});
+fakeStorage();
+const { default: Pane } = await import("../../../../herdr-app/mods/artifacts/main.js");
+const { artifactsOf, readArtifact } = await import("../../../../herdr-app/mods/artifacts/store.js");
+const { artifactPane, toggleArtifacts } = await import("../../../../herdr-app/shared/artifact-pane.js");
+const { shownTerminal } = await import("../../../../herdr-app/shared/last-terminal.js");
+drawsAsHerdr(Pane);
+
+const store = globalThis[Symbol.for("workbench-checks.session.v1")], terminals = globalThis[Symbol.for("workbench-files.terminals")];
+const SESSION = { tool: "claude", profile: "claude-work", id: "s" };
+/** A higher `n` is newer. */
+const idOf = (n) => `${1700000000000 + n}-${"ab".repeat(8)}`;
+const content = (name, more = {}) => ({ schema: 1, at: 1, session: SESSION, repo: null, checkout: null, branch: null, commit: null, name: `${name}.html`, title: `The ${name}`, text: `The ${name}\nAll words`, videos: [], ...more });
+const SPOTS = [
+  { kind: "link", x: 10, y: 20, width: 50, height: 13, to: "https://example.com/a", label: "the rules" },
+  { kind: "image", x: 10, y: 50, width: 100, height: 60, to: "1.png", label: "A screen" },
+  { kind: "video", x: 10, y: 200, width: 100, height: 60, to: "2.mp4", label: "A film" },
+];
+
+const cx = {
+  notify() {}, stop_propagation() { app.stopped++; }, write_to_clipboard(value) { app.copied = value; }, focus_handle: () => focusHandle(app),
+  // `pass` ends the long ones.
+  sleep: (ms) => new Promise((resolve) => ms < 100 ? setImmediate(resolve) : app.sleeps.push({ until: app.now + ms, resolve })),
+  timer: { every(_ms, fn) { app.timers.push(fn); }, after(_ms, fn) { setImmediate(() => fn(cx)); return { cancel() {} }; } },
+  spawn(fn) {
+    let done = false;
+    Promise.resolve(fn(cx)).finally(() => { done = true; });
+    return { is_done: () => done, cancel() {} };
+  },
+};
+Date.now = () => app.now;
+async function settle() { for (let i = 0; i < 12; i++) await new Promise(setImmediate); }
+/** Some seconds pass, and the window draws after each step. */
+async function pass(seconds, view = null) {
+  for (let i = 0; i < seconds * 2; i++) {
+    app.now += 500;
+    for (const tick of app.timers) tick(cx);
+    const due = app.sleeps.filter(({ until }) => until <= app.now);
+    app.sleeps = app.sleeps.filter(({ until }) => until > app.now);
+    for (const { resolve } of due) resolve();
+    await settle();
+    view?.render(cx);
+    await settle();
+  }
+}
+
+const folder = (id = "") => join(app.home, "data/artifacts", id);
+function save(n, about) {
+  mkdirSync(folder(idOf(n)), { recursive: true });
+  writeFileSync(join(folder(idOf(n)), "set.json"), typeof about === "string" ? about : JSON.stringify(about));
+}
+const draw = (view) => { const drawn = view.render(cx); return Object.assign(all(drawn), { root: drawn }); };
+const find = (view, id) => findIn(draw(view).root, id);
+const click = (view, id) => find(view, id).$on_click({}, cx);
+const says = (view, id) => text(id ? find(view, id) : draw(view).root);
+const pictures = (view) => draw(view).map(({ $image }) => $image).filter(Boolean);
+const spot = (kind) => `artifact-spot-${SPOTS.findIndex((one) => one.kind === kind)}`;
+const drawn = () => app.calls.filter(([, args]) => args[2] === "draw");
+const measure = (view, width, height = 600) => find(view, "artifact-room").$on_size_change({ width, height }, cx);
+
+let homes = 0;
+async function open(more = {}) {
+  Object.assign(app, more);
+  toggleArtifacts();
+  app.props = app.runs.find(([command]) => command === "pane.split")?.[1].props;
+  const view = new Pane();
+  view.init({}, cx);
+  view.render(cx);
+  await pass(1, view);
+  measure(view, 500);
+  await pass(1, view);
+  return view;
+}
+
+describe("the pane", () => {
+  beforeEach(() => {
+    Object.assign(store, { key: "", work: null, tree: null, task: null, activity: "", changedAt: 0, readAt: 0, nextAt: 0, pollAt: 0, treeAt: 0, bare: false });
+    terminals.clear();
+    Object.assign(app, {
+      home: join(temp, `home ${++homes}`), now: 1_800_000_000_000 + homes * 1_000_000, zoom: 1, checking: false, visible: true, platform: "macos", unreadable: false, keyboard: null, revealed: null, scrolled: 0, copied: "", stopped: 0,
+      focused: null, files: [], timers: [], sleeps: [], calls: [], runs: [], notices: [], overlays: [], layout: null, props: null, clip: "clip-2.gif", failure: "", spots: SPOTS,
+      spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
+      panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: "/repo", title: "Work", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
+      terminals: [{ address: "t1", foreground: { pid: 72 } }], agents: [{ address: "t1", since: 1, status: "idle" }],
+      reply: { status: "ok", session: { ...SESSION, start: 1, end: 2 }, steps: [], agents: [], tests: [], files: [], checkouts: [], cut: { steps: 0, files: 0 } },
+      exec: async (command, args) => {
+        app.calls.push([command, args]);
+        const said = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
+        if (command.endsWith("workbench-search")) return said(app.reply);
+        if (command === "/usr/bin/osascript") return { code: 0, stdout: "/Applications/Fox.app\n", stderr: "" };
+        if (command === "/usr/bin/open") return { code: 0, stdout: "", stderr: "" };
+        if (command !== "python3") return { code: 1, stdout: "", stderr: "" };
+        if (app.failure) return { code: 1, stdout: "", stderr: `x\n${app.failure}\n` };
+        if (args[2] === "clip") return said({ clip: app.clip });
+        const width = Number(args[4]);
+        return said({ width, height: 1500, tiles: [{ image: `view-${width}-1.png`, height: 1000 }, { image: `view-${width}-2.png`, height: 500 }], spots: app.spots });
+      },
+    });
+    mkdirSync(app.home, { recursive: true });
+  });
+  afterEach(async () => {
+    app.visible = false; // the loops of the pane end when nothing shows
+    await pass(3);
+    assert.deepEqual(app.sleeps, []);
+  });
+
+  test("the button opens it beside the terminal, and closes it", () => {
+    toggleArtifacts();
+    assert.deepEqual(app.runs, [["pane.split", { direction: "right", pane: "p", mod: "workbench-artifacts", props: { terminal: "t1" } }]]);
+    toggleArtifacts();
+    assert.deepEqual(app.runs.at(-1), ["pane.close", { pane: "v" }]);
+    app.panes = [];
+    toggleArtifacts();
+    assert.match(app.notices[0].title, /No terminal/);
+  });
+
+  test("a double click opens one pane, and a click from a file goes to its session first", () => {
+    toggleArtifacts();
+    app.panes = app.panes.filter(({ pane }) => pane !== "v"); // Herdr shows it a moment later
+    toggleArtifacts();
+    assert.equal(app.runs.length, 1);
+    app.now += 5000;
+    const file = { id: "f", active: true, name: "2", named: false }, [tab] = app.spaces[0].tabs;
+    app.spaces[0].tabs.push(file);
+    tab.active = false;
+    app.panes[0].focused = false;
+    app.panes.push({ pane: "e", tab: "f", mod: "workbench-editor", focused: true, terminal: null, cwd: null, name: "/repo/a.js" });
+    app.runs = [];
+    toggleArtifacts();
+    assert.deepEqual(app.runs.map(([command, { pane }]) => [command, pane]), [["pane.focus", "p"], ["pane.split", "p"]]);
+    // The tab already has the pane, so there is no second one.
+    app.runs = [];
+    toggleArtifacts();
+    assert.deepEqual(app.runs, [["pane.focus", { pane: "p" }], ["pane.focus", { pane: "v" }]]);
+  });
+
+  test("the pane opened from a file belongs to the terminal nearest to it, not to the first one of the tab", () => {
+    const [a] = app.panes, [tab] = app.spaces[0].tabs, file = { id: "f", active: true, name: "2", named: false };
+    const b = { ...a, pane: "pb", terminal: "t2", focused: false }, editor = { pane: "e", tab: "f", mod: "workbench-editor", focused: true, terminal: null, cwd: null, name: "/repo/a.js" };
+    Object.assign(a, { cwd: "/elsewhere", focused: false });
+    tab.active = false;
+    app.spaces[0].tabs.push(file);
+    // After a restart, and when the tab remembers another terminal, such as one that the user left or closed.
+    for (const before of [null, "t1", "gone"]) {
+      app.now += 5000;
+      terminals.clear();
+      if (before) terminals.set("tab t", before);
+      app.panes = [a, b, editor];
+      Object.assign(tab, { active: false });
+      file.active = true;
+      toggleArtifacts();
+      Object.assign(tab, { active: true });
+      file.active = false;
+      assert.equal(shownTerminal().pane.pane, "pb", `${before}`);
+    }
+  });
+
+  test("the pane stays with its own terminal, also after another tab, a closed terminal and a restart", async () => {
+    const [a] = app.panes, b = { ...a, pane: "pb", terminal: "t2", focused: false }, c = { ...a, pane: "pc", terminal: "t3", tab: "u", focused: false };
+    const pick = (pane) => {
+      for (const one of app.panes) if (one.tab === pane.tab) one.focused = one === pane;
+      for (const tab of app.spaces[0].tabs) tab.active = tab.id === pane.tab;
+      app.focused = { pane: pane.pane, terminal: pane.terminal, cwd: pane.cwd };
+      return shownTerminal()?.pane.pane;
+    };
+    app.panes.push(b, c);
+    app.spaces[0].tabs.push({ id: "u", name: "2" });
+    pick(b);
+    toggleArtifacts();
+    const pane = app.panes.find(({ pane }) => pane === "v"), { props } = app.runs[0][1];
+    assert.deepEqual([props, pick(pane)], [{ terminal: "t2" }, "pb"]);
+    pick(c);
+    assert.equal(pick(pane), "pb", "not the first one of the tab");
+    // After a restart, with the keyboard in the other terminal.
+    terminals.clear();
+    pick(a);
+    terminals.clear();
+    [app.props, app.keyboard] = [props, null];
+    const view = new Pane();
+    view.init({}, cx);
+    await settle();
+    assert.equal(app.keyboard, null, "it stays where the user has it");
+    assert.equal(pick(pane), "pb");
+    app.panes = [c, pane];
+    assert.equal(shownTerminal(), null, "no session of another tab");
+    assert.match(says(view), /has no agent/);
+  });
+
+  test("a zoomed terminal hides the pane, which then does nothing", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    app.panes[0].zoomed = true;
+    assert.equal(artifactPane(), undefined);
+    await pass(5, view);
+    app.calls = [];
+    app.agents = [{ address: "t1", since: 9, status: "idle" }];
+    await pass(5, view);
+    assert.deepEqual(app.calls, []);
+    app.panes[0].zoomed = false;
+    app.panes[1].zoomed = true;
+    assert.equal(artifactPane().pane, "v");
+  });
+
+  test("a document whose read failed is read again, later and later, and then once", async () => {
+    save(31, content("plan"));
+    const view = await open({ unreadable: true }), tries = () => app.files.length;
+    assert.match(says(view), /no artifact yet/);
+    assert.equal(tries(), 1);
+    await pass(120, view);
+    assert.ok(tries() >= 4 && tries() <= 6, `${tries()} reads in 2 minutes`);
+    app.unreadable = false;
+    await pass(120, view);
+    assert.equal(pictures(view).length, 2);
+    const before = tries();
+    save(32, content("report"));
+    app.change();
+    await pass(400, view);
+    assert.equal(tries(), before + 1, "each set is read once");
+  });
+
+  test("a drawing that comes after a newer one was asked for is dropped", async () => {
+    save(1, content("plan"));
+    const view = await open(), { exec } = app, waiting = [];
+    app.exec = async (command, args) => {
+      const reply = await exec(command, args);
+      return args[2] === "draw" ? new Promise((resolve) => { waiting.push(() => resolve(reply)); }) : reply;
+    };
+    for (const width of [600, 700]) {
+      measure(view, width);
+      await pass(1, view);
+    }
+    assert.equal(waiting.length, 2);
+    waiting[1]();
+    await settle();
+    waiting[0]();
+    await settle();
+    assert.equal(pictures(view)[0], `data/artifacts/${idOf(1)}/view-700-1.png`);
+  });
+
+  test("it reads the session, and never its checkout or GitHub", async () => {
+    app.panes[0].status = "working";
+    const file = { path: "/repo/a.js", checkout: "/repo", added: 1, removed: 0, edits: 1, last: 2 };
+    Object.assign(app.reply, { files: [file], checkouts: [{ path: "/repo", files: 1, added: 1, removed: 0, last: 2 }] });
+    const view = await open();
+    await pass(30, view);
+    assert.ok(app.calls.filter(([command]) => command.endsWith("workbench-search")).length > 5);
+    assert.deepEqual(app.calls.filter(([command]) => /git$|gh$/.test(command)), []);
+  });
+
+  test("it shows the document in the look and the width of the pane, and nothing around it", async () => {
+    save(1, content("plan", { videos: ["2.mp4"] }));
+    const view = await open();
+    const [, args] = drawn()[0];
+    assert.deepEqual(args.slice(0, 5), ["-I", join(temp, "skills/artifact/scripts/artifact.py"), "draw", idOf(1), "500"]);
+    assert.deepEqual(JSON.parse(args[5]), { font: "Menlo", size: 11, line: 1, scale: 2, colors: { background: "background", foreground: "terminal_foreground", muted: "muted", border: "border", raised: "raised", accent: "accent", green: "ansi2", red: "ansi9", yellow: "ansi3" } });
+    assert.deepEqual(pictures(view), ["view-500-1.png", "view-500-2.png"].map((name) => `data/artifacts/${idOf(1)}/${name}`));
+    assert.equal(says(view), "▶", "only the mark of the video is no part of the page");
+    assert.equal(find(view, "artifact").$accessibility_label, "The plan. The plan\nAll words");
+    assert.equal(app.panes.find(({ pane }) => pane === "v").name, "The plan");
+    assert.equal(drawn().length, 1);
+    for (const node of draw(view).filter((node) => node.$on_click)) assert.ok(node.$accessibility_label, node.$id);
+  });
+
+  test("a new width or zoom draws once, and the old picture stays until then", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    for (const width of [520, 560, 600]) measure(view, width), view.render(cx);
+    assert.deepEqual(pictures(view)[0], `data/artifacts/${idOf(1)}/view-500-1.png`);
+    assert.equal(find(view, "artifact").$w, 600);
+    await pass(1, view);
+    assert.deepEqual(drawn().map(([, args]) => args[4]), ["500", "600"]);
+    // Also while the first drawing runs, or after one that failed.
+    save(2, content("report"));
+    app.change();
+    app.failure = "No.";
+    await pass(3, view);
+    const calls = drawn().length;
+    for (const width of [610, 620, 630]) measure(view, width), view.render(cx);
+    await pass(1, view);
+    assert.equal(drawn().length, calls + 1);
+    app.failure = "";
+    app.zoom = 2;
+    measure(view, 1200);
+    await pass(1, view);
+    assert.deepEqual([drawn().at(-1)[1][4], JSON.parse(drawn().at(-1)[1][5]).scale], ["600", 4]);
+  });
+
+  test("a new save shows in the same place, and other documents are below", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    assert.equal(find(view, "artifact-others"), undefined);
+    app.revealed = null;
+    rmSync(folder(idOf(1)), { recursive: true });
+    save(2, content("plan", { title: "The new plan" }));
+    app.change();
+    await pass(3, view);
+    assert.deepEqual([find(view, "artifact").$accessibility_label.slice(0, 12), app.revealed], ["The new plan", null], "it keeps the place");
+    save(3, content("report"));
+    app.change();
+    await pass(3, view);
+    assert.deepEqual([app.panes.find(({ pane }) => pane === "v").name, app.revealed], ["The report", 1]);
+    assert.equal(says(view, "artifact-others"), "Also in this session The new plan");
+    click(view, "artifact-plan.html");
+    await pass(1, view);
+    assert.match(find(view, "artifact").$accessibility_label, /^The new plan/);
+    view.keyPressed({ key: "left" }, cx);
+    await pass(1, view);
+    assert.match(find(view, "artifact").$accessibility_label, /^The report/);
+  });
+
+  test("a click opens a link in the browser and a picture in its app", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    click(view, spot("link"));
+    click(view, spot("image"));
+    await settle();
+    assert.deepEqual(app.calls.filter(([command]) => command === "/usr/bin/open").map(([, args]) => args), [["https://example.com/a"], [join(folder(idOf(1)), "1.png")]]);
+    app.spots = [{ ...SPOTS[0], to: "file:///etc/passwd" }, { ...SPOTS[1], to: "../../x.png" }];
+    measure(view, 620);
+    await pass(1, view);
+    for (const id of ["artifact-spot-0", "artifact-spot-1"]) click(view, id);
+    await settle();
+    assert.equal(app.calls.filter(([command]) => command === "/usr/bin/open").length, 2);
+    assert.equal(app.notices.length, 2);
+  });
+
+  test("a video plays in the pane, a second click stops it, and a long one opens in its app", async () => {
+    save(1, content("plan", { videos: ["2.mp4"] }));
+    const view = await open();
+    click(view, spot("video"));
+    assert.match(says(view), /Preparing the video/);
+    await settle();
+    const clip = draw(view).find(({ $image }) => $image?.endsWith("clip-2.gif"));
+    assert.equal(clip.$id, "artifact-clip-2", "Herdr plays only a picture with an ID");
+    click(view, "artifact-open-2");
+    await settle();
+    assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [join(folder(idOf(1)), "2.mp4")]]);
+    assert.equal(pictures(view).some((path) => path.endsWith(".gif")), false);
+    click(view, spot("video"));
+    await settle();
+    click(view, spot("video"));
+    assert.equal(says(view), "▶");
+    app.clip = null;
+    click(view, spot("video"));
+    await settle();
+    assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [join(folder(idOf(1)), "2.mp4")]]);
+    assert.equal(says(view), "▶");
+  });
+
+  test("the keys scroll, copy the text and go back to the terminal", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    const press = (key, more = {}) => view.keyPressed({ key, ...more }, cx);
+    assert.equal(app.keyboard, view.handle);
+    press("down");
+    assert.equal(app.revealed, 2);
+    press("end");
+    const last = app.revealed;
+    assert.ok(last > 20);
+    press("home");
+    assert.equal(app.revealed, 1);
+    app.scrolled = 900;
+    press("pageup");
+    assert.ok(app.revealed > 1 && app.revealed < last);
+    press("c");
+    assert.equal(app.copied, "");
+    press("c", { modifiers: { platform: true } });
+    assert.equal(app.copied, "The plan\nAll words");
+    press("o", { modifiers: { platform: true } });
+    await settle();
+    assert.equal(app.calls.at(-1)[1].at(-1), join(folder(idOf(1)), "index.html"));
+    press("escape");
+    assert.deepEqual(app.runs.at(-1), ["pane.focus", { pane: "p" }]);
+    const { stopped } = app;
+    press("x");
+    assert.equal(app.stopped, stopped);
+  });
+
+  test("the menu copies the text and opens the page in the browser", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    find(view, "artifact-room").$on_mouse_down.right({}, cx);
+    const { props } = app.overlays[0], { send } = app;
+    app.props = { ...props, overlay: "o" };
+    const menu = new Pane();
+    menu.init({}, cx);
+    const labels = all(menu.render(cx)).filter(({ $role }) => $role === "menu_item").map(({ $accessibility_label }) => $accessibility_label);
+    assert.deepEqual(labels, ["Copy the text", "Open in the browser"]);
+    send("copy");
+    await settle();
+    assert.equal(app.copied, "The plan\nAll words");
+    app.send("browser");
+    await settle();
+    assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", ["-a", "/Applications/Fox.app", join(folder(idOf(1)), "index.html")]]);
+  });
+
+  test("a drawing that fails says why, and can be tried again", async () => {
+    save(1, content("plan"));
+    const view = await open({ failure: "macOS could not draw the page." });
+    assert.equal(says(view), "macOS could not draw the page. Try again");
+    find(view, "artifact-room").$on_mouse_down.right({}, cx);
+    assert.equal(app.overlays.length, 1);
+    view.keyPressed({ key: "c", modifiers: { platform: true } }, cx);
+    assert.equal(app.copied, "The plan\nAll words", "the text is still there");
+    app.failure = "";
+    click(view, "artifact-retry");
+    await pass(1, view);
+    assert.equal(pictures(view).length, 2);
+  });
+
+  test("the text and the browser are those of the document that the header names", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    rmSync(folder(idOf(1)), { recursive: true });
+    save(2, content("plan", { title: "The new plan", text: "New words" }));
+    app.failure = "No.";
+    app.change();
+    await pass(3, view);
+    assert.equal(app.panes.find(({ pane }) => pane === "v").name, "The new plan");
+    view.command("copy", cx);
+    view.command("browser", cx);
+    await settle();
+    assert.deepEqual([app.copied, app.calls.at(-1)[1].at(-1)], ["New words", join(folder(idOf(2)), "index.html")]);
+  });
+
+  test("another session in the terminal never shows the document of the first one", async () => {
+    save(1, content("plan"));
+    const view = await open();
+    assert.equal(pictures(view).length, 2);
+    app.reply = { ...app.reply, session: { ...app.reply.session, id: "other", end: 3 } };
+    app.agents = [{ address: "t1", since: 9, status: "idle" }];
+    await pass(6, view);
+    assert.equal(pictures(view).length, 0);
+    assert.match(says(view), /This session has no artifact yet/);
+    assert.equal(app.panes.find(({ pane }) => pane === "v").name, "Artifacts");
+  });
+
+  test("the page comes back where it was after another session or a chosen document", async () => {
+    save(1, content("plan"));
+    save(2, content("report"));
+    save(3, content("plan", { title: "The other plan", session: { ...SESSION, id: "third" } }));
+    const view = await open(), first = [app.reply, app.agents];
+    click(view, "artifact-plan.html");
+    await pass(1, view);
+    const calls = drawn().length, third = { ...app.reply, session: { ...app.reply.session, id: "third", end: 4 } };
+    for (const reply of [third, { ...app.reply, session: { ...app.reply.session, id: "other", end: 3 } }, { status: "unknown", reason: "Gone." }]) {
+      app.scrolled = 400;
+      app.reply = reply;
+      app.agents = [{ address: "t1", since: app.now, status: "idle" }];
+      await pass(6, view);
+      if (reply === third) {
+        assert.match(find(view, "artifact").$accessibility_label, /^The other plan/);
+        assert.equal(app.revealed, 1, "it starts at the top");
+      } else {
+        assert.equal(pictures(view).length, 0);
+        view.command("copy", cx);
+        assert.equal(app.copied, "", "nothing of the hidden page");
+      }
+      [app.revealed, app.scrolled] = [null, 0];
+      app.reply = first[0];
+      app.agents = [{ address: "t1", since: app.now, status: "idle" }];
+      await pass(20, view);
+      assert.equal(pictures(view).length, 2, says(view));
+      assert.match(find(view, "artifact").$accessibility_label, /^The plan/);
+      assert.ok(app.revealed > 5, "it scrolls back");
+    }
+    assert.equal(drawn().length, calls + 4, "each document that comes back looks if its drawing is still there");
+  });
+
+  test("Herdr gives it the keyboard with a command", async () => {
+    const view = await open();
+    app.keyboard = null;
+    app.send("focus");
+    await settle();
+    assert.equal(app.keyboard, view.handle, "also with no page");
+  });
+
+  test("elsewhere than on macOS it says what is missing", async () => {
+    const view = await open({ platform: "linux" });
+    assert.match(says(view), /need macOS/);
+    assert.equal(drawn().length, 0);
+  });
+});
+
+test("why a session has no document", () => {
+  const target = { machine: "" }, work = { status: "ok", session: SESSION }, why = (sets, shown = { target, work }, failed = false) => artifactsOf({ sets, failed }, shown).why;
+  assert.match(why([], { target: null, work: null }), /has no agent/);
+  assert.match(why([], { target: { machine: "box" }, work }), /runs on box/);
+  assert.match(why(null), /Reading/);
+  assert.match(why(null, undefined, true), /cannot be read/);
+  assert.match(why([], { target, work: { status: "unknown", reason: "Gone." } }), /Gone/);
+  assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { schema: 2 })))]), /newer version/);
+  assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { title: "" })))]), /damaged/);
+  for (const other of [{ tool: "codex" }, { profile: "x" }, { id: "x" }]) assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { session: { ...SESSION, ...other } })))]), /no artifact yet/);
+  for (const bad of ["", "[]", "null", "{}"]) assert.equal(readArtifact(idOf(1), bad).owner, null);
+});

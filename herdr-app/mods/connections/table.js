@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { home, run } from "herdr";
 import { tilde } from "../../shared/paths.js";
-import { widthOf } from "../../shared/text-width.js";
+import { widthOf } from "./text-width.js";
 import { logo, toolBrand } from "./brands.js";
 import { accountName, labels, runs, split, wantsUser } from "./model.js";
 import { button, buttons, caption, copying, edge, note, picture, quiet, sign, warned } from "./parts.js";

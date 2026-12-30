@@ -19,7 +19,7 @@ cp "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$fixture/workbench-cli/asse
 cp -R "$repo/herdr-app" "$repo/herdr-core" "$repo/bin" "$repo/skills" "$repo/roles" "$fixture/"
 cp -R "$repo/workbench-cli/helpers" "$fixture/workbench-cli/"
 touch "$fixture/herdr-app/mods/vitals/private" "$fixture/workbench-cli/helpers/private" \
-  "$fixture/herdr-app/mods/files/icons/private.svg" "$fixture/skills/demo/private"
+  "$fixture/herdr-app/mods/files/icons/private.svg" "$fixture/skills/artifact/private"
 
 # Never use a real build, desktop or provider in this fixture.
 for tool in hc herdr-app rg zsh git; do ln -s /usr/bin/false "$tmp/bin/$tool"; done
@@ -243,6 +243,23 @@ apply update || fail 'update failed'
 cmp "$bin/workbench.jq" "$fixture/herdr-app/layouts/workbench.jq"
 [[ $(< "$bin/workbench-render") == update ]] || fail 'failed to update the command'
 [[ -z $(find "$root" -name '*.bak*' ! -path "$core.bak") ]] || fail 'an update left old versions'
+
+# An update removes what the new version does not have, but no file that the user edited or added.
+mkdir -p "$root/skills/gone/scripts" "$root/skills/kept"
+echo old | tee "$root/skills/gone/SKILL.md" "$root/skills/gone/scripts/gone.py" "$root/skills/kept/SKILL.md" "$root/skills/kept/more.md" > /dev/null
+mkdir "$tmp/mine"
+echo old > "$tmp/mine/SKILL.md"
+ln -s "$tmp/mine" "$root/linked"
+(cd "$root" && cksum skills/gone/SKILL.md skills/gone/scripts/gone.py skills/kept/SKILL.md linked/SKILL.md; cksum skills/artifact/SKILL.md | sed s,artifact,Artifact,) >> "$bin/.workbench-install"
+printf '%s\n' --- 'name: kept' 'description: "Edited."' --- > "$root/skills/kept/SKILL.md"
+apply update || fail 'update that removes files failed'
+[[ ! -e "$root/skills/gone" ]] || fail 'an update left a skill that is gone'
+[[ -f "$root/skills/kept/SKILL.md" && -f "$root/skills/kept/more.md" ]] || fail 'an update removed a file of the user'
+[[ -f "$tmp/mine/SKILL.md" ]] || fail 'an update removed a file behind a link'
+rm "$root/linked"
+[[ -f "$root/skills/artifact/SKILL.md" && -f "$bin/workbench-sets.py" ]] || fail 'an update removed a file that it has'
+if grep -q '\(skills/gone\|skills/kept\|linked\)' "$bin/.workbench-install"; then fail 'the record has files that are gone'; fi
+rm -r "$root/skills/kept"
 
 # An interrupted update can leave several files ahead of the installation record.
 mv "$bin/.workbench-install" "$tmp/record"

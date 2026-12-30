@@ -76,7 +76,7 @@ def main(tmp):
     (profile / "roles.json").write_text(json.dumps({
         "claude": {"worker": {"model": "opus", "effort": "medium"}}, "codex": {"model": "gpt-x", "reviewer": {"effort": "xhigh"}},
     }))
-    for name in ("own", "demo"):
+    for name in ("own", "artifact"):
         (profile / "skills" / name).mkdir(parents=True)
         (profile / f"skills/{name}/SKILL.md").write_text(f"---\nname: {name}\ndescription: >\n  My {name}\n  skill.\n---\nBody\n")
     choices = root / "setup.json"
@@ -85,14 +85,14 @@ def main(tmp):
     assert "and your rules" in run("--setup")
     manifest = json.loads((root / "setup/manifest.json").read_text())
     items = {(item["kind"], item["name"]): item for item in manifest["items"]}
-    assert items["skill", "own"]["origin"] == "profile" and items["skill", "demo"]["replaces"] == "workbench"
+    assert items["skill", "own"]["origin"] == "profile" and items["skill", "artifact"]["replaces"] == "workbench"
     assert not items["skill", "triage"]["on"] and items["skill", "plan-work"]["origin"] == "workbench"
     assert items["rules", "rules.md"]["tools"] == list(TOOLS) and items["rules", "rules.codex.md"]["tools"] == ["codex"]
     assert items["rules", "rules.md"]["source"] == str(profile / "rules.md")
 
     args, seen = start("claude")
     skills = root / "setup/claude/skills"
-    assert (skills / "own").resolve() == profile / "skills/own" == (skills / "demo").resolve().with_name("own")
+    assert (skills / "own").resolve() == profile / "skills/own" == (skills / "artifact").resolve().with_name("own")
     assert not (skills / "triage").exists()
     assert Path(options(args, "--append-system-prompt-file")[0]).read_text() == f"{secret}\n"
     worker = json.loads(options(args, "--agents")[0])["worker"]
@@ -216,15 +216,15 @@ def main(tmp):
 
     # A switch changes only its own choice, and a new session follows it.
     choices.write_text(json.dumps({**json.loads(choices.read_text()), "projects": "/p"}))
-    run("--setup", "off", "skill", "demo")
+    run("--setup", "off", "skill", "artifact")
     run("--setup", "off", "rules")
-    assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {"skills": ["demo", "triage"], "rules": True}}
+    assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {"skills": ["artifact", "triage"], "rules": True}}
     args, seen = start("claude")
-    assert not (skills / "demo").exists() and "--append-system-prompt-file" not in args
-    for args in (("rules",), ("skill", "demo"), ("skill", "triage")):
+    assert not (skills / "artifact").exists() and "--append-system-prompt-file" not in args
+    for args in (("rules",), ("skill", "artifact"), ("skill", "triage")):
         run("--setup", "on", *args)
     assert json.loads(choices.read_text()) == {"profile": str(profile), "projects": "/p", "off": {}}
-    assert (skills / "demo").exists() and (skills / "triage").exists() and choices.stat().st_mode & 0o777 == 0o600
+    assert (skills / "artifact").exists() and (skills / "triage").exists() and choices.stat().st_mode & 0o777 == 0o600
     saved = choices.read_text()
     for args in (("off", "skill", "nothing"), ("off", "skill"), ("off", "role", "worker"), ("off", "rules", "x"), ("off", "skill", "../x")):
         run("--setup", *args, error=True)

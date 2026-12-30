@@ -4,8 +4,7 @@
 //! - `recover ID` resumes a session: workbench-recovery.py, workbench-search and
 //!   herdr-app/shared/search.js.
 //! - `export ID` prints a Grok session: workbench-search and workbench-handoff.py.
-//! - `sharpen ARGS` rewrites a prompt, or answers for Visuals: workbench-sharpen.py and
-//!   workbench-visuals.py.
+//! - `sharpen ARGS` rewrites a prompt: workbench-sharpen.py.
 //! - `mcp ARGS` and `app-server` read and change the MCP servers: workbench-mcp.py.
 //! - `herd ARGS` starts a worker or a reviewer: herdr-core/templates, for the skill's herd.py.
 //! - `sessions FOLDERS` lists the sessions of Codex and Antigravity: workbench-sessions.zsh.

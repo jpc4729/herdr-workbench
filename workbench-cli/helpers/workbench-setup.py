@@ -15,8 +15,8 @@ The settings in accounts/<tool>/ are not part of this build: workbench --connect
 
 Skills are links, so an edit counts at once. Only Antigravity needs a copy of each
 SKILL.md. Run this again after any other edit.
-setup.json can also turn things off: {"off": {"skills": ["demo"], "rules": true}}.
-"workbench --setup off skill demo" and "workbench --setup off rules" change that
+setup.json can also turn things off: {"off": {"skills": ["artifact"], "rules": true}}.
+"workbench --setup off skill artifact" and "workbench --setup off rules" change that
 choice and build again. The same with "on" takes it back.
 """
 

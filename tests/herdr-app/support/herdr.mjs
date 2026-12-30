@@ -147,7 +147,7 @@ export function fakeHerdr(app = {}, own = {}) {
   `)}`;
   registerHooks({ resolve: (name, context, next) => {
     if (["gpui-kit", "gpui-base", "herdr"].includes(name)) return { url, shortCircuit: true };
-    return name === "fs/promises" && context.parentURL?.includes("/herdr-app/mods/") ? { url: files, shortCircuit: true } : next(name, context);
+    return name === "fs/promises" && context.parentURL?.includes("/herdr-app/") ? { url: files, shortCircuit: true } : next(name, context);
   } });
   return herdr;
 }

@@ -4,6 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { checking, exec, layout, nextCommand, notify, panes, props, run, setShared, settings, shared, spaces, theme } from "herdr";
+import { artifactPane, toggleArtifacts } from "../../shared/artifact-pane.js";
 import { insightsPane, openInsights } from "../../shared/insights.js";
 import { tabsWidth, textWidth } from "../../shared/label.js";
 import { findNode as findLayoutNode } from "../../shared/layout.js";
@@ -138,6 +139,7 @@ export default class Notes extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "insights") openInsights();
+        else if (command === "artifacts") toggleArtifacts();
         else if (command === "notes") this.recent.toggle(cx);
         else if (command === "stickies") toggleStickies();
         else if (command === "sharpen-typed") this.quick.start(cx);
@@ -189,6 +191,7 @@ export default class Notes extends View {
       .when(on, (el) => el.child(div().id(`${id}-open`).absolute().right(-(RAIL_EDGE + RING)).top(5).w(2).h(16).rounded(1).bg(t.foreground)));
     const notes = tool("notes", "Notes", "mods/workspace-chrome/file-text.svg", Boolean(this.recent?.menu) || noteShown(notesFolder()), (cx) => this.recent.toggle(cx));
     return v_flex().id("rail").role("toolbar").accessibility_label("Tools").size_full().px(RAIL_EDGE).gap(4)
+      .child(tool("open-artifacts", "Artifacts", "mods/workbench-artifacts/artifacts.svg", Boolean(artifactPane()), toggleArtifacts))
       .children(PANELS.filter((panel) => !panel.top).map(({ id, name, icon }) => {
         const quick = id === "sharpen" ? this.quick : undefined, runs = quick?.running.size > 0;
         const panel = tool(`panel-${id}`, runs ? `${name}, a run is active` : name, icon, open.includes(id),

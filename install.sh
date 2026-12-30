@@ -217,6 +217,7 @@ install_file() {
 
 # Recheck after preparing the receipt.
 check_install
+if [[ -f "$receipt" ]]; then cat "$receipt" > "$tmp/before"; else : > "$tmp/before"; fi
 # Until the end, the record allows the old and the new version of each file. An
 # update that stops halfway can then run again.
 if ! cmp -s "$tmp/receipt" "$receipt"; then
@@ -226,6 +227,24 @@ if ! cmp -s "$tmp/receipt" "$receipt"; then
 fi
 for i in "${!sources[@]}"; do
   same_file "${sources[i]}" "${targets[i]}" || install_file "${sources[i]}" "${targets[i]}"
+done
+# Remove what an older version installed and this one does not have, such as a skill that would still load. A
+# file that the user edited stays, and so does all that is behind a link.
+printf '%s\n' "${targets[@]}" > "$tmp/targets"
+sed 1d "$tmp/before" | while read -r sum size file; do
+  path="$root/$file"
+  [[ $file != *..* && -f "$path" ]] || continue
+  if grep -Fxiq -- "$path" "$tmp/targets"; then continue; fi # the disk of a Mac ignores the case
+  dir=$path
+  while [[ "$dir" == "$root/"* && ! -L "$dir" ]]; do dir=${dir%/*}; done
+  if [[ "$dir" != "$root" || $(cd "$root" && cksum "$file") != "$sum $size $file" ]]; then
+    echo "keep $path, which is edited or behind a link. This version no longer has it"
+    continue
+  fi
+  rm -f "$path"
+  echo "remove $path"
+  dir=${path%/*}
+  while [[ "$dir" == "$root/"* ]] && rmdir "$dir" 2> /dev/null; do dir=${dir%/*}; done
 done
 mkdir -p "$root/run"
 if [[ -f "$tmp/core.toml" ]]; then install_file "$tmp/core.toml" "$core" "$core.bak"; fi

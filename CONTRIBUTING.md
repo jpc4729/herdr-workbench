@@ -13,7 +13,7 @@ Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for 
 | `herdr-app/`     | The mods of the Herdr window, the modules that they share, the layout and their file list    |
 | `herdr-core/`    | The templates that start a worker or a reviewer in a Herdr terminal                          |
 | `roles/`         | The rules of the worker and the reviewer                                                     |
-| `skills/`        | The skills for the agents. `run-herdr-app` is only for this checkout and is not installed.   |
+| `skills/`        | The skills for the agents. `AGENTS.md` says when to use them and when to add one. `run-herdr-app` is only for this checkout and is not installed.   |
 | `docs/`          | One page for each part of the window                                                         |
 | `scripts/`       | `release`, which prepares a [release](#releases). It is not installed.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
@@ -23,10 +23,10 @@ A session starts like this. `bin/workbench` runs the program `workbench`, or the
 ### `workbench-cli/`
 
 - `src/bin/workbench/` is the program behind the launcher: the options, the accounts, the start of a tool and the picker.
-- `src/bin/workbench-search/` reads the saved sessions of all accounts, for search, Insights, Checks and Visuals.
+- `src/bin/workbench-search/` reads the saved sessions of all accounts, for search, Insights, Checks and Artifacts.
 - `src/bin/workbench-render/` draws the rows of the picker.
 - `helpers/workbench-*.zsh` are the parts of the picker, except `workbench-shell.zsh`, which is for the `~/.zshrc` of the user. `workbench-data.zsh` loads the others and says what each one does.
-- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS.
+- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` is for the scripts of the `artifact` and `ship-check` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
 
 ### `herdr-app/`
 
@@ -42,7 +42,8 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | `tabs`, `menu`, `pane`, `find`                                          | The row of tabs, its `+` menu, the header of each terminal and “Go to file”                |
 | `editor`                                                                | A file in its own tab                                                                      |
 | `notes`                                                                 | Notes, Stickies, the buttons at the top right and the rail that opens the panels below     |
-| `files`, `changes`, `checks`, `visuals`, `sources`, `connections`, `sharpen` | The panels at the right                                                               |
+| `files`, `changes`, `checks`, `sources`, `connections`, `sharpen`       | The panels at the right                                                                    |
+| `artifacts`                                                             | The pane beside a terminal for the documents of its session                                |
 | `prompt-insights`                                                       | The Insights tab                                                                           |
 
 A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. When you add, split or delete a file of a mod, change its line in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.

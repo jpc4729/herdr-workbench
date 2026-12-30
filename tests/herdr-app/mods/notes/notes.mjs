@@ -191,10 +191,10 @@ function hasIcon(el, icon) {
   }
 }
 
-test("the rail has Visuals, Checks, Sharpen, Sources and Connections at the top, and Notes, Stickies and Insights at the bottom", () => {
+test("the rail has Artifacts, Checks, Sharpen, Sources and Connections at the top, and Notes, Stickies and Insights at the bottom", () => {
   const rail = block("rail");
-  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Visuals", "Checks", "Sharpen", "Sources", "Connections", null, "Notes", "Stickies", "Insights"]);
-  const icons = ["workbench-visuals/visuals.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-sources/layers.svg", "workbench-connections/plug.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
+  assert.deepEqual(railRow(rail).map((el) => el?.label ?? null), ["Artifacts", "Checks", "Sharpen", "Sources", "Connections", null, "Notes", "Stickies", "Insights"]);
+  const icons = ["workbench-artifacts/artifacts.svg", "workbench-checks/checks.svg", "workbench-sharpen/pencil.svg", "workbench-sources/layers.svg", "workbench-connections/plug.svg", "workspace-chrome/file-text.svg", "workbench-notes/sticky-note.svg", "workbench-prompt-insights/chart.svg"];
   railButtons(rail).forEach((el, i) => hasIcon(el, icons[i]));
   app.shared["workspace.panels"] = [];
   assert.equal(railButtons(rail).length, 8, "the shared list hides no button of the rail");
@@ -293,8 +293,8 @@ test("each panel button opens its panel and closes it again", () => {
 test("the rail marks each open panel, also two at once", () => {
   const rail = block("rail");
   assert.deepEqual(active(rail), []);
-  app.panel = { id: "panel", hidden: false, children: [{ id: "checks" }, { id: "panel-body", active: "visuals", children: ["files", "sharpen", "visuals"].map((id) => ({ id })) }] };
-  assert.deepEqual(active(rail), ["panel-visuals", "panel-checks"]);
+  app.panel = { id: "panel", hidden: false, children: [{ id: "checks" }, { id: "panel-body", active: "sources", children: ["files", "sharpen", "sources"].map((id) => ({ id })) }] };
+  assert.deepEqual(active(rail), ["panel-checks", "panel-sources"]);
   app.panel.children[1].active = "files";
   assert.deepEqual(active(rail), ["panel-checks"], "Files has its button in the top bar");
 });
@@ -325,7 +325,7 @@ test("one active style marks a shown note and a shown Insights tab", () => {
 
 test("the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
   const { palette } = JSON.parse(readFileSync(new URL("../../../../herdr-app/mods/notes/mod.json", import.meta.url), "utf8"));
-  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["checks", "connections", "insights", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies", "visuals"].map((name) => `workbench-notes.${name}`));
+  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["artifacts", "checks", "connections", "insights", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies"].map((name) => `workbench-notes.${name}`));
   const send = async (command) => { app.send(command); await Promise.resolve(); };
   const rail = block("rail");
   Object.assign(app.panel, { hidden: false, children: [{ id: "checks", hidden: true }, ...app.panel.children] });

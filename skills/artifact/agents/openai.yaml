@@ -1,0 +1,5 @@
+interface:
+  display_name: "Artifact"
+  short_description: "Show a document with diagrams, pictures and video beside the session"
+policy:
+  allow_implicit_invocation: true

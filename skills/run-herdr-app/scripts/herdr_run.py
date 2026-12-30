@@ -27,7 +27,7 @@ SOURCE = REPO / "herdr-app"
 # The settings and the theme of the preview only. The installer leaves those of the user alone.
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 APP = "/Applications/Herdr.app"
-# In the user's home, because `fs/promises` of a mod reads nothing outside it.
+# In a folder of this user, which other users cannot read.
 RUNS = Path.home() / ".cache/herdr-workbench"
 SESSION = "run"
 CALL_SECONDS = 30
@@ -53,7 +53,7 @@ def environment(run):
             ("STATE_HOME", "state"), ("RUNTIME_DIR", "run"), ("CONFIG_HOME", "config"),
             ("DATA_HOME", "data"), ("CACHE_HOME", "cache"),
         )},
-        "HOME": str(run / "user"),
+        "HOME": str(run),  # with the app home in it, because `fs/promises` of a mod reads nothing outside it
         "TMPDIR": str(run / "tmp"),
         "WORKBENCH_ROOT": str(run / "root"),
         "HERDR_APP_HOME": str(run / "root/herdr-app"),

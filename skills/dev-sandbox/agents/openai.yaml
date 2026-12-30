@@ -1,0 +1,5 @@
+interface:
+  display_name: "Dev sandbox"
+  short_description: "Run the project apart from other worktrees"
+policy:
+  allow_implicit_invocation: true

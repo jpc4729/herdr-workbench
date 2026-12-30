@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { checkoutOf, checks } from "../../../../herdr-app/shared/checks.js";
 import { failedPull, openPull, pullRow, pullUrl } from "../../../../herdr-app/shared/pr.js";
-import { everythingPrompt, refusal, retestPrompt, reviewPrompt } from "../../../../herdr-app/shared/prompts.js";
+import { everythingPrompt, refusal, retestPrompt, reviewPrompt } from "../../../../herdr-app/mods/checks/prompts.js";
 import { at, ROOT, edited, agent, testRun, step, work, tree, changed, A, COMMIT, OTHER, pull, ran } from "../../support/checks.mjs";
 
 const repo = new URL("../../../../", import.meta.url);
@@ -129,7 +129,7 @@ test("a file that changed during or after a test, and what each result says", ()
   const nested = { files: [edited("a.js", 10), edited("b.js", 5, 1, 0, "/repo/.wt/x")], tests: [testRun(20, 0, { folder: "/repo/.wt/x/cli" })] };
   assert.equal(rows(work(nested), { ...tree(A), nested: ["/repo/.wt/x"] }).tests.state, "missing");
   assert.equal(rows(work(nested), { ...tree(A), nested: ["/repo/.wt/x/client"] }).tests.state, "done", "another folder");
-  assert.deepEqual(checks(work(nested), tree(A), at(59)).elsewhere.map(({ path, files }) => [path, files]), [["/repo/.wt/x", 1]]);
+  assert.deepEqual(checks(work(nested), tree(A), at(59)).elsewhere.map(({ path }) => path), ["/repo/.wt/x/b.js"]);
 
   // The words name the command, and the reason.
   const details = (tests) => rows(work({ tests })).tests.details.join(" ");

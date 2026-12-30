@@ -1,0 +1,80 @@
+/* The one style of all artifacts. It goes on with the terminal beside the page: its font, its size, its colors and its
+   rows. --row is the height of a row of text, and all vertical spaces are whole or half rows. The pane sets the
+   variables from the theme and the settings of the window. In a browser, these defaults apply. */
+:root {
+  color-scheme: dark;
+  --font: "Menlo"; --size: 11px; --row: 13px;
+  --background: #1f1f1f; --foreground: #cccccc; --muted: #9d9d9d; --border: #3c3c3c; --raised: #2a2a2b;
+  --accent: #bd93f9; --green: #7ec699; --red: #f48771; --yellow: #e0b264;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--background); }
+body { color: var(--foreground); font: var(--size)/var(--row) var(--font), Menlo, Monaco, monospace; font-variant-ligatures: none; overflow-wrap: anywhere; -webkit-text-size-adjust: none; }
+main { max-width: 110ch; margin: 0 auto; padding: calc(var(--row) / 2) 2ch var(--row); }
+main > * + *, li > * + *, dd > * + *, blockquote > * + *, figure > * + * { margin-top: var(--row); }
+
+h1, h2, h3, strong, b, th, dt { font-weight: 700; }
+h1, h2, h3 { font-size: inherit; }
+main > * + h2 { margin-top: calc(2 * var(--row)); }
+h2 + *, main > h2 + * { margin-top: calc(var(--row) / 2); }
+h3 + *, main > h3 + * { margin-top: 0; }
+em, i { font-style: italic; }
+a { color: var(--accent); }
+code, kbd { font: inherit; color: var(--accent); }
+mark { background: var(--raised); color: inherit; }
+hr { border: 0; border-top: 1px solid var(--border); }
+blockquote { padding-left: 2ch; border-left: 1px solid var(--border); color: var(--muted); }
+
+ul, ol { list-style: none; }
+ul > li { padding-left: 2ch; }
+ul > li::before { content: "-"; float: left; margin-left: -2ch; color: var(--muted); }
+ol { counter-reset: item; }
+ol > li { counter-increment: item; padding-left: 4ch; }
+ol > li::before { content: counter(item) "."; float: left; margin-left: -4ch; width: 3ch; text-align: right; color: var(--muted); }
+li > ul, li > ol { margin-top: 0; }
+
+dl { display: grid; grid-template-columns: fit-content(40%) 1fr; column-gap: 2ch; }
+dt { font-weight: 400; color: var(--muted); }
+
+pre { font: inherit; overflow-x: auto; overflow-wrap: normal; white-space: pre; }
+pre code { color: inherit; }
+
+/* As the terminal draws one: a line is in the middle of its row. */
+table { border-collapse: collapse; max-width: 100%; overflow-wrap: break-word; }
+th, td { border: 1px solid var(--border); padding: calc(var(--row) / 2 - 0.5px) 1ch; text-align: left; vertical-align: top; }
+.num { text-align: right; }
+
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(34ch, 100%), 1fr)); gap: var(--row) 3ch; }
+
+img, video { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); }
+figure > * + figcaption { margin-top: calc(var(--row) / 2); }
+figcaption { color: var(--muted); }
+
+.quiet { color: var(--muted); }
+.green { color: var(--green); }
+.red { color: var(--red); }
+.yellow { color: var(--yellow); }
+
+svg { display: block; max-width: 100%; height: auto; }
+svg :is(path, line, polyline, polygon, rect, circle, ellipse) { fill: none; stroke: var(--muted); stroke-width: 1; }
+svg text { fill: var(--foreground); font: inherit; white-space: pre; }
+svg .box { fill: var(--background); }
+svg .dashed { stroke-dasharray: 4 3; }
+svg .middle { text-anchor: middle; dominant-baseline: central; }
+svg .arrow { marker-end: url(#arrow); }
+svg marker path { fill: var(--muted); stroke: none; }
+svg :is(path, line, polyline, polygon, rect, circle, ellipse).accent { stroke: var(--accent); }
+svg :is(path, line, polyline, polygon, rect, circle, ellipse).green { stroke: var(--green); }
+svg :is(path, line, polyline, polygon, rect, circle, ellipse).red { stroke: var(--red); }
+svg :is(path, line, polyline, polygon, rect, circle, ellipse).yellow { stroke: var(--yellow); }
+svg text.quiet, svg tspan.quiet { fill: var(--muted); }
+svg text.accent, svg tspan.accent { fill: var(--accent); }
+svg text.green, svg tspan.green { fill: var(--green); }
+svg text.red, svg tspan.red { fill: var(--red); }
+svg text.yellow, svg tspan.yellow { fill: var(--yellow); }
+
+/* In the pane, the header has the title, and the pane is the background. */
+.pane:not(.solid) { background: none; }
+.pane main { margin: 0; }
+.pane h1 { display: none; }
+.pane h1 + * { margin-top: 0; }

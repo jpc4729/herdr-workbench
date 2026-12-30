@@ -25,7 +25,7 @@ xcode-select --install
 brew install jq ripgrep fzf
 ```
 
-For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Visuals uses `sips` and WebKit of macOS to prepare pictures and pages.
+For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Artifacts and Checks use WebKit and `sips` of macOS to prepare pages and pictures.
 
 Clone this repository anywhere. The preview lists the files relative to the future root. It skips builds, dependency checks and installation.
 
@@ -82,16 +82,17 @@ Press `Cmd Shift P` to open the command palette. The line above the sidebar foot
 
 ## Use the tabs and right panel
 
-Open [Files](docs/files.md) or Changes beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the bar on the right for these tools.
+Open [Files](docs/files.md) or Changes beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the rail at the right edge of the window for these tools.
 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
-- [Checks](docs/checks.md) shows test results, changes since each test and pull request status. [Visuals](docs/visuals.md) links diagrams, pictures and claims to the work in a Claude or Codex session. It can make a compact page about the work and answer questions about it outside the session.
+- [Artifacts](docs/artifacts.md) shows a document that the agent wrote, with diagrams, screenshots and video, beside its Claude Code or Codex session and in the look of the terminal.
+- [Checks](docs/checks.md) sums up a session: test results, reviews, pull request, what the agent claims with its evidence, changed files, and each step.
 - [Sources](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
-Sharpen, pages and questions in Visuals, a new session from a summary or a transcript, and buttons that send prompts to an agent can use provider quota. The skills that Checks and Visuals ask for, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
+Sharpen, a new session from a summary or a transcript, and buttons that send prompts to an agent can use provider quota. The skills that Checks and Artifacts need, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
 
 ## Use the picker
 
@@ -153,7 +154,7 @@ Then close and reopen the app on the phone. All `hc` commands in an SSH login re
 
 Run `"$workbench" --root` to check the installed folder. Each launcher stays with its own installation. The installer builds from the lockfile under `workbench-cli/target/` in the checkout. Its install record is `bin/.workbench-install`. `"$workbench" --help` lists the options.
 
-To update, run `git pull` and `./install.sh` in the checkout. An update stops before it replaces an unrecognized or locally edited file, so it keeps no old versions. `"$workbench" --version` prints the installed version: only the commit, such as `b430eee`, until the first release. Later it is `v0.2.0`, or `v0.2.0-3-gb430eee` for the third commit after it. `-dirty` at the end means that the checkout had other changes, and “commit unknown” means that the installer could not ask Git, as in a downloaded archive. To go back, check out an earlier commit, or the tag of an earlier [release](https://github.com/jpc4729/herdr-workbench/releases) when there is one, and install it. `git checkout main` returns to the newest code. The installer never deletes a file that a version no longer has. If it then refuses to replace one, in either direction, move that file out of the folder and run it again. The launcher regenerates `workbench.json` from the private Herdr layout and saves a backup when it changes.
+To update, run `git pull` and `./install.sh` in the checkout. An update stops before it replaces an unrecognized or locally edited file, so it keeps no old versions. `"$workbench" --version` prints the installed version: only the commit, such as `b430eee`, until the first release. Later it is `v0.2.0`, or `v0.2.0-3-gb430eee` for the third commit after it. `-dirty` at the end means that the checkout had other changes, and “commit unknown” means that the installer could not ask Git, as in a downloaded archive. To go back, check out an earlier commit, or the tag of an earlier [release](https://github.com/jpc4729/herdr-workbench/releases) when there is one, and install it. `git checkout main` returns to the newest code. An update removes the files that an earlier version installed and this one does not have. It keeps a file that you edited or that is behind a link, and names it. An older version may not remove any. If the installer then refuses to replace a file, in either direction, move that file out of the folder and run it again. The launcher regenerates `workbench.json` from the private Herdr layout and saves a backup when it changes.
 
 ```text
 <root>/
@@ -165,14 +166,13 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   setup.json              your projects and profile folders, and what is off
   setup/                  what each session loads, built from the next two and your profile
   roles/                  worker and reviewer
-  skills/                 demo, plan-work, sharpen-prompt, ship-check, triage,
-                          verify-app, verify-recipe and workbench
+  skills/                 artifact, dev-sandbox, plan-work, sharpen-prompt, ship-check,
+                          triage, verify-app, verify-recipe and workbench
   config/ data/ state/    private XDG paths for the desktop, with links to your own entries
   state/plans/            plans of large work
   state/workbench/recovery/  records for local session recovery
   state/workbench/insights/  daily totals and session details
   state/workbench/sharpen/   prompts and results
-  state/workbench/visuals/   questions about visuals and their answers
   state/workbench/handoffs/  what a new session got from another one
   cache/workbench-search/    history, reviews and work indexes
   cache/ tmp/             cache and working files

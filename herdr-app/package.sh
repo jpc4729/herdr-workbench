@@ -20,7 +20,7 @@ package_app() {
   package_mod "$emit" confirm model.js LICENSE shared/popup.js
   package_mod "$emit" git model.js shared/{paths,popup}.js
   package_mod "$emit" notes {quick,recent,stack,stickies}.js {sticky-note,wand-sparkles}.svg \
-    shared/{focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
+    shared/{artifact-pane,focus,fork,insights,label,last-terminal,layout,notes,open,panels,paths,place,popup,search,sharpen-model,sharpen-source,target}.js
   package_mod "$emit" agents LICENSE {agents,menu,model}.js \
     shared/{close,focus,fork,layout,live,paths,place,popup,popup-menu,runs,search,shortcut,sidebar,status}.js
   package_mod "$emit" accounts model.js shared/{accounts,paths,popup}.js
@@ -54,8 +54,8 @@ package_app() {
   package_mod "$emit" sharpen {model,picker}.js pencil.svg \
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js
   package_mod "$emit" sources model.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
-  package_mod "$emit" connections {brands,form,model,page,parts,table}.js plug.svg \
-    shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,text-width,viewport}.js \
+  package_mod "$emit" connections {brands,form,model,page,parts,table,text-width}.js plug.svg \
+    shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,viewport}.js \
     logos/LICENSES.md \
     logos/{airtable,antigravity,asana,atlassian,aws,azure,brave,canva,chrome,claude,claude-code,clerk,clickup}.svg \
     logos/{cloudflare,codex,context7,convex,cursor,datadog,digitalocean,docker,dropbox,elasticsearch,elevenlabs,exa}.svg \
@@ -65,12 +65,12 @@ package_app() {
     logos/{planetscale,playwright,postgresql,posthog,prisma,pubmed,puppeteer,qdrant,railway,raycast,redis,render,resend,salesforce}.svg \
     logos/{sanity,sentry,shadcn,shopify,slack,sqlite,square,stripe,supabase,tavily,terraform,todoist,tradingview,trello,twilio,upstash,vercel,webflow,wix,zapier}.svg
   checks=(
-    shared/{checkout-tree,checks,filter,git-state,github,last-terminal,layout,lines,open,panels,parts,paths}.js
-    shared/{place,pr,prompts,prs,read-pr,refresh,search,send,session,target,viewport}.js shared/LICENSE
+    shared/{checkout-tree,checks,filter,git-state,github,last-terminal,layout,lines,open,panels,paths}.js
+    shared/{place,popup,pr,prs,read-pr,refresh,saved-sets,search,session,target,viewport}.js shared/LICENSE
   )
-  package_mod "$emit" checks checks.svg recipe.js "${checks[@]}"
-  package_mod "$emit" visuals {ask,claims,diagram,jobs,lanes,map,page,pictures,proof,record,sets,steps,store,ui}.js \
-    visuals.svg shared/{popup,sharpen-model,text-width}.js "${checks[@]}"
+  package_mod "$emit" checks checks.svg {activity,claims,parts,prompts,recipe,record,send,sets,steps,ui,viewer}.js "${checks[@]}"
+  package_mod "$emit" artifacts {drawing,store}.js artifacts.svg \
+    shared/{artifact-pane,checkout-tree,checks,git-state,github,last-terminal,layout,open,panels,paths,place,popup-menu,pr,prs,read-pr,refresh,saved-sets,search,session,shortcut,target}.js
 }
 
 package_mod() {

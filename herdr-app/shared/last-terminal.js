@@ -5,8 +5,9 @@
 import { focused, panes, spaces } from "herdr";
 
 const EDITOR = "workbench-editor";
-const PAGE = "workbench-visuals"; // a pane beside the terminal that it belongs to
-const NO_TERMINAL = [EDITOR, PAGE, "workbench-prompt-insights", "workbench-changes"];
+/** The mod of a pane beside the terminal that it belongs to. */
+export const ARTIFACTS = "workbench-artifacts";
+const NO_TERMINAL = [EDITOR, ARTIFACTS, "workbench-prompt-insights", "workbench-changes"];
 
 /** @import { PaneInfo, SpaceInfo } from "herdr" */
 /** @typedef {{ cwd: string, on: string | null, space?: string }} Place */
@@ -35,19 +36,19 @@ function lastTerminal(space) {
 /** @param {string} tab */
 const inTab = (tab) => `tab ${tab}`;
 
-/** The page of a tab belongs to this terminal from now on. @param {string} tab @param {string} terminal its address */
+/** The artifacts of a tab belong to this terminal from now on. @param {string} tab @param {string} terminal its address */
 export function keepTerminal(tab, terminal) {
   last.set(inTab(tab), terminal);
 }
 
-/** After a restart, the terminal that the page of a tab belongs to. @param {string} tab @param {string} terminal its address */
+/** After a restart, the terminal that the artifacts of a tab belong to. @param {string} tab @param {string} terminal its address */
 export function restoreTerminal(tab, terminal) {
   if (!last.has(inTab(tab))) last.set(inTab(tab), terminal);
 }
 
-/** For a page, the last terminal of its own tab, and never one of another tab. Else the space's last one. @param {SpaceInfo | undefined} space @param {PaneInfo | undefined} pane the focused pane */
+/** For artifacts, the last terminal of its own tab, and never one of another tab. Else the space's last one. @param {SpaceInfo | undefined} space @param {PaneInfo | undefined} pane the focused pane */
 function terminalFor(space, pane) {
-  if (pane?.mod !== PAGE) return lastTerminal(space);
+  if (pane?.mod !== ARTIFACTS) return lastTerminal(space);
   const beside = panes().filter((p) => p.tab === pane.tab && p.terminal && p.cwd);
   return beside.find((p) => p.terminal === last.get(inTab(pane.tab))) ?? beside[0];
 }
@@ -63,7 +64,7 @@ export function location() {
   return { cwd: pane?.cwd || f?.cwd || terminalFor(space, pane)?.cwd || space?.folder, on, space: space?.id };
 }
 
-/** The active tab's terminal, also from the page beside it, or for the tab of a file, a diff or Insights the space's last one. @param {SpaceInfo | undefined} space */
+/** The active tab's terminal, also from the artifacts beside it, or for the tab of a file, a diff or Insights the space's last one. @param {SpaceInfo | undefined} space */
 export function activeTerminal(space) {
   location(); // remember it, also while the panels are hidden
   const tab = space?.tabs.find((t) => t.active);

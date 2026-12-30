@@ -152,12 +152,12 @@ test("only an opening by the user gives the keyboard, once and after the frame",
 
 test("the shared list hides only Files and Changes, and the command brings both back", () => {
   const list = () => app.shared["workspace.panels"];
-  assert.deepEqual(enabledPanels(), ["files", "changes", "visuals", "checks", "sharpen", "sources", "connections"]);
-  app.shared["workspace.panels"] = ["changes", "notes"];
+  assert.deepEqual(enabledPanels(), ["files", "changes", "checks", "sharpen", "sources", "connections"]);
+  app.shared["workspace.panels"] = ["changes", "notes", "visuals"];
   enablePanels();
-  assert.deepEqual(list(), ["changes", "visuals", "checks", "sharpen", "sources", "connections"]);
+  assert.deepEqual(list(), ["changes", "checks", "sharpen", "sources", "connections"]);
   enablePanels(PANELS.map((panel) => panel.id));
-  assert.deepEqual(list().toSorted(), ["changes", "checks", "connections", "files", "sharpen", "sources", "visuals"]);
+  assert.deepEqual(list().toSorted(), ["changes", "checks", "connections", "files", "sharpen", "sources"]);
 });
 
 test("each panel has its icon", () => {

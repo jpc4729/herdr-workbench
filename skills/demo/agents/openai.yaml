@@ -1,5 +1,0 @@
-interface:
-  display_name: "Demo"
-  short_description: "Save pictures, pages, diagrams and claims of a change"
-policy:
-  allow_implicit_invocation: true

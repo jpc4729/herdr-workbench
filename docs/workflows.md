@@ -1,15 +1,16 @@
 # Workflows
 
-Workbench installs four skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them.
+Workbench installs five skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them. [`skills/AGENTS.md`](../skills/AGENTS.md) says when to use a skill and when to add one. No session loads that page by itself.
 
-- **`triage`** rates how big and how risky a task is, and chooses the lightest process that still gives a correct result. It edits nothing and answers in one line.
+- **`triage`** rates how big and how risky a task is. It edits nothing and answers in one line.
 - **`plan-work`** keeps the plan of large work in a file, so that a new session or another account can go on from it. Its `plan.py` checks the plan, says which parts are ready and prints the brief of one part for a worker.
-- **`verify-app`** uses the running program as you do and tries to break it. Tests do not count there. It starts the program with your [verify recipe](checks.md#verify-recipe) if there is one.
+- **`verify-app`** uses the running program as you do and tries to break it. A unit test does not count there. For a migration, it starts from the old schema with rows in it. It starts the program with your [verify recipe](checks.md#verify-recipe) if there is one.
+- **`dev-sandbox`** runs only the needed parts of a project on this Mac, with their own ports and test database, so that several worktrees and sessions can run it at the same time. It keeps production credentials and data out, and stops only what it started. A reviewer can use the same sandbox.
 - **`ship-check`** closes the work. It runs the checks of the repository and adds `verify-app` and a reviewer by risk. Review stops when only lesser findings remain or after three rounds, or five for security, permissions or data loss. The agent reports what is still open.
 
 ## Size and risk
 
-The size decides the plan. The risk decides the proof, at every size: a one-line change to a payment is small work with a deep review.
+The size decides the plan. The risk decides the proof, at every size, and only `ship-check` holds those rules: a one-line change to a payment is small work with a deep review.
 
 | Size    | When                                                        | Plan                                 |
 | ------- | ----------------------------------------------------------- | ------------------------------------ |
@@ -18,11 +19,11 @@ The size decides the plan. The risk decides the proof, at every size: a one-line
 | Large   | It can outlast the context, or it needs several owners      | One file                             |
 | Epic    | Large work with several results that you can try one by one | One file, and one for each milestone |
 
-| Risk   | When                                                                             | Proof                                                    |
-| ------ | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Low    | A mistake shows at once and is easy to undo                                      | The checks that cover it and one real run                |
-| Medium | It can break other code, and the checks may not show it                          | Also `verify-app`, and one reviewer if a doubt stays     |
-| High   | Saved data, money, login, permissions, concurrency, a shared API or hard to undo | Also a deep reviewer. In large work, for the risky parts |
+| Risk   | When                                                                                                                                       | Proof                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| Low    | A mistake shows at once and is easy to undo                                                                                                | The checks that cover it and one real run                |
+| Medium | It can break other code or a deployed system, and the checks may not show it                                                               | Also `verify-app`, and one reviewer if a doubt stays     |
+| High   | Saved data, money, login, permissions, concurrency, an API that code outside the repo or an already released client calls, or hard to undo | Also a deep reviewer. In large work, for the risky parts |
 
 For a question or a review, the agent checks the sources and edits nothing.
 

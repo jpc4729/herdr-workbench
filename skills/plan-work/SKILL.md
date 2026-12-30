@@ -1,6 +1,6 @@
 ---
 name: plan-work
-description: "Plan large work in a file that survives a compaction or a new session, and build it part by part. Use for work that can outlast this context or needs several owners, and to show, save or resume a plan. Not for work that fits in one go. Main session only."
+description: "Keep the plan of large work in a file, and build it part by part. Use when work can outlast this context or needs several owners, or to show, save or resume a plan. Main session only."
 argument-hint: "[request | plan name | plan only]"
 ---
 

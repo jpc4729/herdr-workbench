@@ -8,11 +8,11 @@ package_files() {
   local emit=$1 file
   for file in workbench scratch; do "$emit" "bin/$file" "bin/$file"; done
   for file in workbench-{accounts,data,discovery,keys,render,sessions,shell,usage}.zsh \
-    workbench-{agy,codex,handoff,insights,limits,mcp,recovery,setup,sharpen,sources,visuals}.py agent-stats.py workbench-editor workbench-statusline; do
+    workbench-{agy,codex,handoff,insights,limits,mcp,recovery,sets,setup,sharpen,sources}.py agent-stats.py workbench-editor workbench-statusline; do
     "$emit" "workbench-cli/helpers/$file" "bin/$file"
   done
-  for file in {demo,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
-    sharpen-prompt/{references/session.md,scripts/session.py} demo/scripts/{page.css,page.py,snapshot.js,visuals.py} verify-recipe/scripts/recipe.py \
+  for file in AGENTS.md {artifact,dev-sandbox,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
+    sharpen-prompt/{references/session.md,scripts/session.py} artifact/scripts/{artifact.css,artifact.py,snapshot.js} ship-check/scripts/claims.py verify-recipe/scripts/recipe.py \
     plan-work/{references/epic.md,scripts/plan.py} workbench/{references/{recovery,runs}.md,scripts/herd.py}; do
     "$emit" "skills/$file" "skills/$file"
   done

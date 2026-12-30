@@ -23,7 +23,7 @@
 /** `text` says the state in words, and `ran` if an agent has finished. @typedef {{ id: string, name: string, state: State, text: string, details: string[], ran?: boolean }} Row */
 /** @typedef {"session" | "unknown" | "outside" | "absent"} Source */
 /** @typedef {{ path: string, added: number | null, removed: number | null, source: Source }} File */
-/** @typedef {{ rows: Row[], files: File[], count: number, added: number, removed: number, elsewhere: Checkout[] }} Checks */
+/** `elsewhere` are the edits outside of the compared checkout, and all of them if there is none. @typedef {{ rows: Row[], files: File[], count: number, added: number, removed: number, elsewhere: Edited[] }} Checks */
 
 /** The gaps first. @type {State[]} */
 const ORDER = ["failed", "old", "missing", "hidden", "unknown", "none", "done"];
@@ -249,11 +249,11 @@ export function checks(work, tree, now) {
   /** @param {string} reason @returns {Checks} */
   const unknown = (reason) => ({
     rows: [{ id: "review", name: "Review" }, { id: "tests", name: "Tests" }].map(({ id, name }, i) => ({ id, name, state: "unknown", text: "Unknown", details: i ? [] : [reason] })),
-    files: [], count: 0, added: 0, removed: 0, elsewhere: [],
+    files: [], count: 0, added: 0, removed: 0, elsewhere: work.status === "ok" ? work.files.filter(({ checkout }) => checkout !== tree?.root) : [],
   });
   if (work.status !== "ok") return unknown(reasonOf(work));
   if (!tree) return unknown("Checks needs a Git checkout that it can read.");
-  const { checkouts, cut } = work, { files, traces, edits, known } = compare(work, tree);
+  const { cut } = work, { files, traces, edits, known } = compare(work, tree);
   // The reply has no space for the edits of very many checkouts.
   if (!known) return unknown("This session edited too many checkouts to compare.");
 
@@ -265,6 +265,6 @@ export function checks(work, tree, now) {
   const rows = [reviewRow(work, facts), testRow(work, facts, tree)];
   return {
     rows: rows.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)), files, ...total,
-    elsewhere: checkouts.filter(({ path }) => path !== null && path !== tree.root),
+    elsewhere: work.files.filter(({ checkout }) => checkout !== tree.root),
   };
 }
