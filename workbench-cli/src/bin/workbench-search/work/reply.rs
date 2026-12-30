@@ -15,9 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 // The largest reply is 256 KB. The rest is for the names of the outer fields.
 const LIMIT: usize = 256 * 1024 - 1024;
-// The most that each part of a live reply takes. The steps take what is left,
-// because a further request can give older ones.
-const TESTS: usize = 32 * 1024;
+// The most that each part of a live reply takes. The steps take what is left.
 const CHECKOUTS: usize = 8 * 1024;
 const AGENTS: usize = 64 * 1024;
 const FILES: usize = 64 * 1024;
@@ -125,7 +123,7 @@ impl<'a> View<'a> {
                     place: 0,
                     id: step.id.clone(),
                     at: step.at,
-                    fact: false,
+                    edit: false,
                     script: None,
                 },
                 prompt: Some(step),
@@ -153,24 +151,16 @@ impl<'a> View<'a> {
 
     // What the session did, with its newest steps.
     pub fn live(&self) -> Result<Value> {
-        let mut tests = Vec::new();
         let mut edits = Vec::new();
-        for item in self.items.iter().filter(|item| item.key.fact) {
-            let entry = self.entry(item)?;
-            if matches!(entry.step.work, Work::Edit { .. }) {
-                edits.push(entry.step);
-            } else {
-                tests.push(entry);
-            }
+        for item in self.items.iter().filter(|item| item.key.edit) {
+            edits.push(self.entry(item)?.step);
         }
         let files = files(edits, &mut self.paths.borrow_mut());
         let mut left = self.space()?;
         let (checkouts, _) = fit(checkouts(&files), CHECKOUTS, &mut left)?;
-        let (mut tests, no_tests) = fit(ranked(tests), TESTS, &mut left)?;
-        tests.sort_by_key(|entry| entry.step.at);
-        let (agents, no_agents) = self.agents(AGENTS, &mut left, |_| true)?;
+        let (agents, no_agents) = self.agents(&mut left)?;
         let (files, no_files) = fit(files, FILES, &mut left)?;
-        let (steps, no_steps) = self.steps(self.items.len(), left)?;
+        let (steps, no_steps) = self.steps(left)?;
         Ok(json!({
             "status": "ok",
             "session": self.header,
@@ -178,48 +168,8 @@ impl<'a> View<'a> {
             "files": files,
             "checkouts": checkouts,
             "agents": agents,
-            "tests": tests,
-            "cut": {"steps": no_steps, "files": no_files, "agents": no_agents, "tests": no_tests},
+            "cut": {"steps": no_steps, "files": no_files, "agents": no_agents},
         }))
-    }
-
-    // The steps before one that the client has, and the agents that did them.
-    pub fn before(&self, id: &str) -> Result<Option<Value>> {
-        let Some(end) = self.place(id) else {
-            return Ok(None);
-        };
-        let left = self.space()?.saturating_sub(AGENTS);
-        let (steps, no_steps) = self.steps(end, left)?;
-        let ids: HashSet<_> = steps.iter().map(|entry| entry.agent.as_str()).collect();
-        let (agents, no_agents) =
-            self.agents(AGENTS, &mut AGENTS.clone(), |id| ids.contains(id))?;
-        Ok(Some(json!({
-            "status": "ok",
-            "session": self.header,
-            "steps": steps,
-            "agents": agents,
-            "cut": {"steps": no_steps, "agents": no_agents},
-        })))
-    }
-
-    // The files after one that the client has.
-    pub fn files(&self, path: &str) -> Result<Option<Value>> {
-        let mut edits = Vec::new();
-        for item in self.items.iter().filter(|item| item.key.fact) {
-            edits.push(self.entry(item)?.step);
-        }
-        let mut files = files(edits, &mut self.paths.borrow_mut());
-        let Some(place) = files.iter().position(|file| file.path == path) else {
-            return Ok(None);
-        };
-        let mut left = self.space()?;
-        let (files, cut) = fit(files.split_off(place + 1), left, &mut left)?;
-        Ok(Some(json!({
-            "status": "ok",
-            "session": self.header,
-            "files": files,
-            "cut": {"files": cut},
-        })))
     }
 
     // One step with its output. The end of a long output says the most.
@@ -249,26 +199,53 @@ impl<'a> View<'a> {
     }
 
     // The newest finished run of a command in one checkout, else elsewhere.
+    // `later` is the state of a newer run with no result. `mixed`: it
+    // passed last in one folder of the checkout and failed last in another one.
     pub fn command(&self, text: &str, folder: &str) -> Result<Value> {
         let hash = Some(script(text));
-        let mut found = None;
+        let mut found: Option<(Entry, bool)> = None;
+        let mut results = HashMap::new();
+        // Of runs in the checkout, or in a folder that the record does not tell.
+        let mut later = None;
+        let mut later_elsewhere = None;
         for item in self.items.iter().rev().filter(|i| i.key.script == hash) {
             let entry = self.entry(item)?;
+            let Work::Command {
+                folder: ran, exit, ..
+            } = &entry.step.work
+            else {
+                continue;
+            };
+            let here = ran
+                .as_ref()
+                .is_some_and(|ran| self.paths.borrow_mut().same_checkout(ran, folder));
             if entry.step.state != State::Done {
+                if found.is_none() {
+                    later_elsewhere.get_or_insert(entry.step.state);
+                }
+                if (here || ran.is_none()) && !matches!(found, Some((_, true))) {
+                    later.get_or_insert(entry.step.state);
+                }
                 continue;
             }
-            let here = matches!(&entry.step.work, Work::Command { folder: Some(ran), .. }
-                if self.paths.borrow_mut().same_checkout(ran, folder));
-            if here {
-                found = Some((entry, true));
-                break;
+            // With 126 and 127, the shell could not start it there.
+            if here && !matches!(exit, Some(126 | 127)) {
+                results.entry(ran.clone()).or_insert(*exit == Some(0));
             }
-            found.get_or_insert((entry, false));
+            if found.is_none() || here && matches!(found, Some((_, false))) {
+                found = Some((entry, here));
+            }
         }
         let (step, here) = found.unzip();
-        Ok(
-            json!({"status": "ok", "session": self.header, "step": step, "here": here == Some(true)}),
-        )
+        let here = here == Some(true);
+        Ok(json!({
+            "status": "ok",
+            "session": self.header,
+            "step": step,
+            "here": here,
+            "mixed": results.values().any(|passed| *passed) && results.values().any(|passed| !passed),
+            "later": if here { later } else { later_elsewhere },
+        }))
     }
 
     // What a reply has for all but the session.
@@ -313,11 +290,11 @@ impl<'a> View<'a> {
         Ok(entry)
     }
 
-    // The newest steps before `end` that fit, and the number of older ones.
-    fn steps(&self, end: usize, budget: usize) -> Result<(Vec<Entry>, usize)> {
+    // The newest steps that fit, and the number of older ones.
+    fn steps(&self, budget: usize) -> Result<(Vec<Entry>, usize)> {
         let mut steps = Vec::new();
         let mut left = budget;
-        for item in self.items[..end].iter().rev() {
+        for item in self.items.iter().rev() {
             let entry = self.shown(item)?;
             let Some(rest) = left.checked_sub(size(&entry)?) else {
                 break;
@@ -326,7 +303,7 @@ impl<'a> View<'a> {
             steps.push(entry);
         }
         steps.reverse();
-        let cut = end - steps.len();
+        let cut = self.items.len() - steps.len();
         Ok((steps, cut))
     }
 
@@ -367,14 +344,8 @@ impl<'a> View<'a> {
 
     // The agents in the order of their first runs. A check needs the last
     // finished run of each type, so these agents and those at work stay longest.
-    fn agents(
-        &self,
-        most: usize,
-        left: &mut usize,
-        wanted: impl Fn(&str) -> bool,
-    ) -> Result<(Vec<Agent>, usize)> {
+    fn agents(&self, left: &mut usize) -> Result<(Vec<Agent>, usize)> {
         let mut agents = agents(self.id, self.session);
-        agents.retain(|agent| wanted(&agent.id));
         let last = |agent: &Agent, state| {
             let runs = agent.runs.iter().filter(|run| run.state == state);
             runs.map(|run| run.start).max()
@@ -394,7 +365,7 @@ impl<'a> View<'a> {
         }
         ranked.sort_by_key(|(rank, _)| *rank);
         let agents = ranked.into_iter().map(|(_, agent)| agent).collect();
-        let (mut agents, cut) = fit(agents, most, left)?;
+        let (mut agents, cut) = fit(agents, AGENTS, left)?;
         agents.sort_by_key(|agent| agent.runs.first().map(|run| run.start));
         Ok((agents, cut))
     }
@@ -434,44 +405,6 @@ fn trim<T: Serialize>(items: &mut Vec<T>, budget: usize) -> Result<usize> {
     }
     items.drain(..start);
     Ok(start)
-}
-
-// The tests in the order in which a client needs them: the last finished one,
-// each failure that no later run of the same command in the same folder passed,
-// the last finished one of each folder and then the others, the newest first.
-fn ranked(tests: Vec<Entry>) -> Vec<Entry> {
-    let mut passed = HashSet::new();
-    let mut folders = HashSet::new();
-    let mut last = true;
-    let mut ranked = Vec::new();
-    for entry in tests.into_iter().rev() {
-        let mut rank = 3;
-        if let Work::Command {
-            folder,
-            exit,
-            masked,
-            ..
-        } = &entry.step.work
-            && entry.step.state == State::Done
-        {
-            let run = (entry.step.script, folder.clone());
-            let newest = folders.insert(folder.clone());
-            if std::mem::take(&mut last) {
-                rank = 0;
-            } else if exit.is_some_and(|code| code != 0) && !passed.contains(&run) {
-                rank = 1;
-            } else if newest {
-                rank = 2;
-            }
-            // An unknown folder can be any other one.
-            if *exit == Some(0) && !masked && folder.is_some() {
-                passed.insert(run);
-            }
-        }
-        ranked.push((rank, entry));
-    }
-    ranked.sort_by_key(|(rank, _)| *rank);
-    ranked.into_iter().map(|(_, entry)| entry).collect()
 }
 
 fn agents(id: &str, session: &Session) -> Vec<Agent> {

@@ -270,10 +270,6 @@ fn agent<'a>(reply: &'a Value, id: &str) -> &'a Value {
     agents.iter().find(|a| a["id"] == id).unwrap()
 }
 
-fn cut(reply: &Value, key: &str) -> usize {
-    usize::try_from(reply["cut"][key].as_u64().unwrap()).unwrap()
-}
-
 fn ids(reply: &Value) -> Vec<&str> {
     let steps = reply["steps"].as_array().unwrap();
     steps.iter().map(|s| s["id"].as_str().unwrap()).collect()

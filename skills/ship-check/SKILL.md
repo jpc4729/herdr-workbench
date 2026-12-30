@@ -38,9 +38,7 @@ Stop when only `P2` findings remain, when repairs make no progress, or after thr
 Complete required builds and installs and check the delivered result.
 Leave the task open if a required outcome lacks proof, or a `P1` or another consequential defect remains.
 
-# Proof
+# Report
 
-When proof is asked for, or a picture proves more than text, save what you claim, each claim with the picture or the command that shows it. The user sees the claims in the Checks panel.
-`python3 -I <this skill's folder>/scripts/claims.py --help` gives the file and the two commands. Give the full path of the folder that has this file, and run it in the checkout that you changed.
-Save after the last edit. Never include secrets or personal data, and look at each picture before you save it. If a claim comes back with no evidence or a hidden result, run its command as `--help` says and save again. If the script says that it saved nothing, give the evidence in your answer.
-For a longer document with pictures, diagrams or video, use the `artifact` skill.
+After all work that is not trivial, use the `report-checks` skill to save what you checked, what is missing and a rate in the Checks panel. Do it after the last repair, and before you report.
+For a document with pictures, diagrams or video, use the `artifact` skill.

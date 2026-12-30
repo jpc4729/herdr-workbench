@@ -1,12 +1,13 @@
 # Workflows
 
-Workbench installs five skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them. [`skills/AGENTS.md`](../skills/AGENTS.md) says when to use a skill and when to add one. No session loads that page by itself.
+Workbench installs six skills that guide an agent from a request to a proven result. They are in `<root>/skills/`. Each session that you start from Workbench loads them. [`skills/AGENTS.md`](../skills/AGENTS.md) says when to use a skill and when to add one. No session loads that page by itself.
 
 - **`triage`** rates how big and how risky a task is. It edits nothing and answers in one line.
 - **`plan-work`** keeps the plan of large work in a file, so that a new session or another account can go on from it. Its `plan.py` checks the plan, says which parts are ready and prints the brief of one part for a worker.
-- **`verify-app`** uses the running program as you do and tries to break it. A unit test does not count there. For a migration, it starts from the old schema with rows in it. It starts the program with your [verify recipe](checks.md#verify-recipe) if there is one.
+- **`verify-app`** uses the running program as you do and tries to break it. A unit test does not count there. For a migration, it starts from the old schema with rows in it. It starts the program with your [verify recipe](sources.md#verify-recipe) if there is one.
 - **`dev-sandbox`** runs only the needed parts of a project on this Mac, with their own ports and test database, so that several worktrees and sessions can run it at the same time. It keeps production credentials and data out, and stops only what it started. A reviewer can use the same sandbox.
 - **`ship-check`** closes the work. It runs the checks of the repository and adds `verify-app` and a reviewer by risk. Review stops when only lesser findings remain or after three rounds, or five for security, permissions or data loss. The agent reports what is still open.
+- **`report-checks`** says in the [Checks](checks.md) panel what the session checked, what is missing and a rate out of 10, each check with its proof. `ship-check` uses it at the end of all work that is not trivial.
 
 ## Size and risk
 

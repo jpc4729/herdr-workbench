@@ -1,5 +1,5 @@
 // The terminal that the tab of a file, a diff or Insights stands for, because these
-// tabs have no folder of their own. Files and Changes show the terminal's
+// tabs have no folder of their own. Files and Git show the terminal's
 // folder, Sharpen pastes into it and Checks
 // shows its session. All mods share one memory of it.
 import { focused, panes, spaces } from "herdr";
@@ -53,7 +53,7 @@ function terminalFor(space, pane) {
   return beside.find((p) => p.terminal === last.get(inTab(pane.tab))) ?? beside[0];
 }
 
-/** The folder that Files and Changes show. @returns {Place} */
+/** The folder that Files and Git show. @returns {Place} */
 export function location() {
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : undefined;

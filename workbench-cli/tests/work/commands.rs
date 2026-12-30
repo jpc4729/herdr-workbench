@@ -2,7 +2,7 @@
 
 use crate::support::lsof;
 use crate::{
-    Home, ID, append, bash, call, cut, ids, lines, notice, refused, result, said, shell, step, time,
+    Home, ID, append, bash, call, ids, lines, notice, refused, result, said, shell, step, time,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -195,7 +195,7 @@ fn a_codex_step_has_a_url_as_its_folder() {
     run["payload"]["item"]["cwd"] = json!(format!("file://{url}"));
     lsof(&home.path, &[home.codex(ID, json!({}), &[run])]);
     let reply = home.work("codex");
-    let found = &reply["tests"][0];
+    let found = &reply["steps"][0];
     assert_eq!(
         [&found["cwd"], &found["folder"]],
         [&json!(folder), &json!(folder)]
@@ -208,10 +208,10 @@ fn set_e_counts_for_codex_but_not_for_claude() {
     let home = Home::new();
     home.show(ID);
     home.claude(ID, &bash(0, "run", script));
-    assert_eq!(home.work("claude")["tests"][0]["masked"], true);
+    assert_eq!(home.work("claude")["steps"][0]["masked"], true);
     let path = home.codex(ID, json!({}), &[shell(0, 1, ID, "run", script, json!(0))]);
     lsof(&home.path, &[path]);
-    assert_eq!(home.work("codex")["tests"][0]["masked"], false);
+    assert_eq!(home.work("codex")["steps"][0]["masked"], false);
 }
 
 #[test]
@@ -333,39 +333,6 @@ fn an_exit_code_that_a_codex_script_prints_counts() {
 }
 
 #[test]
-fn a_cut_list_of_tests_keeps_the_failures_that_nothing_cleared() {
-    let long = "x".repeat(900);
-    let text = |name: &str| format!("cargo test {name} {long}");
-    let home = Home::new();
-    fs::create_dir_all(home.path.join("copy")).unwrap();
-    let mut records = Vec::new();
-    let mut add = |id: &str, script: &str, folder: &str, exit: i32| {
-        let second = i64::try_from(records.len()).unwrap();
-        let mut run = shell(second, second, ID, id, script, json!(exit));
-        run["payload"]["item"]["cwd"] = json!(home.file(folder));
-        records.push(run);
-    };
-    add("cleared", &text("a"), "repo", 101);
-    add("open", &text("b"), "repo", 101);
-    add("elsewhere", &text("c"), "repo", 101);
-    add("masked", &text("d"), "repo", 101);
-    add("a", &text("a"), "repo", 0);
-    add("c", &text("c"), "copy", 0);
-    add("d", &format!("{} | tail", text("d")), "repo", 0);
-    for i in 0..200 {
-        add(&format!("pass-{i}"), &text(&i.to_string()), "repo", 0);
-    }
-    lsof(&home.path, &[home.codex(ID, json!({}), &records)]);
-    let reply = home.work("codex");
-    let tests = reply["tests"].as_array().unwrap();
-    let ids: Vec<_> = tests.iter().map(|t| t["id"].as_str().unwrap()).collect();
-    // In the order of time, with the last test of each folder.
-    assert_eq!(ids[..4], ["open", "elsewhere", "masked", "c"]);
-    assert_eq!(ids.last(), Some(&"pass-199"));
-    assert!(cut(&reply, "tests") > 100);
-}
-
-#[test]
 fn a_command_gives_its_newest_finished_run() {
     let long = "x".repeat(2000);
     let (one, two) = (format!("echo {long}1"), format!("echo {long}2"));
@@ -400,7 +367,7 @@ fn a_command_gives_its_newest_finished_run() {
     let reply = find("cargo test\n");
     assert_eq!(
         reply,
-        json!({"status":"ok","session":whole["session"],"here":false,"step":{"agent":"","id":"new",
+        json!({"status":"ok","session":whole["session"],"here":false,"mixed":false,"later":"running","step":{"agent":"","id":"new",
             "kind":"command","at":time(2),"end":time(3),"state":"done","text":"cargo test",
             "cwd":"/repo","folder":"/repo","exit":101,"test":true,"masked":false}})
     );
@@ -448,4 +415,122 @@ fn a_command_gives_its_newest_run_in_one_checkout() {
     assert_eq!(find("ls", "repo"), json!([null, false, null]));
     // Outside Git only the folder itself counts.
     assert_eq!(find("npm test", ""), json!(["only", false, copy]));
+}
+
+#[test]
+fn a_command_tells_of_newer_runs_with_no_result() {
+    let home = Home::new();
+    home.show(ID);
+    for folder in ["repo/api", "repo/web", "copy/.git"] {
+        fs::create_dir_all(home.path.join(folder)).unwrap();
+    }
+    let runs = [
+        ("api", "repo/api", "npm test", true),
+        ("web", "repo/web", "npm test", true),
+        ("again", "repo/web", "npm test", true),
+        ("lint", "repo", "npm run lint", true),
+        ("hung", "repo", "npm run lint", false),
+        ("build", "repo", "npm run build", false),
+        ("built", "repo", "npm run build", true),
+        ("types", "repo", "npx tsc", true),
+        ("copied", "copy", "npx tsc", false),
+        ("fmt", "repo", "npm run fmt", true),
+        ("lost", "repo", "npm run fmt", false),
+        ("cd", "repo", "cd \"$X\" && npm run fmt", true),
+    ];
+    let records = runs
+        .iter()
+        .zip(0..)
+        .flat_map(|((id, folder, script, done), i)| {
+            let mut run = call(i, id, "Bash", json!({"command":script}));
+            run["cwd"] = json!(home.file(folder));
+            let end = json!({"interrupted":!done});
+            [run, result(i, id, "", end)]
+        });
+    home.claude(ID, &records.collect::<Vec<_>>());
+    let find = |script: &str, folder: &str| {
+        let request = json!({"command":script,"folder":home.file(folder)});
+        let reply = home.ask("claude", &request);
+        json!([reply["step"]["id"], reply["mixed"], reply["later"]])
+    };
+    assert_eq!(find("npm test", "repo"), json!(["again", false, null]));
+    assert_eq!(
+        find("npm run lint", "repo"),
+        json!(["lint", false, "stopped"])
+    );
+    assert_eq!(find("npm run build", "repo"), json!(["built", false, null]));
+    // A run in another checkout says nothing of this one.
+    assert_eq!(find("npx tsc", "repo"), json!(["types", false, null]));
+    assert_eq!(find("npx tsc", ""), json!(["types", false, "stopped"]));
+}
+
+#[test]
+fn a_command_tells_if_its_last_results_differ_between_folders() {
+    let home = Home::new();
+    home.show(ID);
+    for folder in ["repo/api", "repo/web", "copy/.git"] {
+        fs::create_dir_all(home.path.join(folder)).unwrap();
+    }
+    let runs = [
+        ("repo/api", "npm test", 1),
+        ("repo/web", "npm test", 0),
+        ("repo/api", "npm run lint", 1),
+        ("repo/api", "npm run lint", 0),
+        ("repo/web", "npm run lint", 0),
+        ("repo/api", "npx tsc", 127),
+        ("copy", "npx tsc", 1),
+        ("repo/web", "npx tsc", 0),
+    ];
+    let records = runs
+        .iter()
+        .zip(0..)
+        .flat_map(|((folder, script, exit), i)| {
+            let id = format!("run-{i}");
+            let mut run = call(i, &id, "Bash", json!({"command":script}));
+            run["cwd"] = json!(home.file(folder));
+            let end = if *exit == 0 {
+                result(i, &id, "", json!({"interrupted":false}))
+            } else {
+                refused(i, &id, &format!("Exit code {exit}"))
+            };
+            [run, end]
+        });
+    home.claude(ID, &records.collect::<Vec<_>>());
+    for (script, mixed) in [
+        ("npm test", true),
+        ("npm run lint", false),
+        ("npx tsc", false),
+    ] {
+        let request = json!({"command":script,"folder":home.file("repo")});
+        assert_eq!(home.ask("claude", &request)["mixed"], mixed, "{script}");
+    }
+}
+
+#[test]
+fn a_background_command_has_the_exit_code_of_its_notice_and_no_output() {
+    let home = Home::new();
+    home.show(ID);
+    let summary = "Background command \"Expect exit code 0\" failed with exit code 2";
+    let started = "Command running in background with ID: b1";
+    home.claude(
+        ID,
+        &[
+            call(0, "later", "Bash", json!({"command":"npm test"})),
+            result(1, "later", started, json!({"backgroundTaskId":"b1"})),
+            notice(2, "later", "b1", summary),
+            call(3, "ended", "Bash", json!({"command":"npm run lint"})),
+            result(4, "ended", started, json!({"backgroundTaskId":"b2"})),
+            notice(
+                5,
+                "ended",
+                "b2",
+                "Background command \"Expect exit code 0\" was stopped",
+            ),
+        ],
+    );
+    let ended = home.ask("claude", &json!({"output":"ended"}));
+    assert_eq!(ended["step"]["exit"], Value::Null);
+    let reply = home.ask("claude", &json!({"output":"later"}));
+    assert_eq!(reply["step"]["exit"], 2);
+    assert_eq!(reply["output"], Value::Null);
 }

@@ -100,7 +100,7 @@ const FOLDER = 2, REAL_PATH = `[ ! -d "$1" ] || exit ${FOLDER}; [ -e "$1" ] && r
 async function realPath(path, on) {
   const { code, stdout } = await exec("sh", ["-c", REAL_PATH, "sh", path], { on });
   if (code === 0) return stdout.replace(/\n$/, "");
-  if (code === FOLDER) throw Error("This is a folder, not a file."); // such as a submodule in Changes
+  if (code === FOLDER) throw Error("This is a folder, not a file."); // such as a submodule in Git
   // A deleted file with unsaved edits must still open, to give them back.
   const drafts = /** @type {Record<string, boolean>} */ (shared(DIRTY));
   if (drafts?.[fileKey(path, on)]) return path;

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Report checks"
+  short_description: "Show what this session checked, what is missing and a rate out of 10"
+policy:
+  allow_implicit_invocation: true

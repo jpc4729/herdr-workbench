@@ -1,125 +1,53 @@
 # Checks
 
-Checks sums up a session in one list. From top to bottom, it shows the results of tests and reviews, what the agent [claims](#claims) and its evidence, the changed files, each [step](#activity) of the session, and what a click can start. Gaps come first.
+Checks answers one question: can you release what this session made? The agent writes the report as a release reviewer, and Workbench proves it with the record of the session.
 
-Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Files, Changes or Sharpen, so you can keep one of them open with it.
+- **A rate out of 10** with one or two sentences: if it is ready, for whom, and what to do first.
+- **Failed:** what does not work, already open.
+- **Missing:** what nobody checked, and what that can cost. A “blocker” must happen before the release.
+- **The checks,** in groups with the words of your request: what works, what happens when something goes wrong, and what stays the same. Tests, types and reviews are one group of them, not all.
 
-The panel follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space. The header names the session and counts the files and lines that it changed.
+Choose Checks in the rail at the right edge of the window, or “Checks” in the command palette (`Cmd Shift P`). It shows above Files, Git or Sharpen, so you can keep one of them open with it. It follows the Claude Code or Codex session in the focused terminal. In a file or Insights tab, it stays with the last terminal you used in that space.
 
-## Read the rows
+## Get a report
 
-The Tests row looks for a test runner, or a task named test or check, that ran in this checkout. Review shows the last completed review that the session started, including a Workbench review. When reviews overlap, the row shows each result and puts problems first. The panel shows a short part of the findings and the reason for the verdict. Read the session for the full report.
+The agent saves one when it finishes work that is not trivial. To get one at any time, ask in the session, such as “update the checks” or “rate this work”. It uses the [`report-checks` skill](../skills/report-checks/SKILL.md), which each session that you start from Workbench loads.
 
-| The row says                                      | Meaning                                                                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Ready at, Passed at                               | The reviewer said the work was ready, or the test passed. The check started after the last change.                  |
-| Not ready at                                      | The reviewer found a problem or could not confirm a required result.                                                |
-| Review in progress                                | A reviewer has not finished yet.                                                                                    |
-| No verdict at                                     | The reviewer finished, but the panel could not read a final verdict.                                                |
-| Not reviewed or not run since the last edit       | Something changed after the check started. A change during a review also makes it old.                              |
-| Not reviewed yet, Not run yet                     | The session has changes, and no such check has finished.                                                            |
-| Failed with exit code                             | This test command failed and has not passed since. A pass of another command, or in another folder, does not count. |
-| Result hidden                                     | The record cannot tell if the test failed, for example because of a pipe to `tail`.                                 |
-| Run, but in an unknown folder                     | The record cannot tell in which folder the test ran, so it does not count.                                          |
-| Passed at, but another test is old                | Another command, or the same command in a different folder, last ran before the change.                             |
-| Passed at, but a file changed during the command  | The command did more than the test, so the change can be from after the test.                                       |
-| Passed at, but a test failed in an unknown folder | A later test, or one that no run here undoes, failed, and the record cannot tell in which folder.                   |
-| Some tests are left out                           | The session has too many tests to show, and one of those left out can have failed.                                  |
-| No changes to be reviewed, No changes to test     | The session changed nothing in this checkout.                                                                       |
-| Unknown                                           | The panel cannot read the session or its checkout. It does not mean that a check is missing.                        |
+The panel is empty until then. It never guesses, and it sends nothing to a session. A session has one report, and a new save replaces it. If the session changes files after its report, a yellow line names them, because the checks can be old.
 
-To get a readable result, run the test with no pipe and no other command after it, or print its exit code on a line of its own, as in `npm test > log 2>&1; echo "exit=$?"`.
+## Read it
 
-## Claims
+Click a check to see its proof. The word at its right says which kind it is:
 
-After its work, the agent can save what it claims, each with a picture, a command or no evidence. The [`ship-check` skill](../skills/ship-check/SKILL.md) says how. The panel shows the last save of this session.
+| Proof   | What you see                                                                                                         | Who says that it passed                        |
+| ------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| picture | What was on the screen. Click it to open it in its app                                                               | You can see it                                 |
+| command | The command, the end of its output, the exit code and the time, and the folder if it is not the top of this checkout | The exit code in the record of the session     |
+| review  | The verdict and the findings of a reviewer agent                                                                     | The last line of the report of that reviewer   |
+| note    | What the agent did and saw                                                                                           | Only the agent, so its ✓ is gray and not green |
 
-The agent chose the evidence, so the panel never says that a claim is true. Open the evidence to judge it. Times and exit codes of commands come from the session record.
+“elsewhere” in place of “command” means that it ran in another checkout, or that the record does not tell that it worked only in this one. Its ✓ is gray, because it can say less about this one.
 
-| The claim says                                   | Meaning                                                                                                                         |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Screenshot or Exit code 0, after the last edit   | The evidence is from after the last edit. “With no edits in this session” means that nothing could make it old.                 |
-| Older than the last edit, From before the change | Something changed after the picture or the run started.                                                                         |
-| No evidence                                      | The agent gave none, its picture is missing, the record has no finished run of it, or the command ran outside of this checkout. |
-| In an unknown folder                             | The record cannot tell in which folder the command ran.                                                                         |
-| But a file changed during the command            | The command did more than the check, so the change can be from after the check.                                                 |
-| Failed with exit code                            | The command of this claim failed.                                                                                               |
-| Result hidden, Stopped                           | Nobody can tell if the command passed.                                                                                          |
-| The last edit is unknown                         | The panel cannot tell if the evidence is old.                                                                                   |
+`↑`, `↓`, `Page Up`, `Page Down`, `Home` and `End` go through the lines, Enter opens one, and Escape goes back to the terminal.
 
-- Click the picture of a claim to open it large. Escape closes it.
-- “Show step” goes to the step below that ran the command or looked at the picture.
-- “Ask to check” asks the session to check one claim and save the result. It sends the number of the claim, not its text.
-- “Save proof” shows when the session has no claims. It asks the session to save them.
-- “Other sessions on this branch” is folded. To check a claim there, ask in that session.
+## What the script refuses
 
-## Changed files
+The agent cannot save a pass that the record does not show. The newest run counts. The script refuses a command that did not run in this session, that was stopped, or whose exit code does not tell if each part of it passed, as after a pipe or with `;`. It also refuses one that passed in one folder of the checkout and failed in another one with the same text. A review needs a clear verdict in the last report of a `reviewer`. A command that failed shows as failed.
 
-Click a file to open it. “Source unknown” means that a file changed while a command ran, or that the record is not complete. “Outside this session” is folded, and so are more than 20 files of an unknown source. Files that the session edited in other checkouts have their own group, and the results above do not cover them.
-
-## Activity
-
-Activity lists the recorded steps under each of your prompts, the newest prompt first and open. It uses no model and no quota. It also works when the panel cannot read Git.
-
-- Steps that ended with no failure and no known file change are grouped. Click a group to open it.
-- Click a step to see up to 12 lines of its output. “Open large” shows up to 2,000.
-- The row that starts an agent names its model.
-- A long session loads its newest steps first. Choose “Show older steps” for the rest.
-
-The list has the order of time. It does not show what caused what.
-
-## Search
-
-Choose the search button, or start to type, to filter the rows, claims, files and steps. It also finds steps under closed prompts. It does not search older steps until you show them, and says so. Escape clears the filter.
-
-## Start checks
-
-- “Review” or “Review again” asks for one fresh reviewer.
-- “Run again” on a failed test asks the session to run only that test.
-- “Check everything” asks the session to use the `ship-check` skill. It reuses valid results and runs only the missing or old checks that the risks require. A change with clear evidence may need no independent review. If the branch has an open pull request, the prompt gives its number and commit.
-
-A click types a fixed prompt into the session and presses Enter. The session and the agents that it starts use your quota. The prompts tell the session to post nothing on GitHub.
-
-Send or delete your own unsent text in the terminal before you click. Else it can go out with the prompt, as one message. Herdr waits for unsent text only until about a minute after your last key, and Workbench cannot see it. If the wait takes more than 2 seconds, the panel says so, and you can still delete the text. After 30 seconds the panel stops the wait and nothing goes out. If the panel says that the prompt may not have arrived, look at the session before you click again.
-
-The buttons are off while the session works, waits for your answer, stopped on an error or has ended. The panel says why.
-
-## Verify recipe
-
-A verify recipe tells agents how to try a change in a repository. It gives the steps to start the app with test data, what to try and what to avoid. The `verify-app` skill uses the recipe. It comes before a `verify` or `run-*` skill of the repository.
-
-- “Write recipe” asks the session to write the first one, and uses your quota.
-- “Edit” opens the text in the panel. Save makes it the recipe for all agents and all worktrees of the repository. To remove a recipe, save it with no text.
-- Escape closes the editor and keeps your edits for the next time. “Discard edits” drops them.
-- If an agent changed the recipe while you edited it, the panel says so before it replaces anything. Agents change an existing recipe only when you ask for it.
-
-The recipes are plain text in `<root>/herdr-app/data/verify-recipes/`, one file for each repository, never in the repository itself. The file has the path of the repository in its name, so a repository that you move or clone again starts with no recipe. They work only for sessions on this Mac.
-
-## Pull request
-
-The pull request row shows the open pull request of the branch and the state of its CI. It also says if the pull request is on another commit than your checkout. “Open PR” opens the page.
-
-This row needs the GitHub CLI (`gh`), signed in on this Mac. It refreshes at most once a minute, so it can show the old commit for a short time after a push.
+The rate cannot be higher than the report allows: 9 if something is missing, 7 if only notes or commands “elsewhere” prove the checks, 6 if a blocker is missing, 4 if a check failed, and 3 with no check. Below that, the rate is the judgment of the agent. A model can be too kind to its own work, so read what is missing before you trust the number.
 
 ## Limits
 
-- If the record leaves out agents, Checks cannot confirm a pass. It still shows a known failure. A file change during a review makes the result old.
-- Checks reads the verdict from the last line of the reviewer’s final answer. For Workbench, `herd.py ack` or a normal `herd.py stop` returns the first line and the verdict from the current report. If the session has no readable final verdict, the result stays unknown.
-- A failed command of more than 1,000 characters stays failed until a later change makes it old, also if it passes in between.
-- Checks compares one checkout. It lists the files that the session edited in others, but gives no results for them.
-- It cannot read Antigravity CLI and Grok sessions.
-- For a session on another machine, put the remote Workbench `bin/` on that machine’s PATH. Claims work only for sessions on this Mac.
-- One save has up to 12 claims. A claim with a picture needs macOS, because its `sips` converts the picture.
-- It reads only while the panel and the window show, and at most every two seconds.
+- It works only for Claude Code and Codex sessions on this computer.
+- A report has up to 40 checks and 12 missing ones. A picture needs macOS, because its `sips` converts it, and is at most 1,600 px on its longest side.
+- The yellow line knows the edits that the record of the session names, and files that changed during a command that names them. A command that changes files without their names, such as a formatter, does not count.
+- The output comes from the transcript of the session when you open a check. If the transcript is gone, the panel says so. The transcript has no output of a background command.
+- A new save starts the yellow line again. The script then tells the agent which proofs are older than the last change of a file.
 
 ## Saved data and privacy
 
-Checks and [Artifacts](artifacts.md) read the session's own transcript. To read only new lines next time, Herdr keeps `work.sqlite3` in `<root>/cache/workbench-search/`, on the machine of the session. Only your account can read it.
+Each report is a folder in `<root>/herdr-app/data/checks/`, outside Git. It holds the text, the commands, the reports of the reviewers and the pictures as plain files, with the paths, branch, commit and session ID. It has no output of commands. Only your account can read it, and nothing leaves your computer.
 
-It holds the start of each prompt, command and tool call, file paths, times and exit codes as plain text. It saves positions in the transcript to read review reports. It holds no output and no pictures. The panel reads the output of a step from the transcript when you select the step, and does not save it.
+A new save replaces the earlier one of the session. Each save also removes reports that are older than 90 days, and the oldest ones over 200 reports or 500 MB. To remove one sooner, move its folder to the Trash. An earlier version kept claims in `<root>/herdr-app/data/session-visuals/`. Nothing uses them now, so you can move that folder to the Trash.
 
-A later read removes a session when its transcript is gone, or 14 days after the last write to it. You can delete the file while Herdr is closed. The next read builds it again.
-
-Each save of claims is a folder in `<root>/herdr-app/data/session-visuals/`, outside Git. It holds the claims, their commands and pictures as plain files, with the paths, branch, commit and session ID. Only your account can read it. A picture is at most 1,600 px on its longest side.
-
-A new save replaces the earlier one of the same session, repository and branch. Each save also removes sets that are older than 90 days, and the oldest ones over 200 sets or 500 MB. To remove one sooner, move its folder to the Trash.
+To know the session and what it ran, Checks and [Artifacts](artifacts.md) read the session's own transcript. To read only new lines next time, Herdr keeps `work.sqlite3` in `<root>/cache/workbench-search/`. It holds the start of each prompt, command and tool call, file paths, times and exit codes as plain text, and positions in the transcript to read review reports. It holds no output and no pictures. A later read removes a session when its transcript is gone, or 14 days after the last write to it. You can delete the file while Herdr is closed. The next read builds it again.

@@ -1,12 +1,12 @@
 // @ts-nocheck: Herdr ships this file without types.
-// The Changes panel: from Herdr 0.1.21's changes mod, under the Apache License
+// The Git panel, whose ID is still `changes`: from Herdr 0.1.21's changes mod, under the Apache License
 // 2.0 in LICENSE. A file's tab keeps the last terminal's folder, so a commit
 // goes to the repository that Files shows, and the letters are those of Files.
 // refresh.js has the Git scan, the folder watch and the refresh times, which
 // both panels share. A refresh redraws only for a visible change, and the list
 // of files draws only the rows on screen. The two groups, the buttons and the
 // menu of a row, the keyboard, the questions, the history, the tab for a diff, the
-// branch and the notice of an old list are not Herdr's. git.js has what runs in Git.
+// branch, its pull request and the notice of an old list are not Herdr's. git.js has what runs in Git.
 import { View, div, svg } from "gpui-kit";
 import { Button, ScrollHandle, Scrollbar, Textarea, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, notify, openOverlay, props, readTextFile, settings, theme } from "herdr";
@@ -25,6 +25,7 @@ import { DiffTab, openDiff } from "./diff-tab.js";
 import { addedLines, charWidth, countLines, cutLines, diffRows, drawRow, gutterWidth, measure, rowHeight } from "./diff.js";
 import { CommitError, amend, commit, countArgs, discard, fileDiff, isMerging, messages, planDiscard, stage, stageAll, stagedNow, undo, unstage, unstageAll } from "./git.js";
 import { bodyOf } from "./patch.js";
+import { PullRequest } from "./pull.js";
 import { HEADER, History, MORE, commitStop } from "./history.js";
 import { fileItems } from "./menu.js";
 import { backRow, repoList, reposBelow } from "./repos.js";
@@ -59,6 +60,7 @@ export default class Changes extends View {
     this.failures = new Map(); // why the last write failed, by checkout, until the user acts there: { note, message, context }
     this.history = new History();
     this.branch = null; // of the last good look
+    this.pull = new PullRequest(cx);
     this.repos = null; // outside a repository, those below the folder: { repos, more }
     this.opened = new Map(); // the one of them that the user opened, by folder: { path, name }
     this.repoScroll = VirtualListScrollHandle.new();
@@ -89,7 +91,7 @@ export default class Changes extends View {
       });
     }
     this.refresh(cx);
-    cx.timer.every(500, cx => this.refreshIfDue(cx));
+    cx.timer.every(500, cx => { this.refreshIfDue(cx); this.followPull(cx); });
   }
 
   close() {
@@ -177,6 +179,27 @@ export default class Changes extends View {
 
   refreshIfDue(cx) {
     if (refreshDue(this, "changes")) this.refresh(cx);
+  }
+
+  /** The checkout whose pull request shows, or null. */
+  pullCheckout() {
+    return this.root && this.branch?.name && this.current(this.context) ? { root: this.root, ref: `refs/heads/${this.branch.name}`, on: this.on } : null;
+  }
+
+  // Another panel can have read it, so compare the answer too.
+  followPull(cx) {
+    const checkout = this.pullCheckout();
+    this.pull.follow(checkout, cx);
+    if (this.pull.shown(checkout) === this.drawn.pull) return;
+    this.keepKeyboard();
+    cx.notify();
+  }
+
+  /** The button that has the keyboard can go away with its pull request, and GPUI would drop the keyboard. */
+  keepKeyboard() {
+    if (!this.pull.losesKeyboard(this.pullCheckout())) return;
+    this.handle.focus();
+    this.keyboard = true;
   }
 
   watch(root, context, cx) {
@@ -267,7 +290,7 @@ export default class Changes extends View {
         const branch = await readBranch({ exec, root, on });
         if (!this.current(context)) return;
         if (files.length !== this.files.length || files.some((f, i) => f.key !== this.files[i].key)) this.hovered = null; // another row can be under the pointer
-        this.root = root; this.on = on; this.files = files; this.branch = branch; this.merging = merging; this.limited = entries.length > 1000; this.error = null;
+        this.root = root; this.on = on; this.files = files; this.branch = branch; this.pull.looked(this.pullCheckout(), branch); this.merging = merging; this.limited = entries.length > 1000; this.error = null;
         this.showFailure();
         if (!this.busy) context.taken.clear();
         if (this.open && !files.some((f) => f.key === this.open)) {
@@ -288,6 +311,7 @@ export default class Changes extends View {
         if (this.context === context) { this.loading = false; pause(context); }
         // The button goes away with the failure, and GPUI would drop the keyboard.
         if (!this.look().failed && this.retry.is_focused()) { this.handle.focus(); this.keyboard = true; }
+        this.keepKeyboard();
         if (this.changed()) cx.notify();
       }
     });
@@ -313,7 +337,7 @@ export default class Changes extends View {
     // The list of the last good look stays, but it can be old. Without a repository, there is nothing to try again.
     const failed = this.error && this.error !== NO_REPO_TEXT ? this.error : "";
     return {
-      files: this.files, repos: JSON.stringify(this.repos), rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), branch: JSON.stringify(this.branch), failed, retrying: Boolean(failed && this.loading),
+      files: this.files, repos: JSON.stringify(this.repos), rows: this.rows, open: this.open, note: this.note, limited: this.limited, history: this.history.look(), branch: JSON.stringify(this.branch), pull: this.pull.shown(this.pullCheckout()), failed, retrying: Boolean(failed && this.loading),
       // A merge can need its commit without a change, such as one that kept all of this side.
       enabled: Boolean(this.message.trim() && this.root && (this.files.length || this.merging) && !this.busy && !this.loading && !this.error),
       text: this.files.length || failed ? "" : this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
@@ -497,6 +521,7 @@ export default class Changes extends View {
     // Push goes away with its commits, and GPUI would drop the keyboard.
     if (!pressed && what === "push") { this.handle.focus(); this.keyboard = true; }
     const { root, branch } = this;
+    this.pull.pushAsked(this.pullCheckout(), branch);
     const { above, cwd } = this.location();
     cx.spawn((cx) => askSidebar(what, root, branch, cx, above ? { above, cwd } : undefined));
     cx.notify();
@@ -773,7 +798,7 @@ export default class Changes extends View {
     if (this.key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme(), size = settings().font_size, add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
-    const { files, open, enabled, text, failed, retrying } = this.drawn = this.look();
+    const { files, open, enabled, text, failed, retrying, pull } = this.drawn = this.look();
     const blank = Boolean(failed && !files.length); // the failure says it all
     const bare = props()?.bare === true, items = this.items(), staged = this.group() === "staged", count = new Set(files.map((f) => f.path)).size;
     const ring = this.keyboard && this.handle.is_focused() ? this.stops()[this.cursorIndex()] : "", actions = this.actions(items, t);
@@ -785,7 +810,7 @@ export default class Changes extends View {
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
         .when(bare, el => el.text_size(12.5))
         .when(!bare, el => el.border_b(1).border_color(t.border))
-        .child((bare ? div().font_medium() : div().font_semibold()).child("Changes"))
+        .child((bare ? div().font_medium() : div().font_semibold()).child("Git"))
         .when(Boolean(list), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${list.repos.length + list.more} ${list.repos.length + list.more === 1 ? "repository" : "repositories"}`)))
         .when(!list && (files.length > 0 || !failed), (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${count} ${count === 1 ? "file" : "files"}`))
           .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`))))
@@ -802,6 +827,7 @@ export default class Changes extends View {
       .when(Boolean(this.branch), (el) => el.child(branchRow(this.branch, t, {
         local: !this.on, off: Boolean(this.busy), commit: files.length > 0 && Boolean(shownTerminal()), press: () => { this.branchPressed = true; }, ask: (what, cx) => this.askSidebar(what, cx),
       }).on_key_down(() => { this.branchPressed = false; }))) // that press ended outside the button
+      .when(Boolean(pull), (el) => el.child(this.pull.draw(pull, this.branch, t)))
       .when(Boolean(failed), (el) => el.child(this.failure(failed, retrying, t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).track_focus(this.handle).tab_index(0)
         .role("list").accessibility_label(list ? "Repositories in this folder. Enter opens the changes of one" : "Changed files. Space stages or unstages, Shift Space does it for the whole group, Enter opens the diff, Backspace discards, Shift F10 opens the menu")

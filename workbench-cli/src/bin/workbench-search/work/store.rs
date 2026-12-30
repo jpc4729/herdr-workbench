@@ -16,7 +16,7 @@ use std::time::Duration;
 
 // Raise this when the tables or the parse change. The next read then starts
 // from nothing.
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 const BUFFER: usize = 1024 * 1024;
 // How long the state stays after the last write to a transcript. A later read
 // can always build it again.
@@ -36,7 +36,7 @@ pub struct Key {
     pub place: i64,
     pub id: String,
     pub at: i64,
-    pub fact: bool,
+    pub edit: bool,
     pub script: Option<i64>,
 }
 
@@ -92,9 +92,9 @@ impl<'a> Store<'a> {
                  CREATE TABLE logs(
                    log INTEGER PRIMARY KEY, path TEXT UNIQUE, stamp TEXT, pos INTEGER, edge TEXT, state TEXT);
                  CREATE TABLE steps(
-                   log INTEGER, place INTEGER, id TEXT, at INTEGER, fact INTEGER, script INTEGER,
+                   log INTEGER, place INTEGER, id TEXT, at INTEGER, edit INTEGER, script INTEGER,
                    record INTEGER, data TEXT, PRIMARY KEY(log,place)) WITHOUT ROWID;
-                 CREATE UNIQUE INDEX keys ON steps(log,id,place,at,fact,script);",
+                 CREATE UNIQUE INDEX keys ON steps(log,id,place,at,edit,script);",
             )?;
             db.pragma_update(None, "user_version", VERSION)?;
         }
@@ -185,10 +185,7 @@ impl<'a> Store<'a> {
                 place,
                 step.id,
                 step.at,
-                matches!(
-                    step.work,
-                    Work::Edit { .. } | Work::Command { test: true, .. }
-                ),
+                matches!(step.work, Work::Edit { .. }),
                 step.script,
                 step.record,
                 serde_json::to_string(&step)?,
@@ -200,13 +197,13 @@ impl<'a> Store<'a> {
     pub fn keys(&self, log: i64) -> Result<Vec<Key>> {
         let mut query = self
             .db
-            .prepare_cached("SELECT place,id,at,fact,script FROM steps WHERE log=?")?;
+            .prepare_cached("SELECT place,id,at,edit,script FROM steps WHERE log=?")?;
         let keys = query.query_map([log], |r| {
             Ok(Key {
                 place: r.get(0)?,
                 id: r.get(1)?,
                 at: r.get(2)?,
-                fact: r.get(3)?,
+                edit: r.get(3)?,
                 script: r.get(4)?,
             })
         })?;

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import { banner, count, isLoaded, ordered, switchArgs } from "../../../../herdr-app/mods/sources/model.js";
-import { fakeHerdr, find, text } from "../../support/herdr.mjs";
+import { fakeHerdr, fakeStorage, find, text } from "../../support/herdr.mjs";
 
 const item = (kind, name, more = {}) => ({ kind, name, source: `/x/${name}`, note: "", about: "", ...more });
 const group = (id, ...items) => ({ id, name: id, folder: `/${id}`, shown: `~/${id}`, items });
@@ -35,6 +35,7 @@ fakeHerdr(app, {
   spaces: () => [{ id: "s", active: true, tabs: [{ id: "t", active: true }] }], focused: () => ({ pane: "p" }),
   layout: () => ({ id: "root", children: [{ id: "panel", hidden: !app.panel, children: [{ id: "panel-body", active: "sources", children: [{ id: "sources" }] }] }] }),
 });
+fakeStorage();
 const { default: SourcesPanel } = await import("../../../../herdr-app/mods/sources/main.js");
 
 describe("the panel", () => {
@@ -52,7 +53,10 @@ describe("the panel", () => {
   const asked = () => { const [helper, args] = [app.calls.at(-1).slice(0, 3), app.calls.at(-1).slice(3)]; assert.deepEqual(helper, ["python3", "-I", "/root dir/bin/workbench-sources.py"]); return args; };
   beforeEach(async () => {
     reply = answer("loaded", workbench, group("tool", item("plugin", "p"), item("rules", "CLAUDE.md")));
-    Object.assign(app, { calls: [], visible: true, panel: true, reply: null, exec: async (command, args) => { app.calls.push([command, ...args]); return app.reply?.(args) ?? { code: 0, stdout: JSON.stringify(reply), stderr: "" }; } });
+    Object.assign(app, { calls: [], visible: true, panel: true, reply: null, exec: async (command, args) => {
+      if (command === "env") return { code: 128, stdout: "", stderr: "fatal: not a git repository" }; // recipe.mjs has the recipe
+      app.calls.push([command, ...args]); return app.reply?.(args) ?? { code: 0, stdout: JSON.stringify(reply), stderr: "" };
+    } });
     session("claude");
     panel = new SourcesPanel();
     panel.init(undefined, cx);

@@ -1,4 +1,4 @@
-//! The Work view: the steps, tests, changed files and agents of the session in a terminal.
+//! The Work view: the steps, changed files and agents of the session in a terminal.
 
 mod log;
 mod output;
@@ -54,11 +54,10 @@ fn unknown(reason: &str) -> Value {
 //
 // With no other field it gives the newest steps and the facts of the whole
 // session. `cut` counts what the reply has no space for. One more field asks
-// for something else: `before` a step for older steps, `files` with the path of
-// the last known file for more files, `output` with a step for its output, and
-// `command` with a script for its newest finished run in `folder`, which is a
-// checkout or, outside Git, any folder. `here` is false if it has none there:
-// the run is then the newest one elsewhere.
+// for something else: `output` with a step for its output, and `command` with a
+// script for its newest finished run in `folder`, which is a checkout or,
+// outside Git, any folder. `here` is false if it has none there: the run is
+// then the newest one elsewhere. `View::command` says what `mixed` and `later` are.
 pub fn request(install: &Install, req: &Value) -> Value {
     let mut live = req["live"].clone();
     let tool = field(&live, "tool").to_owned();
@@ -107,14 +106,10 @@ fn answer(view: &View, req: &Value) -> Result<Value> {
         return view.command(text?, field(req, "folder"));
     } else if let Some(id) = asked("output") {
         view.output(id?)?
-    } else if let Some(id) = asked("before") {
-        view.before(id?)?
-    } else if let Some(path) = asked("files") {
-        view.files(path?)?
     } else {
         return view.live();
     };
-    // The record can have changed since the client got the id or the path.
+    // The record can have changed since the client got the id.
     Ok(reply.unwrap_or_else(|| unknown("missing")))
 }
 

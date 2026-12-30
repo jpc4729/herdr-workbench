@@ -814,7 +814,7 @@ export default class RepoFiles extends View {
       .children(Array.from({ length: depth }, (_, i) => div().absolute().left(INSET + BOX + i * INDENT).top(0).w(1).h(ROW).bg(look.guide)));
   }
 
-  // A row of a virtual list cannot have a handler, so the button of the row under the pointer is drawn over the list, as in Changes.
+  // A row of a virtual list cannot have a handler, so the button of the row under the pointer is drawn over the list, as in Git.
   /** @param {MouseMoveEvent} e @param {Context} cx */
   pointerMoved({ local_position: at, bounds }, cx) {
     const zoom = Number(settings().zoom) || 1, over = at && bounds && at.x >= 0 && at.y >= 0 && at.x < bounds.width && at.y < bounds.height;

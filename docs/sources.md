@@ -21,6 +21,19 @@ The panel does not list the [settings for new accounts](accounts.md#start-with-y
 
 The switch of a skill of Workbench or your profile, or of the rules of your profile, turns it off for new sessions. It changes `<root>/setup.json` and no file of yours. The skills in other folders have no switch. A session that already runs keeps what it loaded, and the panel tells you to start it again. From a terminal, use `workbench --setup off skill NAME` or `workbench --setup off rules`, and `on` to take it back.
 
+## Verify recipe
+
+A verify recipe is your own text for agents. It says how to start the app of a repository with test data, what to try and what to avoid. The `verify-app` skill reads it before a `verify` or `run-*` skill of the repository.
+
+The row “Verify recipe” shows if the repository of the shown folder has one. To get the first one, ask a session for it, such as “write a verify recipe”, or choose “Edit” and write it yourself. The panel shows a new recipe after some seconds.
+
+- “Edit” opens the text in the panel. “Save” gives it to all agents, in all worktrees of the repository. Save it with no text to remove the recipe.
+- Press Escape to close the editor and keep your edits for the next time. The edits also stay if you close the panel or start Herdr again. “Discard edits” drops them.
+- If you go to another folder during an edit, the editor stays on its repository. Its title has the name.
+- If an agent changes the recipe during your edit, the first “Save” tells you and replaces nothing. An agent changes an existing recipe only if you ask for it.
+
+Each recipe is a text file in `<root>/herdr-app/data/verify-recipes/`, and never in the repository. The path of the repository is in the name of the file. Thus, a repository that you move or clone again has no recipe at first. Recipes are only for sessions on this Mac, in a Git repository.
+
 ## Limits
 
 - The panel reads folders with the rules that each tool documents. It cannot see what a tool does with a setting of its own, such as the Project instructions setting of Claude Code. Use `/context` or `/memory` in Claude Code to see its own list.

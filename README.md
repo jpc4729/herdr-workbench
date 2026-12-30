@@ -76,23 +76,23 @@ Click `+` in the sidebar header to start in any accessible folder, including one
 - [Start or resume sessions](docs/sessions.md). Pin repositories, reopen recently closed sessions and group Agents by checkout. Right-click a session to [fork it or start a new one from a summary](docs/sessions.md#start-from-another-session), in the same tool or another. Click a folded row’s count to see who is waiting.
 - [Find a live session](docs/sessions.md#find-a-live-session). Choose Sessions to see the agents of all projects by state, such as “Needs you” or “Done”, including sub-agents in folded groups.
 - [Search conversations](docs/sessions.md#search-conversations). Use “Search or run” for commands, saved prompts and replies. Search sends the query to connected machines and stores a private index on each one.
-- [Work with Git and worktrees](docs/git.md). In Changes, stage files, commit and push. “Commit and push…” there reviews the files and can also move changes to a new worktree for a pull request.
+- [Work with Git and worktrees](docs/git.md). In the Git panel, stage files, commit and push, and see the open pull request with its CI. “Commit and push…” there reviews the files and can also move changes to a new worktree for a pull request.
 
 Press `Cmd Shift P` to open the command palette. The line above the sidebar footer shows CPU use, RAM use and free disk space. It updates every 15 seconds while the window is visible. A narrow sidebar uses shorter labels or three bars. Click it, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
 
 ## Use the tabs and right panel
 
-Open [Files](docs/files.md) or Changes beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. Files and agents also have a `…` button on the row under the pointer. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Changes buttons” in the command palette. Use the rail at the right edge of the window for these tools.
+Open [Files](docs/files.md) or [Git](docs/git.md) beside the tabs. Click a file to see it in a tab. The `+` menu opens other files, shells and agent sessions. Right-click a tab, a terminal, a file or an agent for its actions. Files and agents also have a `…` button on the row under the pointer. See [Tabs, search and keys](docs/tabs.md). Each space remembers its open panels. If the buttons are hidden, choose “Workbench: Show Files and Git buttons” in the command palette. Use the rail at the right edge of the window for these tools.
 
 - [Notes and Stickies](docs/notes.md) save Markdown files and one stack of cards.
 - [Artifacts](docs/artifacts.md) shows a document that the agent wrote, with diagrams, screenshots and video, beside its Claude Code or Codex session and in the look of the terminal.
-- [Checks](docs/checks.md) sums up a session: test results, reviews, pull request, what the agent claims with its evidence, changed files, and each step.
-- [Rules & skills](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off.
+- [Checks](docs/checks.md) says if the work of a session can be released: a rate out of 10, what is missing, and what the agent checked, each with its proof.
+- [Rules & skills](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off, and write how agents try a change in the repository.
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
-Sharpen, a new session from a summary or a transcript, and buttons that send prompts to an agent can use provider quota. The skills that Checks and Artifacts need, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
+Sharpen and a new session from a summary or a transcript can use provider quota. The skills that Checks and Artifacts need, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
 
 ## Use the picker
 
@@ -168,8 +168,8 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   setup.json              your projects and profile folders, and what is off
   setup/                  what each session loads, built from the next two and your profile
   roles/                  worker and reviewer
-  skills/                 artifact, dev-sandbox, plan-work, sharpen-prompt, ship-check,
-                          triage, verify-app, verify-recipe and workbench
+  skills/                 artifact, dev-sandbox, plan-work, report-checks, sharpen-prompt,
+                          ship-check, triage, verify-app, verify-recipe and workbench
   config/ data/ state/    private XDG paths for the desktop, with links to your own entries
   state/plans/            plans of large work
   state/workbench/recovery/  records for local session recovery

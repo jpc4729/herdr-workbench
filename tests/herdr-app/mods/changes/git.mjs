@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What the Changes panel does in Git, in real repositories.
+// What the Git panel does in Git, in real repositories.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

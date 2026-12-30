@@ -150,7 +150,7 @@ test("only an opening by the user gives the keyboard, once and after the frame",
   assert.deepEqual(render(new Opening("sharpen")), [false, 0]);
 });
 
-test("the shared list hides only Files and Changes, and the command brings both back", () => {
+test("the shared list hides only Files and Git, and the command brings both back", () => {
   const list = () => app.shared["workspace.panels"];
   assert.deepEqual(enabledPanels(), ["files", "changes", "checks", "sharpen", "sources", "connections"]);
   app.shared["workspace.panels"] = ["changes", "notes", "visuals"];

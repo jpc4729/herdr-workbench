@@ -274,7 +274,7 @@ test("a focused file tab keeps the folder and its open folders", async () => {
   assert.deepEqual(ui.names(), ["d", "d/a", "sub"]);
   assert.equal(ui.view.context.cwd, root);
   assert.ok(!app.loads(), "the tree did not load again");
-  // Commit and push in Changes acts on the terminal that the panels follow.
+  // Commit and push in Git acts on the terminal that the panels follow.
   const [terminal] = app.panes, other = { pane: "p0", terminal: "a0", tab: "t1", cwd: "/other" };
   const same = () => { const { cwd } = location(); assert.equal(activeTerminal(app.spaces[0]).cwd, cwd); return cwd; };
   app.panes.unshift(other);

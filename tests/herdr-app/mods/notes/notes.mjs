@@ -170,7 +170,7 @@ test("only the measured toolbar width is reserved, even after a zoom change", as
 
 // The bar as rows of [id, visible name].
 const bar = (view) => element(view.render(cx), "toolbar-buttons").map((el) => [el.name, label(el)]);
-const IDS = ["panel-files", "panel-changes"], NAMES = ["Files", "Changes"];
+const IDS = ["panel-files", "panel-changes"], NAMES = ["Files", "Git"];
 /** The buttons of the rail, and the gap between its two groups as null. */
 const railRow = (view) => element(view.render(cx), "rail").map((el) => el.name === "recent-popup" ? el[0] : el.name === "quick-sharpen-card" ? element(el, "panel-sharpen") : "name" in el ? el : null);
 const railButtons = (view) => railRow(view).filter(Boolean);
@@ -200,7 +200,7 @@ test("the rail has the tools for the session at the top, and those for the setup
   assert.equal(railButtons(rail).length, 8, "the shared list hides no button of the rail");
 });
 
-test("the top bar has only Files and Changes, each with its icon, name, tooltip and accessibility label", () => {
+test("the top bar has only Files and Git, each with its icon, name, tooltip and accessibility label", () => {
   const tools = block("tools"), row = element(tools.render(cx), "toolbar-buttons");
   assert.deepEqual(bar(tools), IDS.map((id, i) => [id, NAMES[i]]));
   ["files/file.svg", "workbench-tabs/changes.svg"].forEach((icon, i) => hasIcon(row[i], icon));
@@ -257,7 +257,7 @@ test("the names stay only while every open tab fits beside them, and the icons k
   assert.equal(element(tools.render(cx), "toolbar-buttons").most, 1720 - 363 - 39 - 145);
 });
 
-test("Files and Changes follow workspace.panels", () => {
+test("Files and Git follow workspace.panels", () => {
   const tools = block("tools");
   for (const [saved, first] of [[undefined, IDS.slice(0, 2)], [["files", "changes", "notes"], IDS.slice(0, 2)], [["changes"], ["panel-changes"]], [["files", "sharpen"], ["panel-files"]], [[], []]]) {
     app.shared["workspace.panels"] = saved;

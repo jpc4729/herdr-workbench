@@ -457,13 +457,13 @@ impl Log<'_> {
         let Some(step) = self.steps.get(id)?.filter(|s| s.state == State::Running) else {
             return Ok(());
         };
-        step.record = Some(self.record);
         let start = step.at;
         let mut state = if failed { State::Stopped } else { State::Done };
         match &mut step.work {
             Work::Command { exit, masked, .. } => {
                 let proof = self.proofs.remove(id);
                 if let Some(task) = result["backgroundTaskId"].as_str() {
+                    // The record has no output of it, only this answer.
                     self.tasks.insert(task.to_owned(), id.to_owned());
                     return Ok(());
                 }
@@ -503,6 +503,7 @@ impl Log<'_> {
             }
             Work::Prompt { .. } | Work::Image { .. } => {}
         }
+        step.record = Some(self.record);
         step.end = Some(at);
         step.state = state;
         if let Work::Tool { name, text, .. } = &step.work
@@ -553,7 +554,9 @@ impl Log<'_> {
         if summary.ends_with("is waiting on its own background work") {
             return Ok(());
         }
-        let exit = number_after(summary, "exit code ");
+        // The description of the command, in quotes, can have these words too.
+        let end = summary.rsplit_once('"').map_or(summary, |(_, end)| end);
+        let exit = number_after(end, "exit code ");
         let notice = Notice {
             // Never empty, because that is an agent whose id is not known yet.
             agent: tag("task-id").unwrap_or(id).to_owned(),

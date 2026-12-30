@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Changes panel in a folder with several repositories below it, all of them real.
+// The Git panel in a folder with several repositories below it, all of them real.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs";

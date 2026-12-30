@@ -22,4 +22,4 @@ Say only what you checked. Name what is open or uncertain.
 
 When the work changes, edit the same file and save it again: the pane shows the new version in the same place. Use another file name only for another subject, and make at most one on your own for a request.
 If the script says that it saved nothing, give the content in your answer.
-To prove a requirement with evidence, use the claims of the `ship-check` skill.
+To show what you checked, use the `report-checks` skill.

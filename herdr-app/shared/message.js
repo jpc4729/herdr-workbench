@@ -1,4 +1,4 @@
-// The field of a commit message, in Changes and in the Finish dialog. Enter
+// The field of a commit message, in Git and in the Finish dialog. Enter
 // adds a line and Cmd+Enter sends the text. Sharpen has its own field.
 import { TextareaState } from "gpui-base";
 

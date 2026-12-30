@@ -1,4 +1,5 @@
 // What artifact.py saved: which documents there are, and which ones a session has.
+import { reasonOf } from "../../shared/record.js";
 import { savedSets } from "../../shared/saved-sets.js";
 
 /** @import { Shown } from "../../shared/session.js" */
@@ -31,7 +32,7 @@ export function artifactsOf({ sets, failed }, { target, work }) {
   if (!target) return none("The terminal beside this has no agent. Artifacts shows the documents of a Claude Code or Codex session.");
   if (target.machine) return none(`This session runs on ${target.machine}. Artifacts shows only what a session on this computer saved.`);
   if (!work || !sets && !failed) return none("Reading the session…");
-  if (work.status !== "ok") return none(work.reason);
+  if (work.status !== "ok") return none(reasonOf(work));
   if (failed) return none("The folder of the saved artifacts cannot be read.");
   const { tool, profile, id } = work.session;
   const own = sets.filter(({ owner }) => owner && owner.tool === tool && owner.profile === profile && owner.id === id), artifacts = own.filter(({ title }) => title);

@@ -45,7 +45,7 @@ await test("an evicted Finish answer clears only its own message and cannot comm
   assert.deepEqual(app.notes, []);
 }));
 
-await test("Changes can commit in a repository below the folder of the terminal, but not while an agent works in that folder", () => engineRepos(async ({ dir, a, b, git, engine, cx, write }) => {
+await test("Git can commit in a repository below the folder of the terminal, but not while an agent works in that folder", () => engineRepos(async ({ dir, a, b, git, engine, cx, write }) => {
   write(a, "2");
   write(b, "3");
   const here = space("p", [[{ cwd: dir, branch: null, focused: true }]], { active: true }), live = [];
@@ -150,7 +150,7 @@ await test("the tab and palette use only the active local checkout, including a 
   });
 }));
 
-await test("Push in Changes pushes exactly the checkout and branch that it showed, once", () => engineRepos(async ({ a, b, git, commit, engine, cx }) => {
+await test("Push in Git pushes exactly the checkout and branch that it showed, once", () => engineRepos(async ({ a, b, git, commit, engine, cx }) => {
   const head = (cwd, ref) => git(cwd, ["rev-parse", ref]);
   const push = async (request) => {
     app.notes = [];

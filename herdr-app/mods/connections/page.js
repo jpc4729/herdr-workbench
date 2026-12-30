@@ -2,7 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { Button, Switch, h_flex, v_flex } from "gpui-base";
 import { home } from "herdr";
-import { clock } from "../../shared/checks.js";
+import { clock } from "../../shared/record.js";
 import { openFile } from "../../shared/open.js";
 import { tilde } from "../../shared/paths.js";
 import { logo, toolBrand } from "./brands.js";

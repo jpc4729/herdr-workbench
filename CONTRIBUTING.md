@@ -26,7 +26,7 @@ A session starts like this. `bin/workbench` runs the program `workbench`, or the
 - `src/bin/workbench-search/` reads the saved sessions of all accounts, for search, Insights, Checks and Artifacts.
 - `src/bin/workbench-render/` draws the rows of the picker.
 - `helpers/workbench-*.zsh` are the parts of the picker, except `workbench-shell.zsh`, which is for the `~/.zshrc` of the user. `workbench-data.zsh` loads the others and says what each one does.
-- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` is for the scripts of the `artifact` and `ship-check` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
+- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` is for the scripts of the `artifact` and `report-checks` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
 
 ### `herdr-app/`
 

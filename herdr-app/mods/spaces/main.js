@@ -179,7 +179,7 @@ export default class RepoSpaces extends View {
     // loads the open menu's Stash and Pop state again.
     this.engine = new GitEngine(allRows, (path, cx) => {
       if (this.menu?.path === path) this.loadFacts(path, cx);
-      run("workbench-changes.refresh"); // a linked worktree keeps its branch outside the folder that Changes watches
+      run("workbench-changes.refresh"); // a linked worktree keeps its branch outside the folder that the Git panel watches
     }, (props) => this.openStart(props), (spec) => this.showOverlay(spec));
     /** @type {OpenMenu} */
     this.menu = null; // the open menu: { id } of its row, with `path`, the checkout whose facts it shows, and `query`, if the search field had the keyboard, or null

@@ -1,0 +1,474 @@
+#!/usr/bin/env node
+// What the panels know of the shown session: when it is read, by which panel, and what changed in its checkout.
+// With real Git and a fake reader of the session.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fakeHerdr } from "../support/herdr.mjs";
+import { scratch as temp } from "../support/scratch.mjs";
+import { agent, at, edited, step, work } from "../support/session.mjs";
+
+const app = {};
+fakeHerdr(app, {
+  spaces: () => { app.looks++; return app.spaces; }, machines: () => [{ name: null, layout: "ready" }, { name: "box", layout: app.offline ? "unavailable" : "ready" }],
+});
+const { SessionData } = await import("../../../herdr-app/shared/session.js");
+const { changedAfter, clock, reasonOf } = await import("../../../herdr-app/shared/record.js");
+const store = globalThis[Symbol.for("workbench-checks.session.v1")];
+Date.now = () => app.now;
+
+const cx = {
+  notify() { app.redraws++; }, sleep: () => new Promise(setImmediate),
+  timer: { every(ms, fn) { app.timers.push(fn); }, after(ms, fn) { setImmediate(() => fn(cx)); return { cancel() {} }; } },
+  spawn(fn) {
+    let done = false;
+    const task = Promise.resolve(fn(cx)).finally(() => { done = true; app.tasks.delete(task); });
+    app.tasks.add(task);
+    // As in Herdr, a cancelled task never goes on.
+    return { is_done: () => done, cancel() { done = true; } };
+  },
+};
+/** Let the running read end. */
+async function settle() {
+  for (let i = 0; i < 2000 && store.task && !store.task.is_done(); i++) await new Promise((resolve) => setTimeout(resolve, 2));
+  assert.ok(!store.task || store.task.is_done(), "the read ends");
+}
+/** Some seconds pass, with the ticks of all panels. */
+async function pass(seconds) {
+  for (let i = 0; i < seconds * 2; i++) {
+    app.now += 500;
+    for (const tick of app.timers) tick(cx);
+    await settle();
+  }
+}
+const reads = () => app.calls.filter(([command]) => command.endsWith("workbench-search"));
+const scans = () => app.calls.filter(([, args]) => args.includes("status"));
+
+let repos = 0;
+/** What the commands of the panel said. A change by the test clears it, because each Git command takes 10 ms. */
+const answers = new Map();
+/** The repositories that Git made, by their files. Each test gets a copy. */
+const made = new Map();
+/** A checkout with a commit from before the session, which starts at `app.now - 1 hour`. */
+function checkout(files = { "a.js": "1\n", "b.js": "1\n" }) {
+  const root = join(temp, `repo ${++repos}`), key = JSON.stringify(files);
+  const git = (...args) => {
+    answers.clear();
+    return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: git.date, GIT_AUTHOR_DATE: git.date } });
+  };
+  git.date = "2020-01-01T00:00:00Z";
+  const write = (path, value, when) => {
+    answers.clear();
+    writeFileSync(join(root, path), value);
+    utimesSync(join(root, path), when / 1000, when / 1000);
+  };
+  if (made.has(key)) cpSync(made.get(key), root, { recursive: true, preserveTimestamps: true });
+  else {
+    mkdirSync(root);
+    git("init", "-q", "--template=");
+    for (const [path, value] of Object.entries(files)) write(path, value, at(-60));
+    git("add", "-A");
+    git("commit", "-qm", "first");
+    made.set(key, `${root} made`);
+    cpSync(root, made.get(key), { recursive: true, preserveTimestamps: true });
+  }
+  return { root, git, write };
+}
+/** `panels` are the ones of the layout beside Checks. */
+function setup(root, more = {}, panels = []) {
+  answers.clear();
+  Object.assign(store, { key: "", work: null, tree: null, task: null, treeAt: 0, bare: false });
+  globalThis[Symbol.for("herdr.repoStatus.v2")]?.clear();
+  globalThis[Symbol.for("workbench-files.terminals")]?.clear();
+  Object.assign(app, {
+    now: at(59), redraws: 0, looks: 0, timers: [], tasks: new Set(), calls: [], visible: true, focused: null,
+    layout: { id: "root", children: [{ id: "panel", children: [{ id: "checks" }, ...panels.map((id) => ({ id })), { id: "panel-body", hidden: true, active: "files", children: [{ id: "files" }] }] }] },
+    spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
+    panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: root, title: "✳ Invoice table", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
+    terminals: [{ address: "t1", foreground: { pid: 72 } }], agents: [{ address: "t1", since: 1, status: "idle" }],
+    reply: work({ files: [] }),
+    exec: async (command, args, options = {}) => {
+      app.calls.push([command, args, options]);
+      if (command.endsWith("workbench-search")) {
+        if (app.broken) throw Error(`private ${args[0]}`);
+        return { code: 0, stdout: JSON.stringify(typeof app.reply === "function" ? app.reply(JSON.parse(args[0])) : app.reply), stderr: "" };
+      }
+      const key = JSON.stringify([command, args, options.cwd]);
+      if (!answers.has(key)) {
+        const { status, stdout } = spawnSync(command, args, { cwd: options.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+        answers.set(key, { code: status ?? 1, stdout: stdout ?? "", stderr: "" });
+      }
+      return answers.get(key);
+    },
+    broken: false, offline: false, ...more,
+  });
+  return app.layout.children[0].children;
+}
+/** The data of one panel, as its mod gets it. */
+function follow(panel, needs) {
+  const data = new SessionData(panel, needs);
+  data.follow(cx);
+  return data;
+}
+async function open(root, more) {
+  setup(root, more);
+  const data = follow("checks");
+  data.now(cx);
+  await settle();
+  data.now(cx);
+  return data;
+}
+const own = (root, path, last) => edited(path, last, 40, 0, root);
+const idOf = (data) => data.now(cx).work?.session?.id;
+
+test("Git gives the changes since the start of the session, also those in a commit", async () => {
+  const { root, git, write } = checkout({ "a.js": "1\n", "sed.js": "1\n", "gone.js": "1\n", "before.js": "1\n" });
+  write("a.js", "2\n2\n", at(10));
+  write("sed.js", "2\n", at(20));
+  write("new file.js", "1\n", at(20));
+  write("line\nbreak", "1\n", at(20));
+  write("bin", "\0", at(30));
+  rmSync(join(root, "gone.js"));
+  utimesSync(root, at(22) / 1000, at(22) / 1000);
+  git.date = `@${at(40) / 1000} +0000`;
+  git("commit", "-qam", "second");
+  write("before.js", "2\n", at(-5));
+  const { tree } = (await open(root)).now(cx);
+  assert.equal(tree.root, root);
+  // A deleted file, or one with a line break in its name, has the time of its folder.
+  assert.deepEqual(tree.files.map(({ path, changed }) => [path, changed]).sort(), [
+    ["a.js", at(10)], ["before.js", at(-5)], ["bin", at(30)], ["gone.js", at(22)], ["line\nbreak", at(22)], ["new file.js", at(20)], ["sed.js", at(20)],
+  ]);
+});
+
+test("a checkout with no commit, and a folder outside Git", async () => {
+  const root = join(temp, "fresh");
+  mkdirSync(root);
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  writeFileSync(join(root, "a.js"), "1\n");
+  const files = (data) => data.now(cx).tree?.files.map(({ path }) => path);
+  assert.deepEqual(files(await open(root)), ["a.js"]);
+  const outside = await open(temp);
+  assert.deepEqual([outside.now(cx).work.status, outside.now(cx).tree], ["ok", null]);
+  // The session can edit a checkout that is not the terminal's.
+  assert.deepEqual(files(await open(temp, { reply: work({ files: [own(root, "a.js", 10)] }) })), ["a.js"]);
+});
+
+test("what changed after a time: each edit, and what a command that names the file changed", () => {
+  const files = [edited("a.js", 10), edited("b.js", 30), edited("c.js", 30, 1, 0, "/other"), edited("/tmp/x", 40, 1, 0, null)];
+  const tree = { root: "/repo", files: [["b.js", 30], ["src/sed.js", 21], ["src/early.js", 19], ["other.js", 21], ["open.js", 50]].map(([path, when]) => ({ path, changed: at(when) })) };
+  const steps = [step(18, 19.5), step(20.5, 22), step(45, null)].map((one, i) => ({ ...one, text: ["sed -i s/a/b/ src/early.js", "sed -i s/a/b/ src/sed.js", "edit open.js"][i] }));
+  const after = (minute, more = {}) => changedAfter(work({ files, steps, ...more }), tree, at(minute));
+  assert.deepEqual(after(20), ["/repo/b.js", "/other/c.js", "/repo/src/sed.js", "/repo/open.js"], "never a file that only another session changed");
+  assert.deepEqual(after(60), []);
+  assert.deepEqual(changedAfter(work({ files, steps }), null, at(20)), ["/repo/b.js", "/other/c.js"], "outside Git, the record still has the edits");
+  assert.deepEqual(after(18, { files: [], steps: [{ ...steps[0], kind: "tool" }] }), [], "only a command can name what it changes");
+});
+
+test("a time and a reason in words", () => {
+  assert.equal(clock(at(5), at(59)), "10:05");
+  assert.equal(clock(at(5), at(59) + 86_400_000), "10:05 on 2 Jan");
+  assert.match(reasonOf({ status: "unknown", reason: "tool" }), /only Claude Code and Codex/);
+  assert.equal(reasonOf({ status: "unknown", reason: "Machine offline." }), "Machine offline.");
+});
+
+test("two sessions in one folder never mix, and a file's tab shows the last terminal", async () => {
+  const { root } = checkout();
+  const replies = { 72: work({ files: [] }), 73: { ...work({ files: [] }) } };
+  replies[73].session.id = "two";
+  const data = await open(root, { reply: ({ live }) => replies[live.pid] });
+  assert.equal(idOf(data), "s");
+  // The second terminal, in its own tab.
+  app.terminals.push({ address: "t2", foreground: { pid: 73 } });
+  app.panes.push({ ...app.panes[0], pane: "q", terminal: "t2", tab: "u", title: "Split the tests" });
+  app.spaces[0].tabs = [{ id: "t", name: "1" }, { id: "u", active: true, name: "2" }];
+  assert.equal(data.now(cx).work, null, "never the other session");
+  await settle();
+  assert.deepEqual([idOf(data), data.now(cx).target.name], ["two", "Split the tests"]);
+  // A file's tab has no terminal. Focus the first one before.
+  app.focused = { pane: "p" };
+  data.now(cx);
+  app.focused = null;
+  app.panes.push({ pane: "e", mod: "workbench-editor", tab: "f", terminal: null, focused: true, name: "a.js" });
+  app.spaces[0].tabs = [{ id: "t", name: "1" }, { id: "u", name: "2" }, { id: "f", active: true, name: "a.js" }];
+  data.now(cx);
+  await settle();
+  assert.deepEqual([idOf(data), data.now(cx).target.name], ["s", "Invoice table"]);
+});
+
+test("a slow read of the terminal before does not show", async () => {
+  const { root } = checkout(), wait = Promise.withResolvers();
+  setup(root);
+  const { exec } = app, old = work({ files: [] });
+  old.session.id = "old";
+  app.exec = async (command, args, options) => {
+    const reply = await exec(command, args, options);
+    if (args[0].includes('"pid":72')) await wait.promise;
+    return reply;
+  };
+  app.reply = ({ live }) => live.pid === 72 ? old : work({ files: [] });
+  const data = follow("checks");
+  data.now(cx);
+  app.terminals = [{ address: "t1", foreground: { pid: 73 } }];
+  data.now(cx);
+  await settle();
+  assert.equal(idOf(data), "s");
+  wait.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual([idOf(data), reads().length], ["s", 2]);
+});
+
+test("a remote space asks the helper and Git on its own machine", async () => {
+  const { root, write } = checkout();
+  write("a.js", "2\n", at(10));
+  const data = await open(root), reason = () => data.now(cx).work.reason;
+  app.panes[0].terminal = app.terminals[0].address = app.agents[0].address = "box/t1";
+  app.spaces[0].machine = "box";
+  app.calls = [];
+  data.now(cx);
+  await settle();
+  assert.deepEqual([reads()[0][0], reads()[0][2].on], ["workbench-search", "box"]);
+  assert.ok(app.calls.some(([command]) => command === "sh"), "it read the times of the changed file");
+  assert.ok(app.calls.every(([, , options]) => options.on === "box"));
+  // An older helper there does not know the request.
+  app.panes[0].cwd = "/elsewhere";
+  app.reply = { error: "Unknown operation." };
+  data.now(cx);
+  await settle();
+  assert.equal(reason(), "Unknown operation.");
+  // An error can quote the request, so nobody sees it.
+  app.broken = true;
+  data.retry(cx);
+  await settle();
+  assert.equal(reason(), "Session history is unavailable.");
+  // A failure is not a reason for a read on a timer, but a machine that comes back is.
+  await pass(4);
+  app.calls = [];
+  await pass(40);
+  assert.deepEqual(reads(), []);
+  Object.assign(app, { broken: false, offline: true });
+  await pass(4);
+  assert.equal(reason(), "Machine offline.");
+  Object.assign(app, { offline: false, reply: work({ files: [] }) });
+  await pass(4);
+  assert.ok(reads().length >= 1);
+  assert.equal(data.now(cx).work.status, "ok");
+});
+
+test("with no agent, nothing is read", async () => {
+  const { root } = checkout(), data = await open(root);
+  assert.ok(app.calls.length > 0);
+  app.panes[0].program = { key: "shell", name: "zsh", shell: true };
+  assert.deepEqual([data.now(cx).target, data.now(cx).work, data.now(cx).tree], [null, null, null]);
+  app.panes = [];
+  app.calls = [];
+  assert.equal(data.now(cx).target, null);
+  await pass(20);
+  assert.deepEqual(app.calls, []);
+});
+
+test("no read starts for a hidden panel or window", async () => {
+  const { root } = checkout();
+  setup(root);
+  app.panes[0].status = "working";
+  for (const hide of [() => { app.layout.children[0].hidden = true; }, () => { app.layout.children[0] = { id: "panel", children: [{ id: "checks", hidden: true }] }; }, () => { app.visible = false; }]) {
+    const layout = structuredClone(app.layout);
+    hide();
+    follow("checks").now(cx);
+    await pass(3);
+    app.looks = 0;
+    await pass(30);
+    assert.deepEqual([app.calls, app.looks], [[], 0], "it does not even look for the session");
+    Object.assign(app, { layout, visible: true, timers: [] });
+  }
+  follow("checks");
+  await pass(3);
+  assert.ok(reads().length > 0, "the same panel reads when it shows");
+});
+
+test("a working session has at most one read each 2 s, and one at rest has none", async () => {
+  const { root, write } = checkout();
+  const data = await open(root);
+  app.panes[0].status = "working";
+  app.calls = [];
+  await pass(20);
+  assert.ok(reads().length >= 9 && reads().length <= 10, `${reads().length} reads in 20 s`);
+  assert.ok(scans().length <= 3, `${scans().length} Git scans with no news`);
+  // It ends. The last records can come a little later.
+  Object.assign(app.panes[0], { status: "idle" });
+  app.agents = [{ address: "t1", since: 2 }];
+  app.calls = [];
+  app.reply = { ...work({ files: [own(root, "a.js", 10)] }) };
+  await pass(4);
+  assert.ok(reads().length >= 1 && reads().length <= 2, `${reads().length} reads after the end`);
+  app.calls = [];
+  app.redraws = 0;
+  await pass(60);
+  assert.deepEqual([reads().length, app.redraws], [0, 0]);
+  assert.ok(scans().length <= 6, `${scans().length} Git scans in a minute`);
+  // A change from elsewhere shows, but the session did not change.
+  write("b.js", "x\n", at(50));
+  await pass(11);
+  assert.deepEqual([reads().length, app.redraws > 0], [0, true]);
+  assert.deepEqual(data.now(cx).tree.files.map(({ path }) => path), ["b.js"]);
+  // An agent still at work can have made it.
+  app.reply.agents = [agent("worker", 50, null, "running")];
+  app.agents = [{ address: "t1", since: 3 }];
+  await pass(5);
+  app.calls = [];
+  write("b.js", "y\ny\n", at(55));
+  await pass(13);
+  assert.ok(reads().length >= 1);
+  // With no report of a status, a change in the checkout can come from the session.
+  await pass(5);
+  app.reply.agents = [];
+  app.reply.session.end = at(58);
+  app.panes[0].status = null;
+  app.agents = [];
+  await pass(5);
+  app.calls = [];
+  await pass(30);
+  assert.deepEqual(reads(), []);
+  write("b.js", "z\n", at(56));
+  await pass(13);
+  assert.ok(reads().length >= 1);
+  // A new session in the same terminal, as after /clear.
+  await pass(5);
+  app.calls = [];
+  app.panes[0].title = "✳ Claude Code";
+  app.reply = work({ files: [] });
+  app.reply.session.id = "new";
+  await pass(3);
+  assert.ok(reads().length >= 1);
+  assert.equal(idOf(data), "new");
+});
+
+test("a slow read gets a longer rest", async () => {
+  const { root } = checkout();
+  setup(root);
+  const { exec } = app;
+  app.exec = (...args) => { if (args[0].endsWith("workbench-search")) app.now += 3000; return exec(...args); };
+  app.panes[0].status = "working";
+  follow("checks");
+  await pass(1);
+  const first = reads().length;
+  await pass(14);
+  assert.deepEqual([first, reads().length], [1, 1]);
+  await pass(2);
+  assert.equal(reads().length, 2);
+});
+
+test("two panels share one read and its result", async () => {
+  const { root } = checkout();
+  const [checks] = setup(root, {}, ["other"]);
+  app.panes[0].status = "working";
+  const both = ["checks", "other"].map((id) => follow(id));
+  for (const data of both) data.now(cx);
+  await settle();
+  assert.equal(reads().length, 1);
+  assert.equal(both[0].now(cx).work, both[1].now(cx).work);
+  app.calls = [];
+  await pass(10);
+  assert.ok(reads().length <= 5, `${reads().length} reads in 10 s`);
+  // The panel that did not read redraws too.
+  app.reply = work({ files: [] });
+  app.reply.session.end = at(60);
+  app.redraws = 0;
+  await pass(2.5);
+  assert.ok(app.redraws >= 2);
+  // One hides, and the other goes on.
+  checks.hidden = true;
+  app.calls = [];
+  await pass(10);
+  assert.ok(reads().length >= 4);
+});
+
+test("only a panel that needs the checkout starts Git, and it never shows the work without it", async () => {
+  const { root } = checkout();
+  const [panel] = setup(root, {}, ["other"]);
+  panel.hidden = true;
+  const checks = follow("checks"), other = follow("other", { tree: false });
+  await pass(30);
+  assert.deepEqual([other.now(cx).work.status, reads().length > 0, scans()], ["ok", true, []]);
+  // The user opens Checks: the work waits for the look at the checkout.
+  panel.hidden = false;
+  app.calls = [];
+  assert.equal(checks.now(cx).work, null);
+  await settle();
+  const { work: shown, tree: found } = checks.now(cx);
+  assert.deepEqual([shown.status, found.root, reads().length], ["ok", root, 0], "the session is not read again");
+  assert.ok(scans().length > 0);
+  // It closes again, and the session goes on.
+  panel.hidden = true;
+  await pass(3);
+  app.calls = [];
+  app.panes[0].status = "working";
+  app.reply = work({ files: [own(root, "a.js", 20)] });
+  app.reply.session.end = at(60);
+  await pass(20);
+  assert.deepEqual([reads().length > 5, scans(), other.now(cx).work.session.end], [true, [], at(60)]);
+  panel.hidden = false;
+  assert.equal(checks.now(cx).work, null, "no old look at the checkout with the new work");
+  await settle();
+  assert.equal(checks.now(cx).work.session.end, at(60), "it does not wait for the next read");
+});
+
+test("outside Git, Checks opened after Artifacts shows the work at once", async () => {
+  const root = join(temp, `plain ${++repos}`);
+  mkdirSync(root);
+  const [panel] = setup(root, {}, ["other"]);
+  panel.hidden = true;
+  follow("other", { tree: false });
+  await pass(10);
+  panel.hidden = false;
+  const { version } = store, checks = follow("checks");
+  assert.equal(checks.now(cx).work, null);
+  await pass(1);
+  assert.ok(store.version > version, "it draws again");
+  assert.equal(checks.now(cx).work.status, "ok");
+});
+
+test("the session is read again if its agent changed files while no panel needed the checkout", async () => {
+  const { root, write } = checkout();
+  const [panel] = setup(root, {}, ["other"]);
+  panel.hidden = true;
+  app.reply = work({ files: [], agents: [agent("worker", 50, null, "running")] });
+  const checks = follow("checks");
+  follow("other", { tree: false });
+  await pass(10);
+  write("b.js", "new\n", at(58));
+  app.reply = { ...app.reply, files: [own(root, "b.js", 58)] };
+  app.reply.session.end = at(58.5);
+  panel.hidden = false;
+  await pass(6);
+  assert.deepEqual(checks.now(cx).work.files.map(({ path }) => path), [join(root, "b.js")]);
+});
+
+test("a read that a closed panel started and did not end runs again", async () => {
+  const { root } = checkout();
+  setup(root, {}, ["other"]);
+  follow("checks");
+  const { exec } = app;
+  await pass(5);
+  // The session ends its work, and its last record comes just after that. The read that would show it is the last one.
+  app.agents = [{ address: "t1", since: 2, status: "idle" }];
+  await pass(1);
+  app.reply = work({ files: [], agents: [agent("worker", 20)] });
+  app.reply.session.end = at(60);
+  app.exec = (...args) => args[0].endsWith("workbench-search") ? (app.calls.push(args), new Promise(() => {})) : exec(...args);
+  app.calls = [];
+  for (let i = 0; i < 6; i++) { app.now += 500; app.timers[0](cx); }
+  assert.equal(reads().length, 1);
+  // Herdr ends the tasks of a panel that closes.
+  store.task.cancel();
+  Object.assign(app, { exec, timers: [], calls: [] });
+  app.now += 60_000;
+  const other = follow("other");
+  await pass(3);
+  assert.equal(other.now(cx).work.agents.length, 1);
+  app.calls = [];
+  await pass(60);
+  assert.deepEqual(reads(), [], "a read that ended does not run again");
+});

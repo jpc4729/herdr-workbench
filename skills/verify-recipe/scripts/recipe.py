@@ -1,4 +1,4 @@
-"""The user's verify recipe of this repo, which the Checks panel of Herdr shows and edits.
+"""The user's verify recipe of this repo, which the Rules & skills panel of Herdr shows and edits.
 
 python3 -I recipe.py show                               print the recipe, and its version on stderr
 python3 -I recipe.py save < recipe.md                   save a new recipe
@@ -7,7 +7,7 @@ python3 -I recipe.py save --replace VERSION < recipe.md change the recipe that `
 Run it in a checkout of the repo. The file is outside the repo, in
 <app home>/data/verify-recipes/<repo>.md. The app home is the herdr-app folder of this Workbench
 installation. <repo> is the common Git folder, the same in each worktree, encoded as
-encodeURIComponent does. The Checks mod finds the file in the same way.
+encodeURIComponent does. The sources mod finds the file in the same way.
 """
 
 import hashlib
@@ -70,7 +70,7 @@ def save(path, text, replaced):
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=".", delete=False) as file:
         file.write(text)
     os.replace(file.name, path)
-    print("Saved. The user can edit it in the Checks panel of Herdr.")
+    print("Saved. The user can edit it in the Rules & skills panel of Herdr.")
 
 
 def main(args):

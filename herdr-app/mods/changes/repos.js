@@ -1,5 +1,5 @@
 // The repositories below a folder that is not one itself, such as the parent folder of a task in several repos.
-// Changes lists them with their number of changed files, and works in the one that the user opens.
+// The panel lists them with their number of changed files, and works in the one that the user opens.
 import { div, svg } from "gpui-kit";
 import { Button, Scrollbar, h_flex, v_virtual_list } from "gpui-base";
 import { exec } from "herdr";
@@ -38,7 +38,7 @@ async function look(folder, on) {
 }
 
 /**
- * The repositories below `folder`, or null if there are none. Files and Changes share each scan of Git.
+ * The repositories below `folder`, or null if there are none. Files and Git share each scan of Git.
  * @param {string} folder @param {string | null} on @param {Request} request @param {Context} cx @param {() => boolean} current
  * @returns {Promise<{ repos: Repo[], more: number } | null>}
  */

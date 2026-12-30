@@ -4,9 +4,9 @@
 import { TextareaState } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 import { repoLabel } from "../../shared/paths.js";
+import { POLL, message } from "./model.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Shown } from "../../shared/session.js" */
 /** Edits that are not saved, and the file's text when they started. `raw` is the draft as stored under `key`. @typedef {{ base: string | null, text: string, key: string, raw: string }} Draft */
 
 const CHANGED = "The recipe changed on disk after you opened it. Save again to replace it, or discard your edits to see it.";
@@ -16,15 +16,36 @@ const folder = () => `${appHome()}/data/verify-recipes`;
 /** As in recipe.py. @param {string} repo the common Git folder, the same in each worktree */
 const recipePath = (repo) => `${folder()}/${encodeURIComponent(repo)}.md`;
 
-/** @param {unknown} e */
-const message = (e) => e instanceof Error ? e.message : String(e);
+/** The common Git folder of a folder, or "" outside a repository. @param {string} folder */
+async function repoOf(folder) {
+  const { code, stdout, stderr } = await exec("env", ["LC_ALL=C", "git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"], { timeout: 10_000 });
+  if (code === 0) return stdout.replace(/\n$/, "");
+  if (stderr.includes("not a git repository")) return "";
+  throw Error(stderr.trim() || "Git gave no answer.");
+}
+
+/** The recipe of a folder. @param {string} folder */
+async function readRecipe(folder) {
+  let path = "", name = "";
+  try {
+    const repo = await repoOf(folder);
+    if (!repo) return { path, name, text: null, error: "" };
+    path = recipePath(repo);
+    name = repoLabel(folder, repo, appHome());
+    return { path, name, text: await readTextFile(path), error: "" };
+  } catch (e) { return { path, name, text: undefined, error: message(e) }; }
+}
 
 export class Recipe {
-  /** The file of the shown repository, or "" if it can have none. */
+  /** The folder that the panel shows, or "" on another machine. */
+  folder = "";
+  /** The file of its repository, or "" if it can have none. */
   path = "";
   name = "";
-  /** The version of the session data at the last read. */
-  version = -1;
+  /** When the last read ended. */
+  readAt = 0;
+  /** The running read. A newer state of the panel drops it. @type {object | null} */
+  reading = null;
   /** null with no file, and undefined before the first read. @type {string | null | undefined} */
   text = undefined;
   error = "";
@@ -38,23 +59,21 @@ export class Recipe {
   /** The draft that this editor started from. @type {Draft | null} */
   source = null;
 
-  /** Call in `render`. An agent that saves a recipe is news of its session, so each version reads the file again. @param {Shown} shown @param {Context} cx */
-  follow({ version, target, tree }, cx) {
+  /** Call at each tick. An agent can save a recipe at any time, so this reads the file again after some seconds. @param {string} folder @param {Context} cx */
+  follow(folder, cx) {
     if (this.input) return;
-    const path = tree?.repo && !target?.machine ? recipePath(tree.repo) : "";
-    if (path !== this.path) Object.assign(this, { path, version: -1, text: undefined, error: "" });
-    if (!path || version === this.version) return;
-    this.version = version;
-    this.name = repoLabel(tree.root, tree.repo, appHome());
-    cx.spawn(async (cx) => {
-      /** @type {string | null | undefined} */
-      let text, error = "";
-      try { text = await readTextFile(path); }
-      catch (e) { error = message(e); }
-      if (this.input || this.path !== path || this.version !== version) return;
-      if (text === this.text && error === this.error) return;
-      Object.assign(this, { text, error });
+    if (folder !== this.folder) {
+      Object.assign(this, { folder, path: "", name: "", text: undefined, error: "", readAt: 0, reading: null });
       cx.notify();
+    }
+    if (!folder || this.reading || Date.now() - this.readAt < POLL) return;
+    const reading = this.reading = {};
+    cx.spawn(async (cx) => {
+      const found = await readRecipe(folder);
+      if (this.reading !== reading) return;
+      const { path, name, text, error } = this;
+      Object.assign(this, found, { reading: null, readAt: Date.now() });
+      if (JSON.stringify([path, name, text, error]) !== JSON.stringify([found.path, found.name, found.text, found.error]) || text === undefined) cx.notify();
     });
   }
 
@@ -99,6 +118,7 @@ export class Recipe {
 
   edit() {
     if (this.input || !this.path || this.text === undefined) return;
+    this.reading = null;
     const draft = this.draft();
     this.base = draft ? draft.base : this.text;
     this.source = draft;
@@ -116,11 +136,12 @@ export class Recipe {
   shut(discard) {
     if (this.input) this.keep(this.dirty() && !discard);
     this.release();
-    this.version = -1; // the file can have changed since
+    this.readAt = 0; // the file can have changed since
     this.error = "";
   }
 
   release() {
+    this.reading = null;
     this.input?.blur();
     this.input?.release();
     this.input = null;
@@ -145,7 +166,10 @@ export class Recipe {
       await cx.sleep(0); // Herdr gives this view its own localStorage when a task resumes
       this.busy = false;
       if (!error) for (const draft of this.drafts(path)) if (draft.text === text) localStorage.removeItem(draft.key);
-      if (this.input !== input) return cx.notify(); // Escape closed it
+      if (this.input !== input) { // Escape closed it, and a read since then can be older than the save
+        Object.assign(this, { reading: null, readAt: 0 });
+        return cx.notify();
+      }
       this.base = now;
       this.error = error;
       this.keep();

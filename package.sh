@@ -11,8 +11,8 @@ package_files() {
     workbench-{agy,codex,handoff,insights,limits,mcp,recovery,sets,setup,sharpen,sources}.py agent-stats.py workbench-editor workbench-statusline; do
     "$emit" "workbench-cli/helpers/$file" "bin/$file"
   done
-  for file in AGENTS.md {artifact,dev-sandbox,plan-work,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
-    sharpen-prompt/{references/session.md,scripts/session.py} artifact/scripts/{artifact.css,artifact.py,snapshot.js} ship-check/scripts/claims.py verify-recipe/scripts/recipe.py \
+  for file in AGENTS.md {artifact,dev-sandbox,plan-work,report-checks,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
+    sharpen-prompt/{references/session.md,scripts/session.py} artifact/scripts/{artifact.css,artifact.py,snapshot.js} report-checks/scripts/checks.py verify-recipe/scripts/recipe.py \
     plan-work/{references/epic.md,scripts/plan.py} workbench/{references/{recovery,runs}.md,scripts/herd.py}; do
     "$emit" "skills/$file" "skills/$file"
   done

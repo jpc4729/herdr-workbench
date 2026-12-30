@@ -18,7 +18,7 @@ fn saved(db: &Connection, path: &Path) -> Value {
                 (&key.id, key.at, key.script),
                 (&step.id, step.at, step.script)
             );
-            json!([key.place, key.fact, step.script, step.record, step])
+            json!([key.place, key.edit, step.script, step.record, step])
         })
         .collect();
     json!({"log":log,"steps":steps})
@@ -215,7 +215,7 @@ fn a_command_that_only_checks_or_lists_runs_no_test() {
 // with programs that pass or fail.
 const PASSED: &str = "passed";
 const HIDDEN: &str = "hidden";
-const FORMS: [(&str, &str); 131] = [
+const FORMS: [(&str, &str); 138] = [
     ("npm test", PASSED),
     ("FOO=1 pnpm test", PASSED),
     ("cd app && cargo test", PASSED),
@@ -237,8 +237,9 @@ const FORMS: [(&str, &str); 131] = [
         "set -o pipefail; (cargo test && go build) | tail -5",
         PASSED,
     ),
-    ("cargo build; cargo test 2>&1\n", PASSED),
-    ("cargo test && git status | head", PASSED),
+    ("cargo test 2>&1\n", PASSED),
+    ("cargo test && git status | head", HIDDEN),
+    ("cargo test && ls | head", PASSED),
     ("cargo test > log 2>&1; rc=$?; tail log; exit $rc", PASSED),
     ("cargo test; rc=$?; echo \"$rc\"; (exit \"$rc\")", PASSED),
     ("cargo test; exit", PASSED),
@@ -268,6 +269,13 @@ const FORMS: [(&str, &str); 131] = [
         "cat <<'EOF' > log\ncargo test; date\nEOF\ncargo test",
         PASSED,
     ),
+    // A failure of other work before the test counts too.
+    ("cargo build; cargo test", HIDDEN),
+    ("npx tsc --noEmit; npm test", HIDDEN),
+    ("node verify.mjs --orders 12000; npm test", HIDDEN),
+    ("npm run lint | tail -3\nnpm test", HIDDEN),
+    ("npm run build || true; npm test", HIDDEN),
+    ("npm run build && npm test", PASSED),
     ("cargo test | tail", HIDDEN),
     ("cargo test |& tail", HIDDEN),
     ("cargo test; date", HIDDEN),
@@ -349,13 +357,13 @@ const FORMS: [(&str, &str); 131] = [
     ("npm test; rc=$?; typeset -A rc; exit $rc", HIDDEN),
     ("npm test; rc=$?; echo $[rc=0]; exit $rc", HIDDEN),
     ("npm test; rc=$?; [[ rc=0 -eq 0 ]]; exit $rc", HIDDEN),
-    ("npm test; rc=$?; [[ $x == a ]]; exit $rc", PASSED),
+    ("npm test; rc=$?; [[ $x == a ]]; exit $rc", HIDDEN),
     ("npm test; rc=$?; printf %n rc; exit $rc", HIDDEN),
     // zsh can end these scripts with exit code 0 before the test.
     ("n=3.13.1; [[ $n -ge 3 ]] || exit 1; npm test", HIDDEN),
     ("v=$(node -v); [[ $v -ge 20 ]]; npm test", HIDDEN),
     ("n=3; [[ $n -ge 3 ]] || exit 1; npm test", PASSED),
-    ("npm test; rc=$?; [[ $rc -eq 0 ]]; exit $rc", PASSED),
+    ("npm test; rc=$?; [[ $rc -eq 0 ]]; exit $rc", HIDDEN),
     ("typeset -i n=$(date +%H:%M); npm test", HIDDEN),
     ("export x=$((1/0)); npm test", HIDDEN),
     ("time -l npm test a; npm test b", HIDDEN),
@@ -474,7 +482,7 @@ const PRINTED: [(&str, &str, Option<i64>); 77] = [
         Some(0),
     ),
     (
-        "cd app && npm test | rg x | head; echo e ${pipestatus[1]}",
+        "cd app && npm test | sort | head; echo e ${pipestatus[1]}",
         "e 0",
         Some(0),
     ),

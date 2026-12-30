@@ -1,4 +1,4 @@
-// What Changes asks Git to do. Each function gets `at`, the checkout and the
+// What the panel asks Git to do. Each function gets `at`, the checkout and the
 // way to run a program there, so that the tests use real repositories. A path
 // from Git can have any character, and it can be a folder that hides other
 // files. So the index commands here take exact paths, and never a pattern.
@@ -22,7 +22,7 @@ const TIMEOUT = 60_000;
 const HOOKS_TIMEOUT = 600_000; // the longest that Herdr allows, because a hook can run the tests
 const PATCH_LIMIT = 40_000; // characters: Linux takes 128 KiB in one argument
 const CHANGED = "The file changed since you chose this. Nothing was discarded.", MOVED = "The file changed since you chose this, so nothing happened. Look at the diff again.";
-const WHOLE = "Use the row of the file in Changes.", STALE = 9; // an exit code
+const WHOLE = "Use the row of the file in Git.", STALE = 9; // an exit code
 const NOT_TEXT = `This file has a part that is not UTF-8 text. ${WHOLE}`;
 export const FIRST = "This is the first commit, so there is none to go back to. Amend it instead.";
 const NOT_LAST = "The last commit changed. Look at the history again.";

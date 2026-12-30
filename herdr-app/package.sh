@@ -3,7 +3,7 @@
 # Herdr loads a mod only from its own folder, so each mod gets a copy of the shared files that it needs.
 package_app() {
   # Bash 3.2 of macOS does not expand braces in a list after `local`.
-  local emit=$1 tab_files checks
+  local emit=$1 tab_files
   "$emit" herdr-app/layouts/workbench.jq bin/workbench.jq
   package_mod "$emit" spaces model.js \
     {closed,drag,finish,finish-run,git,git-actions,git-commands,git-io,git-reads,idle,live-accounts,menus,outline,rows}.js \
@@ -50,13 +50,13 @@ package_app() {
     icons/{rescript,rollup,ruby,rust,salesforce,sass,sbt,scala,shell,slim,smarty,spring,stylelint,stylus}.svg \
     icons/{sublime,svelte,svg,swift,terraform,tex,todo,tsconfig,twig,typescript,vala,video,vite,vue,wasm}.svg \
     icons/{wat,webpack,wgt,windows,word,xls,xml,yarn,yml,zig,zip}.svg
-  package_mod "$emit" changes LICENSE {ask,branch,diff,diff-tab,git,history,menu,patch,repos}.js \
-    shared/{focus,git-letters,git-state,last-terminal,layout,message,open,panels,paths,popup,popup-menu,refresh,shortcut}.js
+  package_mod "$emit" changes LICENSE {ask,branch,diff,diff-tab,git,history,menu,patch,pull,repos}.js \
+    shared/{focus,git-letters,git-state,github,last-terminal,layout,message,open,panels,paths,popup,popup-menu,pr,prs,read-pr,refresh,shortcut}.js
   package_mod "$emit" sharpen {model,picker}.js pencil.svg \
     shared/{last-terminal,layout,message,panels,paths,place,search,sharpen-model,sharpen-source,target}.js
-  package_mod "$emit" sources model.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
+  package_mod "$emit" sources {model,recipe}.js layers.svg shared/{filter,last-terminal,layout,lines,open,panels,paths,viewport}.js
   package_mod "$emit" connections {brands,form,model,page,parts,table,text-width}.js plug.svg \
-    shared/{checks,filter,last-terminal,layout,lines,open,panels,paths,viewport}.js \
+    shared/{filter,last-terminal,layout,lines,open,panels,paths,record,viewport}.js \
     logos/LICENSES.md \
     logos/{airtable,antigravity,asana,atlassian,aws,azure,brave,canva,chrome,claude,claude-code,clerk,clickup}.svg \
     logos/{cloudflare,codex,context7,convex,cursor,datadog,digitalocean,docker,dropbox,elasticsearch,elevenlabs,exa}.svg \
@@ -65,13 +65,10 @@ package_app() {
     logos/{microsoft,mintlify,miro,mongodb,mysql,n8n,neon,netlify,nextdotjs,notion,obsidian,openai,paper,paypal,perplexity}.svg \
     logos/{planetscale,playwright,postgresql,posthog,prisma,pubmed,puppeteer,qdrant,railway,raycast,redis,render,resend,salesforce}.svg \
     logos/{sanity,sentry,shadcn,shopify,slack,sqlite,square,stripe,supabase,tavily,terraform,todoist,tradingview,trello,twilio,upstash,vercel,webflow,wix,zapier}.svg
-  checks=(
-    shared/{checkout-tree,checks,filter,git-state,github,last-terminal,layout,lines,open,panels,paths}.js
-    shared/{place,popup,pr,prs,read-pr,refresh,saved-sets,search,session,target,viewport}.js shared/LICENSE
-  )
-  package_mod "$emit" checks checks.svg {activity,claims,parts,prompts,recipe,record,send,sets,steps,ui,viewer}.js "${checks[@]}"
+  package_mod "$emit" checks {report,text}.js checks.svg shared/LICENSE \
+    shared/{checkout-tree,last-terminal,layout,lines,open,panels,paths,place,record,refresh,saved-sets,search,session,target,viewport}.js
   package_mod "$emit" artifacts {drawing,store}.js artifacts.svg \
-    shared/{artifact-pane,checkout-tree,checks,git-state,github,last-terminal,layout,open,panels,paths,place,popup-menu,pr,prs,read-pr,refresh,saved-sets,search,session,shortcut,target}.js
+    shared/{artifact-pane,checkout-tree,last-terminal,layout,open,panels,paths,place,popup-menu,record,refresh,saved-sets,search,session,shortcut,target}.js
 }
 
 package_mod() {

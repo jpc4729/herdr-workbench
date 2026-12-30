@@ -1,6 +1,6 @@
 """What the skills that save for the window share: which session saves, and the folders of its sets.
 
-artifact.py of the artifact skill and claims.py of the ship-check skill load this file. A set is one folder,
+artifact.py of the artifact skill and checks.py of the report-checks skill load this file. A set is one folder,
 <app home>/data/<kind>/<time>-<key>/. It appears whole. The key says what it is about, so a new save with
 the same key replaces the older set. Ignore names that start with a dot.
 """

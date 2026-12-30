@@ -1,4 +1,4 @@
-// When Files and Changes refresh, and the Git scan that they share. Most of it
+// When Files and Git refresh, and the Git scan that they share. Most of it
 // is from Herdr 0.1.21's files and changes mods, under the Apache License 2.0
 // in LICENSE. The pause after a refresh and the check for a hidden panel are not.
 import { exec, watchFolder, window } from "herdr";

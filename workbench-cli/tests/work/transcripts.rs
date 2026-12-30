@@ -52,8 +52,7 @@ fn both_tools_give_the_same_shape() {
                         {"id":"again","start":time(30),"end":time(40),"state":"done"}]}],
                 "checkouts":[{"path":home.path.join("repo"),"files":1,"added":2,"removed":1,
                     "edits":1,"last":time(2)}],
-                "tests":[steps[2]],
-                "cut":{"steps":0,"files":0,"agents":0,"tests":0},
+                "cut":{"steps":0,"files":0,"agents":0},
             })
         );
     }

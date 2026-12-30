@@ -61,7 +61,7 @@ printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
     */hc.py) run=(python3 -I "$1" --self-test) ;;
     # This one reads TOML itself, which needs Python 3.11.
     */workbench-setup.py) run=(python3 -I "$1") ;;
-    */helpers/* | */skills/artifact/* | */skills/ship-check/*) run=("$old" -I "$1") ;;
+    */helpers/* | */skills/artifact/* | */skills/report-checks/*) run=("$old" -I "$1") ;;
     *) run=(python3 -I "$1") ;;
   esac
   if "${run[@]}" > "$log" 2>&1 < /dev/null; then

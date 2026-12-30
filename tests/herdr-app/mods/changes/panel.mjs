@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Changes panel, first with a fake Git and a clock of its own, then in real repositories.
+// The Git panel, first with a fake Git and a clock of its own, then in real repositories.
 import assert from "node:assert/strict";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -24,7 +24,7 @@ const FRESH = 5000; // an older request is from before a restart
 const BEHIND = 200;
 
 const ICON = 28;
-const ICONS = 2 * ICON + 2 + 10; // Files and Changes, with their gap and the end
+const ICONS = 2 * ICON + 2 + 10; // Files and Git, with their gap and the end
 const RAIL_EDGE = 4; // beside the buttons of the rail, which is 36 px wide
 const RING = 1; // the border that shows which button has the keyboard
 const ACTIVE_TAB = 145; // below this, workbench-tabs leaves parts of the active tab out

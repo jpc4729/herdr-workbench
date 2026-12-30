@@ -1,4 +1,4 @@
-//! What fits in one reply, and the requests for the rest.
+//! What fits in one reply, and the request for an output.
 
 use crate::support::lsof;
 use crate::{
@@ -9,8 +9,7 @@ use serde_json::{Value, json};
 
 const MANY: i64 = 300;
 
-// A session with more work than a reply can hold. The reviewer, the failed test
-// of `/first` and the file `f-0` are the oldest facts.
+// A session with more work than a reply can hold. The reviewer is its first agent.
 fn large_session(home: &Home, tool: &str) {
     let long = "x".repeat(900);
     let script = format!("cargo test {long}");
@@ -65,7 +64,7 @@ fn large_session(home: &Home, tool: &str) {
 }
 
 #[test]
-fn a_cut_reply_keeps_the_facts_and_a_request_gives_the_rest() {
+fn a_cut_reply_has_the_newest_work_and_counts_the_rest() {
     for tool in ["claude", "codex"] {
         let home = Home::new();
         large_session(&home, tool);
@@ -73,11 +72,7 @@ fn a_cut_reply_keeps_the_facts_and_a_request_gives_the_rest() {
         let reply = home.work(tool);
         let count =
             |reply: &Value, key: &str| i64::try_from(reply[key].as_array().unwrap().len()).unwrap();
-        for (key, total) in [
-            ("steps", 2 * MANY + 1),
-            ("files", MANY),
-            ("tests", MANY + 1),
-        ] {
+        for (key, total) in [("steps", 2 * MANY + 1), ("files", MANY)] {
             let cut = reply["cut"][key].as_i64().unwrap();
             assert!(cut > 0, "{key}");
             assert_eq!(count(&reply, key) + cut, total, "{key}");
@@ -90,12 +85,7 @@ fn a_cut_reply_keeps_the_facts_and_a_request_gives_the_rest() {
             json!(sums.collect::<Vec<_>>()),
             json!([[MANY, MANY, time(MANY)]])
         );
-        let tests = reply["tests"].as_array().unwrap();
-        assert_eq!(
-            (&tests[0]["id"], &tests[0]["exit"]),
-            (&json!("first"), &json!(101))
-        );
-        assert_eq!(tests.last().unwrap()["id"], format!("test-{MANY}"));
+        assert_eq!(ids(&reply).last(), Some(&format!("edit-{MANY}").as_str()));
         if tool == "claude" {
             assert!(reply["cut"]["agents"].as_u64().unwrap() > 0);
             assert_eq!(agent(&reply, "reviewer-0")["runs"][0]["end"], time(2));
@@ -104,51 +94,9 @@ fn a_cut_reply_keeps_the_facts_and_a_request_gives_the_rest() {
                 format!("clerk-{MANY}")
             );
         }
-
-        let mut seen: Vec<String> = Vec::new();
-        let mut page = reply.clone();
-        loop {
-            seen.splice(0..0, ids(&page).into_iter().map(str::to_owned));
-            if page["cut"]["steps"] == 0 {
-                break;
-            }
-            page = home.ask(tool, &json!({"before":ids(&page)[0]}));
-        }
-        let mut expected = vec!["first".to_owned()];
-        expected.extend((1..=MANY).flat_map(|i| [format!("test-{i}"), format!("edit-{i}")]));
-        assert_eq!(seen, expected);
-
-        let mut files = 0;
-        let mut page = reply;
-        loop {
-            files += count(&page, "files");
-            if page["cut"]["files"] == 0 {
-                break;
-            }
-            let last = page["files"].as_array().unwrap().last().unwrap()["path"].clone();
-            page = home.ask(tool, &json!({"files":last}));
-        }
-        assert_eq!(files, MANY);
-        for extra in [
-            json!({"before":"no"}),
-            json!({"output":"no"}),
-            json!({"files":"no"}),
-        ] {
-            let missing = json!({"status":"unknown","reason":"missing"});
-            assert_eq!(home.ask(tool, &extra), missing);
-        }
+        let missing = json!({"status":"unknown","reason":"missing"});
+        assert_eq!(home.ask(tool, &json!({"output":"no"})), missing);
     }
-}
-
-#[test]
-fn an_older_page_names_the_agents_of_its_steps() {
-    let home = Home::new();
-    claude_session(&home);
-    let page = home.ask("claude", &json!({"before":"again"}));
-    assert_eq!(ids(&page), ["ask", "edit", "test", "view", "read"]);
-    assert_eq!(agent(&page, AGENT)["type"], "reviewer");
-    let page = home.ask("claude", &json!({"before":"read"}));
-    assert_eq!(page["agents"], json!([]));
 }
 
 #[test]

@@ -14,7 +14,7 @@ import { Refusal } from "./worktree-run.js";
 /** @import { FinishRequest, Snapshot } from "./finish.js" */
 /** @import { GitEngine } from "./git.js" */
 /** @import { Git } from "./git-commands.js" */
-/** `above`: the terminal's folder, if Changes opened the checkout from the repositories below it. `cwd` is then its path in that folder, which can go through a link. @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git, above?: string, cwd?: string}} Selection */
+/** `above`: the terminal's folder, if the Git panel opened the checkout from the repositories below it. `cwd` is then its path in that folder, which can go through a link. @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git, above?: string, cwd?: string}} Selection */
 /** @typedef {{command: string, op: "finish", expires: number, source: Snapshot, selected: Selection}} Review */
 /** @typedef {{path: string, repo: string, pr?: {repo: string, number: string}}} Receipt */
 
@@ -23,8 +23,8 @@ const branchRule = () => readBranchRule(readTextFile, workbenchRoot(appHome()));
 const REQUEST_TTL = 5_000;
 const REVIEW_TTL = 10 * 60_000; // time to review paths and compose a message
 
-// Use the same local terminal as Changes. A space's first terminal can have a
-// different checkout from the one that Changes shows.
+// Use the same local terminal as the Git panel. A space's first terminal can have a
+// different checkout from the one that it shows.
 function finishPane() {
   const space = spaces().find((s) => s.active);
   return space && !space.machine ? activeTerminal(space) : null;
@@ -60,7 +60,7 @@ function finishReceipt(source, action, result) {
   return { title, body };
 }
 
-/** What Changes asks for: the branch that it showed and the worktree root. Each request counts once, and only at once. @param {"finish" | "push"} command */
+/** What the Git panel asks for: the branch that it showed and the worktree root. Each request counts once, and only at once. @param {"finish" | "push"} command */
 function takeRequest(command) {
   const key = `workbench-changes.${command}`;
   const req = /** @type {{at: number, path: string, branch: string, upstream?: string | null, above?: string, cwd?: string}} */ (shared(key));
@@ -72,21 +72,21 @@ function takeRequest(command) {
 }
 const STALE = "The branch selection expired. Select it again.";
 
-/** Push in Changes. Its checkout needs no terminal and no changed file. @param {GitEngine} engine @param {Context} cx */
+/** Push in the Git panel. Its checkout needs no terminal and no changed file. @param {GitEngine} engine @param {Context} cx */
 export function pushCommand(engine, cx) {
   const req = takeRequest("push");
   if (!req) return;
   if (!req.path) return warnToast(STALE);
   cx.spawn(async (cx) => {
     const git = await gitOf(req.path).catch(/** @returns {null} */ () => null);
-    if (git?.branch !== req.branch || git.upstream !== req.upstream) return warnToast("Cannot push", "The checkout, branch or upstream changed. Look at Changes again.");
+    if (git?.branch !== req.branch || git.upstream !== req.upstream) return warnToast("Cannot push", "The checkout, branch or upstream changed. Look at Git again.");
     // As in the Finish dialog: a branch from origin/main can still follow it, and one click must not change main.
     if (git.pushTarget && git.pushTarget.remoteRef !== `refs/heads/${git.branch}`) return warnToast("Cannot push", `The upstream, ${git.upstream}, has a different branch name.`);
     await engine.request("push", req.path, cx, { git });
   });
 }
 
-// A palette command has no arguments and must never reuse a request of Changes.
+// A palette command has no arguments and must never reuse a request of the Git panel.
 /** @param {GitEngine} engine @param {string} command @param {Context} cx */
 export function finishCommand(engine, command, cx) {
   const pane = finishPane();

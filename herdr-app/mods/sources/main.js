@@ -1,16 +1,17 @@
 // The Rules & skills panel: which rules, skills, roles and plugins the shown session loads,
 // and from which folder each one comes. workbench-sources.py reads the folders, and
-// the switches change only what Workbench adds.
+// the switches change only what Workbench adds. recipe.js has the verify recipe of the repository.
 import { View, div } from "gpui-kit";
-import { Button, h_flex, v_flex } from "gpui-base";
-import { appHome, checking, exec, home, nextCommand, terminals, theme, window } from "herdr";
+import { Button, Textarea, h_flex, v_flex } from "gpui-base";
+import { appHome, checking, exec, home, nextCommand, settings, terminals, theme, window } from "herdr";
 import { shownTerminal } from "../../shared/last-terminal.js";
 import { Filter } from "../../shared/filter.js";
 import { Lines } from "../../shared/lines.js";
 import { openFile } from "../../shared/open.js";
 import { Opening, panelShown } from "../../shared/panels.js";
 import { helperPath, tilde, workbenchPath } from "../../shared/paths.js";
-import { KIND, TOOLS, banner, count, isLoaded, isTool, ordered, switchAbout, switchArgs } from "./model.js";
+import { KIND, POLL, TOOLS, banner, count, isLoaded, isTool, message, ordered, switchAbout, switchArgs } from "./model.js";
+import { Recipe } from "./recipe.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Line } from "../../shared/lines.js" */
@@ -18,10 +19,6 @@ import { KIND, TOOLS, banner, count, isLoaded, isTool, ordered, switchAbout, swi
 /** What the list is for. `tool` is "" with no agent in the terminal, and `pid` 0 for a new session. @typedef {{ tool: string, folder: string, pid: number, machine: string, name: string }} Target */
 
 const TICK = 500;
-const POLL = 10_000; // for changes of the files, as Files and Changes do
-
-/** @param {unknown} error */
-const message = (error) => (error instanceof Error ? error.message : String(error)).replace(/^workbench: /, "");
 
 /** @param {string} command @param {string[]} args */
 async function output(command, args) {
@@ -44,6 +41,14 @@ const button = (id, text, said, t, off = false) => Button.new(id).disabled(off).
   .bg(t.raised).text_color(off ? t.dim : t.foreground).tooltip(said).accessibility_label(said).focus((s) => s.bg(t.selected))
   .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))).child(text);
 
+/** A button of the editor. `block` says why it is off. @param {string} id @param {{ text: string, about: string, block: string, primary?: boolean }} action @param {Record<string, Color>} t */
+function editorButton(id, { text, about, block, primary }, t) {
+  const [back, ink] = block ? [t.raised, t.dim] : primary ? [t.accent, t.accent_foreground] : [t.raised, t.foreground];
+  return Button.new(id).disabled(Boolean(block)).flex().flex_none().items_center().h(28).px(10).rounded(7).border_1().border_color(back === t.accent ? back : t.border)
+    .bg(back).text_color(ink).font_medium().tooltip(block || about).accessibility_label(`${text}. ${block || about}`)
+    .focus((s) => s.border_color(t.foreground)).when(!block, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88))).child(text);
+}
+
 export default class SourcesPanel extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
@@ -59,6 +64,7 @@ export default class SourcesPanel extends View {
     this.folds = new Map();
     /** The answer for `key`. @type {{ key: string, at: number, sources: Sources | null, error: string }} */
     this.result = { key: "", at: 0, sources: null, error: "" };
+    this.recipe = new Recipe();
     this.reading = this.busy = this.closed = false;
     if (checking()) return;
     cx.timer.every(TICK, (cx) => this.follow(cx));
@@ -67,16 +73,20 @@ export default class SourcesPanel extends View {
     });
   }
 
-  close() {
+  async close() {
     this.closed = true;
     this.handle.release();
     this.lines.release();
     this.filter.release();
+    if (!this.recipe.input) return this.recipe.release();
+    this.recipe.shut();
+    await localStorage.flush(); // the app can end right after this
   }
 
   /** @param {Context} cx */
   focus(cx) {
-    this.handle.focus();
+    if (this.recipe.input) this.recipe.input.focus();
+    else this.handle.focus();
     cx.notify();
   }
 
@@ -93,8 +103,10 @@ export default class SourcesPanel extends View {
 
   /** Read again if the target changed or the answer is old. @param {Context} cx */
   follow(cx) {
-    if (this.reading || this.busy || window()?.visible === false || !panelShown("sources")) return;
+    if (window()?.visible === false || !panelShown("sources")) return;
     const target = this.target(), key = JSON.stringify(target);
+    this.recipe.follow(target.machine ? "" : target.folder, cx);
+    if (this.reading || this.busy) return;
     if (target.machine || key === this.result.key && Date.now() - this.result.at < POLL) return;
     this.read(target, key, cx);
   }
@@ -195,22 +207,80 @@ export default class SourcesPanel extends View {
     };
   }
 
+  /** @param {Context} cx @param {boolean} [discard] */
+  closeRecipe(cx, discard) {
+    this.recipe.shut(discard);
+    this.recipeClosed(cx);
+  }
+
+  /** The shown folder can be another one since the edit started. @param {Context} cx */
+  recipeClosed(cx) {
+    this.follow(cx);
+    this.focus(cx);
+  }
+
+  /** The state of the recipe in words, and if the user can edit it. @param {string} folder @returns {{ text: string, details: string[], edit?: boolean }} */
+  recipeWords(folder) {
+    const { recipe } = this;
+    if (recipe.folder === folder && recipe.error) return { text: "Cannot be read", details: [recipe.error] };
+    if (recipe.folder !== folder || recipe.text === undefined) return { text: "Reading…", details: [] };
+    if (!recipe.path) return { text: "Only for a folder in a Git repository", details: [] };
+    const [text, about] = recipe.exists() ? ["Saved for this repository", "Agents follow it when they try a change."]
+      : ["None for this repository", "Ask a session for one, such as “write a verify recipe”."];
+    return { text, details: [about, ...recipe.draft() ? ["Your last edits are not saved."] : []], edit: true };
+  }
+
+  /** The verify recipe of the repository, if the filter does not hide it. @param {Target} target @param {Record<string, Color>} t @returns {Line[]} */
+  recipeRow(target, t) {
+    const id = "recipe", turn = "recipe-edit", name = "Verify recipe", { text, details, edit } = this.recipeWords(target.folder);
+    if (!this.filter.matches(name, text, ...details)) return [];
+    /** @param {Context} cx */
+    const press = (cx) => { this.recipe.edit(); cx.notify(); };
+    return [{
+      stops: [{ id }, ...edit ? [{ id: turn, press }] : []],
+      draw: (chosen) => h_flex().id(id).role("list_item").accessibility_label([`${name}: ${text}`, ...details].join(". ")).flex_none().px(14).py(6).gap(8).items_center().when(chosen === id, (el) => el.bg(t.selected))
+        .child(v_flex().flex_1().min_w(0).line_height("18px")
+          .child(div().font_medium().child(name))
+          .children([text, ...details].map((line) => div().text_size(12).line_height("16px").text_color(t.muted).child(line))))
+        .when(Boolean(edit), (el) => el.child(button(turn, "Edit", "Edit the verify recipe in this panel", t)
+          .border_1().border_color(chosen === turn ? t.accent : "#00000000").on_click((_e, cx) => press(cx)))),
+    }];
+  }
+
+  /** @param {Record<string, Color>} t */
+  recipeEditor(t) {
+    const { recipe } = this, dirty = recipe.dirty(), busy = recipe.busy ? "Saving…" : "", title = `Verify recipe for ${recipe.name}`;
+    const close = dirty ? { text: "Discard edits", about: "Closes the editor and drops your edits." } : { text: "Close", about: "Closes the editor." };
+    return v_flex().id("recipe-editor").flex_1().min_h(0).px(14).pb(12).gap(10)
+      .child(v_flex().flex_none().gap(1).line_height("19px")
+        .child(div().font_medium().child(title))
+        .child(div().text_size(12).line_height("17px").text_color(t.muted).child("Agents follow it when they try a change. It stays on this Mac, outside the repository.")))
+      .child(div().flex_1().min_h(0).p(10).rounded(10).bg(t.canvas).border_1().border_color(t.border)
+        .child(Textarea.new(recipe.input).accessibility_label(title).size_full().text_size(13).line_height("19px").text_color(t.foreground)))
+      // The yellow of a dark theme is as bright as a warning.
+      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(settings().dark ? "#E0B264" : t.ansi3).child(recipe.error)))
+      .child(h_flex().flex_none().gap(8)
+        .child(editorButton("recipe-save", { text: "Save", about: "Saves the recipe for all agents.", block: busy || (dirty ? "" : "Nothing changed."), primary: true }, t).on_click((_e, cx) => recipe.save(cx, (cx) => this.recipeClosed(cx))))
+        .child(editorButton("recipe-close", { ...close, block: busy }, t).on_click((_e, cx) => this.closeRecipe(cx, true))));
+  }
+
   /** @param {Target} target @param {Record<string, Color>} t @returns {Line[]} */
   list(target, t) {
     const { key, sources, error } = this.result;
     if (target.machine) return [this.note("remote", "This panel reads only this computer. This session runs on another one.", t)];
-    if (key !== JSON.stringify(target)) return [this.note("reading", "Reading…", t)];
+    const recipe = this.recipeRow(target, t);
+    if (key !== JSON.stringify(target)) return [this.note("reading", "Reading…", t), ...recipe];
     const failed = error ? [this.note("error", error, t)] : [];
-    if (!sources) return failed;
+    if (!sources) return [...failed, ...recipe];
     if (this.filter.query()) {
       const found = sources.groups.flatMap((group) => {
         const loaded = isLoaded(sources, group);
         const rows = ordered(group).flatMap((item, i) => this.filter.matches(item.name, KIND[item.kind], item.note, item.about, item.source, group.name) ? [this.row(`${group.id}-${i}-${item.name}`, item, loaded, t)] : []);
         return rows.length ? [this.header(sources, group, false, t, rows.length), ...rows] : [];
       });
-      return [...failed, ...found.length ? found : [this.note("nothing", this.filter.nothing(), t)]];
+      return [...failed, ...recipe, ...recipe.length || found.length ? found : [this.note("nothing", this.filter.nothing(), t)]];
     }
-    return [...failed, ...this.banner(sources, t), ...sources.groups.flatMap((group) => {
+    return [...failed, ...this.banner(sources, t), ...recipe, ...sources.groups.flatMap((group) => {
       const loaded = isLoaded(sources, group), folded = this.folds.get(group.id) ?? !loaded;
       const items = folded ? [] : ordered(group).map((item, i) => this.row(`${group.id}-${i}-${item.name}`, item, loaded, t));
       return [this.header(sources, group, folded, t), ...items, ...folded || items.length ? [] : [this.note(`empty-${group.id}`, "Nothing here.", t)]];
@@ -230,7 +300,13 @@ export default class SourcesPanel extends View {
 
   /** @param {KeyEvent} event @param {Context} cx */
   keyPressed(event, cx) {
-    const { key } = event, used = this.filter.key(event, this.handle.is_focused(), cx);
+    const { key } = event;
+    if (this.recipe.input) {
+      if (key !== "escape") return; // the text has the keys
+      this.closeRecipe(cx);
+      return cx.stop_propagation();
+    }
+    const used = this.filter.key(event, this.handle.is_focused(), cx);
     if (used === "text") return;
     if (!used) {
       if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
@@ -241,17 +317,17 @@ export default class SourcesPanel extends View {
 
   /** @param {Context} cx @returns {Element} */
   render(cx) {
-    const t = /** @type {Record<string, Color>} */ (theme()), target = checking() ? { tool: "claude", folder: "/", pid: 0, machine: "", name: "" } : this.target();
+    const t = /** @type {Record<string, Color>} */ (theme()), editing = Boolean(this.recipe.input), target = checking() ? { tool: "claude", folder: "/", pid: 0, machine: "", name: "" } : this.target();
     this.opening.now(cx, (cx) => this.focus(cx));
     const { sources } = this.result, place = target.folder === home() ? "~" : tilde(target.folder, home());
     const which = sources ? [target.pid ? target.name : "New session", sources.account || "no account", place].filter(Boolean).join(" · ") : place;
     return v_flex().id("sources").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .accessibility_label("Rules & skills").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
-        .child(h_flex().justify_between().child(div().font_medium().child("Rules & skills")).child(this.filter.button(t)))
+        .child(h_flex().justify_between().child(div().font_medium().child("Rules & skills")).when(!editing, (el) => el.child(this.filter.button(t))))
         .child(div().id("sources-session").truncate().text_size(12).text_color(t.muted).tooltip(which).child(which)))
-      .child(this.tools(target, t))
-      .when(this.filter.open, (el) => el.child(this.filter.field(t)))
-      .child(this.lines.draw("sources-list", this.list(target, t), !checking() && (this.filter.typing || this.handle.is_focused()), cx));
+      .when(!editing, (el) => el.child(this.tools(target, t)))
+      .when(this.filter.open && !editing, (el) => el.child(this.filter.field(t)))
+      .child(editing ? this.recipeEditor(t) : this.lines.draw("sources-list", this.list(target, t), !checking() && (this.filter.typing || this.handle.is_focused()), cx));
   }
 }

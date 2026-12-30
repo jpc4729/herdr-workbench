@@ -12,7 +12,7 @@ import { findNode } from "./layout.js";
 /** In the order of their buttons. @type {Panel[]} */
 export const PANELS = [
   { id: "files", name: "Files", icon: "mods/files/file.svg", top: true },
-  { id: "changes", name: "Changes", icon: "mods/workbench-tabs/changes.svg", top: true },
+  { id: "changes", name: "Git", icon: "mods/workbench-tabs/changes.svg", top: true },
   { id: "checks", name: "Checks", icon: "mods/workbench-checks/checks.svg" },
   { id: "sharpen", name: "Sharpen", icon: "mods/workbench-sharpen/pencil.svg" },
   { id: "sources", name: "Rules & skills", icon: "mods/workbench-sources/layers.svg", setup: true },

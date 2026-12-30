@@ -61,7 +61,7 @@ Choose “Use VS Code keys…” in the command palette. Workbench asks, then ad
 | `Cmd K` `Cmd Shift ←`, `Cmd K` `Cmd Shift →`    | Move the tab                                   |
 | `Cmd \`, `Cmd K` `Z`                            | Split right, focus mode                        |
 | `Cmd Option S`                                  | Save all files                                 |
-| `Cmd Shift E`, `Ctrl Shift G`                   | Show Files, show Changes                       |
+| `Cmd Shift E`, `Ctrl Shift G`                   | Show Files, show Git                           |
 
 Back and forward are not `Ctrl -` and `Ctrl Shift -`, because these undo in a shell and in agents.
 

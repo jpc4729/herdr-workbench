@@ -307,7 +307,7 @@ export class DiffTab {
     const page = Math.max(1, Math.floor(this.scroll.viewport_size().height / this.rowPx()) - 1);
     const top = Math.floor(this.scroll.offset().y / this.rowPx()), last = this.rows.length - 1;
     const to = { up: top - 1, down: top + 1, pageup: top - page, pagedown: top + page, home: 0, end: last }[e.keystroke];
-    // As in the list of Changes. A button that has the keyboard presses itself.
+    // As in the list of the panel. A button that has the keyboard presses itself.
     const own = this.handle.is_focused() && !e.is_held;
     if (e.key === "f5" && alt && !control && !platform) this.go(shift ? -1 : 1, cx);
     else if (own && e.keystroke === "space") this.take(cx);
@@ -375,7 +375,7 @@ export class DiffTab {
       })
       .when(Boolean(target), (el) => el.child(this.bar(t)))
       .when(Boolean(this.error), (el) => el.child(div().id("diff-error").role("alert").flex_none().px(12).py(6).text_size(12).text_color(t.ansi1).child(this.error)))
-      .when(!target || Boolean(this.message), (el) => el.child(div().p(12).text_color(t.dim).child(target ? this.message : "Choose a file or a commit in Changes.")))
+      .when(!target || Boolean(this.message), (el) => el.child(div().p(12).text_color(t.dim).child(target ? this.message : "Choose a file or a commit in Git.")))
       .when(this.cut, (el) => el.child(div().flex_none().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${LIMIT.toLocaleString("en")} lines`)))
       .child(div().flex_1().min_h(0).relative().font_family(font.font_family ?? "JetBrains Mono").text_size(size)
         .child(div().id("diff-tab-x").size_full().overflow_x_scrollbar()

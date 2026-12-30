@@ -11,7 +11,7 @@ import { READ } from "./git.js";
 
 /** @import { AsyncContext, Color, Context, Element } from "gpui-kit" */
 /** @import { At } from "./git.js" */
-/** @typedef {{ name: string | null, upstream: string | null, gone: boolean, ahead: number, behind: number, target: string }} Branch `name`: null on no branch. `target`: the branch of the remote that a push changes, or "". */
+/** @typedef {{ name: string | null, upstream: string | null, gone: boolean, ahead: number, behind: number, target: string, commit: string | null }} Branch `name`: null on no branch. `target`: the branch of the remote that a push changes, or "". */
 
 const START = 500; // for a sidebar that was hidden since the app started
 const RETRY = 250, TRIES = 8;
@@ -27,7 +27,8 @@ export async function readBranch({ exec, root, on }) {
     const track = ref ? await git(trackArgs(ref)) : null;
     if (track && track.code !== 0) return null;
     const { branch, upstream, gone, ahead, behind, pushTarget } = gitState(ref, track?.stdout ?? "");
-    return { name: branch, upstream, gone, ahead, behind, target: pushTarget?.remoteRef.slice("refs/heads/".length) ?? "" };
+    const commit = track?.stdout.split("\n")[0].split("\t")[4] || null;
+    return { name: branch, upstream, gone, ahead, behind, target: pushTarget?.remoteRef.slice("refs/heads/".length) ?? "", commit };
   } catch {
     return null;
   }
@@ -68,6 +69,11 @@ const block = ({ name, upstream, behind, target }) => !target ? "The upstream is
   : target !== name ? `The upstream, ${upstream}, has a different branch name`
   : behind ? `Pull first: ${commits(behind)} to pull, as of the last fetch` : "";
 
+/** A button in the rows at the top of the panel. `press` hears the pointer before the click. @param {string} id @param {string} label @param {string} tip @param {Record<string, Color>} t @param {{ dim?: boolean, press: () => void, click: (cx: Context) => void }} state */
+export const rowButton = (id, label, tip, t, { dim = false, press, click }) => Button.new(id).disabled(dim).accessibility_label(tip).tooltip(tip)
+  .flex().flex_none().items_center().h(22).px(8).rounded(5).text_size(11.5).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
+  .text_color(dim ? t.dim : t.foreground).when(!dim, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_click((_e, cx) => click(cx))).child(label);
+
 /**
  * @param {Branch} branch @param {Record<string, Color>} t
  * @param {{ local: boolean, off: boolean, commit: boolean, press: () => void, ask: (what: "push" | "finish", cx: Context) => void }} state `commit`: the dialog has something to commit
@@ -77,9 +83,7 @@ export function branchRow(branch, t, { local, off, commit, press, ask }) {
   const { name, upstream, gone, ahead, behind } = branch, shown = name ?? "No branch";
   const about = !name ? "A detached HEAD: a new commit belongs to no branch" : !upstream ? "No upstream branch yet" : gone ? `${upstream} was deleted` : `Follows ${upstream}`;
   /** @param {string} id @param {string} label @param {string} tip @param {boolean} dim @param {(cx: Context) => void} click */
-  const button = (id, label, tip, dim, click) => Button.new(id).disabled(dim).accessibility_label(tip).tooltip(tip)
-    .flex().flex_none().items_center().h(22).px(8).rounded(5).text_size(11.5).border_1().border_color(t.border).focus((s) => s.border_color(t.accent))
-    .text_color(dim ? t.dim : t.foreground).when(!dim, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", press).on_click((_e, cx) => click(cx))).child(label);
+  const button = (id, label, tip, dim, click) => rowButton(id, label, tip, t, { dim, press, click });
   /** @param {string} id @param {string} text @param {string} tip */
   const count = (id, text, tip) => div().id(id).flex_none().text_size(11.5).text_color(t.muted).tooltip(tip).child(text);
   const why = block(branch);

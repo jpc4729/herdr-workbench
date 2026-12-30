@@ -1,4 +1,4 @@
-// The fake Herdr and the real Git repositories that the tests of the Changes mod share.
+// The fake Herdr and the real Git repositories that the tests of the Git panel share.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -11,11 +11,11 @@ export const app = {
   panes: [{ pane: "p1", terminal: "a1", tab: "t1", cwd: "/worktree", focused: true }, { pane: "e1", mod: "workbench-editor", tab: "t2", cwd: null }],
 };
 /** The state between two tests. */
-export const reset = (more = {}) => Object.assign(app, { layout: null, screen: null, scrolled: 0, active: true, props: { bare: true }, read: async () => "", reads: 0, redraws: 0, runs: [], shared: {}, overlays: [], terminals: [], notices: [], deaf: false, taken: null, keyboard: null, ...more });
+export const reset = (more = {}) => Object.assign(app, { layout: null, screen: null, scrolled: 0, active: true, props: { bare: true }, read: async () => "", reads: 0, redraws: 0, runs: [], shared: {}, overlays: [], terminals: [], notices: [], deaf: false, taken: null, keyboard: null, handles: 0, ...more });
 reset();
 fakeHerdr(app, {
   layout: () => { app.reads++; return app.layout; },
-  // The sidebar takes a request of Changes at its command, unless it is `deaf`.
+  // The sidebar takes a request of the panel at its command, unless it is `deaf`.
   run: (...args) => {
     app.runs.push(args);
     const key = args[0].replace(/^workbench-spaces\./, "workbench-changes.");
@@ -30,7 +30,8 @@ export const { discard, planDiscard } = await import("../../../herdr-app/mods/ch
 
 export const cx = {
   notify() { app.redraws++; }, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 5))), timer: { every() {}, after() {} },
-  focus_handle: () => ({ name: "list", focus() { app.keyboard = this.name; }, is_focused() { return app.keyboard === this.name; } }),
+  // The first handle of a panel is that of its list.
+  focus_handle: () => ({ name: app.handles++ ? `handle ${app.handles}` : "list", focus() { app.keyboard = this.name; }, is_focused() { return app.keyboard === this.name; } }),
   bind_keys(keys) { app.bound = keys; }, propagate() {}, stop_propagation() {},
   spawn(fn) {
     let done = false;
@@ -42,6 +43,7 @@ export const focus = (pane) => { app.focused = { space: "s1", tab: pane.tab, pan
 /** A panel in this checkout, with the keyboard in its list. */
 export async function openPanel(at, more) {
   globalThis[Symbol.for("herdr.repoStatus.v2")].clear();
+  globalThis[Symbol.for("workbench.pulls.v1")].clear();
   reset({ exec: at.exec, keyboard: "list", ...more });
   app.panes[0].cwd = at.root;
   focus(app.panes[0]);

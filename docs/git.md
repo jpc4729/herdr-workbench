@@ -6,9 +6,9 @@ Open `…` on a checkout to pull, push, sync, stash, pop a stash or abort a stop
 
 “Copy path” and “Copy name” use the root of the selected worktree, even when the session is in a subfolder. Git commands in the palette use the selected session’s local folder, including a nested worker’s folder. They skip remote workers.
 
-## Stage, discard and commit in Changes
+## Stage, discard and commit in the Git panel
 
-Changes shows the branch of the checkout at the top. Below it are the staged files first, then the other changes. Click a file to see its diff in the panel.
+The Git panel shows the branch of the checkout at the top, and its [pull request](#see-the-pull-request) if there is one. Below them are the staged files first, then the other changes. Click a file to see its diff in the panel.
 
 - The row of the branch shows `↓3` for commits to pull. “Push ↑1” pushes the commits that are not on the remote, also with no changed file. It is off while there are commits to pull, or if the upstream has a different branch name, such as `origin/main` for a new branch. A branch without an upstream has no Push: use “Commit and push…”, or push it once in a terminal. On another machine, the row only shows the counts.
 - Point at a row to stage, unstage or discard the file, or to open its diff in a tab. Each group has a title, “Staged” or “Not staged”. Point at it to stage or unstage all its files.
@@ -24,13 +24,23 @@ Changes shows the branch of the checkout at the top. Below it are the staged fil
 
 If an agent works in the checkout, the panel says so. A commit, a discard, Undo and Amend then name the agents in their question. Stage and unstage do not ask.
 
+### See the pull request
+
+If the branch has an open pull request on GitHub, its number and title show below the branch. “Open PR” opens its page.
+
+- A line gives the state of the CI. If checks failed, the panel shows the names of the first five. Click a name to open the page of that check.
+- The panel tells you if the pull request does not have your last commit, or if it is on another commit than your checkout.
+- If there is no open pull request, the panel shows nothing. The same goes for one from a fork, and for a branch whose upstream has another name, such as a new branch that follows `origin/main`.
+
+This needs the GitHub CLI (`gh`), signed in on this Mac, also for a checkout on another machine. If `gh` cannot read GitHub, one line gives the reason. The panel reads GitHub at most once a minute while you can see it, and again a few seconds after a push from the panel. New checks can take a minute to show.
+
 ### A folder with several repositories
 
-If the folder of the terminal is no repository but has some below it, Changes lists them with their number of changed files. So you can follow one task that changes several repositories. Click one, or press Enter on it, to stage, commit and push there as usual. The row with its name, or Escape in the list, goes back. Each repository gets its own commit.
+If the folder of the terminal is no repository but has some below it, the Git panel lists them with their number of changed files. So you can follow one task that changes several repositories. Click one, or press Enter on it, to stage, commit and push there as usual. The row with its name, or Escape in the list, goes back. Each repository gets its own commit.
 
 The list has the first 100 repositories, at most three folders deep. It leaves out hidden folders, `node_modules`, other disks and repositories inside another one. It refreshes when you return to the window and every 10 seconds. Workbench never searches your home folder or a folder above it.
 
-An agent that works in the parent folder can change each repository below it. So Changes asks before a commit, and “Commit and push…” waits until the agent is done.
+An agent that works in the parent folder can change each repository below it. So the panel asks before a commit, and “Commit and push…” waits until the agent is done.
 
 ### Keyboard
 
@@ -38,7 +48,7 @@ Use the arrow keys in the list. Space stages or unstages a file and goes to the 
 
 ## Review, push and open a pull request
 
-Click “Commit and push…” at the top of Changes, or choose “Git: Commit changes…” in the palette. Review the files and destination, choose an action and enter a message. The first line is the subject, and the title of a pull request. The rest is the body of both. Enter adds a line, and `Cmd Enter` confirms the action. A working or blocked agent in that checkout stops the commit.
+Click “Commit and push…” at the top of the Git panel, or choose “Git: Commit changes…” in the palette. Review the files and destination, choose an action and enter a message. The first line is the subject, and the title of a pull request. The rest is the body of both. Enter adds a line, and `Cmd Enter` confirms the action. A working or blocked agent in that checkout stops the commit.
 
 - “Commit staged” saves only staged changes locally.
 - “Commit all and push” includes new files Git does not ignore. It pushes earlier outgoing commits too. On `main` it pushes directly to `main`. If the push fails, the commit stays local.

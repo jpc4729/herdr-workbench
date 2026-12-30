@@ -105,7 +105,7 @@ describe("the pane", () => {
       spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
       panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: "/repo", title: "Work", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
       terminals: [{ address: "t1", foreground: { pid: 72 } }], agents: [{ address: "t1", since: 1, status: "idle" }],
-      reply: { status: "ok", session: { ...SESSION, start: 1, end: 2 }, steps: [], agents: [], tests: [], files: [], checkouts: [], cut: { steps: 0, files: 0 } },
+      reply: { status: "ok", session: { ...SESSION, start: 1, end: 2 }, steps: [], agents: [], files: [], checkouts: [], cut: { steps: 0, files: 0 } },
       exec: async (command, args) => {
         app.calls.push([command, args]);
         const said = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });

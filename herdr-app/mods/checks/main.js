@@ -1,334 +1,256 @@
-// The Checks panel, the summary of the shown session in one list: what was reviewed
-// and tested and is old because of later edits, what the agent claims, the changed
-// files and the steps. checks.js has the rules, session.js the data and send.js what
-// a click sends. A second copy of this mod is the dialog in viewer.js.
-import { View, div } from "gpui-kit";
-import { Button, Textarea, h_flex, v_flex } from "gpui-base";
-import { checking, home, nextCommand, props, run, theme } from "herdr";
-import { Activity } from "./activity.js";
-import { checks, isGap, lines } from "../../shared/checks.js";
-import { ClaimRows, claimsOf } from "./claims.js";
-import { Filter } from "../../shared/filter.js";
-import { location } from "../../shared/last-terminal.js";
+// The Checks panel: what the agent of the shown session checked, what nobody checked, and how good the result is.
+// The agent writes the report, and the session record proves it. report.js reads it. The panel only shows it, in
+// the look of the terminal: nothing here guesses, and nothing sends a prompt.
+import { View, div, image } from "gpui-kit";
+import { Button, h_flex, v_flex } from "gpui-base";
+import { appHome, checking, exec, home, nextCommand, notify, run, settings, theme } from "herdr";
+import { shownTerminal } from "../../shared/last-terminal.js";
 import { Lines } from "../../shared/lines.js";
-import { openFile } from "../../shared/open.js";
+import { errorMessage } from "../../shared/open.js";
 import { Opening, panelShown } from "../../shared/panels.js";
-import { actionButton, alarm, fileRow, files } from "./parts.js";
-import { pullRow, pullUrl } from "../../shared/pr.js";
-import { DRAFT, PROOF_PROMPT, everythingPrompt, recipePrompt, retestPrompt, reviewPrompt } from "./prompts.js";
-import { Recipe } from "./recipe.js";
-import { recordOf, recordVersion } from "./record.js";
-import { sendBlock, sendPrompt } from "./send.js";
+import { changedAfter, clock } from "../../shared/record.js";
+import { request } from "../../shared/search.js";
 import { SessionData } from "../../shared/session.js";
-import { SavedSets, saidOf } from "./sets.js";
-import { visible } from "./steps.js";
-import { Frames, counted, folder, heading, line, noteLine } from "./ui.js";
-import { Viewer } from "./viewer.js";
+import { SavedReports, changedText, counted, currentOf, placeText, summaryOf } from "./report.js";
+import { linesOf } from "./text.js";
 
 /** @import { Color, Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Checks, Edited, Row, Source } from "../../shared/checks.js" */
-/** @import { Claims } from "./claims.js" */
-/** @import { StepRecord } from "./record.js" */
-/** @import { Large, Line } from "./ui.js" */
-/** @import { Action } from "./parts.js" */
+/** @import { Line } from "../../shared/lines.js" */
 /** @import { Shown } from "../../shared/session.js" */
+/** @import { Check, Command, Current, Missing, Picture, Review } from "./report.js" */
+/** @typedef {Record<string, Color>} Theme */
+/** The end of what a command printed. `gone`: the record has none, as for a background command. @typedef {{ state: "reading" | "failed" | "gone" | "none" | "done", lines: string[], hidden: number, cut: boolean }} Output */
 
-const FILES = 100; // the most of one group
-const LONG = 20; // more files of an unknown source than this start folded, so that the activity is not far below
+const PAD = 14, MARK = 14, GAP = 8; // px from the edge, of the mark, and between it and the text
+const OUTPUT = { passed: 8, failed: 16 }, REPORT = 24, INPUT = 6; // lines of an output, of a review and of a command
+const TALLEST = 480; // px of a picture in the list
 
-/** `path` is absolute, and `name` what the row says. @typedef {{ id: string, path: string, name: string, added: number | null, removed: number | null }} ShownFile */
-/** @typedef {{ id: Source | "elsewhere", name: string, folded: boolean }} Group */
+/** @param {string} title @param {unknown} error */
+const failed = (title, error) => notify({ title, body: errorMessage(error), level: "error" });
 
-/** @type {Group[]} */
-const GROUPS = [
-  { id: "session", name: "By this session", folded: false },
-  { id: "absent", name: "Edited, but no change in Git now", folded: false },
-  { id: "unknown", name: "Source unknown", folded: false },
-  { id: "outside", name: "Outside this session", folded: true },
-];
-/** Of the edits that the results leave out, because they are in another checkout. @type {Group} */
-const ELSEWHERE = { id: "elsewhere", name: "In other folders, not part of the results", folded: false };
+/** The yellow of a dark theme is as bright as a warning. @param {Theme} t @returns {Color} */
+const amber = (t) => settings().dark ? "#E0B264" : t.ansi3;
 
-/** @param {Row} row */
-const wordsOf = ({ name, text, details }) => [name, text, ...details];
+/** The size of the text of the terminal. */
+const textSize = () => Number(settings().font_size) || 13;
+/** Between two lines of text. A button does not take it from what is around it. @returns {`${number}px`} */
+const lineHeight = () => `${Math.round(textSize() * 1.5)}px`;
 
-/** @param {Edited} file */
-function nameOf({ path, checkout }) {
-  if (checkout) return `${checkout.slice(checkout.lastIndexOf("/") + 1)}${path.slice(checkout.length)}`;
-  return path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
-}
+/** Each part as a sentence. @param {(string | null)[]} parts */
+const spoken = (...parts) => parts.filter(Boolean).map((part) => part.replace(/[.:]?$/, ".")).join(" ");
 
-/** @param {string} id @param {string} text @param {Record<string, Color>} t */
-const button = (id, text, t) => Button.new(id).flex().flex_none().items_center().h(28).px(11).rounded(7).cursor_pointer()
-  .bg(t.raised).text_size(13).font_medium().accessibility_label(text).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).child(text);
+/** @param {string} image a name that report.js checked @param {string} id */
+const fileOf = (image, id) => `data/checks/${id}/${image}`;
+
+/** What proves a check, in a word. A command in another checkout proves less of this one. @param {Check} check */
+const proofOf = ({ picture, command, review }) => picture ? "picture" : command ? command.here ? "command" : "elsewhere" : review ? "review" : "note";
 
 export default class ChecksPanel extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
     this.session = new SessionData("checks");
     this.session.follow(cx);
+    this.saved = new SavedReports(() => panelShown("checks"));
     this.handle = cx.focus_handle();
-    this.frames = new Frames();
-    /** What the dialog shows, or null in the panel. @type {Large | null} */
-    const large = props()?.show ? props() : null;
-    this.viewer = large && new Viewer(large);
-    this.saved = new SavedSets(large ? () => true : () => panelShown("checks"));
     this.lines = new Lines();
-    this.filter = new Filter({ name: "claims, files and steps", lines: this.lines, back: (cx) => this.focus(cx) });
-    /** The groups that the user folded or opened. @type {Map<Group["id"], boolean>} */
-    this.folds = new Map();
-    /** @type {{ version: number, checks: Checks | null }} */
-    this.result = { version: -1, checks: null };
-    /** The claims in words, once for each change of the data. @type {{ key: string, claims: Claims | null }} */
-    this.said = { key: "", claims: null };
-    this.claims = new ClaimRows((step, cx) => {
-      this.activity.show(step, cx);
-      this.focus(cx);
-    });
-    this.activity = new Activity(this.lines, this.filter);
     this.opening = new Opening("checks");
-    this.recipe = new Recipe();
+    /** In px, of the panel. @type {number} */
+    this.width = 0;
+    /** The checks that the user opened or closed, by the session and their text, so that a newer report keeps them. @type {Map<string, boolean>} */
+    this.folds = new Map();
+    /** By the session and the step. @type {Map<string, Output>} */
+    this.outputs = new Map();
     if (checking()) return;
-    if (large) return this.handle.focus();
     cx.spawn(async (cx) => {
-      for (;;) if (["focus", "back"].includes(await nextCommand())) this.focus(cx);
+      for (;;) if (await nextCommand() === "focus") this.focus(cx);
     });
   }
 
-  async close() {
-    if (this.viewer) run("workbench-checks.back"); // the panel gets the keyboard back, also after Esc
-    this.viewer?.release();
+  close() {
     this.handle.release();
     this.lines.release();
-    this.filter.release();
-    if (!this.recipe.input) return;
-    this.recipe.shut();
-    await localStorage.flush(); // the app can end right after this
   }
 
   /** @param {Context} cx */
   focus(cx) {
-    if (this.recipe.input) this.recipe.input.focus();
-    else this.handle.focus();
+    this.handle.focus();
     cx.notify(); // draw the chosen row
   }
 
-  /** The rules run once for each result. @param {Shown} shown */
-  checksOf({ version, work, tree }) {
-    if (this.result.version !== version) this.result = { version, checks: work && checks(work, tree, Date.now()) };
-    return this.result.checks;
-  }
-
-  /** @param {Shown} shown @param {StepRecord | null} record @param {Context} cx */
-  claimsOf(shown, record, cx) {
-    const saved = this.saved.now(cx), key = `${shown.version}/${saved.version}/${recordVersion()}`;
-    if (this.said.key !== key) this.said = { key, claims: claimsOf(saidOf(saved, shown), Date.now(), record) };
-    return this.said.claims;
-  }
-
   /** @param {KeyEvent} event @param {Context} cx */
-  keyPressed(event, cx) {
-    const { key } = event;
-    if (this.viewer) {
-      if (!this.viewer.key(key, cx)) return;
-    } else if (this.recipe.input) {
-      if (key !== "escape") return; // the text has the keys
-      this.closeRecipe(cx);
-    } else {
-      const used = this.filter.key(event, this.handle.is_focused(), cx);
-      if (used === "text") return;
-      if (!used) {
-        if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
-        // A button that has the keyboard itself, as after a click, presses itself.
-        else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
-      }
-    }
+  keyPressed({ key }, cx) {
+    if (key === "escape") {
+      const beside = shownTerminal();
+      if (beside) run("pane.focus", { pane: beside.pane.pane });
+    } else if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
+    // A button that has the keyboard itself, as after a click, presses itself.
+    else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
     cx.stop_propagation();
   }
 
-  // The state is in the words, and the color only repeats it.
-  /** @param {Row} row @param {Record<string, Color>} t @param {Element[]} [actions] @param {boolean} [chosen] its background is too bright for red text */
-  row({ id, name, state, text, details }, t, actions = [], chosen = false) {
-    return h_flex().id(`check-${id}`).role("list_item").accessibility_label([`${name}: ${text}`, ...details].join(". "))
-      .flex_none().gap(12).px(14).py(9).items_center().border_t_1().border_color(t.border)
-      .child(v_flex().flex_1().min_w(0).gap(1).line_height("19px")
-        .child(div().font_medium().child(name))
-        .child(div().text_color(state === "failed" ? chosen ? t.foreground : t.ansi9 : isGap(state) ? alarm(t) : t.muted).child(text))
-        .children(details.map((detail) => div().text_size(12).line_height("17px").text_color(t.muted).child(detail))))
-      .children(actions).when(chosen, (el) => el.bg(t.selected));
+  /** @param {{ width: number }} size in px of the window @param {Context} cx */
+  measure(size, cx) {
+    const width = Math.floor(size.width / (Number(settings().zoom) || 1));
+    if (width === this.width) return;
+    this.width = width;
+    cx.notify();
   }
 
-  /** A row with buttons. Each button is its own stop, so Enter on the row starts nothing. @param {Row} row @param {(Action & { press: (cx: Context) => void })[]} actions @param {Record<string, Color>} t @returns {Line} */
-  actionRow(row, actions, t) {
-    const id = `check-${row.id}`, buttons = actions.map((action) => ({ ...action, id: `${row.id}-${action.id ?? "action"}` }));
+  // ---- The proof of a check --------------------------------------------------
+
+  /** What the command printed. The report has no copy, so this reads it from the session record when the check opens. @param {Command} command @param {Shown} shown @param {Context} cx */
+  outputOf({ step, exit }, { target, work }, cx) {
+    if (work?.status !== "ok") return null;
+    const { tool, profile, id } = work.session, key = JSON.stringify([tool, profile, id, step]), known = this.outputs.get(key);
+    if (known) return known;
+    /** @type {Output} */
+    const output = { state: "reading", lines: [], hidden: 0, cut: false };
+    this.outputs.set(key, output);
+    cx.spawn(async (cx) => {
+      try {
+        const reply = await request(target.machine, { op: "work", live: target.live, output: step });
+        // The terminal can show another session by now.
+        if (reply.status !== "ok" || reply.session.tool !== tool || reply.session.profile !== profile || reply.session.id !== id) throw Error("no output");
+        const text = reply.output?.text;
+        if (text?.trim()) Object.assign(output, linesOf(text, exit ? OUTPUT.failed : OUTPUT.passed, true), { state: "done", cut: Boolean(reply.output.cut) });
+        else output.state = text === undefined ? "gone" : "none";
+      } catch { output.state = "failed"; }
+      cx.notify();
+    });
+    return output;
+  }
+
+  /** @param {Command} command @param {string | null} checkout of the report @param {Shown} shown @param {Theme} t @param {Context} cx @returns {Element[]} */
+  command(command, checkout, shown, t, cx) {
+    const { exit } = command, input = linesOf(command.text, INPUT), output = this.outputOf(command, shown, cx);
+    const muted = (/** @type {string} */ text) => div().text_color(t.muted).child(text);
+    const more = output?.hidden ? `${counted(output.hidden, "line")}${output.cut ? " or more" : ""} before this` : output?.cut ? "Some lines before this" : "";
+    const about = { reading: "Reading the output…", failed: "The session record cannot give the output now.", gone: "The session record does not have its output.", none: "It printed nothing.", done: "" }[output?.state ?? "failed"];
+    return [
+      ...input.lines.map((line, i) => div().child(`${i ? "  " : "$ "}${line}`)), ...input.hidden ? [muted(`  … ${counted(input.hidden, "line")} more`)] : [],
+      ...[about, more && `… ${more}`].filter(Boolean).map(muted), ...(output?.lines ?? []).map((line) => muted(line || " ")),
+      div().text_color(exit ? t.ansi9 : t.muted).child(`exit code ${exit} at ${clock(command.end ?? command.at, Date.now())}${placeText(command, checkout, home())}`),
+    ];
+  }
+
+  /** @param {Review} review @param {Theme} t @returns {Element[]} */
+  review({ at, ready, reason, report }, t) {
+    const { lines, hidden } = linesOf(report, REPORT);
+    return [
+      div().text_color(ready ? t.foreground : t.ansi9).child(`${ready ? "Ready" : "Not ready"} at ${clock(at, Date.now())}: ${reason}`),
+      ...report.trim() ? lines.map((line) => div().text_color(t.muted).child(line || " ")) : [],
+      ...hidden ? [div().text_color(t.muted).child(`… ${counted(hidden, "line")} more in the session`)] : [],
+    ];
+  }
+
+  /** @param {Picture} picture @param {string} report its ID */
+  openPicture({ image }, report) {
+    exec("/usr/bin/open", [`${appHome()}/${fileOf(image, report)}`]).then(({ code, stderr }) => {
+      if (code !== 0) throw Error(stderr.trim() || "macOS did not open it.");
+    }).catch((e) => failed("Cannot open the picture", e));
+  }
+
+  /** Never enlarged, and never higher than the list needs. @param {Picture} picture @param {Check} check @param {string} report @param {boolean} chosen @param {Theme} t @returns {Element} */
+  picture(picture, { id, text }, report, chosen, t) {
+    if (!picture.image) return div().text_color(t.muted).child("The picture is gone. Ask in the session: “update the checks”.");
+    const room = Math.max(120, (this.width || 360) - 2 * PAD - MARK - GAP - 2), scale = Math.min(1, room / picture.width, TALLEST / picture.height);
+    return Button.new(`picture-${id}`).flex_none().p(0).border_1().border_color(chosen ? t.accent : t.border).cursor_pointer().focus((s) => s.border_color(t.accent))
+      .tooltip("Open the picture").accessibility_label(`Picture of “${text}”. Open it`).on_click(() => this.openPicture(picture, report))
+      .child(image(fileOf(picture.image, report)).w(picture.width * scale).h(picture.height * scale));
+  }
+
+  // ---- The rows --------------------------------------------------------------
+
+  /** The name of a group is part of its first line, so that the keys show it too. @param {string} name @param {boolean} first of the list @param {Element} row @param {Theme} t */
+  under(name, first, row, t) {
+    return v_flex().flex_none().child(div().role("heading").px(PAD).pt(first ? 4 : 14).pb(4).font_bold().text_color(t.foreground).child(name)).child(row);
+  }
+
+  /** @param {Check} check @param {Current} current @param {Shown} shown @param {Theme} t @param {Context} cx @returns {Line} */
+  check(check, { id: report, report: { checkout } }, shown, t, cx) {
+    const { id, text, note, picture, command, review } = check, key = JSON.stringify([shown.work?.status === "ok" && shown.work.session.id, text]);
+    const open = this.folds.get(key) ?? check.failed, proof = proofOf(check), pictureStop = `${id}-picture`;
+    /** @param {Context} cx */
+    const press = (cx) => {
+      this.folds.set(key, !open);
+      for (const [step, output] of this.outputs) if (output.state === "failed") this.outputs.delete(step); // to open it again reads it again
+      cx.notify();
+    };
     return {
-      words: wordsOf(row),
-      stops: [{ id }, ...buttons.map(({ id, press }) => ({ id, press }))],
-      draw: (chosen) => this.row(row, t, buttons.map((action) => actionButton(action.id, action, chosen === action.id, t).on_click((_e, cx) => action.press(cx))), chosen === id),
+      stops: [{ id, press }, ...open && picture?.image ? [{ id: pictureStop, press: () => this.openPicture(picture, report) }] : []],
+      draw: (chosen) => v_flex().flex_none().role("list_item")
+        .child(Button.new(id).flex().w_full().items_start().gap(GAP).px(PAD).py(4).line_height(lineHeight()).cursor_pointer().when(open, (el) => el.bg(t.raised))
+          .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected)).when(chosen === id, (el) => el.bg(t.selected))
+          .accessibility_label(spoken(`${check.failed ? "Failed" : "Passed"}: ${text}`, `Proof: ${proof}`, open ? "Open" : "Closed")).on_click((_e, cx) => press(cx))
+          // A check with no proof but the word of the agent, or from another checkout, is not green.
+          .child(div().flex_none().w(MARK).text_color(check.failed ? t.ansi9 : proof === "note" || proof === "elsewhere" ? t.muted : t.ansi2).child(check.failed ? "✗" : "✓"))
+          .child(div().flex_1().min_w(0).text_color(t.foreground).child(text))
+          .child(div().flex_none().text_color(t.muted).child(proof)))
+        .when(open, (el) => el.child(v_flex().id(`proof-${id}`).role("group").pl(PAD + MARK + GAP).pr(PAD).pt(6).pb(10).items_start()
+          .when(Boolean(note), (el) => el.child(div().text_color(t.foreground).when(proof !== "note", (el) => el.pb(6)).child(note)))
+          .when(Boolean(picture), (el) => el.child(this.picture(picture, check, report, chosen === pictureStop, t)))
+          .children(command ? this.command(command, checkout, shown, t, cx) : review ? this.review(review, t) : []))),
     };
   }
 
-  /** @param {Context} cx @param {boolean} [discard] */
-  closeRecipe(cx, discard) {
-    this.recipe.shut(discard);
-    this.focus(cx);
+  /** @param {Missing} missing @param {Theme} t @returns {Line} */
+  missing({ id, text, why, blocks }, t) {
+    return {
+      stops: [{ id }],
+      draw: (chosen) => h_flex().id(id).role("list_item").flex_none().items_start().gap(GAP).px(PAD).py(4).when(chosen === id, (el) => el.bg(t.selected))
+        .accessibility_label(spoken(`Missing: ${text}`, why, blocks ? "Needed before the release" : ""))
+        .child(div().flex_none().w(MARK).text_color(blocks ? amber(t) : t.muted).child("–"))
+        .child(v_flex().flex_1().min_w(0).child(div().child(text)).child(div().text_color(t.muted).child(why)))
+        .when(blocks, (el) => el.child(div().flex_none().text_color(amber(t)).child("blocker"))),
+    };
   }
 
-  /** The verify recipe of the repository. @param {Shown} shown @param {string} block @param {Record<string, Color>} t @returns {Line} */
-  recipeRow(shown, block, t) {
-    const { recipe } = this;
-    /** @param {Row} row */
-    const plain = (row) => this.plainRow(row, t);
-    /** @param {string} text @param {string[]} details @returns {Row} */
-    const row = (text, ...details) => ({ id: "recipe", name: "Verify recipe", state: "none", text, details });
-    if (!recipe.path) return plain(row("Only for sessions on this Mac"));
-    if (recipe.error) return plain(row("Cannot be read", recipe.error));
-    if (recipe.text === undefined) return plain(row("Reading…"));
-    const exists = recipe.exists(), draft = recipe.draft() ? ["Your last edits are not saved."] : [];
-    const edit = { id: "edit", button: "Edit", about: "Opens the recipe in this panel.", press: (/** @type {Context} */ cx) => { recipe.edit(); cx.notify(); } };
-    if (exists) return this.actionRow(row("Saved for this repository", "Agents follow it when they try a change.", ...draft), [edit], t);
-    const about = "Asks the session to write how to try a change in this repository.";
-    return this.actionRow(row("None for this repository", block || about, ...draft), [edit, { button: "Write recipe", about: `${about} ${DRAFT}`, block, press: (cx) => sendPrompt(shown, recipePrompt(shown.tree.root), cx) }], t);
+  /** What failed and what is missing come first, because they decide. @param {Current} current @param {Shown} shown @param {Theme} t @param {Context} cx @returns {Line[]} */
+  list(current, shown, t, cx) {
+    const { groups, missing } = current.report, line = (/** @type {Check} */ check) => this.check(check, current, shown, t, cx);
+    const parts = [
+      { name: "Failed", lines: groups.flatMap(({ checks }) => checks.filter(({ failed }) => failed)).map(line) },
+      { name: "Missing", lines: [...missing].sort((a, b) => Number(b.blocks) - Number(a.blocks)).map((one) => this.missing(one, t)) },
+      ...groups.map(({ name, checks }) => ({ name, lines: checks.filter(({ failed }) => !failed).map(line) })),
+    ].filter(({ lines }) => lines.length);
+    return parts.flatMap(({ name, lines: [first, ...others] }, i) => [{ ...first, draw: (/** @type {string} */ chosen) => this.under(name, !i, first.draw(chosen), t) }, ...others]);
   }
 
-  /** @param {Record<string, Color>} t */
-  recipeEditor(t) {
-    const { recipe } = this, dirty = recipe.dirty(), busy = recipe.busy ? "Saving…" : "";
-    return v_flex().id("recipe-editor").flex_1().min_h(0).px(14).pb(12).gap(10)
-      .child(v_flex().flex_none().gap(1).line_height("19px")
-        .child(div().font_medium().child(`Verify recipe for ${recipe.name}`))
-        .child(div().text_size(12).line_height("17px").text_color(t.muted).child("Agents follow it when they try a change. It stays on this Mac, outside the repository.")))
-      .child(div().flex_1().min_h(0).p(10).rounded(10).bg(t.canvas).border_1().border_color(t.border)
-        .child(Textarea.new(recipe.input).accessibility_label(`Verify recipe for ${recipe.name}`).size_full().text_size(13).line_height("19px").text_color(t.foreground)))
-      .when(Boolean(recipe.error), (el) => el.child(div().id("recipe-error").role("status").flex_none().text_size(12).line_height("17px").text_color(alarm(t)).child(recipe.error)))
-      .child(h_flex().flex_none().gap(8)
-        .child(actionButton("recipe-save", { button: "Save", about: "Saves the recipe for all agents.", block: busy || (dirty ? "" : "Nothing changed."), primary: true }, false, t).on_click((_e, cx) => recipe.save(cx, (cx) => this.focus(cx))))
-        .child(actionButton("recipe-close", { ...dirty ? { button: "Discard edits", about: "Closes the editor and drops your edits." } : { button: "Close", about: "Closes the editor." }, block: busy }, false, t).on_click((_e, cx) => this.closeRecipe(cx, true))));
+  /** The answer of the panel, which stays above the list. @param {Current} current @param {Shown} shown @param {Theme} t */
+  header({ at, report }, { work, tree }, t) {
+    const { rate, verdict, groups } = report, bad = rate <= 4 || groups.some(({ checks }) => checks.some(({ failed }) => failed));
+    const later = work?.status === "ok" ? changedText(changedAfter(work, tree, at)) : "", summary = summaryOf(report);
+    return v_flex().id("checks-result").role("status").flex_none().px(PAD).pt(12).pb(8).gap(2).accessibility_label(spoken(`Rate ${rate} of 10`, verdict, summary, later))
+      .child(h_flex().items_start().gap(GAP).font_bold()
+        .child(div().flex_none().text_color(bad ? t.ansi9 : rate <= 7 ? amber(t) : t.ansi2).child(`${rate}/10`))
+        .child(div().flex_1().min_w(0).child(verdict)))
+      .child(div().text_color(t.muted).child(summary))
+      .when(Boolean(later), (el) => el.child(div().id("checks-later").text_color(amber(t)).child(later)));
   }
 
-  /** @param {Row} row @param {Record<string, Color>} t @returns {Line} */
-  plainRow(row, t) {
-    return { ...line(`check-${row.id}`, () => this.row(row, t), t), words: wordsOf(row) };
-  }
-
-  /** What stands in place of the claims. @param {Shown} shown @param {string} why @param {string} block @param {Record<string, Color>} t @returns {Line} */
-  noClaims(shown, why, block, t) {
-    const about = "Asks the session to save what it claims, each with its evidence.";
-    /** @type {Row} */
-    const row = { id: "claims", name: "Claims", state: "none", text: why || "None yet", details: why ? [] : [block || about] };
-    return why ? this.plainRow(row, t) : this.actionRow(row, [{ button: "Save proof", about: `${about} ${DRAFT}`, block, press: (cx) => sendPrompt(shown, PROOF_PROMPT, cx) }], t);
-  }
-
-  /** The results, with a button for what a click can start or open. @param {Shown} shown @param {Checks} result @param {string} block @param {Record<string, Color>} t @returns {Line[]} */
-  rows(shown, result, block, t) {
-    const { tree, pull } = shown;
-    /** @param {Row} row */
-    const plain = (row) => this.plainRow(row, t);
-    if (!tree) return result.rows.map(plain);
-    /** @param {Row} row @param {Action} action @param {string} prompt */
-    const send = (row, action, prompt) => this.sendRow(shown, row, action, prompt, block, t);
-    const open = pull.state === "open" ? pull : null, pr = pullRow(pull, tree.head);
-    const one = "Starts one fresh reviewer.", test = "Runs only the test that failed.";
-    return [
-      ...result.rows.map((row) => row.id === "tests" && row.state === "failed" ? send({ ...row, details: [...row.details, block || test] }, { button: "Run again", about: test, primary: true }, retestPrompt(row.text))
-        : row.id !== "review" ? plain(row) : send({ ...row, details: [...row.details, block || one] }, { button: row.ran ? "Review again" : "Review", about: one, primary: isGap(row.state) }, reviewPrompt(row.ran))),
-      open ? this.actionRow(pr, [{ button: "Open PR", about: "Opens the page on GitHub.", press: (cx) => cx.open_url(pullUrl(open)) }], t) : plain(pr),
-    ];
-  }
-
-  /** @param {Shown} shown @param {string} block @param {Record<string, Color>} t */
-  everythingRow(shown, block, t) {
-    const all = "Runs only the missing or stale checks that the risks require.", { pull } = shown;
-    return this.sendRow(shown, { id: "everything", name: "All checks", state: "none", text: block || all, details: block ? [] : [DRAFT] }, { button: "Check everything", about: all }, everythingPrompt(pull?.state === "open" ? pull : null), block, t);
-  }
-
-  /** A row whose button sends a prompt. @param {Shown} shown @param {Row} row @param {Action} action @param {string} prompt @param {string} block @param {Record<string, Color>} t */
-  sendRow(shown, row, action, prompt, block, t) {
-    return this.actionRow(row, [{ ...action, about: `${action.about} ${DRAFT}`, block, press: (cx) => sendPrompt(shown, prompt, cx) }], t);
-  }
-
-  /** A changed file. A press opens it. @param {Shown} shown @param {ShownFile} file @param {Record<string, Color>} t @returns {Line} */
-  file({ target }, { id, path, name, added, removed }, t) {
-    /** @param {Context} cx */
-    const press = (cx) => { cx.spawn((cx) => openFile({ path, on: target.machine || null, space: location().space, preview: true }, cx)); };
-    return { height: 24, ...line(id, () => fileRow(id, { path: visible(name), added, removed }, t).role("button").cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx)), t, press) };
-  }
-
-  /** The changed files in their groups. While the filter has words, it decides what shows. @param {Shown} shown @param {Checks} result @param {boolean} filtered @param {Record<string, Color>} t @returns {Line[]} */
-  files(shown, { files: changed, elsewhere }, filtered, t) {
-    const { tree, work } = shown, cut = work?.status === "ok" ? work.cut.files : 0;
-    /** @type {(Group & { files: ShownFile[] })[]} */
-    const all = [
-      ...GROUPS.map((group) => ({ ...group, files: changed.filter(({ source }) => source === group.id).map(({ path, added, removed }) => ({ id: `file-${path}`, path: `${tree.root}/${path}`, name: path, added, removed })) })),
-      { ...tree ? ELSEWHERE : { ...ELSEWHERE, name: "By this session" }, files: elsewhere.map((file) => ({ id: `file-${file.path}`, path: file.path, name: nameOf(file), added: file.added, removed: file.removed })) },
-    ];
-    const lines = all.flatMap(({ id, name, folded: first, files: every }) => {
-      const found = filtered ? every.filter(({ name }) => this.filter.matches(name)) : every, folded = !filtered && (this.folds.get(id) ?? (first || id === "unknown" && every.length > LONG));
-      if (!found.length) return [];
-      return [
-        filtered ? { height: 26, draw: () => div().id(`files-${id}`).h(26).px(14).pt(5).text_size(12).text_color(t.muted).truncate().child(`${name} · ${files(found.length)}`) }
-          : folder(`files-${id}`, name, found.length, files(found.length), folded, (cx) => { this.folds.set(id, !folded); cx.notify(); }, t),
-        ...folded ? [] : found.slice(0, FILES).map((file) => this.file(shown, file, t)),
-        ...!folded && found.length > FILES ? [noteLine(`more-${id}`, `And ${files(found.length - FILES)} more.`, t)] : [],
-      ];
-    });
-    const left = cut && !filtered ? [noteLine("files-cut", `${counted(cut, "edited file")} more, with no space in the reply.`, t)] : [];
-    return lines.length || left.length ? [heading("files", "Changed files", "", t), ...lines, ...left] : [];
-  }
-
-  /** All that the panel shows of the session. @param {Shown} shown @param {Checks | null} result @param {Record<string, Color>} t @param {Context} cx @returns {Line[]} */
-  list(shown, result, t, cx) {
-    const { target, tree, work } = shown;
-    if (!target) return [noteLine("no-agent", "The terminal of this space has no agent. Checks shows a Claude Code or Codex session.", t)];
-    if (!result) return [noteLine("reading", "Reading the session…", t)];
-    const block = sendBlock(target.terminal), filtered = Boolean(this.filter.query()), rows = this.rows(shown, result, block, t);
-    /** @param {Line[]} lines */
-    const fitting = (lines) => filtered ? lines.filter(({ words }) => words && this.filter.matches(...words)) : lines;
-    if (work.status !== "ok") {
-      /** @param {Context} cx */
-      const press = (cx) => this.session.retry(cx);
-      rows.push(line("retry", () => h_flex().flex_none().px(14).py(9).child(button("checks-retry", "Try again", t).on_click((_e, cx) => press(cx))), t, press));
-      return this.orNothing(fitting(rows), t);
-    }
-    const record = recordOf(work, target.machine), map = this.activity.read(shown, record, this.frames.time, cx), claims = this.claimsOf(shown, record, cx);
-    const found = [
-      ...fitting(rows),
-      ...this.claims.lines(claims, shown, block, filtered ? (words) => this.filter.matches(...words) : null, t),
-      ...this.files(shown, result, filtered, t),
-      ...map ? this.activity.list(map, t) : filtered ? [] : [heading("activity", "Activity", "Reading the session…", t)],
-      // What the panel offers is below what the session did.
-      ...fitting([...claims.claims.length ? [] : [this.noClaims(shown, claims.why, block, t)], ...tree ? [this.everythingRow(shown, block, t), this.recipeRow(shown, block, t)] : []]),
-    ];
-    return [...this.orNothing(found, t), ...filtered && map ? this.activity.unsearched(map) : []];
-  }
-
-  /** @param {Line[]} lines @param {Record<string, Color>} t */
-  orNothing(lines, t) {
-    return lines.length ? lines : [noteLine("nothing", this.filter.nothing(), t)];
+  /** @param {string[]} why @param {boolean} again @param {Theme} t */
+  nothing(why, again, t) {
+    return v_flex().id("checks-note").role("status").flex_none().p(PAD).gap(10).items_start()
+      .children(why.map((text, i) => div().text_color(i ? t.muted : t.foreground).child(text)))
+      .when(again, (el) => el.child(Button.new("checks-retry").cursor_pointer().text_color(t.accent).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.selected))
+        .accessibility_label("Read the session again").on_click((_e, cx) => {
+          this.handle.focus(); // the button can go away, and GPUI would drop the keyboard
+          this.session.retry(cx);
+        }).child("Try again")));
   }
 
   /** @param {Context} cx */
   render(cx) {
-    const t = /** @type {Record<string, Color>} */ (theme()), shown = this.session.now(cx);
-    this.frames.start();
-    const root = v_flex().id("checks").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
-      .accessibility_label("Checks").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx));
-    if (this.viewer) {
-      const data = { shown, saved: this.saved.now(cx), record: recordOf(shown.work, shown.target?.machine) };
-      return this.frames.finish(root.child(this.viewer.draw(data, t, this.frames.time, cx)));
-    }
-    const result = this.checksOf(shown);
+    const t = /** @type {Theme} */ (theme()), font = String(settings().font_family ?? "JetBrains Mono");
+    const shown = this.session.now(cx), { current, why, again } = currentOf(this.saved.now(cx), shown);
     this.opening.now(cx, (cx) => this.focus(cx));
-    this.recipe.follow(shown, cx);
-    const about = shown.work?.status !== "ok" || !shown.tree ? "" : result.count ? `${files(result.count)}, ${lines(result)}` : "No files changed by this session";
-    return this.frames.finish(root
-      .child(v_flex().flex_none().px(14).pt(10).pb(9).line_height("19px")
-        .child(h_flex().gap(8)
-          .child(div().flex_none().font_medium().child("Checks"))
-          .child(div().id("checks-about").flex_1().min_w(0).truncate().text_color(t.muted).child(about))
-          .when(!this.recipe.input, (el) => el.child(this.filter.button(t))))
-        .when(Boolean(shown.target), (el) => el.child(div().id("checks-session").truncate().text_size(12).text_color(t.muted).tooltip(shown.target.name).child(shown.target.name))))
-      .when(this.filter.open && !this.recipe.input, (el) => el.child(this.filter.field(t)))
-      .child(this.recipe.input ? this.recipeEditor(t) : this.lines.draw("checks-list", this.list(shown, result, t, cx), !checking() && (this.filter.typing || this.handle.is_focused()), cx)));
+    const root = v_flex().id("checks").size_full().min_h(0).overflow_hidden().text_color(t.foreground).font_family(font).text_size(textSize()).line_height(lineHeight())
+      .accessibility_label("Checks").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx)).on_size_change((size, cx) => this.measure(size, cx));
+    if (!current) {
+      // Enter presses the button, and never a line of the last report.
+      this.lines.place(again ? [{ stops: [{ id: "checks-retry", press: (cx) => this.session.retry(cx) }], draw: () => div() }] : []);
+      return root.child(this.nothing(why, Boolean(again), t));
+    }
+    return root.child(this.header(current, shown, t)).child(this.lines.draw("checks-list", this.list(current, shown, t, cx), !checking() && this.handle.is_focused(), cx));
   }
 }

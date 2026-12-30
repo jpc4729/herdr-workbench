@@ -7,8 +7,8 @@ use super::printed::{LINES, Line, Piece, Proof, line};
 use super::program::{Arg, Call, Kind, call, has_short, runs_pytest};
 use std::collections::{BTreeMap, BTreeSet};
 
-// Which commands of a script matter for its result: its tests if it has some,
-// else its other commands, but not those that only prepare or show something.
+// Which commands of a script matter for its result: all that do work, but not
+// those that only prepare or show something. With none that does work, all.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Scope {
     Tests,
@@ -186,10 +186,11 @@ pub fn follow(script: &str, cwd: &str, home: &str, errexit: Errexit) -> Option<O
     let pipestatus = script.contains("pipestatus");
     let script = lex(script);
     let node = parse(&script.tokens).filter(|_| script.clear)?;
-    let scope = [Scope::Tests, Scope::Work]
-        .into_iter()
-        .find(|scope| contains(&node, *scope))
-        .unwrap_or(Scope::All);
+    let scope = if contains(&node, Scope::Work) {
+        Scope::Work
+    } else {
+        Scope::All
+    };
     let mut runner = Runner {
         home,
         scope,
@@ -234,7 +235,7 @@ pub fn follow(script: &str, cwd: &str, home: &str, errexit: Errexit) -> Option<O
         })
     });
     Some(Outcome {
-        test: scope == Scope::Tests,
+        test: contains(&node, Scope::Tests),
         masked,
         proof,
         place,
@@ -975,9 +976,9 @@ impl Runner<'_> {
         }
         let mut counts = matters(runs, self.scope);
         let mut sure = runs.sure;
-        if !counts && self.scope == Scope::Tests {
+        if !matters(runs, Scope::Tests) && matters(&call(&raw(&simple.words)), Scope::Tests) {
             // The value of a variable can be an option with which no test runs.
-            counts = matters(&call(&raw(&simple.words)), self.scope);
+            counts = true;
             sure = false;
         }
         if counts {

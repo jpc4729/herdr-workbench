@@ -1,4 +1,4 @@
-// The last commits, in the lower part of Changes. The list folds, and it asks
+// The last commits, in the lower part of the panel. The list folds, and it asks
 // Git only while it is open.
 import { div, svg } from "gpui-kit";
 import { Button, ScrollHandle, h_flex, v_flex } from "gpui-base";
