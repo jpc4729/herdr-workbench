@@ -497,8 +497,8 @@ export default class Changes extends View {
     // Push goes away with its commits, and GPUI would drop the keyboard.
     if (!pressed && what === "push") { this.handle.focus(); this.keyboard = true; }
     const { root, branch } = this;
-    const { above } = this.location();
-    cx.spawn((cx) => askSidebar(what, root, branch, cx, above));
+    const { above, cwd } = this.location();
+    cx.spawn((cx) => askSidebar(what, root, branch, cx, above ? { above, cwd } : undefined));
     cx.notify();
   }
 

@@ -174,5 +174,5 @@ test("an agent in the folder above counts for each repository below it, but not 
   view.pending = null;
   get("changes-finish").$on_click({}, cx);
   for (let i = 0; !app.taken && i < 100; i++) await cx.sleep(5);
-  assert.deepEqual([app.taken.path, app.taken.branch, app.taken.above], [api.root, "main", root]);
+  assert.deepEqual([app.taken.path, app.taken.branch, app.taken.above, app.taken.cwd], [api.root, "main", root, api.root]);
 });

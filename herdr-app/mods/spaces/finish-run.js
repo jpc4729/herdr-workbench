@@ -14,7 +14,7 @@ import { Refusal } from "./worktree-run.js";
 /** @import { FinishRequest, Snapshot } from "./finish.js" */
 /** @import { GitEngine } from "./git.js" */
 /** @import { Git } from "./git-commands.js" */
-/** `above`: the terminal's folder, if Changes opened the checkout from the repositories below it. @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git, above?: string}} Selection */
+/** `above`: the terminal's folder, if Changes opened the checkout from the repositories below it. `cwd` is then its path in that folder, which can go through a link. @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git, above?: string, cwd?: string}} Selection */
 /** @typedef {{command: string, op: "finish", expires: number, source: Snapshot, selected: Selection}} Review */
 /** @typedef {{path: string, repo: string, pr?: {repo: string, number: string}}} Receipt */
 
@@ -41,13 +41,13 @@ function checkFinishTarget({ folder, branch, root, active, git }, source) {
 }
 
 // An agent whose folder is above the checkout can edit it, but the sidebar does not count it there.
-/** @param {GitEngine} engine @param {Pick<Selection, "above">} selected @param {string} path @param {string} gitDir */
-async function refuseWorking(engine, { above }, path, gitDir) {
+/** @param {GitEngine} engine @param {Pick<Selection, "above" | "cwd">} selected @param {string} path @param {string} gitDir */
+async function refuseWorking(engine, { above, cwd }, path, gitDir) {
   await engine.refuseWorking(path, gitDir);
   /** @param {string} dir */
   const slash = (dir) => dir.endsWith("/") ? dir : `${dir}/`;
   const agents = !above ? [] : terminalList().filter((t) => !t.machine && t.state === "live" && (t.status === "working" || t.status === "blocked")
-    && t.cwd && slash(t.cwd).startsWith(slash(above)) && slash(path).startsWith(slash(t.cwd)));
+    && t.cwd && slash(t.cwd).startsWith(slash(above)) && [path, cwd].some((to) => to && slash(to).startsWith(slash(t.cwd))));
   if (agents.length) throw new Refusal("an agent works in the folder above it", agents.map((t) => t.title || t.address).join("\n"));
 }
 
@@ -63,7 +63,7 @@ function finishReceipt(source, action, result) {
 /** What Changes asks for: the branch that it showed and the worktree root. Each request counts once, and only at once. @param {"finish" | "push"} command */
 function takeRequest(command) {
   const key = `workbench-changes.${command}`;
-  const req = /** @type {{at: number, path: string, branch: string, upstream?: string | null, above?: string}} */ (shared(key));
+  const req = /** @type {{at: number, path: string, branch: string, upstream?: string | null, above?: string, cwd?: string}} */ (shared(key));
   if (!req) return null;
   setShared(key, null);
   const age = Date.now() - req.at;
@@ -99,7 +99,7 @@ export function finishCommand(engine, command, cx) {
       cx.spawn(async () => {
         const git = await gitOf(req.path).catch(/** @returns {null} */ () => null);
         if (git?.branch !== req.branch || finishPane()?.cwd !== req.above) return warnToast(STALE);
-        await openFinish(engine, { folder: req.path, branch: req.branch, git, above: req.above });
+        await openFinish(engine, { folder: req.path, branch: req.branch, git, above: req.above, cwd: req.cwd });
       });
       return;
     }

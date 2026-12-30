@@ -68,6 +68,13 @@ await test("Changes can commit in a repository below the folder of the terminal,
       assert.equal(await ask(), undefined, cwd);
       assert.match(app.notes[0].body, /agent works/, cwd);
     }
+    // The terminals can name the folder through a link, and Git gives the real path.
+    const link = `${dir}-link`;
+    await withSpaces([space("l", [[{ cwd: link, branch: null, focused: true }]], { active: true })], live, async () => {
+      agent(link);
+      assert.equal(await ask({ above: link, cwd: join(link, "a") }), undefined);
+      assert.match(app.notes[0].body, /agent works in the folder above it/);
+    });
     agent(b);
     const review = await ask();
     assert.deepEqual([review.branch, review.files, app.overlays[0].mod], ["main", 1, "workbench-finish"], "an agent beside it is no reason");
