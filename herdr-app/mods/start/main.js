@@ -22,7 +22,8 @@
 // - { step: "cleanup", repo, path }: the merged worktrees and branches of a repo.
 // - { step: "search", hit? }: Search or run, or a session that it found, which
 //   the separate picker in finder.js shows. With recent: true, only the sessions
-//   that are not open, the last closed first, where Enter resumes one.
+//   that are not open, the last closed first, where Enter resumes one. `agents`
+//   has their logos.
 // `repo` is owner/repo (null for an actions or cleanup step outside
 // <root>/projects), `path` any checkout of it, and `label` the folder's branch or
 // name. Each of them but a search also gets `open`, the local folders where

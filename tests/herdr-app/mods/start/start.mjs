@@ -807,9 +807,10 @@ const div = () => new Proxy({}, {
     return self;
   },
 });
+const picture = (file) => Object.assign(div(), { file });
 const scroll = { new: () => ({ positions: [], scroll_to_item(i) { this.positions.push(i); }, offset() { return { y: this.y ?? 0 }; } }) };
 globalThis.herdrStandIn = fakeHerdr(app, {
-  div, svg: div, Button: { new: (id) => div().id(id) }, Input: { new: (state) => Object.assign(div(), { state }) }, Scrollbar: { vertical: div },
+  div, svg: picture, image: picture, Button: { new: (id) => div().id(id) }, Input: { new: (state) => Object.assign(div(), { state }) }, Scrollbar: { vertical: div },
   InputState: { new() {
     const handlers = {};
     return {
@@ -887,9 +888,9 @@ async function searchPopup(name, exercise) {
       return { code: 0, stdout: JSON.stringify(fixture.reply(input)) };
     };
     let view;
-    const open = (hit, restore, recent) => {
+    const open = (hit, restore, recent, agents) => {
       view?.close();
-      app.props = { overlay: "find", step: "search", hit, restore, recent };
+      app.props = { overlay: "find", step: "search", hit, restore, recent, agents };
       view = new RepoStart();
       view.init({}, cx);
     };
@@ -1153,6 +1154,28 @@ await searchPopup("All recent sessions lists only sessions that are not open, th
   await cx.settle();
   assert.deepEqual(runs(), [["space.new", { machine: "", folder: "/repo/worktree", argv: [command, "--account-helper", saved.profile, "recover", saved.id] }]]);
   assert.equal(app.closed, "find");
+});
+
+await searchPopup("All recent sessions shows the logo of each tool, at once with the tools that the sidebar knows", async ({ open, results, fixture, cx }) => {
+  const host = globalThis.herdrStandIn, original = fixture.reply;
+  const agents = [
+    { key: "claude", run: ["claude"], icon: "icons/claude.svg", tint: false }, { key: "codex", run: ["codex", "--no-daemon"], icon: "icons/codex.svg", tint: false },
+    { key: "antigravity", run: ["agy"], icon: "icons/antigravity.svg", tint: false }, { key: "grok", run: ["grok"], icon: "icons/grok.svg", tint: true },
+  ];
+  const rows = ["claude", "codex", "agy", "grok"].map((tool, i) => ({ ...saved, role: "name", time: 500 - i, key: tool, tool, profile: `${tool}-default` }));
+  fixture.reply = (r) => r.op === "query" ? searchPage(rows) : original(r);
+  const files = (node) => typeof node?.file === "string" ? [node.file] : Array.isArray(node?.parts) ? node.parts.flatMap(files) : [];
+  const logos = agents.map((a) => a.icon);
+  try {
+    host.knownAgents = async () => agents;
+    open(undefined, undefined, true);
+    await cx.settle();
+    assert.deepEqual(results().rows.flatMap(files), logos);
+    host.knownAgents = async () => { throw Error("The shell gave no answer"); };
+    open(undefined, undefined, true, agents);
+    await cx.settle();
+    assert.deepEqual(results().rows.flatMap(files), logos, "without a second check, which can fail");
+  } finally { delete host.knownAgents; }
 });
 
 await searchPopup("Insights returns to All recent sessions, still without commands and in its order", async ({ open, key, results, fixture, calls, cx }) => {

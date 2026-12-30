@@ -806,7 +806,7 @@ export default class RepoSpaces extends View {
   /** @param {string} id @param {Group} g @param {Buttons} actions @param {boolean} pinned @param {Context} cx */
   chooseRepo(id, g, actions, pinned, cx) {
     if (actions[id]) return actions[id].start(cx);
-    if (id === "recent") return this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: { step: "search", recent: true } });
+    if (id === "recent") return this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: { step: "search", recent: true, agents: this.agents } });
     if (id === "cleanup") return this.openStart({ step: "cleanup", repo: g.key, path: g.path });
     if (id === "fetch") return cx.spawn((cx) => this.engine.request("fetch", g.path, cx));
     if (id === "copy-path") return cx.spawn((cx) => this.engine.copyRepoPath(g.path, cx));

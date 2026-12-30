@@ -15,7 +15,7 @@ import { openInsights } from "../../shared/insights.js";
 /** @import { KnownAgent } from "./model.js" */
 /** @typedef {Record<string, Color>} Theme */
 /** `agent` is the tool of a recent session. @typedef {{key: string, label: string, height: number, header?: boolean, command?: string, hit?: Hit, recent?: boolean, agent?: KnownAgent}} Line */
-/** @typedef {{step: "search", hit?: Hit, recent?: boolean, restore?: {recent?: boolean, query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */
+/** @typedef {{step: "search", hit?: Hit, recent?: boolean, agents?: KnownAgent[], restore?: {recent?: boolean, query: string, prompts: boolean, sort: string, limit: number, selected: string, top: string}}} SearchProps */
 
 // Only actions that open a view or navigate. The system palette owns the rest.
 const COMMANDS = [
@@ -105,12 +105,11 @@ export class SearchPopup {
   page;
   /** @type {Line[]} */
   lines = [];
-  /** @type {KnownAgent[]} */
-  agents = [];
 
   /** @param {SearchProps} props @param {Context} cx @param {() => void} dismiss */
-  constructor({ hit, restore, recent = restore?.recent ?? false }, cx, dismiss) {
+  constructor({ hit, restore, recent = restore?.recent ?? false, agents = [] }, cx, dismiss) {
     this.recent = recent;
+    this.agents = agents;
     this.sorts = recent ? RECENT_SORTS : SORTS;
     this.name = recent ? "Search recent sessions" : "Search or run";
     this.search = new SessionSearch({ recent });
@@ -132,7 +131,7 @@ export class SearchPopup {
       this.search.open(cx, this.criteria(false), "all", "closed");
       this.command = "";
     } else this.search.open(cx);
-    if (recent && !checking()) cx.spawn(async (cx) => {
+    if (recent && !agents.length && !checking()) cx.spawn(async (cx) => {
       try { this.agents = await knownAgents(); } catch { this.agents = []; }
       cx.notify();
     });
