@@ -170,16 +170,23 @@ def main(tmp):
         assert read("claude", pid=session.pid)[0]["state"] == "old"
         record.write_text("claude-work worker\n")
         assert read("claude", pid=session.pid)[0]["state"] == "worker"
+        # The accounts of several processes come from one call. One of them has no record.
+        def accounts():
+            done = subprocess.run([*PYTHON, helper, "accounts", str(session.pid), str(os.getppid()), "999999"], capture_output=True, text=True, timeout=20, check=True)
+            return json.loads(done.stdout)
+
+        assert accounts() == {str(session.pid): {"account": "claude-work", "role": "worker"}}
         # The ID now belongs to a later process than the record.
         os.utime(record, (1, 1))
         assert read("claude", pid=session.pid)[0]["state"] == "not"
+        assert accounts() == {}
     finally:
         session.kill()
         session.wait()
     read("claude", pid=os.getpid())
     assert not record.exists()
 
-    for args in ((), ("claude",), ("other", "/"), ("claude", "relative"), ("claude", "/", "x")):
+    for args in ((), ("accounts",), ("accounts", "x"), ("claude",), ("other", "/"), ("claude", "relative"), ("claude", "/", "x")):
         assert subprocess.run([*PYTHON, helper, *args], capture_output=True, check=False).returncode
 
 

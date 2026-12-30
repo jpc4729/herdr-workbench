@@ -76,10 +76,10 @@ SAFETY_RULES = (
 )
 
 
-def worker_settings(bench):
+def worker_settings(bench, account="claude-default"):
     """The settings of a Claude worker, which take away the user's rules and output style, but no tool."""
     return {
-        "claudeMdExcludes": [f"{bench.workbench}/accounts/claude-default/.claude/CLAUDE.md"],
+        "claudeMdExcludes": [f"{bench.workbench}/accounts/{account}/.claude/CLAUDE.md"],
         "outputStyle": "default",
     }
 
@@ -145,7 +145,7 @@ def test_launch(bench):
             set(labels) == {
                 f"herd={bench.run_folder}", f"name={template}", f"tool={tool}",
                 f"role={role}", f"model={model}", "effort=low", "attempt=1",
-                f"brief={BRIEF_HASH}", f"cwd={bench.root}", *known,
+                f"brief={BRIEF_HASH}", f"cwd={bench.root}", f"account={tool}-default", *known,
             },
             labels,
         )
@@ -1126,6 +1126,135 @@ def first_task(bench, name):
     """The first message of an agy worker in quiet mode, which ends with
     its task line. A Codex worker gets it without the rules."""
     return f"Workbench worker task: {name}.\n\n{BODY}\n\n{QUIET_STEP}\n\n{bench.task(name, 'quiet')}"
+
+
+def test_worker_account(bench):
+    """A worker uses the account of the project, else that of the main session, else the default one."""
+    bench.can("run", {"address": "t5"})
+    for name in ("claude-team", "claude-main", "codex-team", "grok-1"):
+        bench.account(name)
+        bench.sign_in(name)
+    project, plain = bench.root / "client", bench.root / "plain"
+    project.mkdir()
+    plain.mkdir()
+    records = bench.workbench / "state/workbench/started"
+    records.mkdir(parents=True)
+
+    def session(record):
+        """A main session with this start record, whose process is this test."""
+        pid = os.getpid()
+        (records / str(pid)).unlink(missing_ok=True)
+        if record:
+            (records / str(pid)).write_text(f"{record}\n")
+        bench.can("get", {**coordinator("claude-code"), "foreground": {"argv": ["claude"], "pid": pid}})
+
+    def started(template, folder, *more):
+        code, out, err, calls = bench.start("build", template, "--cwd", str(folder), *more)
+        check(f"{template} starts in {folder.name}", code == 0, err)
+        if "argv" in out:
+            return out["account"], out["argv"][out["argv"].index("--") + 1 :], out
+        _, labels, argv = launch(calls)
+        check("the label, the command and the result agree", f"account={argv[2]}" in labels and argv[2] == out["account"], (labels, out))
+        return argv[2], argv, out
+
+    session(None)
+    check("no setting and no record give the default account", started("claude-worker", plain)[0] == "claude-default")
+    session("claude-main main")
+    account, argv, _ = started("claude-worker", plain)
+    check("the main session gives its account to a worker of the same tool", account == "claude-main", argv)
+    check("its settings exclude the instructions of that account",
+          json.loads(value(argv, "--settings")) == worker_settings(bench, "claude-main"), argv)
+    bench.check_command("claude-worker", argv, argv[4:], account)
+    check("a worker of another tool has the default account", started("codex-worker", plain)[0] == "codex-default")
+    # An account in the folder of the user.
+    own = bench.home / ".claude-own"
+    own.mkdir(mode=0o700, parents=True)
+    linked = bench.workbench / "accounts/claude-own"
+    linked.mkdir(mode=0o700)
+    (linked / ".ready").touch(mode=0o600)
+    (linked / ".linked").write_text(f"{own}\n")
+    session("claude-own main")
+    _, argv, _ = started("claude-worker", plain)
+    check("a linked account excludes the instructions in its own folder",
+          json.loads(value(argv, "--settings"))["claudeMdExcludes"] == [str(own / "CLAUDE.md")], argv)
+
+    session("claude-main main")
+    for account in ("claude-team", "codex-team", "grok-1"):
+        bench.launcher("--project-account", account, cwd=project)
+    (bench.workbench / "accounts/codex-team/.codex/config.toml").write_text(
+        'cli_auth_credentials_store = "file"\ndeveloper_instructions = "Rules of the team."\n')
+    for template, account in (("claude-worker", "claude-team"), ("codex-reviewer", "codex-team"), ("grok-worker", "grok-1"), ("agy-worker", "agy-default")):
+        check("the account of the project comes first", started(template, project)[0] == account, template)
+    check("a dry run names the account", started("claude-worker", project, "--dry-run")[0] == "claude-team")
+    check("a handoff uses it too", started("claude-worker", project, "--handoff")[0] == "claude-team")
+
+    # No other account pays when this one cannot start, and the task keeps its attempts.
+    attempts = json.loads((bench.logs / "build.rounds.json").read_text())
+    bench.sign_in("claude-team", "somebody else")
+    result = bench.start("build", "claude-worker", "--cwd", str(project))
+    refused("a start with an account of another login", result, "another person or team is signed in")
+    check("the user must hear why", result[2]["code"] == "account" and "Tell the user" in result[2]["next"], result[2])
+    check("a problem of another tool does not count", started("codex-worker", project)[0] == "codex-team")
+    attempts_now = json.loads((bench.logs / "build.rounds.json").read_text())
+    check("the refused start took no attempt", len(attempts_now) == len(attempts) + 1, attempts_now)
+    bench.sign_in("claude-team")
+    store = bench.workbench / "project-accounts.json"
+    good = store.read_bytes()
+    store.write_bytes(b"{")
+    refused("a start with a setting that cannot be read", bench.start("build", "claude-worker", "--cwd", str(plain)), "is not valid")
+    store.write_bytes(good)
+    (bench.workbench / "bin/workbench-sources.py").write_text("raise SystemExit('broken')\n")
+    refused("a start with a record that cannot be read", bench.start("build", "claude-worker", "--cwd", str(plain)), "broken")
+
+
+def test_resume_account(bench):
+    """A resume opens the session in the account of the first start, also after the project has another one."""
+    run, cwd = str(bench.run_folder), str(bench.root)
+    bench.can("get", coordinator("claude-code"))
+    bench.can("run", {"address": "t9"})
+    for name in ("claude-team", "codex-team", "grok-1", "agy-1", "claude-new", "codex-new"):
+        bench.account(name)
+        bench.sign_in(name)
+    for name in ("claude-new", "codex-new"):
+        bench.launcher("--project-account", name, cwd=cwd)
+    accounts = bench.workbench / "accounts"
+    codex_id, agy_id, known = (f"{digit * 8}-3e03-7783-baf1-f30fe74e8b35" for digit in "567")
+    for account, folder, make, args in (
+        ("codex-team", ".codex/sessions/2026/12/19", rollout, ("cli", [first_task(bench, "codex")])),
+        ("agy-1", AGY_CONVERSATIONS, conversation, ([(AGY_USER, first_task(bench, "agy"))],)),
+    ):
+        (accounts / account / folder).mkdir(parents=True)
+        make(accounts / account / folder, codex_id if make is rollout else agy_id, *args)
+    # Codex in a folder of the user has its sessions beside its other files.
+    own = bench.home / ".codex-own"
+    (own / "sessions").mkdir(parents=True, mode=0o700)
+    (own / "auth.json").touch(mode=0o600)
+    (accounts / "codex-own").mkdir(mode=0o700)
+    (accounts / "codex-own/.ready").touch(mode=0o600)
+    (accounts / "codex-own/.linked").write_text(f"{own}\n")
+    rollout(own / "sessions", known, "cli", [first_task(bench, "own")])
+
+    for name, account, session in (
+        ("claude", "claude-team", known), ("codex", "codex-team", codex_id), ("grok", "grok-1", known), ("agy", "agy-1", agy_id),
+        ("own", "codex-own", known),
+    ):
+        tool = account.partition("-")[0]
+        old = exited(bench, "t5", name, tool, account=account, session=known)
+        bench.can("events", {"terminals": [old]})
+        code, out, err, calls = bench.herd("resume", "--run", run, name, "Go on.")
+        check(f"a {account} worker resumes", code == 0, err)
+        _, labels, argv = launch(calls)
+        check("it keeps its account and session",
+              argv[2] == account == out["account"] and f"account={account}" in labels and session in argv, (argv, labels, out))
+    bench.can("events", {"terminals": [exited(bench, "t5", "gone", "claude", account="claude-gone", session=known)]})
+    for _ in range(2):
+        refused("a resume in an account that cannot start", bench.herd("resume", "--run", run, "gone", "Go on."), "there is no account claude-gone")
+    check("it does not use up the resume", not (bench.logs / "gone.a1.resume").exists())
+    bench.can("events", {"terminals": [terminal("t5", "claude", run, labels={"account": "claude-team"})]})
+    check("status names the account", status_rows(bench)["claude"]["account"] == "claude-team")
+    code, out, _, _ = bench.herd("status", "--run", run)
+    check("the short status too", out["workers"][0]["account"] == "claude-team", out)
+    bench.can("events", {"terminals": []})
 
 
 def resume_ready(bench):

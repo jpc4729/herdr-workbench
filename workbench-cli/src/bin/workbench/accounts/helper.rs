@@ -152,6 +152,11 @@ impl Account {
                         .args(paths),
                 )
             }
+            // For herd.py, before it opens the session of a worker again.
+            Some((action, [])) if action == "ready" => {
+                self.verify_identity()?;
+                Ok(ExitCode::SUCCESS)
+            }
             Some((action, [])) if action == "status" => self.login_status(dir),
             Some((action, [])) if action == "refresh" => self.refresh(dir),
             Some((action, []))

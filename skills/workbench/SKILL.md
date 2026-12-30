@@ -38,7 +38,7 @@ Agents share the checkout: run edits to the same file in sequence, use separate 
 1. Make a run folder with `scratch herd-<slug>`, and a private `logs/` folder in it. Keep its original path and the same `TMPDIR`, and put other files in a separate scratch folder.
 2. Write one `logs/<name>.brief.md` per task, because the agent cannot see this chat and a Claude worker does not get the user's global rules. Give the goal, the result to deliver, the path of the checkout, what it can change, the facts it cannot find, the check that proves the result, and the approvals. Say if it must wait for a long check. For a part of a plan, the full `plan.py brief` command is enough.
 3. Choose the template `<tool>-worker` or `<tool>-reviewer`, with the requested tool or your own. The tools are `claude`, `codex`, `grok` and `agy`. Keep the model and effort of the template unless your rules allow another. A profile can fix the model of Codex workers.
-4. Run `herd.py start --run <folder> --name <name> --template <template> --cwd <checkout>`. Add `--owns <path>` for each file or folder the worker can change.
+4. Run `herd.py start --run <folder> --name <name> --template <template> --cwd <checkout>`. Add `--owns <path>` for each file or folder the worker can change. `herd.py` picks the account from the project, then from your own session. The result names it.
 
 `herd.py` finds its folders only if the main session started from Workbench. A Codex session without `codex --no-daemon` can give a stale address.
 

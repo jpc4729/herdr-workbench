@@ -1,6 +1,7 @@
 # A refused first start
 
 If nothing started and you need to clean your own new run, create an empty `logs/run.md` in that run if it is missing, then use `herd.py clean --run <folder>`. A real or uncertain launch already creates this marker.
+If the error is about an account, tell the user the reason and wait for their answer. Never use another account or a native worker in its place. Such a start does not count as failed.
 
 # In doubt
 

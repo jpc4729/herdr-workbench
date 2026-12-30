@@ -64,6 +64,10 @@ Usage:
                                            from Claude Code and Codex prompt histories
 
 TOOL is claude, codex, grok or agy, and ROLE is worker or reviewer.
+
+A worker uses the account of the project of its `--cwd`, else the account of the
+main session if that is the same tool, else `<tool>-default`. The label `account`
+keeps it for a resume.
 """
 
 import argparse
@@ -129,10 +133,10 @@ RESUME_ARGS = {
     "grok": ("-r", "{}"),
     "agy": ("--conversation", "{}"),
 }
-# Where Codex and agy keep one file per session, below each managed account home.
+# Where Codex and agy keep one file per session, below the tool folder of the account.
 SESSION_FILES = {
-    "codex": (".codex/sessions", "**/rollout-*.jsonl"),
-    "agy": (".gemini/antigravity-cli/conversations", "*.db"),
+    "codex": ("sessions", "**/rollout-*.jsonl"),
+    "agy": ("antigravity-cli/conversations", "*.db"),
 }
 # Managed Claude and Codex profiles can be default, numbered or named.
 HISTORY_ACCOUNT = re.compile(r"(claude|codex)-[a-z0-9][a-z0-9_-]{0,31}")
@@ -145,7 +149,7 @@ HISTORY_LOCK_TRIES = 5
 AGY_USER_STEP = 14
 SESSION_ID = re.compile(r"[0-9A-Fa-f][0-9A-Fa-f-]{7,63}")
 # A resumed worker keeps these labels of the old one.
-RESUME_LABELS = ("herd", "name", "tool", "role", "attempt", "brief", "model", "effort", "cwd")
+RESUME_LABELS = ("herd", "name", "tool", "role", "attempt", "brief", "model", "effort", "cwd", "account")
 # hc types nothing into these coordinators: they wait with `herd.py wait`.
 # Codex, or a tool that is not known, gets the notes of hc and the worker's send.
 QUIET_APPS = {
@@ -237,6 +241,7 @@ ROW_FIELDS = (
     "next",
 )
 ROW_VALUES = (
+    "account",
     "exit_code",
     "msg",
     "report_text",
@@ -947,21 +952,77 @@ def linked_folder(home):
     return Path(record.read_text(encoding="utf-8").rstrip("\n"))
 
 
-def account_config(tool):
-    """The tool folder of the default account: in the Workbench root, or the user's own."""
-    home = shared_config().parent / "accounts" / f"{tool}-default"
+ACCOUNT_STEP = "Tell the user the reason and stop. Never choose another account for them. This is not a failed start."
+
+
+def root_program(*args, **more):
+    """Run a program of this install, not one of the same name on PATH."""
+    root = shared_config().parent
+    try:
+        done = sp.run(
+            args, env={**os.environ, "WORKBENCH_ROOT": str(root)}, check=False, capture_output=True, text=True,
+            stdin=sp.DEVNULL, timeout=seconds("HERD_HC_SECONDS", HC_SECONDS), **more,
+        )
+    except (OSError, sp.TimeoutExpired) as error:
+        return 1, "", str(error)
+    return done.returncode, done.stdout, done.stderr.strip().removeprefix("workbench: ")
+
+
+def project_account(tool, cwd):
+    """The account of the project of this folder for the tool, or None. Fail if it cannot start."""
+    root = shared_config().parent
+    # Without this file, no project has one.
+    if not os.path.lexists(root / "project-accounts.json"):
+        return None
+    code, out, err = root_program(root / "bin/workbench", "--list", "project-accounts", cwd=cwd)
+    if code:
+        fail(f"cannot tell the account of the project in {cwd}: {err}", ACCOUNT_STEP, code="account")
+    for line in out.splitlines():
+        found, account, state = line.split("\t")
+        if found == tool:
+            if state != "ready":
+                fail(f"{account} is the account of the project in {cwd}, but it cannot start: {state}", ACCOUNT_STEP, code="account")
+            return account
+    return None
+
+
+def session_account(tool, info):
+    """The account of the main session in this terminal if it runs the same tool, or None."""
+    root = shared_config().parent
+    pid = (info.get("foreground") or {}).get("pid")
+    # The launcher keeps a record for each session. The user started the others.
+    if not isinstance(pid, int) or not (root / f"state/workbench/started/{pid}").is_file():
+        return None
+    code, out, err = root_program(sys.executable, "-I", root / "bin/workbench-sources.py", "accounts", str(pid))
+    if code:
+        fail(f"cannot tell the account of the main session: {err}", ACCOUNT_STEP, code="account")
+    account = json.loads(out).get(str(pid), {}).get("account", "")
+    return account if account.startswith(f"{tool}-") else None
+
+
+def check_account(account):
+    """Fail if the account of an earlier start cannot start now."""
+    code, _, err = root_program(shared_config().parent / "bin/workbench", "--account-helper", account, "ready")
+    if code:
+        fail(f"{account} started this worker and cannot start now: {err}", ACCOUNT_STEP, code="account")
+
+
+def account_config(account):
+    """The tool folder of an account: in the Workbench root, or the user's own."""
+    tool = account.partition("-")[0]
+    home = shared_config().parent / "accounts" / account
     return linked_folder(home) or home / (".gemini" if tool == "agy" else f".{tool}")
 
 
-def subagent_args(tool):
+def subagent_args(tool, account):
     """Exclude only Claude's managed global instructions and output style, never a project's."""
     if tool != "claude":
         return []
-    settings = {"claudeMdExcludes": [str(account_config(tool) / "CLAUDE.md")], "outputStyle": "default"}
+    settings = {"claudeMdExcludes": [str(account_config(account) / "CLAUDE.md")], "outputStyle": "default"}
     return ["--settings", json.dumps(settings)]
 
 
-def role_prompt(tool, role):
+def role_prompt(tool, role, account):
     """Load the instructions that the provider's session flag replaces."""
     setup = shared_config().parent / "setup"
 
@@ -981,7 +1042,7 @@ def role_prompt(tool, role):
         fail("Codex workers require Python 3.11 or later")
     # The command-line value overrides developer_instructions in config.toml.
     try:
-        config = tomllib.loads(read(account_config(tool) / "config.toml", required=False)).get("developer_instructions", "")
+        config = tomllib.loads(read(account_config(account) / "config.toml", required=False)).get("developer_instructions", "")
         instructions = tomllib.loads(read(setup / f"codex/{role}.toml")).get("developer_instructions")
     except tomllib.TOMLDecodeError:
         fail(f"invalid TOML in the managed Codex config or {role} role")
@@ -992,11 +1053,17 @@ def role_prompt(tool, role):
     return "\n\n".join(part.strip() for part in (config, instructions) if part.strip())
 
 
-def read_template(name):
-    """A template as (tool, role, command, body)."""
+def template_parts(name):
+    """The tool and the role of a template name."""
     tool, _, role = name.partition("-")
     if tool not in TOOLS or role not in ROLES:
         fail(f"expected a worker or reviewer template for {', '.join(TOOLS)}: {name}")
+    return tool, role
+
+
+def read_template(name, account):
+    """A template as (command, body), for this account."""
+    tool, role = template_parts(name)
     path = shared_config() / "herdr-core/templates" / f"{name}.md"
     if path.resolve() != path or not path.is_file():
         fail(f"expected a regular template file without links: {path}")
@@ -1013,14 +1080,15 @@ def read_template(name):
         fail(
             f"the template must start with workbench --account-helper {tool}-default herd"
         )
+    words[2] = account
     body = parts[2].strip()
     marker = "<!-- managed role -->\n"
     if body.startswith(marker):
-        prompt = role_prompt(tool, role)
+        prompt = role_prompt(tool, role, account)
         if not prompt:
             fail(f"the managed {name} role is empty")
         body = f"{prompt}\n\n{body.removeprefix(marker).lstrip()}"
-    return tool, role, words, body
+    return words, body
 
 
 def choice(kind, value):
@@ -1568,7 +1636,7 @@ def start(args):
     logs = folder / "logs"
     if not NAME.fullmatch(args.name):
         fail(f"the name is not 1 to {NAME_LENGTH} of a-z 0-9 - _: {args.name}")
-    tool, role, command, body = read_template(args.template)
+    tool, role = template_parts(args.template)
     model, effort = choice("model", args.model), choice("effort", args.effort)
     model = known_model(tool, role, model)
     cwd = Path(args.cwd).resolve()
@@ -1583,6 +1651,8 @@ def start(args):
     info = coordinator_terminal(address)
     # A handoff worker sends nothing, as the coordinator does not wait for it.
     mode = "quiet" if args.handoff else report_mode(info)
+    account = project_account(tool, cwd) or session_account(tool, info) or f"{tool}-default"
+    command, body = read_template(args.template, account)
     check_core_root()
     untested = hc_untested()
 
@@ -1600,8 +1670,10 @@ def start(args):
         f"role={role}",
         f"attempt={attempt}",
         f"brief={brief_hash(logs, args.name)}",
-        # A resume starts in the same folder, where Claude finds its session.
+        # A resume starts in the same folder, where Claude finds its session, and in the
+        # same account, which has that session.
         f"cwd={cwd}",
+        f"account={account}",
     ]
     if model:
         labels.append(f"model={model}")
@@ -1620,7 +1692,7 @@ def start(args):
     session_args = fill(SESSION_START_ARGS[tool], session) if session else []
     # A handoff worker is the user's own session, with the user's own settings.
     if not args.handoff:
-        session_args += subagent_args(tool)
+        session_args += subagent_args(tool, account)
     argv = worker_argv(tool, command, model, effort, rules, message, session_args)
     run_args = [*options, *argv]
     # A handoff takes no slot, so the limit does not apply.
@@ -1635,6 +1707,7 @@ def start(args):
             next_step,
             "none",
             name=args.name,
+            account=account,
             argv=["hc", "run", *run_args],
             system_prompt=rules if tool in SYSTEM_PROMPT_ARGS else None,
             message=message,
@@ -1674,6 +1747,7 @@ def start(args):
         name=args.name,
         terminal=started["address"],
         template=args.template,
+        account=account,
         model=model,
         effort=effort,
         mode=mode,
@@ -2083,6 +2157,7 @@ def worker(terminal, folder, handled, now, compare_work=True):
         "role": labels.get("role"),
         "model": labels.get("model"),
         "effort": labels.get("effort"),
+        "account": labels.get("account"),
         "state": terminal.get("state"),
         "status": turn_status(terminal),
         "msg": status_message(terminal),
@@ -3067,7 +3142,7 @@ def agy_first_message(path):
     return None
 
 
-def find_sessions(tool, terminal, head):
+def find_sessions(tool, account, terminal, head):
     """The session ids that a resume of a finished worker can open.
 
     Claude and Grok started with the id in the `session` label. Codex and agy
@@ -3083,7 +3158,7 @@ def find_sessions(tool, terminal, head):
     since = terminal["created_ms"] / 1000
     first_message = codex_first_message if tool == "codex" else agy_first_message
     found = set()
-    sessions = account_config(tool).parent / folder
+    sessions = account_config(account) / folder
     if sessions.resolve() != sessions:
         return []
     for path in sessions.glob(pattern):
@@ -3100,9 +3175,9 @@ def find_sessions(tool, terminal, head):
     return sorted(found)
 
 
-def resume_session(tool, terminal, head, claim):
+def resume_session(tool, account, terminal, head, claim):
     """The one session of the attempt. Without exactly one, the resume is lost."""
-    sessions = find_sessions(tool, terminal, head)
+    sessions = find_sessions(tool, account, terminal, head)
     if len(sessions) == 1:
         return sessions[0]
     claim.write_text("lost", encoding="utf-8")
@@ -3146,7 +3221,9 @@ def resume(args):
     old = resume_target(folder, args.name)
     labels = old["labels"]
     tool, role = labels.get("tool"), labels.get("role")
-    _, _, command, body = read_template(f"{tool}-{role}")
+    # A worker of an earlier version has no such label.
+    account = labels.get("account", f"{tool}-default")
+    command, body = read_template(f"{tool}-{role}", account)
     cwd = labels.get("cwd")
     if not cwd or not Path(cwd).is_dir():
         fail(f"the folder of {args.name} is unknown or gone: {cwd}", new_attempt_step())
@@ -3167,6 +3244,7 @@ def resume(args):
     model, effort = known_model(tool, role, labels.get("model")), labels.get("effort")
     settings = settings_part(model, effort, owns)
     task = task_line(brief, report, address, mode, settings)
+    check_account(account)
     claim = claim_resume(logs, args.name, attempt, old["address"])
     message = None
 
@@ -3177,7 +3255,7 @@ def resume(args):
         claim.unlink(missing_ok=True)
 
     try:
-        session = resume_session(tool, old, head, claim)
+        session = resume_session(tool, account, old, head, claim)
         number, message = write_message(logs, args.name, text)
         notice = message_notice(number, message, report)
         carried = [f"{key}={labels[key]}" for key in RESUME_LABELS if key in labels]
@@ -3189,7 +3267,7 @@ def resume(args):
             effort,
             worker_rules(tool, body, mode, task),
             resume_message(tool, notice, mode),
-            [*fill(RESUME_ARGS[tool], session), *subagent_args(tool)],
+            [*fill(RESUME_ARGS[tool], session), *subagent_args(tool, account)],
         )
     except (OSError, ValueError):
         release()
@@ -3205,6 +3283,7 @@ def resume(args):
         name=args.name,
         terminal=started["address"],
         tool=tool,
+        account=account,
         session=session,
         attempt=attempt,
         round=new_round,

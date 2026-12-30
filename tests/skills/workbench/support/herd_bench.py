@@ -216,21 +216,13 @@ class Bench:
             (self.bin / name).hardlink_to(tools / name)
         self.can("events", {"terminals": []})
         (self.bin / "workbench").symlink_to(REPO / "workbench-cli/target/release/workbench")
+        # herd.py starts these of the install, and hc starts the one on PATH.
+        own = self.workbench / "bin"
+        own.mkdir()
+        (own / "workbench").symlink_to(REPO / "workbench-cli/target/release/workbench")
+        (own / "workbench-sources.py").write_text((REPO / "workbench-cli/helpers/workbench-sources.py").read_text())
         for tool in DIRECT_ARGS:
-            home = accounts / f"{tool}-default"
-            home.mkdir(mode=0o700)
-            config = home / (".gemini" if tool == "agy" else f".{tool}")
-            config.mkdir(mode=0o700)
-            if tool in ("codex", "grok"):
-                (config / "auth.json").touch(mode=0o600)
-            if tool == "codex":
-                (config / "config.toml").write_text(
-                    'cli_auth_credentials_store = "file"\n'
-                )
-            marker = home / ".ready"
-            marker.touch(mode=0o600)
-            if tool == "agy":
-                marker.write_text("demo@example.org")
+            self.account(f"{tool}-default")
         # workbench-cli/tests/helpers/workbench-setup.py checks the options that a real setup adds.
         setup = self.workbench / "setup"
         setup.mkdir(mode=0o700)
@@ -243,10 +235,44 @@ class Bench:
         self.can("caller", coordinator("claude-code"))
         self.can("--version", f"hc {HC_TESTED}")
 
-    def check_command(self, template, argv, expected):
+    def account(self, name):
+        """Connect a fake account and return its tool folder."""
+        tool = name.partition("-")[0]
+        home = self.workbench / "accounts" / name
+        home.mkdir(mode=0o700)
+        config = home / (".gemini" if tool == "agy" else f".{tool}")
+        config.mkdir(mode=0o700)
+        if tool in ("codex", "grok"):
+            (config / "auth.json").touch(mode=0o600)
+        if tool == "codex":
+            (config / "config.toml").write_text('cli_auth_credentials_store = "file"\n')
+        marker = home / ".ready"
+        marker.touch(mode=0o600)
+        if tool == "agy":
+            marker.write_text("demo@example.org")
+        return config
+
+    def sign_in(self, name, user="user"):
+        """Give an account the IDs of its login, so that it can be the one of a project."""
+        tool = name.partition("-")[0]
+        config = self.workbench / "accounts" / name / f".{tool}"
+        if tool == "claude":
+            (config / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": user}}))
+        elif tool == "codex":
+            (config / "auth.json").write_text(json.dumps({"tokens": {"account_id": user}}))
+        elif tool == "grok":
+            (config / "auth.json").write_text(json.dumps({"https://x.ai": {"user_id": user}}))
+
+    def launcher(self, *args, cwd=None):
+        """Run the launcher of this install, for example to choose the account of a project."""
+        return sp.run([self.workbench / "bin/workbench", *args], env=self.env(), cwd=cwd or self.root,
+                      check=True, capture_output=True, text=True, timeout=30).stdout
+
+    def check_command(self, template, argv, expected, account=None):
         """Run the template with the real Workbench and fake provider tools."""
         tool = template.split("-")[0]
-        prefix = ["workbench", "--account-helper", f"{tool}-default", "herd"]
+        account = account or f"{tool}-default"
+        prefix = ["workbench", "--account-helper", account, "herd"]
         check(
             f"{template} uses the managed launcher", argv == [*prefix, *expected], argv
         )
@@ -274,7 +300,7 @@ class Bench:
             seen["worker"] == ("1" if tool == "claude" else None),
             seen,
         )
-        home = self.workbench / "accounts" / f"{tool}-default"
+        home = self.workbench / "accounts" / account
         private = tool == "agy"
         check(f"{template} has the right home", seen["home"] == str(home if private else self.home), seen)
         check(f"{template} has the right state", seen["state"] == (str(home / ".local/state") if private else None), seen)
@@ -455,7 +481,7 @@ def value(options, flag):
 
 def kickoff(argv):
     """The rules and the first message of a launch. agy gets the rules in its first message."""
-    tool, message = argv[2].removesuffix("-default"), argv[-1]
+    tool, message = argv[2].partition("-")[0], argv[-1]
     if tool == "agy":
         return message.partition("\n\n")[2], message
     if tool == "codex":
@@ -471,7 +497,7 @@ def first_message(argv, task):
     rules, message = kickoff(argv)
     return (
         rules.startswith(f"{BODY}\n\n")
-        and (argv[2] == "agy-default" or rules.endswith(f"\n\n{TASK_LEAD}\n\n{task}"))
+        and (argv[2].startswith("agy-") or rules.endswith(f"\n\n{TASK_LEAD}\n\n{task}"))
         and re.match(r"Workbench (worker|reviewer) task: [a-z0-9_-]+\.\n\n", message)
         and message.endswith(f"\n\n{task}")
     )

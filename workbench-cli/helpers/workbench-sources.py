@@ -1,8 +1,10 @@
 """List what a session loads and where each part comes from, for the Sources panel.
 
 usage: workbench-sources.py TOOL FOLDER [PID]
+       workbench-sources.py accounts PID...
 
 PID is the running tool. Without it, the list is for a new session in FOLDER.
+`accounts` gives {PID: {"account", "role"}} for each of these that Workbench started.
 This reads names, descriptions and paths. It changes nothing except old records
 of ended sessions, and it prints no other text of a file.
 """
@@ -298,28 +300,34 @@ def alive(pid):
     return True
 
 
-def begun(pid):
-    """When the process started, in seconds."""
-    words = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout.strip()
-    found = re.fullmatch(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)", words)
-    if not found:
-        return None
-    days, hours, minutes, seconds = (int(part or 0) for part in found.groups())
-    return time.time() - (((days * 24 + hours) * 60 + minutes) * 60 + seconds)
+def begun(pids):
+    """When each process started, in seconds."""
+    if not pids:
+        return {}
+    done = subprocess.run(["ps", "-o", "pid=,etime=", "-p", ",".join(map(str, pids))], capture_output=True, text=True, check=False)
+    now, times = time.time(), {}
+    for line in done.stdout.splitlines():
+        found = re.fullmatch(r"\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*", line)
+        if found:
+            pid, days, hours, minutes, seconds = (int(part or 0) for part in found.groups())
+            times[pid] = now - (((days * 24 + hours) * 60 + minutes) * 60 + seconds)
+    return times
 
 
-def started(tool, pid):
-    """The record that the launcher made for this process: its account, and when."""
+def started(pids):
+    """The records that the launcher made for these processes: the account, its role and when."""
     for path in listed(STARTED, "*"):
         if path.name.isdecimal() and not alive(int(path.name)):
             path.unlink(missing_ok=True)
-    path = STARTED / str(pid)
-    name, _, role = text(path).strip().partition(" ")
-    if not name.startswith(f"{tool}-"):
-        return None
-    at, begin = path.stat().st_mtime, begun(pid)
+    records = {}
+    for pid in pids:
+        path = STARTED / str(pid)
+        name, _, role = text(path).strip().partition(" ")
+        if name.partition("-")[0] in TOOLS:
+            records[pid] = (name, role, path.stat().st_mtime)
     # The system can use the ID of an ended process again.
-    return (name, role, at) if begin is not None and begin <= at + 2 else None
+    times = begun(records)
+    return {pid: record for pid, record in records.items() if pid in times and times[pid] <= record[2] + 2}
 
 
 def setup(add, tool, manifest, worker, own):
@@ -377,7 +385,9 @@ def stale(manifest, tool):
 
 
 def sources(tool, folder, pid):
-    record = started(tool, pid) if pid else None
+    record = started([pid]).get(pid) if pid else None
+    if record and not record[0].startswith(f"{tool}-"):
+        record = None
     # Without a record, the user started the session, which has the user's own tool folder.
     name = record[0] if record else "" if pid else f"{tool}-default"
     place = account(tool, name) if name else None
@@ -415,8 +425,12 @@ def sources(tool, folder, pid):
 
 
 def main(args):
+    if args[:1] == ["accounts"] and args[1:] and all(arg.isdecimal() for arg in args[1:]):
+        records = started({int(arg) for arg in args[1:]})
+        print(json.dumps({pid: {"account": name, "role": role} for pid, (name, role, _) in records.items()}))
+        return
     if not 2 <= len(args) <= 3 or args[0] not in TOOLS or not os.path.isabs(args[1]) or not all(arg.isdecimal() for arg in args[2:]):
-        sys.exit("usage: workbench-sources.py claude|codex|agy|grok FOLDER [PID]")
+        sys.exit("usage: workbench-sources.py claude|codex|agy|grok FOLDER [PID] | accounts PID...")
     print(json.dumps(sources(args[0], Path(args[1]), int(args[2]) if args[2:] else 0), ensure_ascii=False))
 
 
