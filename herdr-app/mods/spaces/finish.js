@@ -3,7 +3,7 @@
 import { gitError, gitState, trackArgs } from "../../shared/git-state.js";
 import { CONFIG_ARGS, GIT_READS, STASH_ARGS, gitArgv, newestStash, repoConfig, sshArgs } from "./git-commands.js";
 import { projects, srcRepo, worktreeFolder } from "../../shared/paths.js";
-import { finishBranchError } from "../../shared/branch-name.js";
+import { branchError } from "../../shared/branch-name.js";
 import { githubRepo } from "../../shared/github.js";
 import { needsApproval, wtArgv, wtError } from "./worktree.js";
 
@@ -304,15 +304,15 @@ async function openPr(exec, source, target, { subject, body }) {
   return url;
 }
 
-/** @param {Exec} exec @param {Snapshot} source @param {FinishRequest} request @param {{appDir?: string, guard?: Guard, progress?: (title: string) => void}} [options] */
-export async function runFinish(exec, source, request, { appDir, guard, progress } = {}) {
+/** @param {Exec} exec @param {Snapshot} source @param {FinishRequest} request @param {{appDir?: string, rule?: import("../../shared/branch-name.js").BranchRule | null, guard?: Guard, progress?: (title: string) => void}} [options] */
+export async function runFinish(exec, source, request, { appDir, rule, guard, progress } = {}) {
   const { action, branch } = request;
   const parts = messageParts(request.message ?? ""), { message } = parts;
   if (!["staged", "push", "pr"].includes(action)) throw new Error("Unknown finish action.");
   if (!message || message.includes("\0")) throw new Error("Enter a commit message.");
   if (action === "staged" && !source.staged) throw new Error("No staged changes to commit.");
   if (action !== "staged" && !source.all) throw new Error("No changes to commit.");
-  const block = action === "push" ? source.pushBlock : action === "pr" ? finishBranchError(branch) ?? source.prBlock : null;
+  const block = action === "push" ? source.pushBlock : action === "pr" ? branchError(branch, rule) ?? source.prBlock : null;
   if (block) throw new Error(block);
 
   let target = source;

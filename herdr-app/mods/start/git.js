@@ -168,6 +168,22 @@ export async function primaryCheckout(repoPath, local) {
   return local ? primaryPath(local, repoPath) : (await worktrees(repoPath)).primary;
 }
 
+// Why the new `branch` cannot get the worktree `folder`, or null. The file system compares the folder, so it finds one
+// that differs only in case too. Git keeps branches as files, so "feat" and "feat/x" cannot both exist.
+/** @param {string} repoPath @param {string} folder @param {string} branch */
+export async function newBranchProblem(repoPath, folder, branch) {
+  const names = branch.split("/").map((_part, i, parts) => parts.slice(0, i + 1).join("/"));
+  const [there, refs] = await Promise.all([
+    exec("test", ["-e", folder]),
+    git(repoPath, "for-each-ref", "--format=%(refname)", ...names.map((name) => `refs/heads/${name}`)),
+  ]);
+  const found = refs.split("\n").map((ref) => ref.slice("refs/heads/".length));
+  if (found.includes(branch)) return `The branch ${branch} already exists. Go back and select it in the list.`;
+  const other = found.find((name) => name.startsWith(`${branch}/`) || names.includes(name));
+  if (other) return `Git cannot have ${branch} beside the branch ${other}.`;
+  return there.code === 0 ? `The folder ${folder.split("/").pop()} already exists beside the other worktrees.` : null;
+}
+
 // What the actions step shows and the engine checks again, from git's
 // fresh reads: the worktree at `path` and its branch, else the local
 // `branch`, as actionRows takes `facts`. `status` is plain git status

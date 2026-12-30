@@ -8,6 +8,7 @@ the profile folder of the user:
   roles.md            more limits for the worker and the reviewer
   roles.json          {"claude": {"worker": {"model": "…", "effort": "…"}}, "codex": {…}}
   options.json        {"claude": ["--permission-mode", "auto"]}, start options for each tool
+  branches.json       {"pattern": "…", "help": "…"}, the names that a new branch can have
   skills/<name>/      more skills. One with the name of an installed skill replaces it.
 
 The settings in accounts/<tool>/ are not part of this build: workbench --connect and
@@ -105,7 +106,7 @@ def profile_folder(choices):
 
 def profile_names(profile):
     """The names that count in a profile, to see later that one is new or gone. The Sources panel has the same."""
-    return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "skills/*/SKILL.md")
+    return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md")
                   for path in profile.glob(pattern))
 
 
@@ -116,6 +117,18 @@ def start_options(profile):
         if tool not in TOOLS or not isinstance(options, list) or not all(
                 isinstance(option, str) and option and option.isprintable() for option in options):
             raise Failure(f"{profile}/options.json takes a list of options for {', '.join(TOOLS)}")
+    return found
+
+
+def branch_rule(profile):
+    """The rule for the name of a new branch. The dialogs of the app test the pattern, which JavaScript reads."""
+    path = profile and profile / "branches.json"
+    if not path or not (path.is_file() or path.is_symlink()):  # a link that leads nowhere is a mistake, not a free choice
+        return None
+    found = load(path)
+    if set(found) != {"pattern", "help"} or not all(
+            isinstance(value, str) and value.strip() and value.isprintable() and len(value) <= 500 for value in found.values()):
+        raise Failure(f"{path} takes a pattern and a help text, each on one line of at most 500 characters")
     return found
 
 
@@ -223,6 +236,7 @@ def build(new, choices):
     profile = profile_folder(choices)
     options = load(profile / "roles.json") if profile else {}
     at_start = start_options(profile)
+    branches = branch_rule(profile)
     off = choices.get("off") or {}
     if not isinstance(off, dict) or not isinstance(off.get("skills", []), list):
         raise Failure(f"off in {ROOT}/setup.json is not valid")
@@ -249,6 +263,10 @@ def build(new, choices):
         if at_start:
             items.append({"kind": "options", "name": "options.json", "origin": "profile", "replaces": None,
                           "tools": list(at_start), "source": str(profile / "options.json"), "on": True})
+        if branches:
+            sources.append(profile / "branches.json")
+            items.append({"kind": "branches", "name": "branches.json", "origin": "profile", "replaces": None,
+                          "tools": list(TOOLS), "source": str(profile / "branches.json"), "on": True})
 
     rules = {}
     for tool in TOOLS:
@@ -338,6 +356,8 @@ def build(new, choices):
         start[tool]["needs"] += [str(skill["folder"] / "SKILL.md") for skill in active.values()]
         write(new / f"{tool}.json", {**start[tool], "options": at_start.get(tool, [])})
     write(new / "models.json", {role: role_choice(options, "codex", role, "model") for role in ROLES})
+    if branches:
+        write(new / "branches.json", branches)
     write(new / "manifest.json", {
         "profile": str(profile) if profile else None,
         "listing": profile_names(profile) if profile else [],

@@ -338,7 +338,7 @@ def setup(add, tool, manifest, worker, own):
         add.group(origin, name, ROOT if origin == "workbench" else manifest["profile"])
         for item in manifest["items"]:
             # A worker gets the skills and roles, and no rules.
-            if item["origin"] != origin or tool not in item["tools"] or (worker and item["kind"] in ("rules", "options")):
+            if item["origin"] != origin or tool not in item["tools"] or (worker and item["kind"] in ("rules", "options", "branches")):
                 continue
             path = Path(item["source"])
             note = "Replaces the one of Workbench" if item["replaces"] else ""
@@ -372,7 +372,7 @@ def stale(manifest, tool):
     """Whether a source changed after the build. Only Antigravity has copies of the skills."""
     if manifest.get("profile") and "listing" in manifest:
         profile = Path(manifest["profile"])
-        if manifest["listing"] != sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "skills/*/SKILL.md")
+        if manifest["listing"] != sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md")
                                          for path in profile.glob(pattern)):
             return True
     for path, digest in {**manifest.get("sources", {}), **manifest.get("copies", {}).get(tool, {})}.items():

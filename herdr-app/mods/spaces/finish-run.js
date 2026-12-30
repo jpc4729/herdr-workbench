@@ -1,7 +1,8 @@
 // The commit flow of the sidebar: open the Finish dialog on the checkout, and run what it answers under GitEngine's lock.
 // finish.js has the Git steps.
-import { spaces, exec, notify, closeOverlay, home, appHome, shared, setShared } from "herdr";
-import { repoLabel, tilde } from "../../shared/paths.js";
+import { spaces, exec, notify, closeOverlay, home, appHome, readTextFile, shared, setShared } from "herdr";
+import { repoLabel, tilde, workbenchRoot } from "../../shared/paths.js";
+import { readBranchRule } from "../../shared/branch-name.js";
 import { activeTerminal } from "../../shared/last-terminal.js";
 import { reviewFinish, runFinish } from "./finish.js";
 import { capital, errorText } from "./toasts.js";
@@ -15,6 +16,8 @@ import { Refusal } from "./worktree-run.js";
 /** @typedef {{folder: string, branch: string, root?: string, active?: boolean, git?: Git}} Selection */
 /** @typedef {{command: string, op: "finish", expires: number, source: Snapshot, selected: Selection}} Review */
 /** @typedef {{path: string, repo: string, pr?: {repo: string, number: string}}} Receipt */
+
+const branchRule = () => readBranchRule(readTextFile, workbenchRoot(appHome()));
 
 const REQUEST_TTL = 5_000;
 const REVIEW_TTL = 10 * 60_000; // time to review paths and compose a message
@@ -101,7 +104,7 @@ export async function openFinish(engine, selected) {
   if (!folder?.startsWith("/") || !branch || (!active && !git?.gitDir)) return warnToast("Select a local checkout on a branch.");
   engine.openingFinish = true;
   try {
-    const source = await reviewFinish(exec, folder);
+    const [source, rule] = await Promise.all([reviewFinish(exec, folder), branchRule()]);
     await engine.refuseWorking(source.path, source.gitDir);
     checkFinishTarget(selected, source);
     checkFinishLocks(engine, source);
@@ -112,7 +115,7 @@ export async function openFinish(engine, selected) {
     const { entries, files, staged, untracked, partial, ahead, remote, target, pushBlock, prBlock } = source;
     engine.showOverlay({ mod: "workbench-finish", kind: "dialog", width: 560, height: 600, props: {
       command: { name: "workbench-spaces." + command }, expires, path: tilde(source.path, home()), branch,
-      entries, files, staged, untracked, partial, all: Boolean(source.all), ahead, upstream: source.upstream, remote, target, pushBlock, prBlock,
+      entries, files, staged, untracked, partial, all: Boolean(source.all), ahead, upstream: source.upstream, remote, target, pushBlock, prBlock, rule,
     } });
   } catch (e) {
     warnToast("Cannot review changes", e instanceof Refusal ? `${capital(e.message)}.\n${e.body}` : errorText(e));
@@ -157,7 +160,8 @@ export async function performFinish(engine, { source, selected, command }, reque
   engine.stashing.set(common, lock);
   try {
     progress("Checking changes on " + source.branch + "…");
-    const result = await runFinish(engine.execWrite, source, request, { appDir: appHome(), guard: (path, dir) => engine.refuseWorking(path, dir), progress });
+    const rule = request.action === "pr" ? await branchRule() : null;
+    const result = await runFinish(engine.execWrite, source, request, { appDir: appHome(), rule, guard: (path, dir) => engine.refuseWorking(path, dir), progress });
     if (result.url) engine.prs.delete(source.repo);
     const { title, body } = finishReceipt(source, request.action, result);
     engine.failed.delete(selected.folder);

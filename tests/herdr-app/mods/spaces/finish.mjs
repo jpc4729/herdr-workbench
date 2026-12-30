@@ -288,9 +288,11 @@ describe("the commit flow", { concurrency: 4 }, () => {
   });
 
   test("An invalid PR branch is refused before any command runs", async () => {
-    const message = "Use a branch like fix/keep-query with 2 to 5 lowercase words and a slug of at most 40 characters.";
-    for (const branch of [undefined, null, 42, [pr.branch], "feat/ui", "x/one-two", "feat/a-B", "feat/a-b-c-d-e-f", "fix/a-" + "b".repeat(39)]) {
-      await assert.rejects(runFinish(assert.fail, { all: true }, { ...pr, branch }), { message });
+    for (const branch of [undefined, null, 42, [pr.branch], "", "a b", "refs/heads/x", "a..b", "-a"]) {
+      await assert.rejects(runFinish(assert.fail, { all: true }, { ...pr, branch }), /branch name|in Git/);
+    }
+    for (const rule of [{ pattern: "x/.+", help: "Use x/ first." }, { error: "Use x/ first." }]) {
+      await assert.rejects(runFinish(assert.fail, { all: true }, pr, { rule }), { message: "Use x/ first." });
     }
   });
 

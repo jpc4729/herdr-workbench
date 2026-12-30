@@ -243,7 +243,7 @@ export function branchField(input, focused, message, help, t) {
       .border_color(message ? t.blocked : focused ? t.accent : t.input).bg(t.background)
       .child(iconAt(spacesIcon("git-branch-plus")).text_color(t.muted))
       .child(Input.new(input).flex_1().h_full().text_size(12.8).text_color(t.foreground)))
-    .child(div().px(8).text_size(11.5).text_color(message ? t.blocked : t.dim).truncate().child(message ?? help));
+    .child(div().px(8).text_size(11.5).text_color(message ? t.blocked : t.dim).when(!message, (el) => el.truncate()).child(message ?? help));
 }
 
 // The facts above the actions, which the cursor skips: the folder, one git

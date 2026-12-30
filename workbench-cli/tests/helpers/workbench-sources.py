@@ -146,6 +146,9 @@ def main(tmp):
     put(rules.parent / "rules.codex.md")
     assert read("claude")[0]["stale"]
     (rules.parent / "rules.codex.md").unlink()
+    put(rules.parent / "branches.json", "{}")
+    assert read("claude")[0]["stale"]
+    (rules.parent / "branches.json").unlink()
     manifest.write_text(json.dumps({**changed, "copies": {"agy": {str(source): "old"}}}))
     assert read("agy")[0]["stale"] and not read("claude")[0]["stale"]
     rules.write_text("edited")

@@ -84,6 +84,7 @@ await test("the tab and palette use only the active local checkout, including a 
     const review = app.overlays[0];
     assert.deepEqual([review.mod, review.kind, review.width, review.props.branch, review.props.staged], ["workbench-finish", "dialog", 560, "main", 1]);
     assert.ok(review.props.expires > Date.now() + 9 * 60_000);
+    assert.equal(review.props.rule, null, "without a rule of the profile, each Git name works");
     assert.doesNotMatch(JSON.stringify(review), /remote\.git|\.git"|[a-f0-9]{40}/);
     finishCommand(engine, "finish-current", cx);
     await cx.settle();

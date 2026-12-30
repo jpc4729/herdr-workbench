@@ -24,7 +24,7 @@ export default class RepoFinish extends View {
   init(_props, cx) {
     this.p = { entries: [], files: 0, staged: 0, untracked: 0, ...props() };
     this.scroll = ScrollHandle.new();
-    this.branch = InputState.new({ placeholder: "fix/restore-filters" });
+    this.branch = InputState.new({ placeholder: this.p.rule?.help || "restore-filters" });
     /** @param {boolean} on @param {"message" | "branch"} name @param {Context} cx */
     const focus = (on, name, cx) => {
       this.focused = on ? this[name] : null;

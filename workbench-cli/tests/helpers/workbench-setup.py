@@ -168,6 +168,26 @@ def main(tmp):
     (profile / "options.json").unlink()
     run("--setup")
 
+    # A rule for branch names. Only the app reads the pattern, so one that Python cannot read is good here.
+    rule = {"pattern": "(?<type>feat|fix)/\\p{Ll}+", "help": "Use feat/name"}
+    (profile / "branches.json").write_text(json.dumps(rule))
+    run("--setup")
+    built = json.loads((root / "setup/manifest.json").read_text())
+    assert json.loads((root / "setup/branches.json").read_text()) == rule
+    assert str(profile / "branches.json") in built["sources"] and "branches.json" in built["listing"]
+    assert [item["tools"] for item in built["items"] if item["kind"] == "branches"] == [["claude", "codex", "agy", "grok"]]
+    for text in ("{}", '{"pattern": "a"}', '{"pattern": "a", "help": 1}', '{"pattern": "a", "help": " "}',
+                 '{"pattern": "a", "help": "b", "more": "c"}', json.dumps({"pattern": "a" * 501, "help": "b"}), '{"pattern": "a\\nb", "help": "b"}'):
+        (profile / "branches.json").write_text(text)
+        assert "takes a pattern and a help text" in run("--setup", error=True), text
+    assert json.loads((root / "setup/branches.json").read_text()) == rule, "a mistake leaves the last good one"
+    (profile / "branches.json").unlink()
+    (profile / "branches.json").symlink_to(tmp / "nothing")
+    assert "takes a pattern and a help text" in run("--setup", error=True)
+    (profile / "branches.json").unlink()
+    run("--setup")
+    assert not (root / "setup/branches.json").exists()
+
     # hc must reach the core of this terminal, although the tool has the user's own config folder.
     env["HC_TERMINAL_SOCKET"] = "/run/hc.sock"
     for args in ((), ("--account-helper", "claude-default", "herd", "task")):

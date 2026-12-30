@@ -133,14 +133,14 @@ test("A first push warns about earlier commits even without a tracked count", ()
 });
 
 test("PR requires a valid new branch and explains the move, push, base, backup and title", () => {
-  const { control, inputs, render, select } = dialog();
+  const { control, inputs, render, select } = dialog({ rule: { pattern: "fix/.+-.+", help: "Use fix/ and two words." } });
   select("pr");
   assert.equal(inputs().length, 2);
   inputs()[1].type("fix: search", cx);
-  for (const name of ["", "bad", "feat/one"]) {
+  for (const [name, why] of [["", ""], ["bad", "Use fix/ and two words."], ["fix/a b-c", "A branch name has no spaces."]]) {
     inputs()[0].type(name, cx);
     assert.ok(control("confirm").$disabled);
-    if (name) assert.ok(text(render()).includes("Use a branch like fix/keep-query with 2 to 5 lowercase words and a slug of at most 40 characters."));
+    assert.ok(text(render()).includes(why));
   }
   inputs()[0].type("fix/restore-search", cx);
   assert.match(text(render()), /PR title.*origin\/fix\/restore-search.*main.*backup/is);
@@ -148,6 +148,20 @@ test("PR requires a valid new branch and explains the move, push, base, backup a
   control("confirm").$on_click();
   assert.equal(app.shared["workbench-spaces.finish"].branch, "fix/restore-search");
   assert.equal(app.shared["workbench-spaces.finish"].action, "pr");
+});
+
+test("without a rule of the profile, each good Git name works, and a rule that cannot be read stops the PR", () => {
+  const { control, inputs, select } = dialog({ rule: null });
+  select("pr");
+  inputs()[1].type("fix: search", cx);
+  inputs()[0].type("Any_name", cx);
+  assert.equal(control("confirm").$disabled, false);
+  const broken = dialog({ rule: { error: "No rule." } });
+  broken.select("pr");
+  broken.inputs()[1].type("fix: search", cx);
+  broken.inputs()[0].type("Any_name", cx);
+  assert.ok(broken.control("confirm").$disabled);
+  assert.match(text(broken.render()), /No rule\./);
 });
 
 test("switching back to staged keeps the commit local and drops the branch field", () => {

@@ -214,6 +214,7 @@ To add your own, make a folder and name it once with `./install.sh --profile ~/m
 | `roles.md`         | More limits for the worker and the reviewer                                                    |
 | `roles.json`       | `{"claude": {"worker": {"model": "opus", "effort": "medium"}}}`, for each tool                 |
 | `options.json`     | `{"claude": ["--permission-mode", "auto"]}`, [start options](docs/accounts.md#set-start-options) for each tool |
+| `branches.json`    | [A rule for the names of new branches](docs/git.md#a-rule-for-branch-names)                    |
 | `skills/<name>/`   | More skills. One with the name of a Workbench skill replaces it.                               |
 | `accounts/<tool>/` | [Settings that a new account can start with](docs/accounts.md#start-with-your-own-settings)                    |
 

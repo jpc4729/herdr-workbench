@@ -33,8 +33,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify, shared, setShared } from "herdr";
-import { branchError } from "../../shared/branch-name.js";
+import { exec, run, props, closeOverlay, theme, home, appHome, knownAgents, checking, notify, readTextFile, shared, setShared } from "herdr";
+import { branchError, readBranchRule } from "../../shared/branch-name.js";
 import { tilde, workbenchRoot, workbenchPath, worktreeFolder } from "../../shared/paths.js";
 import { overlaySize, START_SIZE } from "../../shared/popup.js";
 import {
@@ -43,7 +43,7 @@ import {
 } from "./model.js";
 import { actionHints, mergedCount, mergedWithChanges, newWorktreeArgs } from "./branches.js";
 import { sessionsAt, sessionsIn, busyIn, lossOf, lossText, worktreeRequest, cleanupRequest } from "./actions.js";
-import { repoDir, dropStale, openPr, errorMessage } from "./git.js";
+import { repoDir, dropStale, openPr, errorMessage, newBranchProblem } from "./git.js";
 import { loadStep, newHints, projectOf } from "./loading.js";
 import { SearchPopup } from "./finder.js";
 import {
@@ -131,7 +131,8 @@ export default class RepoStart extends View {
       });
       input.on("submit", (_e, cx) => { if (input === this.filterInput) this.enter(cx); });
     }
-    this.branchInput = InputState.new({ placeholder: "feat/short-slug" });
+    this.branchInput = InputState.new({ placeholder: "Branch name" });
+    this.branchHelp = "Any name that Git takes, then Enter for a profile";
     this.branchInput.on("change", (_e, cx) => {
       if (this.branchInput.value() !== this.branchChecked) this.branchMessage = null;
       cx.notify();
@@ -152,6 +153,12 @@ export default class RepoStart extends View {
     cx.timer.after(600, () => this.focus());
     if (!this.agents.length) cx.spawn(async (cx) => {
       try { this.agents = await knownAgents(); } catch { this.agents = []; }
+      cx.notify();
+    });
+    this.branchRule = readBranchRule(readTextFile, workbenchRoot(appHome()));
+    cx.spawn(async (cx) => {
+      const rule = await this.branchRule;
+      if (rule?.help) this.branchHelp = rule.help;
       cx.notify();
     });
     if (initial) this.readProject(cx);
@@ -559,30 +566,35 @@ export default class RepoStart extends View {
     this.go("profiles", cx);
   }
 
-  // The new worktree's branch: by the rule, it goes to the profiles, which workbench
+  // The branch step with the filter's text filled in and checked.
+  /** @param {string} name @param {Context} cx */
+  createWorktree(name, cx) {
+    this.go("branch");
+    this.branchInput.set_value(name);
+    this.checkBranch(cx, () => {});
+  }
+
+  // A new branch with a good name goes to the profiles, which workbench
   // lists from the primary clone, where wt makes the worktree.
   /** @param {Context} cx */
   submitBranch(cx) {
-    const branch = this.branchInput.value().trim();
-    this.checkBranch(branch);
-    if (this.branchMessage) { cx.notify(); return; }
-    this.newWorktree({ branch }, cx);
-    cx.notify();
+    this.checkBranch(cx, (branch, cx) => this.newWorktree({ branch }, cx));
   }
 
-  // The rule's message for `name`, kept until the field changes from it.
-  /** @param {string} name */
-  checkBranch(name) {
-    this.branchMessage = branchError(name);
-    this.branchChecked = this.branchInput.value();
-  }
-
-  // The branch step with the filter's text filled in and checked.
-  /** @param {string} name */
-  createWorktree(name) {
-    this.go("branch");
-    this.branchInput.set_value(name);
-    this.checkBranch(name);
+  // Checks the name in the field, then runs `then` or shows why not until the field changes.
+  // An answer for a name that is no longer there does nothing.
+  /** @param {Context} cx @param {(branch: string, cx: Context) => void} then */
+  checkBranch(cx, then) {
+    const text = this.branchInput.value(), branch = text.trim(), check = this.branchCheck = Symbol();
+    cx.spawn(async (cx) => {
+      const why = branchError(branch, await this.branchRule)
+        ?? await newBranchProblem(this.repo.path, worktreeFolder(repoDir(this.repo.key), branch), branch).catch(errorMessage);
+      if (this.closed || this.step !== "branch" || this.branchCheck !== check || this.branchInput.value() !== text) return;
+      this.branchMessage = why;
+      this.branchChecked = text;
+      if (!why) then(branch, cx);
+      cx.notify();
+    });
   }
 
   // Shows a live session: its pane, else its space.
@@ -672,7 +684,7 @@ export default class RepoStart extends View {
     else if (row.provider) this.start(workbenchRoot(appHome()), [workbenchPath(appHome()), "--connect", row.provider]);
     else if (row.action === "empty") { if (this.firstAct()) { this.dismiss(); run("space.new"); } }
     else if (row.action === "branch") this.go("branch");
-    else if (row.action === "create") this.createWorktree(row.name);
+    else if (row.action === "create") this.createWorktree(row.name, cx);
     else if (row.action === "cleanup") this.openCleanup(cx);
     else if (row.action === "terminal") this.start(this.target.folder);
     else if (row.action === "saved") this.start(this.target.folder, [workbenchPath(appHome()), "--here"]);
@@ -759,7 +771,7 @@ export default class RepoStart extends View {
   /** @param {Theme} t */
   branchField(t) {
     const branch = this.branchInput.value().trim();
-    const help = branch ? `In ${tilde(worktreeFolder(repoDir(this.repo.key), branch), home())}` : "<type>/<slug>, then Enter for a profile";
+    const help = branch ? `In ${tilde(worktreeFolder(repoDir(this.repo.key), branch), home())}` : this.branchHelp;
     return branchField(this.branchInput, this.focusedInput === this.branchInput, this.branchMessage, help, t);
   }
 

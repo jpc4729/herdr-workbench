@@ -1,12 +1,13 @@
 // The choices of the Finish dialog, and the exact request that its button sends.
-import { finishBranchError } from "../../shared/branch-name.js";
+import { branchError } from "../../shared/branch-name.js";
 
 /**
  * @typedef {{
  *   command: { name: string }, overlay: string, expires: number, path: string, branch: string,
  *   entries: { path: string, staged: boolean, untracked: boolean }[],
  *   files: number, staged: number, untracked: number, partial: boolean, all: boolean, ahead: number,
- *   upstream: string | null, remote: string | null, target: string | null, pushBlock: string | null, prBlock: string | null
+ *   upstream: string | null, remote: string | null, target: string | null, pushBlock: string | null, prBlock: string | null,
+ *   rule?: import("../../shared/branch-name.js").BranchRule | null
  * }} ReviewProps
  */
 
@@ -43,7 +44,7 @@ export function review(p, action, message, branch) {
     detail = `Push this commit${p.upstream ? range : " and any earlier local commits"} to ${p.target}. Includes untracked files.`;
     if (p.partial) detail += "\nGit saves the previous staged versions in a stash backup.";
   }
-  const error = pr && branch && finishBranchError(branch) || (pr && branch === p.branch ? "Choose a different branch name." : null)
+  const error = pr && branch && branchError(branch, p.rule) || (pr && branch === p.branch ? "Choose a different branch name." : null)
     || (message.includes("\0") ? "The commit message has a character that Git does not take." : null);
   const ready = message.trim() && !error && (!pr || branch);
   const request = ready ? { action, message: message.trim(), ...(pr ? { branch } : {}) } : null;
