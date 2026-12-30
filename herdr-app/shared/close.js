@@ -13,6 +13,8 @@ export const PINNED = "workbench-tabs.pinned";
 const LINES = 6;
 // The dialog with one row of detail, what a line and another row of detail add, and the letters in a row.
 const HEIGHT = 152, LINE = 27, ROW = 21, ROW_LETTERS = 58;
+/** The height of the dialog of workbench-confirm. @param {string} detail @param {string[]} lines */
+export const tall = (detail, lines) => HEIGHT + LINE * lines.length + ROW * (Math.ceil(detail.length / ROW_LETTERS) - 1);
 const NAME = 32; // characters of a session's name in a question: the dialog cuts its lines, and the state is at the end
 /** @param {string} name */
 export const shortName = (name) => name.length > NAME ? `${name.slice(0, NAME - 1).trimEnd()}…` : name;
@@ -74,7 +76,7 @@ export function ask({ title, detail, ends, verb, command }) {
   const lines = more > 0 ? [...all.slice(0, LINES), `and ${more} more`] : all;
   if (asked) closeOverlay(asked);
   asked = openOverlay({
-    mod: "workbench-confirm", kind: "dialog", width: 460, height: HEIGHT + LINE * lines.length + ROW * (Math.ceil(detail.length / ROW_LETTERS) - 1),
+    mod: "workbench-confirm", kind: "dialog", width: 460, height: tall(detail, lines),
     props: { title, detail, lines, verb, destructive: true, command },
   });
 }

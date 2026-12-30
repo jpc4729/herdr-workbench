@@ -25,7 +25,7 @@ xcode-select --install
 brew install jq ripgrep fzf
 ```
 
-For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Artifacts and Checks use WebKit and `sips` of macOS to prepare pages and pictures.
+For worktree actions, install [Worktrunk](docs/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Artifacts and Checks use WebKit and `sips` of macOS to prepare pages and pictures. Voice needs macOS 27 and its developer tools.
 
 Clone this repository anywhere. The preview lists the files relative to the future root. It skips builds, dependency checks and installation.
 
@@ -90,7 +90,7 @@ Open [Files](docs/files.md) or [Git](docs/git.md) beside the tabs. Click a file 
 - [Rules & skills](docs/sources.md) shows which rules, skills, roles and plugins a session loads, and from which folder each one comes. You can turn the ones of Workbench on or off, and write how agents try a change in the repository.
 - [Connections](docs/connections.md) shows each MCP server once, with the accounts that have it, its sign-in and what needs you. It also shows the servers of the repository, and the project and account of services such as Vercel. You can add, remove, turn on or off, and sign in or out where the tool allows it.
 - [Sharpen](docs/sharpen.md) sends a draft to a model using a connected account. You can inspect the result before you paste it. It can also rewrite the text in the input box of an agent in place, and never presses Enter.
-- [Voice](docs/voice.md) writes what you say into the input box of any agent while you hold a key. It works on your Mac, without quota, and never presses Enter.
+- [Voice](docs/voice.md) writes what you say into the input box of any agent while you hold a key. It works on your Mac, without quota, and never presses Enter. It needs macOS 27, and you [turn on the key](docs/voice.md) first.
 - [Insights](docs/sessions.md#insights) shows usage, sessions, prompt patterns and suggestions. The review preview stays local.
 
 Sharpen and a new session from a summary or a transcript can use provider quota. The skills that Checks and Artifacts need, and those to [size a task and plan large work](docs/workflows.md), load in each session that you start from Workbench.
@@ -200,7 +200,7 @@ The picker can contact providers for usage. Saved sessions can start Codex or An
 
 5. Delete that folder and the checkout. Its links lead to your own settings: delete the links, not what they point at. Leave other Herdr folders alone.
 
-Browser sessions, OS Keychain entries, the independent Herdr core and changes you made in Git repositories can survive removal. The source checkout and its build files are separate.
+Browser sessions, OS Keychain entries, the independent Herdr core, changes you made in Git repositories, the microphone permission of Herdr and the speech models of macOS can survive removal. The source checkout and its build files are separate.
 
 ## Rules, skills and roles
 

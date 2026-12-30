@@ -9,7 +9,7 @@ Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for 
 | `install.sh`     | The installer. It builds the Rust programs and copies the files that `package.sh` lists.     |
 | `package.sh`     | The list of every installed file, with its place in the Workbench root                       |
 | `bin/`           | The `workbench` launcher and `scratch`, which gives an agent a temporary folder              |
-| `workbench-cli/` | The Rust programs, the Zsh and Python helpers, and the tests of both                         |
+| `workbench-cli/` | The Rust programs, the Zsh, Python and Swift helpers, and their tests                        |
 | `herdr-app/`     | The mods of the Herdr window, the modules that they share, the layout and their file list    |
 | `herdr-core/`    | The templates that start a worker or a reviewer in a Herdr terminal                          |
 | `roles/`         | The rules of the worker and the reviewer                                                     |
@@ -27,6 +27,7 @@ A session starts like this. `bin/workbench` runs the program `workbench`, or the
 - `src/bin/workbench-render/` draws the rows of the picker.
 - `helpers/workbench-*.zsh` are the parts of the picker, except `workbench-shell.zsh`, which is for the `~/.zshrc` of the user. `workbench-data.zsh` loads the others and says what each one does.
 - `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` is for the scripts of the `artifact` and `report-checks` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
+- `helpers/workbench-voice.swift` is the program that listens for Voice. `workbench-voice.py` builds it on the Mac of the user. After each change of it, run `WORKBENCH_VOICE_SPEECH=1 tests/run workbench-cli/tests/helpers/workbench-voice` on macOS 27. It uses real speech from a file and no microphone. CI runs on Linux and cannot build it.
 
 ### `herdr-app/`
 

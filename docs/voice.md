@@ -6,22 +6,23 @@ Voice writes what you say into the input box of Claude Code, Codex, Antigravity,
 2. Click in the terminal of the agent. Hold `Ctrl Space` and talk. A card at the bottom of the window shows your words while you say them.
 3. Release the key. Your words go into the input box. Read them, then press Enter yourself.
 
-The first time, macOS asks if Herdr can use the microphone, and Workbench needs some seconds to build the program that listens. For this it needs the developer tools of Xcode for macOS 27.
+If `Ctrl Space` changes your keyboard language, turn that off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources, or give `workbench-notes.voice` another key in `keys.json`. The key must be Space with Control, Option or Shift, because the card waits for the release of Space.
 
-- A short press of `Ctrl Space` keeps the card open without the hold. So does a click on the microphone in the rail, or “Talk to the agent” in the command palette. Press Enter or `Ctrl Space`, or click the microphone, to paste.
-- Escape closes the card and drops the words.
+The first time, macOS asks if Herdr can use the microphone, and Workbench needs some seconds to build the program that listens. For this it needs the developer tools of Xcode for macOS 27. It builds the program again after an update of macOS or of that program. If the build fails, update these tools, and see with `xcode-select -p` that macOS uses the new ones. Until the card says “Listening”, it does not hear you.
+
+- A short press of `Ctrl Space` keeps the card open without the hold. So does a click on the microphone in the rail, or “Talk to the agent” in the command palette. Press Enter or `Ctrl Space`, or click the microphone, to paste. Space alone also does this while the card has the keyboard.
+- Escape closes the card and drops the words. Tab goes to the buttons of the card.
 - If you click in a terminal while the card listens, click the card before you press Enter or Escape, or press `Ctrl Space`. If you go to another app while you hold the key, the recording ends and pastes.
-- A recording ends after 5 minutes and then pastes what it has.
-- If macOS has more than one of your languages, the card has a button such as “EN”. It starts again in your next language, and Voice keeps that choice. The list comes from System Settings > General > Language & Region. macOS downloads the model of a language the first time.
+- A recording ends after 5 minutes, or when there is no microphone any more. It then pastes what it has and says why it ended.
+- If something fails, the card stays open with the reason and with your words so far. Enter or “Copy your words” puts them on the clipboard, and Escape or “Close” drops them. If it heard no words, a message says so.
+- If macOS has more than one of your languages, the card has a button such as “EN”. It drops the words so far and starts again in your next language, and Voice keeps that choice. The list comes from System Settings > General > Language & Region. macOS downloads the model of a language the first time.
 
-The words go to the terminal that you used last before you talked, also if you go to another one meanwhile. If Herdr shows that this agent needs you, such as for a permission, Voice does not paste, because the text could choose an answer. Not each tool tells Herdr this, so look at the terminal first. Your words then stay on the clipboard and a message says so.
+The words go to the terminal that you used last before you talked, also if you go to another one meanwhile. If Herdr shows that this agent needs you, such as for a permission, Voice does not paste, because the text could choose an answer. The card says so while you talk. Not each tool tells Herdr this, so look at the terminal first. If Voice does not paste, your words stay on the clipboard, also if the terminal closed or did not take the keyboard, and a message says why. If another program changes the clipboard just before the paste, Voice pastes nothing and the card keeps your words.
 
 ## Why not Space alone
 
 Claude Code can use Space alone because it reads each key itself. In Herdr, a key belongs either to the terminal or to a command. With Space as a command, each space that you type in a terminal would go through Voice first.
 
-If `Ctrl Space` changes your keyboard language, turn that off in System Settings > Keyboard > Keyboard Shortcuts > Input Sources, or give `workbench-notes.voice` another key in `keys.json`. The key must contain Space, because the card waits for the release of Space.
-
 ## Privacy
 
-macOS turns the sound into text on your Mac. No sound and no text goes to a server, and Voice needs no account and no quota. It saves no sound. To paste, it puts the text on the clipboard for a moment and then gives back what was there, also a picture. Programs that keep a history of the clipboard can see the text. It is marked as temporary, which most of them respect.
+macOS turns the sound into text on your Mac. No sound and no text goes to a server, and Voice needs no account and no quota. It saves no sound. While you talk, your words are in a temporary file that only your user can read. It is deleted when the card closes, or [after a crash](storage.md) the next time that you talk, at least an hour later. To paste, it puts the text on the clipboard for a moment and then gives back what was there, also a picture. Programs that keep a history of the clipboard can see the text. It is marked as temporary, which most of them respect, and as only for this Mac, so your other devices do not get it. A password that a password manager put there comes back for this Mac only. Only if you copy your words from a card with a problem, they are an ordinary copy.

@@ -21,7 +21,8 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().with_suffix(".swift")
 CACHE = Path(__file__).resolve().parents[1] / "cache/voice"
 MACOS = 27  # the first one with all of the speech functions that the program uses
-ENDS = 3  # seconds that the program has to give back the clipboard
+ENDS = 3  # seconds that the program has to end after a cancel, and to give back the clipboard
+LONGEST = 580  # seconds. The card waits for 600, and what it then stops cannot delete the text.
 OLD = 3600  # seconds. No recording takes so long, so its card is gone.
 
 
@@ -55,7 +56,8 @@ def program(folder):
             done = None
         if not done or done.returncode or not new.exists():
             print(done.stderr if done else "swiftc did not run", file=sys.stderr)
-            raise Failure("Voice could not be built. Install the current developer tools with xcode-select --install, then try again.")
+            why = re.search(r"error: (.{1,60})", done.stderr) if done else None
+            raise Failure(f"Voice could not be built{f' ({why[1]})' if why else ''}. Install or update the developer tools for macOS {MACOS}, then try again.")
         new.replace(built)
     for old in CACHE.glob("program-*"):
         if old != built:
@@ -66,11 +68,30 @@ def program(folder):
 def sweep():
     """Delete what a crash left, because it can have text."""
     for old in CACHE.iterdir():
-        if old.is_dir() and time.time() - old.stat().st_mtime > OLD:
-            shutil.rmtree(old, ignore_errors=True)
+        try:
+            if old.is_dir() and time.time() - old.stat().st_mtime > OLD:
+                shutil.rmtree(old, ignore_errors=True)
+        except FileNotFoundError:  # another recording ended just now
+            pass
+
+
+def follow(child, folder, app, end):
+    """Wait for the program, and give its exit code. The microphone must not stay on after the card or the app is gone."""
+    cancel, closed = folder / "cancel", None
+    while (code := child.poll()) is None:
+        if closed is None and (os.getppid() != app or cancel.exists()):
+            cancel.touch()
+            closed = time.monotonic()
+        if closed is not None and time.monotonic() - closed > ENDS:
+            raise Failure("Voice did not end by itself.")
+        if time.monotonic() > end:
+            raise Failure("This took too long. Talk again.")
+        time.sleep(0.05)
+    return code
 
 
 def listen(name, language, *test):
+    app, end = os.getppid(), time.monotonic() + LONGEST
     if not re.fullmatch(r"[a-z0-9]{1,32}", name):
         raise Failure("Voice got a bad ID.")
     CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -87,18 +108,11 @@ def listen(name, language, *test):
                 return print(json.dumps({"state": "done", "text": "", "error": ""}))
             child = sp.Popen([str(path), str(folder), language, *test], stdin=sp.DEVNULL, stdout=sp.DEVNULL)
             try:
-                while (code := child.poll()) is None:
-                    if os.getppid() == 1:  # the app ended without a word
-                        (folder / "cancel").touch()
-                        code = child.wait(ENDS)
-                        break
-                    time.sleep(0.05)
-            except sp.TimeoutExpired:
-                raise Failure("Voice did not end.") from None
+                code = follow(child, folder, app, end)
             finally:
                 child.kill()
                 child.wait()
-            live = json.loads((folder / "live.json").read_text())
+            live = json.loads((folder / "live.json").read_text(encoding="utf-8"))
             if code or live["state"] not in ("done", "failed"):
                 raise Failure("Voice stopped before it was done. Try again.")
         except Failure as e:

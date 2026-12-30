@@ -5,6 +5,7 @@
 // The tab bar answers most of them, so they hold only while the layout of
 // Workbench shows. In another layout Herdr's own keys work as before.
 import { appHome, checking, keys, notify, openOverlay, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
+import { tall } from "../../shared/close.js";
 import { formatShortcut } from "../../shared/shortcut.js";
 
 /** @typedef {Record<string, unknown>} Section */
@@ -109,11 +110,12 @@ const LINES = 6;
 /** @param {{ title: string, detail: string, kept: string[], copy: string, command: string }} question */
 function ask({ title, detail, kept, copy, command }) {
   const lines = [...kept.slice(0, LINES).map((line) => `Stays yours: ${line}`), ...(kept.length > LINES ? [`and ${kept.length - LINES} more`] : [])];
+  const all = `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`;
   openOverlay({
-    mod: "workbench-confirm", kind: "dialog", width: 460, height: 230 + 24 * lines.length,
+    mod: "workbench-confirm", kind: "dialog", width: 460, height: tall(all, lines),
     props: {
       title, lines, verb: "Set keys", destructive: false,
-      detail: `${detail} This edits keys.json. From then on the file is yours: a new Herdr version does not add its new default keys to it. The file as it is now stays in ${copy}.`,
+      detail: all,
       command: { name: command },
     },
   });
@@ -179,7 +181,7 @@ export async function askVoiceKey() {
   if (!added.length) return void notify(kept.length ? { title: "Your own key stays", body: kept.join(", ") } : { title: `${VOICE} already talks to the agent` });
   ask({
     title: `Hold ${VOICE} to talk?`, kept, copy: await freeCopy(VOICE_COPY), command: "workbench-tabs.use-voice-key-now",
-    detail: `Hold it, talk, and release it to paste your words. Programs in a terminal no longer get ${VOICE}, such as Emacs.`,
+    detail: `Hold it, talk, and release it to paste your words. This needs macOS 27. If macOS changes the keyboard language with ${VOICE}, turn that off in System Settings first. Programs in a terminal no longer get ${VOICE}, such as Emacs.`,
   });
 }
 

@@ -1006,6 +1006,7 @@ test("the key to talk changes only after the question, and a key of the user sta
   await send("use-voice-key");
   await turn();
   assert.equal(app.log[0][1].props.title, "Hold ⌃Space to talk?");
+  assert.ok(app.log[0][1].height >= 152 + 21 * 5, "the dialog has room for all of its text");
   assert.equal(app.disk["/app/keys.json"], text);
   await send(app.log[0][1].props.command.name.replace("workbench-tabs.", ""));
   await turn();

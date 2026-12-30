@@ -187,7 +187,7 @@ export default class Notes extends View {
     return v_flex().id("rail").role("toolbar").accessibility_label("Tools").size_full().px(RAIL_EDGE).gap(4)
       .child(tool("open-artifacts", "Artifacts", "mods/workbench-artifacts/artifacts.svg", Boolean(artifactPane()), toggleArtifacts))
       .children(buttons(false))
-      .child(tool("talk", key ? `Talk to the agent, or hold ${key}` : "Talk to the agent", "mods/workbench-voice/mic.svg", this.talking, (cx) => this.talk(false, cx)))
+      .child(tool("talk", this.talking ? "Paste what you said" : key ? `Talk to the agent, or hold ${key}` : "Talk to the agent", "mods/workbench-voice/mic.svg", this.talking, (cx) => this.talk(false, cx)))
       .child(div().flex_1())
       .children(buttons(true))
       .child(this.recent ? this.recent.render(notes, t) : notes)

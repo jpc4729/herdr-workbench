@@ -1,11 +1,13 @@
 // Turns speech into text on this Mac, for the Voice card. workbench-voice.py builds and starts it:
 //   workbench-voice FOLDER LANGUAGE [AUDIO PASTEBOARD]
-// It writes what it hears to FOLDER/live.json. The card answers with empty files in FOLDER:
+// It writes what it hears to FOLDER/live.json, with a state: starting, downloading, listening, finishing, paste, and at
+// the end done or failed. workbench-voice.py writes "building" before that. The card answers with empty files in FOLDER:
 //   stop     the user finished. The text goes on the clipboard, and the state is "paste".
 //   cancel   the card closed. The clipboard stays as it is, or gets back what it had.
 //   pasted   the terminal has the text. The clipboard gets back what it had.
 //   keep     the text stays on the clipboard, because no terminal took it.
-// No sound and no text goes to a server or stays on the disk. AUDIO is a file in place of the microphone, for the tests.
+// No sound and no text goes to a server or stays on the disk. AUDIO is a file in place of the
+// microphone, for the tests, or two with ":" between them for a microphone that changes.
 import AppKit
 import AVFoundation
 import Speech
@@ -13,6 +15,8 @@ import Speech
 let longest = 300.0 // seconds of one recording
 let tail = 0.3 // the end of the last word comes after the key goes up
 let answer = 5.0 // seconds that the card has to paste
+let lastWords = 10.0 // seconds that macOS has to give the last words
+let restarts = 5 // of the microphone in one recording
 
 struct Live: Codable {
   var state = "starting"
@@ -21,6 +25,7 @@ struct Live: Codable {
   var language = ""
   var languages: [String] = []
   var error = ""
+  var note = "" // why the recording ended by itself
 }
 
 struct Failure: LocalizedError {
@@ -31,7 +36,7 @@ struct Failure: LocalizedError {
 /// What the card shows. The microphone, the recognizer and the main task all change it.
 final class Board: @unchecked Sendable {
   private let folder: URL, lock = NSLock()
-  private var live = Live()
+  private var live = Live(), ended = false, sound = false
   init(_ folder: URL) { self.folder = folder }
 
   @discardableResult func change(_ edit: (inout Live) -> Void) -> Live {
@@ -41,6 +46,18 @@ final class Board: @unchecked Sendable {
     // If the folder is gone, so is the card.
     if let data = try? JSONEncoder().encode(live) { try? data.write(to: folder.appendingPathComponent("live.json"), options: .atomic) }
     return live
+  }
+
+  /// The recognizer gives no more words. Before the user finished, that is a failure.
+  var deaf: Bool {
+    get { lock.withLock { ended } }
+    set { lock.withLock { ended = newValue } }
+  }
+
+  /// Some sound came. Without any, the recognizer never ends.
+  var fed: Bool {
+    get { lock.withLock { sound } }
+    set { lock.withLock { sound = newValue } }
   }
 
   func has(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) }
@@ -103,11 +120,29 @@ func listen(_ board: Board, language: String, audio: String?) async throws -> St
 
   // The user can close the card or release the key during a download. Then the microphone stays off.
   if board.dropped || audio == nil && board.has("stop") { return "" }
-  let converter = AnalyzerInputConverter(analyzerFormat: format), (inputs, feed) = AsyncStream.makeStream(of: AnalyzerInput.self)
-  func hear(_ buffer: AVAudioPCMBuffer) {
-    for input in (try? converter.convert(buffer, at: nil)) ?? [] { feed.yield(input) }
+  let (inputs, feed) = AsyncStream.makeStream(of: AnalyzerInput.self)
+  // One for the whole recording, also after a restart of the microphone, because it counts the time of the sound.
+  nonisolated(unsafe) let converter = AnalyzerInputConverter(analyzerFormat: format) // only one thread at a time uses it
+  @Sendable func hear(_ buffer: AVAudioPCMBuffer) {
+    for input in (try? converter.convert(buffer, at: nil)) ?? [] {
+      feed.yield(input)
+      board.fed = true
+    }
+  }
+  /// Listen to the microphone that the Mac uses now.
+  func microphone() throws -> AVAudioEngine {
+    let engine = AVAudioEngine(), source = engine.inputNode.outputFormat(forBus: 0)
+    guard source.sampleRate > 0, source.channelCount > 0 else { throw Failure("This Mac has no microphone.") }
+    try engine.inputNode.installAudioTap(onBus: 0, bufferSize: AVAudioFrameCount(source.sampleRate / 10), format: source) { sound, _ in
+      let buffer = AVAudioPCMBuffer(copying: sound), level = loudness(buffer)
+      hear(buffer)
+      board.change { $0.level = level }
+    }
+    try engine.start()
+    return engine
   }
   let words = Task {
+    defer { board.deaf = true }
     var sure = "", last = ""
     for try await result in transcriber.results {
       let text = String(result.text.characters)
@@ -120,36 +155,43 @@ func listen(_ board: Board, language: String, audio: String?) async throws -> St
   }
 
   // The microphone goes first, so that no word is lost while the analyzer starts.
-  let engine = AVAudioEngine(), analyzer = SpeechAnalyzer(modules: [transcriber])
-  if audio == nil {
-    let source = engine.inputNode.outputFormat(forBus: 0)
-    guard source.sampleRate > 0, source.channelCount > 0 else { throw Failure("This Mac has no microphone.") }
-    try engine.inputNode.installAudioTap(onBus: 0, bufferSize: AVAudioFrameCount(source.sampleRate / 10), format: source) { sound, _ in
-      let buffer = AVAudioPCMBuffer(copying: sound), level = loudness(buffer)
-      hear(buffer)
-      board.change { $0.level = level }
-    }
-    try engine.start()
-  }
+  let analyzer = SpeechAnalyzer(modules: [transcriber])
+  var engine = audio == nil ? try microphone() : AVAudioEngine()
   board.change { $0.state = "listening" }
   try await analyzer.start(inputSequence: inputs)
   if let audio {
-    let file = try AVAudioFile(forReading: URL(fileURLWithPath: audio))
-    while file.framePosition < file.length, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096) {
-      try file.read(into: buffer)
-      hear(buffer)
+    for path in audio.split(separator: ":") {
+      let file = try AVAudioFile(forReading: URL(fileURLWithPath: String(path)))
+      while file.framePosition < file.length, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096) {
+        try file.read(into: buffer)
+        hear(buffer)
+      }
     }
   }
 
   let end = Date().addingTimeInterval(longest)
-  // An engine stops by itself when the microphone changes. The words so far stay.
-  while !board.dropped, !board.has("stop"), Date() < end, audio != nil || engine.isRunning { await nap(0.03) }
+  var left = restarts
+  while !board.dropped, !board.has("stop"), !board.deaf, Date() < end {
+    // An engine stops by itself when the microphone changes, as headphones do when they start to listen.
+    if audio == nil, !engine.isRunning {
+      if left == 0 { break }
+      left -= 1
+      if let next = try? microphone() { engine = next } else { await nap(0.2) } // the next one may need a moment
+    }
+    await nap(0.03)
+  }
   if board.dropped {
     engine.stop()
     await analyzer.cancelAndFinishNow()
     return ""
   }
-  board.change { ($0.state, $0.level) = ("finishing", 0) }
+  if board.deaf {
+    engine.stop()
+    _ = try await words.value // the reason
+    throw Failure("macOS stopped the speech recognition.")
+  }
+  let note = board.has("stop") ? "" : Date() >= end ? "A recording ends after \(Int(longest / 60)) minutes." : "The microphone went away."
+  board.change { ($0.state, $0.level, $0.note) = ("finishing", 0, note) }
   if audio == nil {
     await nap(tail)
     engine.inputNode.removeTap(onBus: 0)
@@ -157,8 +199,16 @@ func listen(_ board: Board, language: String, audio: String?) async throws -> St
   }
   for input in (try? converter.flush()) ?? [] { feed.yield(input) }
   feed.finish()
-  try await analyzer.finalizeAndFinishThroughEndOfInput()
-  return try await words.value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  guard board.fed else {
+    await analyzer.cancelAndFinishNow()
+    return ""
+  }
+  // This call can hang, also after a cancel, so wait for the words and not for it. The words so far are better than none.
+  _ = Task { try await analyzer.finalizeAndFinishThroughEndOfInput() }
+  let limit = Date().addingTimeInterval(lastWords)
+  while !board.deaf, !board.dropped, Date() < limit { await nap(0.01) }
+  let text = board.deaf ? try await words.value : board.change { _ in }.text
+  return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 /// Lend the clipboard to the text, because that is what a terminal pastes. All that it had comes back, also a picture.
@@ -171,7 +221,7 @@ func give(_ text: String, _ board: Board, _ pasteboard: NSPasteboard) async {
   let item = NSPasteboardItem()
   item.setString(text + " ", forType: .string) // the next words go after a space
   item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType")) // for clipboard histories
-  pasteboard.clearContents()
+  pasteboard.prepareForNewContents(with: .currentHostOnly) // no other device of the user gets it
   pasteboard.writeObjects([item])
   let ours = pasteboard.changeCount
   board.change { ($0.state, $0.text) = ("paste", text) }
@@ -180,7 +230,9 @@ func give(_ text: String, _ board: Board, _ pasteboard: NSPasteboard) async {
   if board.has("keep") { return }
   if !board.has("pasted") { await nap(0.3) } // the card closed, maybe while the terminal reads the text
   guard pasteboard.changeCount == ours else { return }
-  pasteboard.clearContents()
+  // A password can be for this Mac only. The clipboard does not tell, so no other device gets one back.
+  let secret = had.contains { $0.types.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) }
+  pasteboard.prepareForNewContents(with: secret ? .currentHostOnly : [])
   if !had.isEmpty { pasteboard.writeObjects(had) }
 }
 

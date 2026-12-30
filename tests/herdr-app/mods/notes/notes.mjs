@@ -158,6 +158,22 @@ test("Notes opens the recent list with New note first, and Enter then opens a ne
   assert.deepEqual(readdirSync(join(app.home, "herdr-app", "notes")), before, "only the first character makes the file");
 });
 
+test("the key, the palette and the microphone in the rail open the Voice card, and the button shows it", async () => {
+  const voice = globalThis[Symbol.for("workbench-voice")], opened = [];
+  Object.assign(app, { openOverlay: (spec) => { opened.push(spec.props.held); return "o1"; }, sleep: () => new Promise((resolve) => { setTimeout(resolve, 1); }) });
+  const rail = block("rail"), mic = () => element(rail.render(cx), "talk");
+  for (const [open, held] of [[() => app.send("voice"), true], [() => app.send("talk"), false], [() => mic().click({}, cx), false]]) {
+    const before = opened.length;
+    open();
+    await until(() => mic().open);
+    assert.deepEqual([opened.slice(before), mic().label], [[held], "Paste what you said"]);
+    voice.card = null; // the card closed
+    voice.press.last = 0;
+    await until(() => !mic().open);
+    assert.equal(mic().label, "Talk to the agent");
+  }
+});
+
 test("only the measured toolbar width is reserved, even after a zoom change", async () => {
   const tools = block("tools");
   const measure = (width) => element(tools.render(cx), "toolbar-buttons").resize({ width }, cx);
