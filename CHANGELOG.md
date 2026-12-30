@@ -29,6 +29,7 @@
 - Changes stages, unstages and discards single files or single changes of a file, opens a diff in a tab, and shows the last commits with Undo and Amend. A commit message can have several lines, and Up brings back earlier ones.
 - The top of Changes shows the branch with its commits to push and to pull. “Push” there also works with no changed file, and “Commit and push…” opens the dialog that the branch button beside Changes had. That button is gone.
 - “Sharpen what I typed” uses the scope that you chose in Sharpen for the terminal. Before, it always sent the session if it could read it. If it cannot read your scope, it sends nothing and says why. Without a choice, both use the session if Sharpen can read it, else the repo, else only your text.
+- Claude Code sessions from Workbench also load your skills in `~/.agents/skills`, as `agents:<name>`. The other tools already read that folder. Rules & skills lists them under “Your shared folders”.
 - The Sources panel is now called Rules & skills. Its button and that of Connections are in the lower part of the rail.
 - A note can go to the Trash from the list of notes, and “Stickies: New sticky” in the command palette adds a card. A row in Files has a `…` button for its menu.
 - A filter finds rows in Checks, Rules & skills and Connections. Checks can run a failed test again.

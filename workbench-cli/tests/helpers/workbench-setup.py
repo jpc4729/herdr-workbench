@@ -68,6 +68,23 @@ def main(tmp):
     assert "model" not in agents["worker"] and "Start no agents" in agents["worker"]["prompt"]
     assert not any(arg.startswith("developer_instructions") for arg in start("codex")[0])
 
+    # Claude Code gets the folder that the other tools read by themselves. It can be missing, and a skill in it needs no build.
+    shared = Path(options(args, "--plugin-dir")[1])
+    assert json.loads((shared / ".claude-plugin/plugin.json").read_text())["name"] == "agents" and not (shared / "skills").exists()
+    mine = home / ".agents/skills/mine/SKILL.md"
+    mine.parent.mkdir(parents=True)
+    mine.write_text("no frontmatter")
+    assert (shared / "skills/mine/SKILL.md").samefile(mine)
+    # A build replaces the link and never what it leads to.
+    run("--setup")
+    assert mine.is_file() and (shared / "skills").is_symlink() and len(options(start("claude")[0], "--plugin-dir")) == 2
+    # In a session of a connected Antigravity account, HOME is a folder of Workbench.
+    env["HOME"] = str(root / "accounts/agy-default")
+    run("--setup")
+    assert not (shared / "skills").readlink().is_relative_to(root)
+    env["HOME"] = str(home)
+    run("--setup")
+
     # A profile adds rules, skills, limits and models.
     secret = 'Rule "one" \\ ünï\n\n- second'
     (profile / "rules.md").write_text(f"{secret}\n")

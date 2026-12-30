@@ -225,7 +225,9 @@ Without a profile, a main session has no rules from Workbench about what needs y
 - Commit, push and open pull requests only when I ask for it.
 ```
 
-Claude Code and Codex show these skills as `workbench:<name>`. An edit of a skill counts at once, except the `SKILL.md` for Antigravity, which needs a copy. After such an edit or any other one, run `"$workbench" --setup`. It builds `<root>/setup`, and a mistake in a file leaves the last good one. If a file is missing later, Workbench does not start the session and says which one.
+Sessions also have the skills in `~/.agents/skills`, a folder that several tools share. Codex, Antigravity and Grok read it by themselves. Workbench adds it for Claude Code, which shows them as `agents:<name>`. A new skill there needs no build. An Antigravity account that you connected in Workbench has a home folder of its own and does not see it.
+
+Claude Code and Codex show the skills of Workbench and your profile as `workbench:<name>`. An edit of a skill counts at once, except the `SKILL.md` for Antigravity, which needs a copy. After such an edit or any other one, run `"$workbench" --setup`. It builds `<root>/setup`, and a mistake in a file leaves the last good one. If a file is missing later, Workbench does not start the session and says which one.
 
 | Tool        | How Workbench gives the setup                                                                            |
 | ----------- | -------------------------------------------------------------------------------------------------------- |

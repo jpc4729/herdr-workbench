@@ -9,7 +9,7 @@ The panel follows the session in the focused terminal. If the terminal has no ag
 | Workbench           | The skills and roles of this install                                                                                                                  |
 | Your profile        | Your own rules, skills, role settings, start options and rule for branch names from the [profile folder](../README.md#rules-skills-and-roles)         |
 | Your tool folder    | The folder of the account, such as `~/.claude` or `~/.codex`: rules, skills, roles and plugins                                                        |
-| Your shared folders | What several tools read, such as `~/.agents/skills`. Grok also reads `~/.claude`                                                                      |
+| Your shared folders | What several tools read, such as `~/.agents/skills`. Claude Code has these skills only in a session from Workbench. Grok also reads `~/.claude`       |
 | This repository     | The rules, skills and roles between the root of the repository and the folder of the terminal. Claude Code also reads rules from the folders above it |
 | Managed             | What an administrator installed for Claude Code on this computer                                                                                      |
 
@@ -19,7 +19,7 @@ The panel does not list the [settings for new accounts](accounts.md#start-with-y
 
 ## Switches
 
-The switch of a skill, or of the rules of your profile, turns it off for new sessions. It changes `<root>/setup.json` and no file of yours. A session that already runs keeps what it loaded, and the panel tells you to start it again. From a terminal, use `workbench --setup off skill NAME` or `workbench --setup off rules`, and `on` to take it back.
+The switch of a skill of Workbench or your profile, or of the rules of your profile, turns it off for new sessions. It changes `<root>/setup.json` and no file of yours. The skills in other folders have no switch. A session that already runs keeps what it loaded, and the panel tells you to start it again. From a terminal, use `workbench --setup off skill NAME` or `workbench --setup off rules`, and `on` to take it back.
 
 ## Limits
 

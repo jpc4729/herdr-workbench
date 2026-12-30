@@ -14,6 +14,9 @@ the profile folder of the user:
 The settings in accounts/<tool>/ are not part of this build: workbench --connect and
 --import copy them into a new account.
 
+~/.agents/skills, which several tools share, is not a source: Codex, Grok and Antigravity
+read it by themselves. Claude Code does not, so its setup has a link to that folder.
+
 Skills are links, so an edit counts at once. Only Antigravity needs a copy of each
 SKILL.md. Run this again after any other edit.
 setup.json can also turn things off: {"off": {"skills": ["artifact"], "rules": true}}.
@@ -25,6 +28,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 import re
 import shutil
 import sys
@@ -58,6 +62,7 @@ tools:
   - send_message
   - write_file"""
 PLUGIN = {"name": "workbench", "version": "1", "description": "Skills of Herdr Workbench"}
+SHARED = {"name": "agents", "version": "1", "description": "Skills of ~/.agents/skills"}
 RETURN = "Your first message without a tool call ends your turn, and only that report reaches the parent."
 RETURNS = {
     "claude": RETURN,
@@ -108,6 +113,12 @@ def profile_names(profile):
     """The names that count in a profile, to see later that one is new or gone. The Sources panel has the same."""
     return sorted(str(path.relative_to(profile)) for pattern in ("rules*.md", "roles.*", "options.json", "branches.json", "skills/*/SKILL.md")
                   for path in profile.glob(pattern))
+
+
+def shared_skills():
+    """The user's own ~/.agents/skills. A session of a connected Antigravity account has a HOME in this root."""
+    home = Path.home()
+    return (Path(pwd.getpwuid(os.getuid()).pw_dir) if ROOT in home.resolve().parents else home) / ".agents/skills"
 
 
 def start_options(profile):
@@ -300,6 +311,10 @@ def build(new, choices):
     link_skills(folder / "skills", active)
     write(folder / ".claude-plugin/plugin.json", PLUGIN)
     write(folder / "rules.md", rules["claude"] + "\n")
+    # A second plugin has the skills that the other tools share. Its link is to the whole folder, so that a new
+    # skill needs no build, and one that is broken or gone stops nothing. Claude Code accepts a link to no folder.
+    write(new / "claude-shared/.claude-plugin/plugin.json", SHARED)
+    (new / "claude-shared/skills").symlink_to(shared_skills())
     agents = {}
     for role in ROLES:
         agents[role] = {"description": bodies[role][0], "prompt": role_text("claude", role), "omitClaudeMd": True}
@@ -307,9 +322,10 @@ def build(new, choices):
             if value := role_choice(options, "claude", role, key):
                 agents[role][key] = value
     start = {"claude": {
-        "args": ["--plugin-dir", str(SETUP / "claude"), "--agents", json.dumps(agents, ensure_ascii=False)],
+        "args": ["--plugin-dir", str(SETUP / "claude"), "--plugin-dir", str(SETUP / "claude-shared"), "--agents", json.dumps(agents, ensure_ascii=False)],
         "rules": {"args": ["--append-system-prompt-file", str(SETUP / "claude/rules.md")] if rules["claude"] else [], "env": {}},
-        "needs": [str(SETUP / "claude/.claude-plugin/plugin.json"), str(SETUP / "claude/rules.md")],
+        "needs": [str(SETUP / "claude/.claude-plugin/plugin.json"), str(SETUP / "claude/rules.md"),
+                  str(SETUP / "claude-shared/.claude-plugin/plugin.json")],
     }}
 
     # Codex: a plugin gives the skills. Its cache in the Codex home has a link to this folder.

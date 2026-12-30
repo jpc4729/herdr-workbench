@@ -153,6 +153,11 @@ def claude(add, config, home, folder, chain):
         entry = table(found, "plugins").get(name)
         if on and isinstance(entry, list) and entry and isinstance(entry[0], dict):
             add.add("plugin", name, entry[0].get("installPath", config / "plugins"))
+    known = {Path(item["source"]).resolve() for item in add.items if item["kind"] == "skill"}
+    yield
+    # Only the setup of Workbench gives Claude Code this folder. It loads a skill once that ~/.claude/skills links to.
+    add.skills(home / ".agents/skills")
+    add.items[:] = [item for item in add.items if Path(item["source"]).resolve() not in known]
     yield
     dirs = [path for path in reversed([folder, *folder.parents]) if path != Path(path.anchor)]
     names = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
@@ -374,8 +379,9 @@ def same_names(groups, tool):
             if not others or item["note"]:
                 continue
             item["note"] = f"Also in {' and '.join(dict.fromkeys(others))}"
-            if tool in ("claude", "codex") and kind == "skill" and group["id"] in ("workbench", "profile"):
-                item["note"] += f". This one is workbench:{name}"
+            prefix = {"workbench": "workbench", "profile": "workbench", "shared": "agents" if tool == "claude" else ""}.get(group["id"])
+            if tool in ("claude", "codex") and kind == "skill" and prefix:
+                item["note"] += f". This one is {prefix}:{name}"
 
 
 def stale(manifest, tool):
@@ -415,9 +421,8 @@ def sources(tool, folder, pid):
     reader = {"claude": claude, "codex": codex, "agy": agy, "grok": grok}[tool](add, config, home, folder, chain)
     add.group("tool", f"Your {TOOLS[tool][0]} folder", config)
     next(reader)
-    if tool != "claude":
-        add.group("shared", "Your shared folders", home)
-        next(reader)
+    add.group("shared", "Your shared folders", home)
+    next(reader)
     add.group("folder", "This repository" if repo else "This folder", chain[0])
     next(reader, None)
     if tool == "claude":
@@ -425,8 +430,9 @@ def sources(tool, folder, pid):
         add.group("managed", "Managed for this computer", managed)
         add.file("rules", managed / "CLAUDE.md")
         add.skills(managed / ".claude/skills")
-    groups = [group for group in add.groups if group["items"] or group["id"] in ("workbench", "tool")]
     loads = state in ("new", "loaded", "old", "worker")
+    groups = [group for group in add.groups if (group["items"] or group["id"] in ("workbench", "tool"))
+              and (loads or tool != "claude" or group["id"] != "shared")]
     same_names([group for group in groups if loads or group["id"] not in ("workbench", "profile")], tool)
     for group in groups:
         group["shown"] = short(Path(group["folder"]))

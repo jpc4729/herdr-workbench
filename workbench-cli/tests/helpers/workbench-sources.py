@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -115,6 +116,9 @@ def main(tmp):
     tools, groups = read("grok")
     assert not {("rules", "CLAUDE.md"), ("skill", "demo")} & set(groups["shared"]) and ("skill", "deploy") not in groups["folder"]
 
+    # Only the setup of Workbench gives Claude Code the shared skills.
+    assert "shared" not in read("claude")[1]
+
     # The setup, its state, and a linked and a connected account.
     source = skill(root / "skills", "demo")
     rules = put(tmp / "profile/rules.md")
@@ -129,6 +133,14 @@ def main(tmp):
     assert groups["workbench"]["skill", "demo"]["note"] == "Also in your tool folder. This one is workbench:demo"
     assert groups["workbench"]["skill", "demo"]["switch"] and not groups["workbench"]["role", "worker"]["switch"]
     assert groups["workbench"]["role", "worker"]["missing"] and set(groups["profile"]) == {("rules", "rules.md")}
+    assert groups["shared"]["skill", "shared"]["note"] == "" and not groups["shared"]["skill", "shared"].get("switch")
+    twin = skill(home / ".agents/skills", "demo")
+    assert read("claude")[1]["shared"]["skill", "demo"]["note"] == "Also in Workbench and your tool folder. This one is agents:demo"
+    # Claude Code loads a skill once that its own folder only links to.
+    (claude / "skills/twin").symlink_to(twin.parent)
+    assert set(read("claude")[1]["shared"]) == {("skill", "shared")} and ("skill", "demo") in read("codex")[1]["shared"]
+    (claude / "skills/twin").unlink()
+    shutil.rmtree(twin.parent)
     changed = json.loads(manifest.read_text())
     # An account with its own start options does not use those of the profile.
     shared = {**item, "kind": "options", "name": "options.json", "origin": "profile", "source": str(put(rules.parent / "options.json", "{}"))}
@@ -161,7 +173,8 @@ def main(tmp):
     session = subprocess.Popen(["sleep", "60"])
     try:
         time.sleep(1.1)  # ps counts whole seconds
-        assert read("claude", pid=session.pid)[0]["state"] == "not"
+        found, groups = read("claude", pid=session.pid)
+        assert found["state"] == "not" and "shared" not in groups
         record = put(root / f"state/workbench/started/{session.pid}", "claude-work main\n")
         found, groups = read("claude", pid=session.pid)
         assert (found["state"], found["account"]) == ("loaded", "claude-work")
