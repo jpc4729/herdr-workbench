@@ -5,7 +5,7 @@
 // order. SidebarSearch is the search field of Sessions with its results, and
 // RowDrag a held or dragged row. The model discovers repositories and live
 // sessions. SessionHistory tracks saved and recently closed sessions.
-// StartData loads pins and profiles. GitEngine owns Git operations.
+// StartData loads pins and profiles, and LiveAccounts the account of each live row. GitEngine owns Git operations.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup, ScrollHandle } from "gpui-base";
@@ -36,6 +36,7 @@ import { chooseSession, sessionChoices } from "../../shared/fork.js";
 import { idleCommands, idleQuestion, idleSessions } from "./idle.js";
 import { IDS_EVERY, SessionHistory, resumeSaved, terminalList } from "./sessions.js";
 import { StartData, pinData } from "./start-data.js";
+import { LiveAccounts } from "./live-accounts.js";
 import { GitEngine, AUTOFETCH_TICK } from "./git.js";
 import { factsOf } from "./git-io.js";
 import { finishCommand, openFinish, pushCommand } from "./finish-run.js";
@@ -128,10 +129,10 @@ function toggleStored(name, key, wasSet) {
 /** @param {SpaceInfo[]} sp @param {Pin[]} [pins] */
 const allRows = (sp, pins) => build(sp, panes(), terminalList(), home(), appHome(), stored("workbench-spaces.order"), pins);
 
-/** @param {SpaceInfo[]} sp @param {Pin[]} [pins] */
-function sidebar(sp, pins) {
+/** @param {SpaceInfo[]} sp @param {Pin[]} [pins] @param {ReturnType<LiveAccounts["names"]>} [accountOf] */
+function sidebar(sp, pins, accountOf) {
   const ready = readyRows(machines(), sp, panes(), terminalList(), agents());
-  const view = build(ready.spaces, ready.panes, ready.terminals, home(), appHome(), stored("workbench-spaces.order"), pins, ready.agents, workers());
+  const view = build(ready.spaces, ready.panes, ready.terminals, home(), appHome(), stored("workbench-spaces.order"), pins, ready.agents, workers(), accountOf);
   // Herdr still counts offline spaces in space.move and Ctrl-number shortcuts.
   if (sp.length !== view.order.length) {
     const visible = view.order.values();
@@ -199,6 +200,7 @@ export default class RepoSpaces extends View {
     this.jump = null; // the last jump to a waiting row, as nextWaiting gives it
     this.sessions = new SessionHistory(this.engine.copyId);
     this.startData = new StartData();
+    this.accounts = new LiveAccounts();
     if (checking()) return;
     this.startData.preloadProfiles(cx);
     followRuns(cx);
@@ -1159,7 +1161,7 @@ export default class RepoSpaces extends View {
       case "rail": return compact(row, this.focus, t, visible);
       case "result": {
         const { row: x, place } = row.item;
-        return sessionResult(row, this.focus, t, visible, this.compactSessions, x.terminal === target, (cx) => this.pickSession(row.item, cx),
+        return sessionResult(row, this.focus, t, visible, this.compactSessions, this.tight, x.terminal === target, (cx) => this.pickSession(row.item, cx),
           this.flatMenu(row.id, "kidStatus" in x ? this.entryMenu(x, place, null) : this.workerMenu(x), t));
       }
       case "hit": return searchResult(row.id, row.hit, row.hit.key === this.search.results.selected, visible, t, (cx) => this.search.readHit(row.hit, cx),
@@ -1223,9 +1225,11 @@ export default class RepoSpaces extends View {
     for (const other of [this.viewport, this.sessionViewport, this.search.viewport]) if (other !== viewport) other.pause();
     const sp = spaces();
     this.startData.refreshPins(cx);
-    const { items, siblings, order, open, active, shown, waiting, byId, rows, offline, terminals, reports } = sidebar(sp, this.startData.pins);
+    const { items, siblings, order, open, active, shown, waiting, byId, rows, offline, terminals, reports } =
+      sidebar(sp, this.startData.pins, this.accounts.names(this.startData.profileCache?.tsv));
     this.follow(sp.map((s) => s.id), order);
     this.sessions.refresh(items, cx, terminals, reports);
+    this.accounts.refresh(terminals, cx);
     this.engine.show(collapsed ? [] : open, cx);
     if (collapsed) this.closeMenu(null, false);
     const target = revealTarget(shown, this.jump, rows);

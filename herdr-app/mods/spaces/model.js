@@ -9,7 +9,7 @@ import { addSpaceRoot, folderLabel, hasAgent, placeOf, sessionName, withoutPlace
 /** @import { Workers } from "../../shared/runs.js" */
 /** @typedef {import("../../shared/live.js").Terminal & {created_ms?: number}} Terminal */
 /** @typedef {{path: string, machine: string}} Location */
-/** @typedef {{state: "blocked" | "running" | "completed" | "idle", checkout: string, tool: string, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
+/** @typedef {{state: "blocked" | "running" | "completed" | "idle", checkout: string, tool: string, account: string | null, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
 /** `live` is the terminal's own title, also when a given name hides it. @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, live?: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, short?: string | null, session?: SessionReport}} LiveRow */
 /** @typedef {LiveRow & {key: string, branch: string, root: string}} Session */
 /** @typedef {Session & {id: string, kids: Kid[], kidStatus: Status | null, place?: never}} Entry */
@@ -123,9 +123,10 @@ export function pinnedRepos(tsv, appDir) {
 // the shown session is in it. A group's `path` is its main or master checkout,
 // else its first. A pinned repo without sessions uses workbench's path and
 // has no places, so it contributes no open checkout or session. `workers` adds
-// what herd.py knows, with a row for each exited worker. Git checks leave it out.
-/** @param {SpaceInfo[]} sp @param {PaneInfo[]} ps @param {Terminal[]} ts @param {string} home @param {string} appDir @param {Iterable<string>} [saved] @param {Pin[]} [pins] @param {import("herdr").AgentInfo[]} [agents] @param {Workers} [workers] */
-export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = [], workers) {
+// what herd.py knows, with a row for each exited worker. `accountOf` gives the account of a
+// terminal when its tool has several. Git checks leave both out.
+/** @param {SpaceInfo[]} sp @param {PaneInfo[]} ps @param {Terminal[]} ts @param {string} home @param {string} appDir @param {Iterable<string>} [saved] @param {Pin[]} [pins] @param {import("herdr").AgentInfo[]} [agents] @param {Workers} [workers] @param {(t: Terminal | undefined) => string | null} [accountOf] */
+export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = [], workers, accountOf = () => null) {
   const src = projects(appDir);
   /** @type {Map<string, string>} */
   const spaceOf = new Map();
@@ -169,14 +170,15 @@ export function build(sp, ps, ts, home, appDir, saved = [], pins = [], agents = 
     // `lines` has the folder of an exited worker.
     const where = "exited" in row && row.exited ? [] : [row.place?.machine ?? space.machine, row.cwd || (row.place ? row.place.path : parent.cwd || space.name), branch];
     const tool = row.program?.name || pane?.app || app;
+    const account = accountOf(terminal);
     const workbench = "workbench" in row ? row.workbench : null;
     row.short = short;
-    row.detail = [[row.title, hiddenTitle(row), workbench, tool, ...where, detail].filter(Boolean).join(" · "), ...lines].join("\n");
+    row.detail = [[row.title, hiddenTitle(row), workbench, tool, account, ...where, detail].filter(Boolean).join(" · "), ...lines].join("\n");
     const state = sessionState(row, terminal);
     if (!state) return;
     if (row.place?.path && at.repo) noteRepo(at.repo, at.name);
     row.session = {
-      state, tool, pid: terminal?.foreground?.pid ?? null, since, ageText, reason: reason ?? null,
+      state, tool, account, pid: terminal?.foreground?.pid ?? null, since, ageText, reason: reason ?? null,
       get checkout() {
         if (row.place && !row.place.path) return row.place.machine || "Local";
         return sessionCheckout(at, branch, repoLabel(at.repo, at.name));

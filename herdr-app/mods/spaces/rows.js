@@ -272,16 +272,16 @@ export function resumedSession(item, t, choose) {
 }
 
 /** @param {LiveResult} result @param {RowFocus} focus @param {Palette} t @param {boolean} visible
- * @param {boolean} narrow @param {boolean} peeked @param {RowAction} activate @param {FlatMenu} menu */
-export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, activate, menu) {
-  const { row, state, checkout, tool, ageText, reason, path, place } = item;
+ * @param {boolean} narrow @param {boolean} tight @param {boolean} peeked @param {RowAction} activate @param {FlatMenu} menu */
+export function sessionResult({ id, item }, focus, t, visible, narrow, tight, peeked, activate, menu) {
+  const { row, state, checkout, tool, account, ageText, reason, path, place } = item;
   const child = !row.kids, done = state === "completed", unread = row.status === "done";
   const extra = done ? unread ? "Unread" : "Read" : reason;
   // An idle report can still be unread, but it proves no completion.
   const words = done ? stateWords("done") : unread ? "Unread" : stateWords(row.status);
   const status = [words, extra].filter(Boolean).join(" · ");
   const tip = [
-    row.title, hiddenTitle(row), [tool, status, ageText].filter(Boolean).join(" · "), checkout,
+    row.title, hiddenTitle(row), [tool, account, status, ageText].filter(Boolean).join(" · "), checkout,
     row.cwd || (row.place ?? place).path, child && `Sub-agent · ${path}`,
   ].filter(Boolean).join("\n");
   /** @param {unknown} _e @param {Context} cx */
@@ -306,6 +306,7 @@ export function sessionResult({ id, item }, focus, t, visible, narrow, peeked, a
         .when(Boolean(ageText || menu.dots), (el) => el.child(endOf(menu, div().text_size(11).child(ageText)))))
       .child(h_flex().items_center().gap(4).text_size(11.5).line_height("16px")
         .child(div().flex_1().min_w(0).truncate().child(checkout))
+        .when(Boolean(account) && !tight, (el) => el.child(div().flex_none().max_w(96).truncate().child(account)))
         .child(h_flex().flex_none().items_center().text_color(color)
           .when(unread, (el) => el.child(dot("done")))
           .child(narrow && extra ? extra : status))));

@@ -51,16 +51,17 @@ export class StartData {
   }
 
   // The usage of the profiles is the same in every local folder, and the popup reads the account
-  // of the project itself. This runs in a folder that is no project. Only the popup parses it.
+  // of the project itself. This runs in a folder that is no project. The popup parses it, and the rows count the accounts of a tool in it.
   // On a failed preload the popup retries and shows any error there.
   /** @param {Context} cx */
   preloadProfiles(cx) {
     if (this.loadingProfiles || freshProfiles(this.profileCache, Date.now())) return;
     this.loadingProfiles = true;
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
       try {
         const r = await exec(workbenchPath(appHome()), ["--list", "profiles"], { cwd: appHome() });
         if (r.code === 0 && r.stdout.trim()) this.profileCache = { tsv: r.stdout, at: Date.now() };
+        cx.notify(); // the rows show the account of a tool that has several
       } catch {
         this.profileCache = null;
       } finally {

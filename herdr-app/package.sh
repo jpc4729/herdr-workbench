@@ -6,7 +6,7 @@ package_app() {
   local emit=$1 tab_files checks
   "$emit" herdr-app/layouts/workbench.jq bin/workbench.jq
   package_mod "$emit" spaces model.js \
-    {closed,drag,finish,finish-run,git,git-actions,git-commands,git-io,git-reads,idle,menus,outline,rows}.js \
+    {closed,drag,finish,finish-run,git,git-actions,git-commands,git-io,git-reads,idle,live-accounts,menus,outline,rows}.js \
     {session-search,sessions,start-data,toasts,worktree,worktree-run}.js \
     shared/{branch-name,close,focus,fork,git-state,github,last-terminal,layout,live,panels,paths}.js \
     shared/{place,popup,prs,removal,runs,search,sidebar,status,viewport}.js \

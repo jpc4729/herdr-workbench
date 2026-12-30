@@ -10,6 +10,82 @@ import {
 } from "../../support/spaces-host.mjs";
 
 const { emptySessions } = await import("../../../../herdr-app/mods/spaces/rows.js");
+const { LiveAccounts } = await import("../../../../herdr-app/mods/spaces/live-accounts.js");
+
+// The profiles of two Claude accounts, one Codex account with two pools of usage, and one of Grok.
+const PROFILES = "claude-default\tclaude-default\nclaude-work\tclaude-work\ncodex-default\tcodex-default\n\tSecond pool\ngrok-default\tgrok-default\n";
+const terminal = (address, pid, key, more = {}) => ({ address, state: "live", status: "working", program: { agent: true, key }, foreground: { pid }, ...more });
+
+// Runs `fn` with a helper that knows `records`, and gives it the process IDs of each call.
+async function withRecords(records, fn) {
+  const calls = [], live = new LiveAccounts(), cx = context();
+  let redraws = 0;
+  cx.notify = () => { redraws++; };
+  const exec = async (command, [isolated, helper, mode, ...pids]) => {
+    assert.deepEqual([command, isolated, mode], ["python3", "-I", "accounts"]);
+    assert.match(helper, /\/bin\/workbench-sources\.py$/);
+    calls.push(pids);
+    return { code: 0, stdout: JSON.stringify(Object.fromEntries(pids.filter((pid) => records[pid]).map((pid) => [pid, { account: records[pid], role: "main" }]))) };
+  };
+  await withStandIn("exec", exec, () => fn({ live, calls, cx, redraws: () => redraws, look: async (list, tsv = PROFILES) => {
+    live.refresh(list, cx);
+    await cx.settle();
+    return list.map(live.names(tsv));
+  } }));
+}
+
+await test("a live row gives its account only when the tool has several, and one helper answers for all rows", () =>
+  withRecords({ 1: "claude-work", 2: "codex-default", 4: "claude-default", 5: "grok-1" }, async ({ calls, look }) => {
+    const list = [
+      terminal("a", 1, "claude"), terminal("b", 2, "codex"), terminal("own", 3, "claude"),
+      terminal("worker", 4, "claude", { parent: "a" }), terminal("g", 5, "grok"),
+      terminal("dev/a", 1, "claude", { machine: "dev" }), terminal("sh", 6, undefined, { program: { shell: true } }),
+      terminal("gone", 7, "claude", { state: "exited" }), terminal("old", undefined, "claude"),
+    ];
+    assert.deepEqual(await look(list), ["claude-work", null, null, "claude-default", "grok-1", null, null, null, null]);
+    assert.deepEqual(calls, [["1", "2", "3", "4", "5"]], "another machine, a shell and an ended terminal are not asked");
+    await look(list);
+    assert.equal(calls.length, 1, "a redraw asks nothing");
+    assert.deepEqual(await look([list[4]], "grok-1\tgrok-1"), [null]);
+    assert.deepEqual(await look([list[0], list[3]], ""), ["claude-work", "claude-default"], "two live accounts are several without a list");
+  }));
+
+await test("a record that comes late and a new process in the same terminal change the account", () => {
+  const records = {};
+  return withRecords(records, async ({ calls, redraws, look }) => {
+    const row = terminal("a", 1, "claude");
+    assert.deepEqual(await look([row]), [null]);
+    records[1] = "claude-work";
+    assert.deepEqual([await look([row]), calls.length, redraws()], [[null], 1, 0]);
+    assert.deepEqual(await look([{ ...row, status: "idle" }]), ["claude-work"]);
+    assert.equal(redraws(), 1);
+    records[2] = "claude-default";
+    assert.deepEqual(await look([{ ...row, foreground: { pid: 2 } }]), ["claude-default"]);
+    assert.deepEqual(calls, [["1"], ["1"], ["2"]]);
+  });
+});
+
+await test("a change while the helper runs is asked after it, and a failed helper leaves the row without an account", async () => {
+  const live = new LiveAccounts(), cx = context(), calls = [], first = Promise.withResolvers();
+  await withStandIn("exec", async (_command, args) => {
+    calls.push(args.slice(3));
+    if (calls.length === 1) await first.promise;
+    if (calls.length === 2) return { code: 1, stdout: "", stderr: "usage" };
+    return { code: 0, stdout: JSON.stringify({ [args[3]]: { account: "claude-work" } }) };
+  }, async () => {
+    const [a, b] = [terminal("a", 1, "claude"), terminal("b", 2, "claude")];
+    live.refresh([a], cx);
+    await cx.sleep();
+    live.refresh([b], cx);
+    first.resolve();
+    await cx.settle();
+    assert.deepEqual(calls, [["1"], ["2"]]);
+    assert.deepEqual([a, b].map(live.names(PROFILES)), [null, null], "the terminal that is gone is forgotten");
+    live.refresh([{ ...b, status: "idle" }], cx);
+    await cx.settle();
+    assert.equal(live.names(PROFILES)(b), "claude-work");
+  });
+});
 
 test("Sessions keeps a live completion across reads but never treats the unread flag as proof of completion", () => {
   const review = agent("Review", main);
@@ -137,6 +213,30 @@ async function sessionsPanel(list, terminals, check) {
     withStandIn("panes", () => list.flatMap((x) => x.ps), () => withStandIn("terminals", () => terminals, () =>
       check({ panel, cx, draw, tick, key, click })))));
 }
+
+await test("the account is in the tooltip and label of both views, and as text in Sessions where it has room", async () => {
+  const list = [agent("Lead", main, { status: "working" }), agent("Other", main, { status: "working" })];
+  const live = [
+    terminal("Lead-t0", 1, "claude"), terminal("Other-t0", 2, "claude"),
+    terminal("worker", 3, "claude", { parent: "Lead-t0" }),
+  ];
+  await sessionsPanel(list, live, ({ panel, draw }) => {
+    panel.accounts.refresh = () => {};
+    panel.accounts.names = () => (t) => ({ "Lead-t0": "claude-work", worker: "claude-default" })[t?.address] ?? null;
+    const rows = () => [...nodes(draw())].filter((el) => /^(session|sub|result)-/.test(el.id) && /Lead|Other|worker|wb-/.test(el.tip ?? ""));
+    const has = (el) => [el.tip, el.label].map((text) => /claude-(work|default)/.exec(text)?.[0]);
+    const texts = (el) => el.flat(Infinity).filter((x) => /^claude-/.test(x));
+    globalThis.sidebarWidth = 268;
+    assert.deepEqual(rows().map(has), [["claude-work", "claude-work"], ["claude-default", "claude-default"], [undefined, undefined]]);
+    assert.deepEqual(rows().flatMap(texts), [], "Spaces shows no text");
+    panel.sessionsView = true;
+    for (const [width, expected] of [[400, ["claude-work", "claude-default"]], [268, ["claude-work", "claude-default"]], [220, []]]) {
+      globalThis.sidebarWidth = width;
+      assert.deepEqual(rows().map(has), [["claude-work", "claude-work"], ["claude-default", "claude-default"], [undefined, undefined]]);
+      assert.deepEqual(rows().flatMap(texts), expected, `${width} px`);
+    }
+  });
+});
 
 await test("a menu of the Sessions view closes with its row, and a popup from a search result gives the keyboard back to the search", async () => {
   const list = [agent("Work", main, { status: "working" })];

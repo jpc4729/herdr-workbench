@@ -72,6 +72,8 @@ The row of a Workbench worker on this computer also says what its coordinator st
 
 Point at the row, or reach it with Tab, to read the time in this state, the first line of the report and the paths that the worker owns. For an exited worker, it also gives the folder. A long time is not a failure. Below 250 px, the row shows only the name. The words refresh when a worker changes, and every 30 seconds while the window is visible. If Workbench cannot read them, the row shows only the state.
 
+If a tool has several accounts, the tooltip of a session or worker names its account, in Spaces and in Sessions. From 250 px, a row in Sessions also shows it as text beside the state. This needs a session that Workbench started on this computer. For all others, the row names no account.
+
 ## Search conversations
 
 Click “Search or run” in the Workbench sidebar to see commands and recent sessions. The same search opens in a regular window and in full screen. Type a session name or words from a message. Choose “Prompts” to search only your messages. Press `Cmd Shift P` for Herdr’s full command palette.
