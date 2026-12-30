@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -186,6 +187,24 @@ def main(tmp):
     finally:
         session.kill()
         session.wait()
+
+    # wt runs the session of a new worktree, so Herdr names wt, which leads the group. Two accounts there tell nothing.
+    group = subprocess.Popen(["sh", "-c", "sleep 60 & echo $!; sleep 60 & echo $!; wait"], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        first, second = (group.stdout.readline().strip() for _ in range(2))
+
+        def leader():
+            done = subprocess.run([*PYTHON, helper, "accounts", str(group.pid)], capture_output=True, text=True, timeout=20, check=True)
+            return json.loads(done.stdout)
+
+        put(root / f"state/workbench/started/{first}", "claude-work main\n")
+        assert leader() == {str(group.pid): {"account": "claude-work", "role": "main"}}
+        assert read("claude", pid=group.pid)[0]["account"] == "claude-work"
+        put(root / f"state/workbench/started/{second}", "codex-work worker\n")
+        assert leader() == {}
+    finally:
+        os.killpg(group.pid, signal.SIGKILL)
+        group.wait()
     read("claude", pid=os.getpid())
     assert not record.exists()
 
