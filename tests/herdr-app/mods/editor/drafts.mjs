@@ -2,7 +2,7 @@
 // The unsaved edits, which stay when the tab closes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { advance, app, draft, fileKey, readDraft, removeDraft, start, storage, writeDraft, DIRTY, PATH } from "../../support/editor.mjs";
+import { advance, app, draft, fileKey, readDraft, removeDraft, start, storage, writeDraft, DIRTY, PATH, TROUBLE } from "../../support/editor.mjs";
 
 test("the largest file that opens has a draft too, soon after an edit", async () => {
   const text = "\"\n".repeat(2 ** 19);
@@ -54,6 +54,23 @@ test("a closed tab with edits offers to reopen, and “Discard my edits” loads
   assert.deepEqual(app.shared[DIRTY], {});
   await ui.close();
   assert.equal(app.notices.length, 1, "a clean tab closes without a notice");
+});
+
+test("an editor that closes to open in another space keeps its edits, says so to the move and shows no notice", async () => {
+  const ui = await start(), move = { key: fileKey(PATH), until: 1e9 };
+  ui.field.edit("mine");
+  app.shared["workbench-editor.moving"] = move;
+  await ui.close();
+  assert.deepEqual([draft().text, app.notices, app.shared["workbench-editor.moving"]], ["mine", [], { ...move, kept: true }]);
+  assert.equal((await start()).field.value(), "mine");
+});
+
+test("edits that no draft can keep show as not saved, so that no move closes their editor", async () => {
+  const ui = await start();
+  app.storageError = true;
+  ui.field.edit("mine");
+  await advance(150);
+  assert.deepEqual(app.shared[TROUBLE], { [fileKey(PATH)]: "unsaved" });
 });
 
 test("a draft whose file changed opens with the conflict", async () => {

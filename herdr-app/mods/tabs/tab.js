@@ -43,12 +43,12 @@ export function sheetColor(shown) {
   return /** @type {Color | null} */ ((inside.find((p) => p.zoomed) ?? (inside.length === 1 ? inside[0] : null))?.program_background ?? null);
 }
 
-// VS Code's way: the dot, or the pin, has the place of the ×, which comes back under the pointer. Each tab keeps that place, so that no tab moves.
+// VS Code's way: the dot, the pin or the mark of all spaces has the place of the ×, which comes back under the pointer. Each tab keeps that place, so that no tab moves.
 /** @param {Facts} facts @param {Row} row @param {Color} ink */
 function closeButton(facts, { t, sheet, pointer }, ink) {
-  const { id, tab, pin, unsaved } = facts, over = pointer.overClose === id, dim = sheet && tab.active ? mix(sheet, inkOn(sheet), 0.78) : t.dim;
+  const { id, tab, pin, unsaved, everywhere } = facts, mark = pin ? ICON.pin : everywhere ? ICON.spaces : null, over = pointer.overClose === id, dim = sheet && tab.active ? mix(sheet, inkOn(sheet), 0.78) : t.dim;
   const place = () => div().size(CLOSE).flex_none().flex().items_center().justify_center();
-  if (!tab.active && pointer.over !== id) return place().when(unsaved, (el) => el.child(unsavedMark(facts, ink, t))).when(pin && !unsaved, (el) => el.child(icon(ICON.pin).text_color(dim)));
+  if (!tab.active && pointer.over !== id) return place().when(unsaved, (el) => el.child(unsavedMark(facts, ink, t))).when(Boolean(mark) && !unsaved, (el) => el.child(icon(mark).text_color(dim)));
   const about = pin ? "Unpin tab" : "Close tab";
   return div().id(`close-${id}`).flex_none().text_color(dim).hover((s) => s.text_color(ink))
     .accessibility_label(!pin && unsaved ? `${about}, unsaved edits` : about).tooltip(!pin && unsaved ? `${about} (unsaved edits)` : about)

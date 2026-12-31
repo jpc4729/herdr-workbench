@@ -11,7 +11,7 @@ import { EDITOR, baseName, isPreview, keyPath, keyPlace } from "../window/open.j
 /** @param {string | null | undefined} s */
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
-/** A tab's main pane. @param {TabInfo} tab @param {PaneInfo[]} panes */
+/** A tab's main pane. @param {Pick<TabInfo, "id">} tab @param {PaneInfo[]} panes */
 export const leadOf = (tab, panes) => panes.find((p) => p.tab === tab.id && p.program?.agent) ?? panes.find((p) => p.tab === tab.id);
 
 // A tab Herdr named (unnamed, or after its program) follows its agent's live

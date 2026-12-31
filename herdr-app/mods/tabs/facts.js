@@ -4,18 +4,31 @@ import { panes, shared } from "herdr";
 import { PINNED } from "../../shared/sessions/close.js";
 import { label, leadOf, shortFolder, showsPreview, tabFiles, tabNotes } from "../../shared/sessions/label.js";
 import { stateDetail } from "../../shared/sessions/live.js";
-import { DIFFS, DIRTY, EDITOR, TITLES, TROUBLE, baseName, isKey, keyPath } from "../../shared/window/open.js";
+import { entryKey, rowTabs, tabOf } from "../../shared/window/global-files.js";
+import { DIFFS, DIRTY, EDITOR, TITLES, TROUBLE, baseName, isGlobal, isKey, keyPath } from "../../shared/window/open.js";
 
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
 /** @import { TabFile } from "../../shared/sessions/label.js" */
-/** `inside` has its panes and `lead` the main one. `note` tells it apart from a tab with the same name. `unsaved` is for edits that are not on disk, and `failed` if their save failed. `deleted`: the file is gone.
- * @typedef {{ id: string, tab: TabInfo, name: string, note?: string, file?: TabFile, lead?: PaneInfo, inside: PaneInfo[], preview: boolean, pin: boolean, unsaved: boolean, failed: boolean, deleted: boolean, tip: string, spoken: string }} Facts */
+/** `inside` has its panes and `lead` the main one. `note` tells it apart from a tab with the same name. `unsaved` is for edits that are not on disk, and `failed` if their save failed. `deleted`: the file is gone. `everywhere`: the file shows in all spaces, and `away` if its tab is not in this one.
+ * @typedef {{ id: string, tab: TabInfo, name: string, note?: string, file?: TabFile, lead?: PaneInfo, inside: PaneInfo[], preview: boolean, pin: boolean, unsaved: boolean, failed: boolean, deleted: boolean, everywhere: boolean, away: boolean, tip: string, spoken: string }} Facts */
 
 /** @param {string} key */
 const marks = (key) => /** @type {Record<string, any>} */ (shared(key)) ?? {};
 
 /** @param {string} tab */
-export const pinned = (tab) => Boolean(marks(PINNED)[tab]);
+export const pinned = (tab) => Boolean(marks(PINNED)[tabOf(tab)]);
+
+/** The key of the file that a tab or an entry of the row shows, or null. @param {string} tab */
+export function keyOf(tab) {
+  const pane = leadOf({ id: tab }, panes());
+  return entryKey(tab) ?? (fileOf(pane) ? pane.name : null);
+}
+
+/** Whether a tab shows a file of all spaces. @param {string} tab */
+export const everywhere = (tab) => isGlobal(keyOf(tab));
+
+/** Whether the closes of many tabs leave this one open. @param {string} tab */
+export const stays = (tab) => pinned(tab) || everywhere(tab);
 
 /** @param {string} tab */
 export const inTab = (tab) => panes().filter((p) => p.tab === tab);
@@ -49,7 +62,7 @@ export function whatOf(pane) {
 }
 
 /** @param {Omit<Facts, "tip" | "spoken">} facts @param {string | null} machine the one of the space */
-function words({ name, file, lead, tab, preview, pin, unsaved, failed, deleted }, machine) {
+function words({ name, file, lead, tab, preview, pin, unsaved, failed, deleted, everywhere, away }, machine) {
   const folder = lead?.terminal && lead.cwd;
   const lines = [
     ...(file ? [file.place, name !== file.name && name] : [name]),
@@ -60,12 +73,13 @@ function words({ name, file, lead, tab, preview, pin, unsaved, failed, deleted }
     failed && "The edits of this file are not saved",
     preview && "Preview: the next file takes its place. Double-click to keep it open.",
     pin && "Pinned",
+    everywhere && (away ? "Shows in all spaces. Click to bring it to this one." : "Shows in all spaces"),
   ].filter(Boolean);
   return { tip: lines.join("\n"), spoken: [...lines, unsaved && !failed && "unsaved edits"].filter(Boolean).join(", ") };
 }
 
 /** All tabs of a space, in their order. @param {SpaceInfo} space @param {PaneInfo[]} [all] @returns {Facts[]} */
-export function tabFacts({ tabs, machine }, all = panes()) {
+function tabFacts({ tabs, machine }, all = panes()) {
   /** @param {TabInfo} tab */
   const main = (tab) => leadOf(tab, all);
   const files = tabFiles(tabs, main), notes = tabNotes(tabs, main, files), dirty = marks(DIRTY), trouble = marks(TROUBLE);
@@ -75,8 +89,15 @@ export function tabFacts({ tabs, machine }, all = panes()) {
     const failed = editors.some((p) => trouble[p.name] === "unsaved");
     const facts = {
       id, tab, lead, file, inside, name: label(tab, lead, file), note: notes.get(id), preview: showsPreview(id, all), pin: pinned(id),
+      everywhere: Boolean(file) && isGlobal(lead.name), away: Boolean(entryKey(id)),
       failed, unsaved: failed || editors.some((p) => dirty[p.name]), deleted: Boolean(file) && trouble[lead.name] === "deleted",
     };
     return { ...facts, ...words(facts, machine) };
   });
+}
+
+/** What the row of a space shows: its tabs, and the files of all spaces that are in another one. @param {SpaceInfo} space @param {(key: string) => boolean} [leaves] a file that closes right now */
+export function rowFacts(space, leaves) {
+  const row = rowTabs(space, leaves);
+  return tabFacts({ ...space, tabs: row.tabs }, row.panes);
 }

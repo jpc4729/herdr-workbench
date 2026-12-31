@@ -4,7 +4,7 @@ import { EditorState } from "gpui-base";
 import { exec, notify, readTextFile, setShared, settings, shared, theme, writeTextFile } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
 import { checkNote, makeFolder, noteTitle, notesFolder } from "../../shared/notes.js";
-import { DIRTY, TROUBLE, baseName, fileKey, keepOpen, keyPlace } from "../../shared/window/open.js";
+import { DIRTY, TROUBLE, baseName, fileKey, isMoving, keepOpen, keyPlace } from "../../shared/window/open.js";
 import { AutoSave } from "./auto-save.js";
 import { keepCursor, restoreCursor } from "./cursors.js";
 import { Drafts, readDraft, storageError } from "./draft.js";
@@ -264,7 +264,7 @@ export class OpenFile {
   /** What other views show of the file, such as its tab. @param {boolean} dirty */
   share(dirty) {
     shareFor(DIRTY, this.key, dirty || null);
-    shareFor(TROUBLE, this.key, this.saveError ? "unsaved" : this.deleted() ? "deleted" : null);
+    shareFor(TROUBLE, this.key, this.saveError || this.drafts.error ? "unsaved" : this.deleted() ? "deleted" : null);
   }
 
   // Follows each change of the editor's text or of what is known of the disk.
@@ -361,7 +361,8 @@ export class OpenFile {
   async tellKept(error) {
     const name = baseName(this.path);
     if (!error) {
-      notify({
+      // A file that moves to another space opens there at once.
+      if (!isMoving(this.key)) notify({
         level: "warning", title: `${name} has unsaved edits`, body: `They are kept. Click to open ${keyPlace(this.key)} again.`,
         action: { name: `workbench-tabs.reopen-file:${JSON.stringify(this.path)}` },
       });

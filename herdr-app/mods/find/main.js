@@ -12,7 +12,8 @@ import { ICON } from "../../shared/ui/icon.js";
 import { SMALL, TEXT } from "../../shared/ui/look.js";
 import { FIND_SIZE, overlaySize } from "../../shared/ui/popup.js";
 import { stateNote } from "../../shared/ui/state.js";
-import { fileKey, keyPath } from "../../shared/window/open.js";
+import { entryOf, selectTab } from "../../shared/window/global-files.js";
+import { fileKey, isGlobal, keyPath } from "../../shared/window/open.js";
 import { onMac } from "../../shared/window/reveal.js";
 import { formatShortcut } from "../../shared/window/shortcut.js";
 import { best, parse, placeIn } from "./model.js";
@@ -183,9 +184,10 @@ export default class Finder extends View {
     this.chosen = true; // ⌘Enter can come as a key and as a submit
     closeOverlay(props().overlay);
     if (row.kind !== "tab") return this.open({ ...this.target(row), ...(beside ? { beside } : { preview: true }) });
-    const { id, file, on } = row.tab, { line, column } = parse(this.input.value());
+    const { id, file, on, here } = row.tab, { line, column } = parse(this.input.value());
     if (file && line) this.open({ path: keyPath(file), on, line, column, preview: true });
-    else run("tab.select", { id });
+    // A file of all spaces comes to this one.
+    else selectTab(isGlobal(file) && !here ? entryOf(file) : id);
   }
 
   /** @param {{ path: string, on: string | null, line?: number, column?: number, beside?: boolean, preview?: boolean }} file */

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A file can stay in the row of tabs while you go from one space to another. Right-click its tab and choose “Show in all spaces”. A click brings it to the space where you are, with your unsaved edits. See [how to keep a file in all spaces](docs/tabs.md#keep-a-file-in-all-spaces).
 - Check several sessions in Spaces or Sessions to close them, copy their IDs or start one new session that reads and summarizes all of them. Point at a row to see its checkbox, or press `Space` on it. See [how to select several sessions](docs/sessions.md#select-several-sessions).
 - The window looks like VS Code: the new themes `dark-2026` and `light-2026`, lower rows, text of 13 px for names and 12 px for details, small corners, quieter headers, and a gray path above an open file in place of the bold name. If you raised the zoom to read the text, `Cmd 0` sets it back. A new install uses the themes. In a window that you already have, choose one in Settings > Look. See [the look of VS Code](docs/files.md#the-look-of-vs-code).
 - “Resume a session…” in the menu of a repository, checkout or folder lists its sessions of all tools and accounts that are not open, the last closed first. Clear the filter to see those of all repositories. Type to search, press Enter to resume one, or right-click it to read, fork or continue it in another account. It takes the place of “Saved sessions” below a folder and in the account list. See [how to find a session to resume](docs/sessions.md#find-a-session-to-resume).

@@ -48,7 +48,7 @@ const { default: Editor } = await import(`${mod}/main.js`);
 drawsAsHerdr(Editor);
 export const FileEditor = Editor;
 export const { NEW_NOTE, noteTitle, openNote } = await import(`${mod}/../../shared/notes.js`);
-export const { AUTOSAVE, DIRTY, EDITOR, GOTO, PREVIEW, SAVE_ALL, TROUBLE, fileKey, isKey, isPreview, keepOpen, keyPath, keyPlace, openFile, saveAll } = await import(`${mod}/../../shared/window/open.js`);
+export const { AUTOSAVE, DIRTY, EDITOR, GOTO, PREVIEW, SAVE_ALL, TROUBLE, fileKey, globalFiles, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, openFile, replacedTabs, saveAll, setGlobal } = await import(`${mod}/../../shared/window/open.js`);
 export const { readDraft, removeDraft, writeDraft } = await import(`${mod}/draft.js`);
 export const { handleLink } = await import(`${mod}/link.js`);
 export const { indentOf, syntaxOf } = await import(`${mod}/syntax.js`);

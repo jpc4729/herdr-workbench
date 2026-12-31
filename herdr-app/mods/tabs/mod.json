@@ -7,6 +7,7 @@
   { "title": "Tab: Close all", "command": "workbench-tabs.close-all", "words": "tabs bulk" },
   { "title": "Tab: Reopen closed tab", "command": "workbench-tabs.reopen-closed", "words": "undo restore" },
   { "title": "Tab: Pin or unpin", "command": "workbench-tabs.pin", "words": "keep" },
+  { "title": "Tab: Show file in all spaces, or only here", "command": "workbench-tabs.all-spaces", "words": "global everywhere keep sticky workspace session" },
   { "title": "Tab: Keep preview open", "command": "workbench-tabs.keep-open", "words": "file" },
   { "title": "Tab: Move left", "command": "workbench-tabs.move-left", "words": "order" },
   { "title": "Tab: Move right", "command": "workbench-tabs.move-right", "words": "order" },

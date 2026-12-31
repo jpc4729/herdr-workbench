@@ -2,7 +2,7 @@
 // Which tab a file opens in: its key, its place, and the one preview of a space.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTab, advance, app, fileKey, isKey, isPreview, keepOpen, keyPath, keyPlace, makeCx, names, opened, openFile, select, show, tabs, DIRTY, EDITOR, PATH, PREVIEW } from "../../support/editor.mjs";
+import { addTab, advance, app, fileKey, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, makeCx, names, opened, openFile, replacedTabs, select, setGlobal, show, tabs, DIRTY, EDITOR, PATH, PREVIEW, TROUBLE } from "../../support/editor.mjs";
 
 test("a key names the real path and the machine", () => {
   assert.equal(keyPath(fileKey("/a:b/c · d", "vps")), "/a:b/c · d");
@@ -203,4 +203,82 @@ test("a file opens beside the focused pane and stays open", async () => {
   assert.equal(app.panes.length, 2, "a file that is open only shows");
   await show({ path: "/in/s2", space: "s2", beside: true });
   assert.deepEqual(tabs(1), ["/in/s2"], "without a pane it gets a tab");
+});
+
+/** A file of all spaces in the space s1, beside another tab, while the person is in s2. Its editor answers a move after `ms`. */
+async function global({ ms = 60, others = ["/a"] } = {}) {
+  for (const path of others) await show({ path });
+  await show({ path: PATH });
+  setGlobal(fileKey(PATH), "my name");
+  addTab({ mod: "terminal", space: "s2" }, "x");
+  const { run } = app;
+  app.run = (command, args) => {
+    run(command, args);
+    if (command === "tab.close" || command === "pane.close") app.cx.timer.after(ms, () => keptForMove(fileKey(PATH)));
+    if (command === "pane.close") app.panes = app.panes.filter((p) => p.pane !== args.pane);
+  };
+  app.commands = [];
+}
+const ran = (name) => app.commands.filter(([command]) => command === name).map(([, args]) => args);
+
+test("a file of all spaces comes to the space where the person opens it, and is there once", async () => {
+  await global();
+  const { tab, pane } = app.panes.find((p) => p.name === fileKey(PATH));
+  openFile({ path: PATH }, app.cx);
+  await advance(40);
+  assert.equal(opened(), 0, "it waits until the old editor kept its edits");
+  await advance(500);
+  assert.deepEqual([tabs(0), tabs(1).at(-1)], [["/a"], PATH]);
+  assert.deepEqual(ran("tab.new"), [{ mod: EDITOR, props: { path: PATH }, name: "my name", space: "s2" }]);
+  assert.deepEqual(ran("tab.select"), [], "the person stays in this space");
+  assert.ok([tab, pane].every((id) => replacedTabs().includes(id)), "its close is no close to reopen");
+  await show({ path: PATH, space: "s2" });
+  assert.equal(opened(), 1);
+});
+
+test("a double click, and an editor that never answers, still leave one tab", async () => {
+  await global({ ms: 1e6 });
+  openFile({ path: PATH }, app.cx);
+  openFile({ path: PATH }, makeCx());
+  await advance(6000);
+  assert.deepEqual([tabs(0), opened(), ran("tab.close").length, app.notices], [["/a"], 1, 1, []]);
+});
+
+test("the space of its only tab stays, with a terminal", async () => {
+  await global({ others: [] });
+  app.spaces[0].folder = "/repo";
+  const { run } = app;
+  app.run = (command, args) => {
+    if (command !== "tab.new" || args.mod) return run(command, args);
+    app.commands.push([command, args]);
+    app.spaces[0].tabs.push({ id: "shell", active: false });
+  };
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual(ran("tab.new")[0], { space: "s1", focus: false, folder: "/repo" });
+  assert.deepEqual([tabs(0), tabs(1).at(-1)], [["shell"], PATH]);
+});
+
+test("only its pane leaves a split", async () => {
+  await global();
+  app.panes.push({ pane: "x", mod: "terminal", tab: app.panes.find((p) => p.name === fileKey(PATH)).tab, name: null });
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual([ran("tab.close"), ran("pane.close").length, app.spaces[0].tabs.length, tabs(1).at(-1)], [[], 1, 2, PATH]);
+});
+
+test("a file whose text is only in its editor shows where it is", async () => {
+  await global();
+  app.shared[TROUBLE] = { [fileKey(PATH)]: "deleted" };
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual([ran("tab.close"), ran("tab.select").length, opened()], [[], 1, 0]);
+});
+
+test("a file of all spaces is never a preview, and a quiet opening moves nothing", async () => {
+  await show({ path: "/p", preview: true });
+  setGlobal(fileKey("/p"), "p");
+  assert.equal(isPreview(fileKey("/p")), false);
+  await show({ path: "/p", preview: true });
+  assert.equal(isPreview(fileKey("/p")), false);
+  addTab({ mod: "terminal", space: "s2" }, "x");
+  await show({ path: "/p", space: "s2", quiet: true });
+  assert.deepEqual(ran("tab.close"), []);
 });

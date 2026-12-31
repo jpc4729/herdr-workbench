@@ -1,14 +1,15 @@
 // The tabs that the row has no room for: a count at each end, and the list that it opens.
 import { div } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { panes, run, spaces } from "herdr";
+import { spaces } from "herdr";
 import { PREVIEW_WORD } from "../../shared/sessions/label.js";
 import { ICON, chromeIcon, icon } from "../../shared/ui/icon.js";
 import { SMALL, faint, focusRing } from "../../shared/ui/look.js";
 import { PopupMenu } from "../../shared/ui/menu.js";
+import { selectTab } from "../../shared/window/global-files.js";
 import { stateMark } from "../../shared/ui/status.js";
 import { total } from "../../shared/words.js";
-import { tabFacts } from "./facts.js";
+import { rowFacts } from "./facts.js";
 import { COUNT } from "./sizes.js";
 import { tabIcon, unsavedMark } from "./tab.js";
 
@@ -36,15 +37,15 @@ export class HiddenMenu extends PopupMenu {
   /** @param {Context} cx @param {string[]} ids */
   constructor(cx, ids) {
     super(cx, () => {
-      const space = spaces().find((s) => s.active), tabs = space ? tabFacts(space, panes()).filter(({ id }) => ids.includes(id)) : [];
+      const space = spaces().find((s) => s.active), tabs = space ? rowFacts(space).filter(({ id }) => ids.includes(id)) : [];
       this.tabs = new Map(tabs.map((facts) => [facts.id, facts]));
-      return [tabs.map(({ id, name }) => ({ id, label: name, run: () => { run("tab.select", { id }); } }))];
+      return [tabs.map(({ id, name }) => ({ id, label: name, run: () => selectTab(id) }))];
     });
   }
 
   /** @param {Item} item @param {number} at @param {boolean} mine @param {Theme} t */
   row(item, at, mine, t) {
-    const facts = this.tabs.get(item.id), { id, tab, note, preview, pin, unsaved, deleted, tip, spoken } = facts;
+    const facts = this.tabs.get(item.id), { id, tab, note, preview, pin, everywhere, unsaved, deleted, tip, spoken } = facts;
     const state = stateMark(`hidden-state-${id}`, tab.status), quiet = faint(mine, t);
     return super.row({ ...item, icon: tabIcon(facts, t.muted) ?? "" }, at, mine, t).accessibility_label(spoken).tooltip(tip)
       .when(preview, (el) => el.italic()).when(deleted, (el) => el.line_through())
@@ -53,6 +54,7 @@ export class HiddenMenu extends PopupMenu {
         .when(preview, (el) => el.child(PREVIEW_WORD))
         .when(Boolean(state), (el) => el.child(state))
         .when(unsaved, (el) => el.child(unsavedMark(facts, t.muted, t)))
-        .when(pin, (el) => el.child(icon(ICON.pin))));
+        .when(pin, (el) => el.child(icon(ICON.pin)))
+        .when(everywhere, (el) => el.child(icon(ICON.spaces))));
   }
 }

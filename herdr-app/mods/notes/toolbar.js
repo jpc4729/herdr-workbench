@@ -1,8 +1,9 @@
 // The button of the Git panel at the top right, beside the tabs.
 import { svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { checking, layout, panes, run, settings } from "herdr";
+import { checking, layout, run, settings } from "herdr";
 import { MARK, TEXT, focusRing } from "../../shared/ui/look.js";
+import { rowTabs } from "../../shared/window/global-files.js";
 import { findNode } from "../../shared/window/layout.js";
 import { PANELS, enabledPanels, openPanels, togglePanel } from "../../shared/window/panels.js";
 import { withKey } from "../../shared/window/shortcut.js";
@@ -42,10 +43,10 @@ function panelButton(panel, on, named, t) {
 export class Toolbar {
   /** @param {Theme} t */
   render(t) {
-    const root = layout(), zoom = Number(settings().zoom) || 1, open = openPanels(root), enabled = enabledPanels();
+    const root = layout(), zoom = Number(settings().zoom) || 1, open = openPanels(root), enabled = enabledPanels(), space = activeSpace(), row = space ? rowTabs(space) : { tabs: [], panes: [] };
     const panels = PANELS.filter(({ id, top }) => top && enabled.includes(id));
     // All names go at once, when an open tab would not fit beside them. The icons leave at least the active tab its room.
-    const room = roomBeside(zoom, ACTIVE_TAB), beside = roomBeside(zoom, Math.max(ACTIVE_TAB, tabsWidth(activeSpace()?.tabs ?? [], panes())));
+    const room = roomBeside(zoom, ACTIVE_TAB), beside = roomBeside(zoom, Math.max(ACTIVE_TAB, tabsWidth(row.tabs, row.panes)));
     // Each button has a gap of 2, and the bar 8 more at its end.
     const named = beside >= panels.reduce((sum, { name }) => sum + 40 + textWidth(name), 0) + 8;
     return h_flex().id("repo-tools").size_full().min_w(0).items_end().justify_end().text_size(TEXT)

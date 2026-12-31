@@ -30,7 +30,7 @@ fakeHerdr(app, {
   },
 });
 const { default: Tabs } = await import("../../../../herdr-app/mods/tabs/main.js");
-const { DIRTY, TROUBLE, fileKey, replaceTab } = await import("../../../../herdr-app/shared/window/open.js");
+const { DIRTY, TROUBLE, fileKey, globalFiles, replaceTab, setGlobal } = await import("../../../../herdr-app/shared/window/open.js");
 const { label } = await import("../../../../herdr-app/shared/sessions/label.js");
 const { tabsWidth, textWidth } = await import("../../../../herdr-app/shared/window/tabs.js");
 const { ask } = await import("../../../../herdr-app/shared/sessions/close.js");
@@ -1237,4 +1237,157 @@ test("a bad list stops no later command", async () => {
   assert.match(String(app.crash), /JSON/, "Herdr logs it");
   app.crash = null;
   assert.deepEqual(closed(await did("close:a")), ["a"]);
+});
+
+const FAR = "/else/plan.md", KEY = fileKey(FAR), ENTRY = `all-spaces:${KEY}`;
+/** A file of all spaces in tab z of the space s2, which also has tab y. */
+function elsewhere(name = "plan.md") {
+  app.spaces[1].tabs = [tab("z", name, { active: true }), tab("y", "1", { named: false })];
+  app.panes.push(file("z", FAR), terminal("y", zsh));
+  setGlobal(KEY, name);
+}
+/** Lets the timers of the bar run. */
+const later = () => { for (const fn of app.timers.splice(0)) fn(cx); };
+const inRow = (ui) => find(ui.draw(), "tab-scroll").kids.map((slot) => slot.$id.replace("tab-slot-", ""));
+
+test("a file of all spaces stands after the tabs of each space, with its marks", () => {
+  elsewhere("My plan");
+  app.shared[DIRTY] = { [KEY]: true };
+  const ui = start();
+  assert.deepEqual(inRow(ui), ["a", "b", "c", "d", ENTRY]);
+  const drawn = ui.tab(ENTRY);
+  assert.equal(text(drawn), "My plan");
+  assert.equal(icon(drawn).path, fileIcon("plan.md", true).path);
+  assert.deepEqual(dots(drawn), ["#m"]);
+  assert.match(drawn.$tooltip, /\nShows in all spaces\. Click to bring it to this one\.$/);
+  app.shared[DIRTY] = {};
+  assert.ok(pictures(ui.tab(ENTRY)).includes(ICON.spaces));
+  assert.equal(text(hidden(ENTRY)[0]), "My plan");
+  hidden(ENTRY)[0].$on_click({}, cx);
+  assert.ok(app.log.some(([name]) => name === `workbench-tabs.bring:${ENTRY}`), "the list brings it too");
+  app.spaces.forEach((s) => { s.active = s.id === "s2"; });
+  assert.deepEqual(inRow(start()), ["z", "y"], "in its own space it is a tab");
+  assert.match(start().tab("z").$tooltip, /\nShows in all spaces$/);
+});
+
+test("the toolbar leaves a file of all spaces its room", async () => {
+  const { rowTabs } = await import("../../../../herdr-app/shared/window/global-files.js"), width = () => { const row = rowTabs(app.spaces[0]); return tabsWidth(row.tabs, row.panes); };
+  const before = width();
+  elsewhere();
+  assert.ok(width() > before + textWidth("plan.md"));
+});
+
+test("a click brings a file of all spaces here, and it is not marked, dragged or renamed", async () => {
+  elsewhere();
+  const ui = start(), press = (id, event = {}) => { ui.tab(id).$on_mouse_down.left({ click_count: 1, ...event }, cx); ui.tab(id).$on_mouse_up.left(event, cx); };
+  ui.draw();
+  press(ENTRY, { modifiers: { platform: true } });
+  assert.deepEqual([app.log, ui.view.pointer.group(ENTRY)], [[], [ENTRY]]);
+  press(ENTRY, { click_count: 2 });
+  assert.deepEqual(app.log, [[`workbench-tabs.bring:${ENTRY}`]]);
+  ui.tab("a").$on_mouse_down.left({ click_count: 1 }, cx);
+  ui.tab(ENTRY).$on_mouse_up.left({}, cx);
+  assert.deepEqual(app.log.at(-1), ["tab.move", { id: "a", index: 4 }], "a tab that is dropped on it goes to the end");
+  assert.deepEqual((await did(`bring:${ENTRY}`)).filter(([name]) => name.startsWith("tab.")), [["tab.close", { id: "z", confirmed: true }]]);
+});
+
+test("a file of all spaces without a tab opens again, or says that it is gone", async () => {
+  setGlobal(KEY, "My plan");
+  const ui = start();
+  assert.deepEqual(inRow(ui).at(-1), ENTRY);
+  await did(`bring:${ENTRY}`);
+  assert.deepEqual(opened(), [{ mod: "workbench-editor", props: { path: FAR }, name: "My plan", space: "s1" }]);
+  assert.deepEqual(inRow(ui), ["a", "b", "c", "d"], "its entry makes room for the tab that comes");
+  app.shared["workbench-editor.opening"] = null;
+  app.missing = true;
+  await did(`bring:${ENTRY}`);
+  assert.equal(app.notices.at(-1).body, "This file no longer exists.");
+});
+
+test("the menu and the command show a file in all spaces, and take it back", async () => {
+  start().draw();
+  app.tabs[2].name = "Read me";
+  await did("all-spaces:c");
+  assert.deepEqual(globalFiles(), { [fileKey(MD)]: "Read me" });
+  const labels = (id) => all(start({ menu: [id], overlay: "o" }).draw()).map((el) => el.$accessibility_label).filter(Boolean);
+  assert.ok(labels("c").includes("Show only in this space") && labels("a").includes("Show in all spaces"));
+  assert.ok(!labels("b").some((label) => label.endsWith("spaces")), "a terminal stays in its space");
+  start().draw();
+  await did("all-spaces:c");
+  assert.deepEqual(globalFiles(), {});
+  await did("all-spaces:b");
+  assert.equal(app.notices.at(-1).title, "Only a file can show in all spaces");
+  elsewhere();
+  assert.deepEqual(labels(ENTRY), ["Close", "Bring to this space", "Show only in its space", "Copy path", "Copy relative path", "Reveal in Finder"]);
+  start().draw();
+  await did(`copy-path:${ENTRY}`);
+  assert.equal(app.copied, FAR);
+  await did(`all-spaces:${ENTRY}`);
+  assert.deepEqual([globalFiles(), closed(app.log)], [{}, []]);
+});
+
+test("the closes of many tabs leave a file of all spaces, and its own × closes it in each space", async () => {
+  setGlobal(fileKey(MD), "README.md");
+  elsewhere();
+  const ui = start();
+  ui.draw();
+  Object.assign(app.panes[3], { status: null, program: zsh });
+  assert.deepEqual(closed(await did("close-all")), ["a", "b", "d"]);
+  ui.tab(ENTRY).$on_hover(true, cx);
+  find(ui.tab(ENTRY), `close-${ENTRY}`).$on_click({}, cx);
+  assert.deepEqual([closed(app.log).at(-1), globalFiles()], ["z", { [fileKey(MD)]: "README.md" }]);
+  apply(await did("close:c"));
+  app.panes = app.panes.filter((p) => p.tab !== "c");
+  assert.deepEqual([inRow(ui).includes(`all-spaces:${fileKey(MD)}`), globalFiles()], [false, {}], "no entry takes the place of the closed tab");
+});
+
+test("the close of a file never closes another space, and a pin holds there too", async () => {
+  elsewhere();
+  app.spaces[1].name = "api";
+  start().draw();
+  app.shared["workbench-tabs.pinned"] = { z: true };
+  await did(`close:${ENTRY}`);
+  assert.deepEqual([app.notices.at(-1).title, closed(app.log)], ["This tab is pinned", []]);
+  await did(`pin:${ENTRY}`);
+  assert.deepEqual(app.shared["workbench-tabs.pinned"], {});
+  app.spaces[1].tabs.pop();
+  await did(`close:${ENTRY}`);
+  assert.deepEqual([app.notices.at(-1).title, closed(app.log), globalFiles()], ["plan.md is still open in api", [], {}]);
+});
+
+test("a file of all spaces outlives its space, but not the close of its tab with a key of Herdr", () => {
+  elsewhere();
+  const ui = start(), drop = () => { app.panes = app.panes.filter((p) => p.tab !== "z"); app.spaces[1]?.tabs.shift(); };
+  ui.draw();
+  const [, space] = app.spaces, before = { panes: app.panes, tabs: [...space.tabs] };
+  app.spaces.pop();
+  app.panes = app.panes.filter((p) => !["z", "y"].includes(p.tab));
+  assert.equal(inRow(ui).at(-1), ENTRY);
+  later();
+  assert.equal(inRow(ui).at(-1), ENTRY);
+  const back = () => { app.spaces[1] = { ...space, tabs: [...before.tabs] }; app.panes = before.panes; ui.draw(); };
+  back();
+  drop();
+  assert.ok(!inRow(ui).includes(ENTRY), "it goes at once");
+  back();
+  later();
+  assert.deepEqual(globalFiles(), { [KEY]: "plan.md" }, "a list can be empty for a moment");
+  drop();
+  ui.draw();
+  later();
+  assert.deepEqual(globalFiles(), {});
+});
+
+test("a file that comes to another space keeps its pin and the name of its tab", () => {
+  elsewhere();
+  app.shared["workbench-tabs.pinned"] = { z: true };
+  const ui = start();
+  app.spaces[1].tabs[0].name = "The plan";
+  ui.draw();
+  assert.deepEqual(globalFiles(), { [KEY]: "The plan" });
+  app.spaces[1].tabs.shift();
+  app.panes = [...app.panes.filter((p) => p.tab !== "z"), { ...file("n", FAR), pane: "p-n" }];
+  app.tabs.push(tab("n", "The plan"));
+  ui.draw();
+  assert.deepEqual([app.shared["workbench-tabs.pinned"], app.log.at(-1)], [{ n: true }, ["tab.move", { id: "n", index: 1 }]]);
 });

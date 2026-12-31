@@ -5,35 +5,61 @@ import { leadOf, showsPreview } from "../../shared/sessions/label.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { revealLabel } from "../../shared/window/reveal.js";
 import { total } from "../../shared/words.js";
-import { fileOf, inTab, pinned, savedFiles } from "./facts.js";
+import { entryKey, tabOf } from "../../shared/window/global-files.js";
+import { keyMachine } from "../../shared/window/open.js";
+import { everywhere, fileOf, inTab, pinned, savedFiles, stays } from "./facts.js";
 
 /** @import { Item } from "../../shared/ui/menu.js" */
 
 /** @param {string} command @param {string[]} ids */
 const tabs = (command, ids) => () => run(`workbench-tabs.${command}:${ids.length === 1 ? ids[0] : JSON.stringify(ids)}`);
 
+const HERE = "Show only in this space", ALL = "Show in all spaces";
+const PINNED_CLOSE = { hint: "pinned", off: "Unpin this tab to close it" };
+
+/** The menu of a file of all spaces whose tab is not in this one. @param {string} id @returns {Item[][]} */
+function entryItems(id) {
+  /** @param {string} label @param {string} icon @param {string} command @returns {Item} */
+  const item = (label, icon, command) => ({ label, icon, run: tabs(command, [id]), keys: `workbench-tabs.${command}` });
+  return [
+    [{ ...item("Close", ICON.close, "close"), ...(pinned(id) ? PINNED_CLOSE : {}) }],
+    [
+      { label: "Bring to this space", icon: ICON.file, run: tabs("bring", [id]) },
+      // Without a tab, it is in no space that could keep it.
+      ...(tabOf(id) ? [item("Show only in its space", ICON.spaces, "all-spaces")] : []),
+      ...(pinned(id) ? [item("Unpin", ICON.unpin, "pin")] : []),
+    ],
+    [
+      item("Copy path", ICON.copy, "copy-path"), item("Copy relative path", ICON.copy, "copy-relative-path"),
+      ...(keyMachine(entryKey(id)) ? [] : [item(revealLabel(), ICON.reveal, "reveal")]),
+    ],
+  ];
+}
+
 /** The groups of the menu for these tabs of one space. @param {string[]} ids @returns {Item[][]} */
 export function tabItems(ids) {
+  if (entryKey(ids[0])) return entryItems(ids[0]);
   const space = spaces().find((s) => s.tabs.some((t) => t.id === ids[0]));
   if (!space) return [];
   /** @param {string} label @param {string} icon @param {string} command @returns {Item} */
   const item = (label, icon, command) => ({ label, icon, run: tabs(command, ids), keys: `workbench-tabs.${command}` });
   const many = ids.length > 1, at = space.tabs.findIndex((t) => t.id === ids[0]), tab = space.tabs[at];
   const inside = inTab(tab.id), lead = leadOf(tab, inside), file = fileOf(lead);
-  const others = space.tabs.filter((t) => !ids.includes(t.id) && !pinned(t.id));
-  const files = space.tabs.some((t) => !pinned(t.id) && savedFiles(t.id));
+  const others = space.tabs.filter((t) => !ids.includes(t.id) && !stays(t.id));
+  const files = space.tabs.some((t) => !stays(t.id) && savedFiles(t.id));
   const allPinned = ids.every(pinned), free = ids.filter((id) => !pinned(id)).length;
   // On a pinned tab, “Close” keeps its place and says why it cannot run: the item below it closes all the others.
   const close = [
-    { ...item(many ? `Close ${total(free || ids.length, "tab")}` : "Close", ICON.close, "close"), ...(free ? {} : { hint: "pinned", off: many ? "Unpin these tabs to close them" : "Unpin this tab to close it" }) },
+    { ...item(many ? `Close ${total(free || ids.length, "tab")}` : "Close", ICON.close, "close"), ...(free ? {} : { ...PINNED_CLOSE, ...(many ? { off: "Unpin these tabs to close them" } : {}) }) },
     ...(others.length ? [item("Close others", ICON.close, "close-others")] : []),
-    ...(!many && space.tabs.slice(at + 1).some((t) => !pinned(t.id)) ? [item("Close to the right", ICON.close, "close-right")] : []),
+    ...(!many && space.tabs.slice(at + 1).some((t) => !stays(t.id)) ? [item("Close to the right", ICON.close, "close-right")] : []),
     ...(!many && files ? [item("Close saved files", ICON.close, "close-files")] : []),
-    ...(!many && space.tabs.some((t) => !pinned(t.id)) ? [item("Close all", ICON.close, "close-all")] : []),
+    ...(!many && space.tabs.some((t) => !stays(t.id)) ? [item("Close all", ICON.close, "close-all")] : []),
   ];
   const keep = [
     ...(!many && showsPreview(tab.id, inside) ? [item("Keep open", "check", "keep-open")] : []),
     item(allPinned ? "Unpin" : "Pin", allPinned ? ICON.unpin : ICON.pin, "pin"),
+    ...(!many && file ? [item(everywhere(tab.id) ? HERE : ALL, ICON.spaces, "all-spaces")] : []),
     ...(many ? [] : [{ label: "Rename tab…", icon: ICON.rename, run: () => run("tab.rename", { id: tab.id }), keys: tab.active ? "tab.rename" : undefined }]),
   ];
   if (many) return [close, keep];

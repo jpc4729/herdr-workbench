@@ -5,7 +5,7 @@ import { EDITOR, isKey, keyMachine, keyPath, keyPlace } from "../../shared/windo
 
 /** @import { PaneInfo, Program, Status, TabInfo } from "herdr" */
 /** @import { Place } from "./ripgrep.js" */
-/** `file` is the key of the file that it shows, and `on` its machine. `icon` is that of a view of Workbench, and `shown` marks the tab in front. @typedef {{ id: string, name: string, where: string, program?: Program, icon: string | null, status: Status | null, file: string | null, on: string | null, shown: boolean }} Tab */
+/** `file` is the key of the file that it shows, and `on` its machine. `icon` is that of a view of Workbench, `here` says that it is in the shown space, and `shown` marks the tab in front. @typedef {{ id: string, name: string, where: string, program?: Program, icon: string | null, status: Status | null, file: string | null, on: string | null, here: boolean, shown: boolean }} Tab */
 
 /** The folder of a file, from the folder of the finder if it is in there. @param {string} key @param {Place | null} place */
 function folderOf(key, place) {
@@ -32,7 +32,7 @@ export function openTabs(place, recent) {
       const where = file ? [folderOf(file, place)] : pane?.terminal ? terminalPlace(name, tab, pane, notes.get(tab.id)) : [];
       return {
         id: tab.id, name, where: [space.name, ...where].filter(Boolean).join(" · "),
-        program: pane?.program, icon: viewIcon(pane), status: tab.status, file, on: file && keyMachine(file), shown: space.active && tab.active,
+        program: pane?.program, icon: viewIcon(pane), status: tab.status, file, on: file && keyMachine(file), here: space.active, shown: space.active && tab.active,
       };
     });
   }).sort((a, b) => rank(a) === rank(b) ? 0 : rank(a) - rank(b));

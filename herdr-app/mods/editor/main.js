@@ -5,7 +5,7 @@ import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, nextCommand, props, setShared, shared, theme, window as appWindow } from "herdr";
 import { TEXT } from "../../shared/ui/look.js";
-import { AUTOSAVE, GOTO, SAVE_ALL, saveAll } from "../../shared/window/open.js";
+import { AUTOSAVE, GOTO, SAVE_ALL, keptForMove, saveAll } from "../../shared/window/open.js";
 import { BUSY_DELAY } from "./auto-save.js";
 import { OpenFile } from "./file.js";
 import { GoToLine } from "./go-to-line.js";
@@ -196,7 +196,11 @@ export default class FileEditor extends View {
   /** @param {AsyncContext} cx */
   async close(cx) {
     this.jump.release();
-    await this.file.close(cx);
+    try {
+      await this.file.close(cx);
+    } finally {
+      keptForMove(this.file.key);
+    }
   }
 
   /** @param {KeyEvent} e @param {Context} cx */

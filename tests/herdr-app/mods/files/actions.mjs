@@ -304,6 +304,7 @@ test("the open files of a renamed folder follow it, and an old tab stays if its 
   });
   app.panes.push({ ...app.panes[0], pane: "p2", terminal: "a2", tab: "f1", focused: false }); // b.ts is in a split
   app.shared[pinned] = { f0: true };
+  app.shared["workbench-editor.global"] = { [fileKey(`${root}/d/a.ts`)]: "a.ts", [fileKey(`${root}/d/shut.ts`)]: "My file", [fileKey(`${root}/z.ts`)]: "z.ts" };
   // As Herdr does it: a new tab at the end, whose pane gets its name later.
   const closed = [], shown = [], { exec } = app;
   let count = 0;
@@ -341,6 +342,7 @@ test("the open files of a renamed folder follow it, and an old tab stays if its 
   assert.match(app.notices[0].title, /Cannot open gone\.ts/);
   assert.equal(shows(tabs[1]), "new/a.ts", "it has the place of the old tab");
   assert.deepEqual(app.shared[pinned], { [tabs[1].id]: true }, "and its pin");
+  assert.deepEqual(app.shared["workbench-editor.global"], { [fileKey(`${root}/z.ts`)]: "z.ts", [fileKey(`${root}/new/a.ts`)]: "a.ts", [fileKey(`${root}/new/shut.ts`)]: "My file" }, "a file of all spaces stays one, also without a tab");
   assert.deepEqual(tabs.map(shows).sort(), ["d/c.ts", "d/gone.ts", "new/a.ts", "new/c.ts", "new/sub/b.ts", "p1", "p2", "z.ts"]);
   assert.deepEqual([shown, tabs.filter((t) => t.active).map(shows)], [[], ["z.ts"]], "no new tab shows, and the person stays in the chosen one");
   // The shown file follows, and only once.
@@ -362,7 +364,9 @@ test("Move to Trash asks first and uses the Trash", async () => {
   await ui.send(ui.menu("d").choose("Move to Trash…")[0]);
   const { mod, props } = app.overlays.pop();
   assert.deepEqual([mod, props.verb, props.destructive, props.lines, trashed], ["workbench-confirm", "Move to Trash", true, ["A file in it has unsaved edits"], []]);
+  app.shared["workbench-editor.global"] = { [fileKey(`${root}/d/shut`)]: "shut", [fileKey(`${root}/z`)]: "z" };
   await ui.send(props.command.name);
+  assert.deepEqual(app.shared["workbench-editor.global"], { [fileKey(`${root}/z`)]: "z" });
   assert.deepEqual(trashed, [["/usr/bin/trash", `${root}/d`]]);
   assert.deepEqual(app.notices, []);
   await ui.send(ui.menu("z").choose("Move to Trash…")[0]);

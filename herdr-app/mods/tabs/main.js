@@ -2,12 +2,13 @@
 // Apache License 2.0 in LICENSE. Its SVGs stay in sheet-tabs.
 //
 // facts.js knows what a tab has and says, and tab.js draws it. strip.js has the row that scrolls and hidden.js the tabs that
-// it has no room for. pointer.js has the clicks, drags and the wheel, and sizes.js the widths. actions.js closes, pins and
+// it has no room for. global-files.js keeps the list of the files that show in all spaces. pointer.js has the clicks, drags and the wheel, and sizes.js the widths. actions.js closes, pins and
 // moves tabs, keys.js sets keys, menu.js has the menus and history.js knows which tabs were shown. room.js keeps the sheet
 // wide enough. The panel button at the end is of workbench-notes.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, layout, openOverlay, panes, props, run, spaces, theme, window as appWindow } from "herdr";
+import { selectTab } from "../../shared/window/global-files.js";
 import { replacedTabs } from "../../shared/window/open.js";
 import { findNode } from "../../shared/window/layout.js";
 import { PanelMemory, enablePanels } from "../../shared/window/panels.js";
@@ -19,8 +20,9 @@ import { PopupMenu, menuHeight, menuSize } from "../../shared/ui/menu.js";
 import { NEW_MENU_SIZE, popupSize } from "../../shared/ui/popup.js";
 import { BUTTON, captionSizes } from "../../shared/window/tabs.js";
 import { TabActions } from "./actions.js";
-import { openerNames, tabFacts, whatOf } from "./facts.js";
+import { openerNames, rowFacts, whatOf } from "./facts.js";
 import { fileCommands } from "./files.js";
+import { GlobalFiles } from "./global-files.js";
 import { HiddenMenu, countButton } from "./hidden.js";
 import { TabHistory } from "./history.js";
 import { openItems, tabItems } from "./menu.js";
@@ -59,7 +61,8 @@ export default class Tabs extends View {
     this.strip = new Strip();
     this.focus = new RowFocus(cx.focus_handle());
     this.history = new TabHistory();
-    this.actions = new TabActions(this.history, () => this.opening());
+    this.globals = new GlobalFiles();
+    this.actions = new TabActions(this.history, this.globals, () => this.opening());
     this.pointer = new TabPointer(this.actions);
     this.panels = new PanelMemory();
     this.room = new Room();
@@ -146,7 +149,7 @@ export default class Tabs extends View {
     for (const id of this.history.leftNames(list, all, openerNames)) run("tab.rename", { id, name: "" });
     this.actions.offerKeys(ids[at], cx);
     closeRail(findNode(root, SIDEBAR.id));
-    this.pointer.sync(ids, ids[at]);
+    this.pointer.sync(tabs.filter(({ away }) => !away).map(({ id }) => id), ids[at]);
     if (this.strip.sync(ids, at, this.width, cx)) this.pointer.overClose = null; // a × that goes away reports no exit
     // A panel that only has no room is still the choice for its space.
     this.panels.space ??= space?.id;
@@ -186,13 +189,15 @@ export default class Tabs extends View {
   /** @param {Context} cx */
   render(cx) {
     if (this.popup) return this.popup.render();
-    const t = /** @type {Theme} */ (theme()), space = spaces().find((s) => s.active), tabs = space ? tabFacts(space, panes()) : [], { strip, focus, pointer } = this;
+    const t = /** @type {Theme} */ (theme()), space = spaces().find((s) => s.active), { strip, focus, pointer } = this;
+    this.globals.follow((tab) => this.actions.pin([tab], true), cx);
+    const tabs = space ? rowFacts(space, (key) => this.globals.leaving.has(key)) : [];
     this.follow(space, tabs, cx);
     const sizes = this.sizes = rowSizes({ width: this.width, tabs: tabs.length, edge: props()?.workbench ? 0 : 12 });
     /** @type {import("./tab.js").Row} */
     const row = {
       t, sizes, sheet: sheetColor(tabs[strip.at]), pointer, focus,
-      openMenu: (id, at) => this.openMenu(id, at), select: (id) => { run("tab.select", { id }); },
+      openMenu: (id, at) => this.openMenu(id, at), select: selectTab,
     };
     // Tab reaches one of the tabs, and ← and → go to the others.
     const keyed = this.keyed(), stop = strip.ids.includes(keyed) ? keyed : strip.ids[strip.at];

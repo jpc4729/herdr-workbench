@@ -2,7 +2,7 @@
 import { exec, notify, panes, readTextFile, run, shared } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
 import { checkNote, noteTitle, notesFolder } from "../../shared/notes.js";
-import { DIRTY, EDITOR, baseName, fileKey, keyPath } from "../../shared/window/open.js";
+import { DIRTY, EDITOR, baseName, fileKey, keyPath, setGlobal } from "../../shared/window/open.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** `words`: what a search looks in. `unsaved`: it has no file yet. @typedef {{ path: string, title: string, at: number, words: string, unsaved?: boolean }} Note */
@@ -66,7 +66,10 @@ export function trashNote(path, cx) {
       const { code, stderr } = await exec("/usr/bin/trash", [path]);
       if (code !== 0) throw Error(stderr.trim() || "The Trash did not take it.");
       // The next character in its tab would make the note again. A tab with unsaved edits has the last copy of them.
-      if (!hasEdits(path)) for (const { pane, mod, name } of panes()) if (mod === EDITOR && name === fileKey(path)) run("pane.close", { pane });
+      if (!hasEdits(path)) {
+        for (const { pane, mod, name } of panes()) if (mod === EDITOR && name === fileKey(path)) run("pane.close", { pane });
+        setGlobal(fileKey(path), null);
+      }
     } catch (e) {
       notify({ level: "error", title: "Cannot move this note to the Trash", body: errorMessage(e) });
     }

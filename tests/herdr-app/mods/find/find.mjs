@@ -131,6 +131,15 @@ test("an agent is found by its live title, and Enter goes to its tab", async () 
   assert.deepEqual(app.log, [["close", "o1"], ["tab.select", { id: "a" }]]);
 });
 
+test("a file of all spaces in another space comes to this one", async () => {
+  const far = editor("z", 1, "/else/plan.md"), here = inSpace(shell("c", 1, repo, { active: true }));
+  app.shared = { ...app.shared, "workbench-editor.global": { [far.pane.name]: "plan.md" } };
+  const { finder } = await open("plan", { spaces: [...here.spaces, { id: "s2", name: "api", active: false, machine: null, tabs: [far.tab] }], panes: [...here.panes, far.pane] });
+  finder.input.emit("submit", cx);
+  assert.deepEqual(app.log, [["close", "o1"], [`workbench-tabs.bring:all-spaces:${far.pane.name}`]]);
+  delete app.shared["workbench-editor.global"];
+});
+
 describe("with rg", { skip: !rg && "rg is not installed" }, () => {
   test("files of the whole repository, without what Git ignores", async () => {
     const { said } = await open("js");

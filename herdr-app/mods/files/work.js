@@ -1,7 +1,7 @@
 // What the row menu does to files on this Mac.
 import { exec, shared } from "herdr";
 import { shortName } from "../../shared/ask.js";
-import { DIRTY, fileKey, keyPath } from "../../shared/window/open.js";
+import { DIRTY, editorOf, fileKey, globalFiles, keyPath, setGlobal } from "../../shared/window/open.js";
 import { folderOf } from "./menu.js";
 
 /** @import { File } from "./menu.js" */
@@ -60,7 +60,9 @@ export function hasEdits({ place, on }) {
 }
 
 /** A link goes alone: its target stays. @param {File} file */
-export async function trash({ path }) {
+export async function trash({ path, place }) {
   const { code, stderr } = await exec("/usr/bin/trash", [path]);
   if (code !== 0) throw Error(stderr.trim() || "macOS did not move it.");
+  // An open tab keeps the text. A file of all spaces without a tab has nothing left to show.
+  for (const key of Object.keys(globalFiles())) if (within(place, keyPath(key)) && fileKey(keyPath(key)) === key && !editorOf(key)) setGlobal(key, null);
 }

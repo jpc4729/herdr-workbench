@@ -1,5 +1,6 @@
 // What the pointer does on the row of tabs: it shows, marks, moves, keeps and closes them, and the wheel goes through them.
 import { run } from "herdr";
+import { entryKey, selectTab } from "../../shared/window/global-files.js";
 import { keepOpen } from "../../shared/window/open.js";
 
 /** @import { Context, Modifiers, MouseButtonEvent, ScrollWheelEvent } from "gpui-kit" */
@@ -22,7 +23,7 @@ export class TabPointer {
   /** @type {string | null} */
   anchor = null;
   swipe = { sum: 0, steps: 0, at: 0, last: 0 };
-  /** @type {string[]} */
+  /** The tabs of this space, without the files that are in another one. @type {string[]} */
   ids = [];
   /** @type {string | undefined} */
   shown = undefined;
@@ -66,6 +67,7 @@ export class TabPointer {
   /** A plain click shows a tab. Cmd marks single tabs and Shift a range, for the menu and the × of a marked tab. @param {string} id @param {Modifiers | undefined} modifiers @param {Context} cx */
   click(id, modifiers, cx) {
     if (modifiers?.platform || modifiers?.shift) {
+      if (entryKey(id)) return; // the menu of marked tabs is for those of this space
       if (!this.marked.size && this.shown) this.marked.add(this.shown);
       if (modifiers.shift) {
         const [from, to] = [this.ids.indexOf(this.anchor ?? this.shown), this.ids.indexOf(id)].sort((a, b) => a - b);
@@ -83,7 +85,7 @@ export class TabPointer {
       this.marked.clear();
       cx.notify();
     }
-    run("tab.select", { id });
+    selectTab(id);
   }
 
   /** The marked tabs if this one is among them, else only this one. @param {string} id */
@@ -102,7 +104,7 @@ export class TabPointer {
     cx.stop_propagation();
     this.pressed = id;
     this.closing = false; // a press on a × can end outside the row
-    if (e.click_count !== 2 || e.modifiers?.platform || e.modifiers?.shift) return;
+    if (entryKey(id) || e.click_count !== 2 || e.modifiers?.platform || e.modifiers?.shift) return;
     // As in VS Code, a double click keeps a preview.
     if (preview) for (const { name } of inside) { if (name) keepOpen(name); }
     else run("tab.rename", { id });
@@ -113,7 +115,7 @@ export class TabPointer {
     const from = this.pressed;
     this.pressed = null;
     if (this.closing) this.closing = false;
-    else if (from && from !== id && this.ids.includes(from)) this.actions.move(from, this.ids.indexOf(id) + 1);
+    else if (from && from !== id && this.ids.includes(from)) this.actions.move(from, this.ids.indexOf(id) + 1 || this.ids.length); // a file of another space stands after them
     else this.click(id, e?.modifiers, cx);
   }
 

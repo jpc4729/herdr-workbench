@@ -10,6 +10,7 @@ import { tilde } from "../paths.js";
 // `quiet` leaves the shown tab as it is.
 /** @typedef {{ line?: number, column?: number, preview?: boolean, beside?: boolean, quiet?: boolean }} Look */
 /** @typedef {{ key: string, line: number, column: number, id: string }} Goto */
+/** `kept`: its editor closed and kept the edits. @typedef {{ key: string, until: number, kept?: boolean }} Move */
 
 export const EDITOR = "workbench-editor";
 // Shared: file key to true for each file with unsaved edits, open or closed.
@@ -29,11 +30,17 @@ export const GOTO = "workbench-editor.goto";
 export const SAVE_ALL = "workbench-editor.save-all";
 // Shared: true when edits of files save by themselves.
 export const AUTOSAVE = "workbench-editor.autosave";
-// Shared: the IDs of the last tabs that closed because another one took their place.
+// Shared: file key to the name of its tab, for each file that shows in all spaces. It has one editor at most, which goes
+// to the space where the person opens it, so that two editors never have edits of one file.
+const GLOBAL = "workbench-editor.global";
+// Shared: the file whose editor closes now, to open in another space.
+const MOVING = "workbench-editor.moving";
+// Shared: the IDs of the last tabs and panes that closed because another one took their place.
 const REPLACED = "workbench-editor.replaced";
 const REPLACED_LIMIT = 50;
 const OPENING = "workbench-editor.opening";
 const OPEN_LIMIT = 5000;
+const MOVE_LIMIT = 2000;
 
 /** @param {string} path */
 export const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
@@ -75,13 +82,53 @@ export function keepOpen(key) {
   if (isPreview(key)) setShared(PREVIEW, Object.fromEntries(Object.entries(previews()).filter(([, other]) => other !== key)));
 }
 
+/** The files that show in all spaces, each with the name of its tab. @returns {Record<string, string>} */
+export const globalFiles = () => /** @type {Record<string, string>} */ (shared(GLOBAL)) ?? {};
+
+/** @param {string | null | undefined} key */
+export const isGlobal = (key) => Boolean(key) && Object.hasOwn(globalFiles(), key);
+
+/** Shows a file in all spaces under this name, or with null only where its tab is. @param {string} key @param {string | null} name */
+export function setGlobal(key, name) {
+  const { [key]: old, ...others } = globalFiles();
+  if ((old ?? null) === name) return;
+  // The next preview would close its tab.
+  if (name !== null) keepOpen(key);
+  // An old one keeps its place in the row.
+  setShared(GLOBAL, name === null ? others : { ...globalFiles(), [key]: name });
+}
+
+/** The pane that edits a file. @param {string} key @param {import("herdr").PaneInfo[]} [all] */
+export const editorOf = (key, all = panes()) => all.find((p) => p.mod === EDITOR && p.name === key);
+
+/** @param {string} key @returns {Move | null} */
+function moving(key) {
+  const move = /** @type {Move | null} */ (shared(MOVING));
+  return move?.key === key && Date.now() < move.until ? move : null;
+}
+
+/** Whether the editor of a file closes only to open in another space. @param {string} key */
+export const isMoving = (key) => Boolean(moving(key));
+
+/** The editor says that it closed, and that its draft is there for the next one. @param {string} key */
+export function keptForMove(key) {
+  const move = moving(key);
+  if (move) setShared(MOVING, { ...move, kept: true });
+}
+
+/** Whether a new tab for this file is on its way. @param {string} key */
+export function isOpening(key) {
+  const claim = /** @type {Claim | null} */ (shared(OPENING));
+  return claim?.key === key && Date.now() <= claim.until;
+}
+
 /** @returns {string[]} */
 export function replacedTabs() {
   const ids = shared(REPLACED);
   return Array.isArray(ids) ? ids : [];
 }
 
-/** Says that another tab takes the place of this one, so its close is no close to reopen. @param {string} id */
+/** Says that another tab or pane takes the place of this one, so its close is no close to reopen. @param {string} id */
 export const replaceTab = (id) => { setShared(REPLACED, [...replacedTabs(), id].slice(-REPLACED_LIMIT)); };
 
 /** Saves the edits of each open file, except over newer text on disk or a read-only file. */
@@ -146,6 +193,39 @@ function placeTab(id, { after, old }) {
   run("tab.close", { id: replaced.id });
 }
 
+/** Waits for something of Herdr, and gives whether it came. @param {() => boolean} done @param {AsyncContext} cx */
+async function until(done, cx) {
+  const end = Date.now() + MOVE_LIMIT;
+  while (!done() && Date.now() < end) await cx.sleep(20);
+  return done();
+}
+
+/**
+ * Closes the editor of a file in its space, so that it can open in `target`: Herdr moves no tab to another space. False if it stays there.
+ * @param {import("herdr").PaneInfo} open @param {string | null} target @param {AsyncContext} cx
+ */
+async function leaveSpace({ pane, tab, name: key }, target, cx) {
+  const home = () => spaces().find((s) => s.tabs.some((t) => t.id === tab)), from = home();
+  if (!from || !target || from.id === target) return false;
+  // The text of a deleted file, or edits that no draft has, are only in that editor.
+  if (/** @type {Record<string, string>} */ (shared(TROUBLE))?.[key]) return false;
+  const alone = panes().filter((p) => p.tab === tab).length === 1;
+  if (alone && from.tabs.length === 1) {
+    // The last tab would close its space.
+    run("tab.new", { space: from.id, focus: false, ...(from.folder ? { folder: from.folder } : {}) });
+    if (!await until(() => home()?.tabs.length > 1, cx)) return false;
+  }
+  setShared(MOVING, { key, until: Date.now() + MOVE_LIMIT });
+  replaceTab(pane);
+  if (alone) replaceTab(tab);
+  if (alone) run("tab.close", { id: tab, confirmed: true });
+  else run("pane.close", { pane });
+  const gone = () => !panes().some((p) => p.pane === pane);
+  await until(() => gone() && Boolean(moving(key)?.kept), cx);
+  setShared(MOVING, null);
+  return gone();
+}
+
 // Opens the new pane of a claim. Herdr says later which one it is.
 /** @param {{ real: string, on: string | null, space?: string | null, name: string } & Look} file */
 function newPane({ real, on, space, name, beside, quiet }) {
@@ -165,7 +245,10 @@ function newPane({ real, on, space, name, beside, quiet }) {
 // closes halfway leaves no second tab, and its claim expires.
 /** @param {{ real: string, on: string | null, space?: string | null, name: string } & Look} file @param {AsyncContext} cx */
 export async function showFile(file, cx) {
-  const { name, space, beside } = file, key = fileKey(file.real, file.on), preview = file.preview && !beside;
+  const { beside } = file, key = fileKey(file.real, file.on), everywhere = isGlobal(key), preview = file.preview && !beside && !everywhere;
+  // The person can go to another space while the editor of such a file closes.
+  const space = file.space ?? (everywhere ? selectedTab().space?.id : null);
+  const name = everywhere ? globalFiles()[key] : file.name;
   askPlace(key, file);
   // A pane that the person just renamed gets its key back within 500 ms.
   for (let i = 0; i < 30 && panes().some((p) => p.mod === EDITOR && p.name && !isKey(p.name)); i++) await cx.sleep(20);
@@ -180,6 +263,14 @@ export async function showFile(file, cx) {
       claim = null;
     }
     const open = editors.find((p) => p.name === key);
+    if (everywhere && first && !file.quiet) {
+      // Another call moves it, as after a double click.
+      if (isMoving(key)) {
+        await cx.sleep(20);
+        continue;
+      }
+      if (open && await leaveSpace(open, space, cx)) continue;
+    }
     if (open) {
       if (!preview) keepOpen(key);
       // A tab that opened during the wait has already been shown. The person
@@ -214,7 +305,8 @@ export async function showFile(file, cx) {
       const { space: target, tab } = selectedTab(space), old = preview ? previews()[target?.id] : undefined;
       setShared(OPENING, {
         id: mine, key, before: editors.map((p) => p.pane), until: Date.now() + OPEN_LIMIT,
-        ...(tab && !beside ? { after: tab.id } : {}), ...(old ? { old } : {}),
+        // A file of all spaces opens where the row already shows it, at the end.
+        ...(tab && !beside && !everywhere ? { after: tab.id } : {}), ...(old ? { old } : {}),
       });
       // Before the tab, because a file that opens with unsaved edits stays open.
       keepOpen(key);
@@ -222,7 +314,7 @@ export async function showFile(file, cx) {
         const open = Object.entries(previews()).filter(([, other]) => editors.some((p) => p.name === other));
         setShared(PREVIEW, { ...Object.fromEntries(open), [target.id]: key });
       }
-      newPane(file);
+      newPane({ ...file, space, name });
     }
     first = false;
     await cx.sleep(20);

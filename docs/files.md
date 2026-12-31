@@ -14,7 +14,7 @@ A file tab has no folder of its own. While you are in one, or in an Insights tab
 
 Click a file in the Explorer to see it in a preview tab. The tab says “preview” after the name. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file, tab or text”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
 
-The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. Tabs of files with the same name also show the folder.
+The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. A file that you [keep in all spaces](tabs.md#keep-a-file-in-all-spaces) comes to your space instead. Tabs of files with the same name also show the folder.
 
 In a terminal, `Cmd`-click the path of a file, such as `src/main.ts` or `src/main.ts:12:5`, to open it in a tab, at that line. This works for each UTF-8 text file up to 1 MiB on this Mac, also `.html`. Images and other files open as they do without Workbench.
 

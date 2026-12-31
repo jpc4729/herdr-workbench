@@ -14,6 +14,7 @@ Right-click a tab for its menu, or choose “Tab: Show menu of this tab”.
 
 - Close the tab, the others, those to the right, the files without unsaved edits, or all tabs. A middle-click also closes a tab.
 - Pin a tab to keep it at the left. The actions that close many tabs skip it. It has no ×, and “Close” in its menu is off until you unpin it.
+- Show a file in all spaces, or only in this one. See [Keep a file in all spaces](#keep-a-file-in-all-spaces).
 - `Cmd`-click tabs to mark several, or `Shift`-click for a range. The menu then acts on all of them.
 - Rename the tab. The file in it keeps its name.
 - Open a new terminal, or reopen the closed tab.
@@ -37,6 +38,19 @@ These always close without the question of Workbench: “Close tab” and “Clo
 After a close, the tab that you used before shows. “Reopen closed tab” brings back the last file, a terminal in the same folder, or the agent session. A session needs some seconds until it is saved, and one on another machine does not come back from here. A program that ran in the terminal does not start again.
 
 “Focus mode: Hide or show sidebar and panel” hides both, and shows them again.
+
+## Keep a file in all spaces
+
+Right-click the tab of a file and choose “Show in all spaces”, or choose “Tab: Show file in all spaces, or only here” in the command palette. The file then stands in the row of tabs of each space, after its other tabs, also after a restart. The icon of Spaces marks it.
+
+Click it in another space to open it there. You stay in that space, and the panels stay with its session. The file has one tab, which comes to you from the space where it was, with its cursor, its pin and your unsaved edits. Only `Cmd Z` does not go back to edits from before. “Go to file, tab or text” and the Explorer also bring it to you.
+
+- Its × closes it in all spaces. The actions that close many tabs leave it open.
+- If you close its space, the file stays in the others.
+- “Show only in this space” in its menu makes it an ordinary tab again. In another space, this is “Show only in its space”.
+- If its text was deleted on disk or could not be saved, a click goes to the space with its tab, because only that tab has the text.
+- If it is the only tab of its space when it leaves, that space gets a new terminal, so that it stays open.
+- `Ctrl Tab` and the other keys that go through the tabs skip it until it is in your space. Terminals, agents and diffs stay in their space.
 
 ## Use a narrow window
 

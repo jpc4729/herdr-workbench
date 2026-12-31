@@ -8,18 +8,20 @@ import { PINNED, ask, closePane, endings } from "../../shared/sessions/close.js"
 import { label, leadOf, tabFiles } from "../../shared/sessions/label.js";
 import { findNode } from "../../shared/window/layout.js";
 import { rowName } from "../../shared/sessions/live.js";
-import { keepOpen, openFile } from "../../shared/window/open.js";
+import { entryKey, tabOf } from "../../shared/window/global-files.js";
+import { baseName, editorOf, globalFiles, isGlobal, keepOpen, keyMachine, keyPath, openFile, setGlobal, showFile } from "../../shared/window/open.js";
 import { openPanels, panelShown, showPanels } from "../../shared/window/panels.js";
 import { FIND_SIZE, popupSize } from "../../shared/ui/popup.js";
 import { reveal } from "../../shared/window/reveal.js";
 import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/window/sidebar.js";
 import { openView } from "../../shared/window/views.js";
 import { total } from "../../shared/words.js";
-import { fileOf, inTab, pinned, savedFiles } from "./facts.js";
+import { fileOf, inTab, keyOf, pinned, savedFiles, stays } from "./facts.js";
 import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
+/** @import { GlobalFiles } from "./global-files.js" */
 /** @import { TabHistory } from "./history.js" */
 
 // Shared: what the focus command hid, or null.
@@ -45,19 +47,28 @@ function find(id) {
   return null;
 }
 
+/** The path of a tab or of an entry for another space: the one of its file, else the folder of its terminal. @param {string} id @returns {{ path: string | undefined, on: string | null, file: boolean }} */
+function placeOf(id) {
+  const key = entryKey(id);
+  if (key) return { path: keyPath(key), on: keyMachine(key), file: true };
+  const { space, tab } = find(id), pane = leadOf(tab, panes()), file = fileOf(pane);
+  return file ? { ...file, file: true } : { path: pane?.cwd, on: space.machine, file: false };
+}
+
 const shownTab = () => spaces().find((s) => s.active)?.tabs.find((t) => t.active);
 
-/** The tabs that a command means. @param {string} arg @returns {string[]} */
+/** The tabs, and the entries of files that are in another space, that a command means. @param {string} arg @returns {string[]} */
 function targets(arg) {
   const shown = shownTab()?.id;
   const ids = arg.startsWith("[") ? JSON.parse(arg) : arg ? [arg] : shown ? [shown] : [];
-  return ids.filter((/** @type {string} */ id) => find(id));
+  return ids.filter((/** @type {string} */ id) => find(id) || entryKey(id));
 }
 
 export class TabActions {
-  /** @param {TabHistory} history @param {() => void} opening runs before each popup or question */
-  constructor(history, opening) {
+  /** @param {TabHistory} history @param {GlobalFiles} globals @param {() => void} opening runs before each popup or question */
+  constructor(history, globals, opening) {
     this.history = history;
+    this.globals = globals;
     this.opening = opening;
     this.offered = false;
     this.looking = false; // whether offerKeys looks again soon
@@ -99,6 +110,7 @@ export class TabActions {
       // Only in the shown space: a selection would show the other one.
       if (space.active) run("tab.select", { id: next });
     }
+    this.globals.closing(ids);
     // The last tab also closes its space, which the question said.
     for (const tab of closing) run("tab.close", { id: tab.id, confirmed: true });
     const left = pins();
@@ -113,7 +125,10 @@ export class TabActions {
     const ends = endings(closing.flatMap((t) => inTab(t.id)), nameOf).filter((e) => e.busy || many);
     if (!ends.length && !whole) return this.closeNow(closing.map((t) => t.id));
     // Herdr has its own question for the last tab of a space.
-    if (!ends.length && closing.length === 1) return void run("tab.close", { id: closing[0].id });
+    if (!ends.length && closing.length === 1) {
+      this.globals.closing([closing[0].id]);
+      return void run("tab.close", { id: closing[0].id });
+    }
     const lead = leadOf(closing[0], panes()), file = tabFiles(space.tabs, (tab) => leadOf(tab, panes())).get(closing[0].id);
     const what = closing.length === 1 ? `“${label(closing[0], lead, file)}”` : total(closing.length, "tab");
     const idle = ends.some((e) => !e.busy) ? " “Resume a session…” can reopen an idle Claude Code, Codex or Antigravity agent." : "";
@@ -133,7 +148,36 @@ export class TabActions {
       if (ids.length) notify({ title: ids.length === 1 ? "This tab is pinned" : "These tabs are pinned", body: ids.length === 1 ? "Unpin it to close it." : "Unpin them to close them.", timeout: 4000 });
       return;
     }
+    for (const id of free) if (entryKey(id)) this.closeEntry(entryKey(id));
     this.close(free, free.length > 1);
+  }
+
+  /** Closes a file of all spaces whose tab is not in the shown one. @param {string} key */
+  closeEntry(key) {
+    const pane = editorOf(key), found = pane && find(pane.tab), name = globalFiles()[key];
+    setGlobal(key, null);
+    if (!found) return;
+    if (inTab(pane.tab).length > 1) run("pane.close", { pane: pane.pane });
+    // Its close would also close that space.
+    else if (found.space.tabs.length === 1) notify({ title: `${name} is still open in ${found.space.name}`, body: "It is the only tab there.", timeout: 4000 });
+    else run("tab.close", { id: pane.tab, confirmed: true });
+  }
+
+  /** Opens a file of all spaces in the shown one. Its tab in another space closes. @param {string} id @param {AsyncContext} cx */
+  async bring(id, cx) {
+    const key = entryKey(id), space = spaces().find((s) => s.active)?.id;
+    if (!key) return;
+    const file = { on: keyMachine(key), space, name: globalFiles()[key] };
+    // A file that is open can show also when it is gone from the disk.
+    await (editorOf(key) ? showFile({ real: keyPath(key), ...file }, cx) : openFile({ path: keyPath(key), ...file }, cx));
+  }
+
+  /** Shows the file of a tab in all spaces, or only where its tab is. @param {string | undefined} id */
+  toggleGlobal(id) {
+    const key = id && keyOf(id), found = key && !entryKey(id) && find(id);
+    if (!key) notify({ title: "Only a file can show in all spaces", timeout: 4000 });
+    else if (isGlobal(key)) setGlobal(key, null);
+    else setGlobal(key, found && found.tab.named && inTab(id).length === 1 ? found.tab.name : baseName(keyPath(key)));
   }
 
   /** @param {(tab: TabInfo, index: number, at: number) => boolean} which @param {string} arg @param {string} none */
@@ -141,7 +185,7 @@ export class TabActions {
     const [id] = targets(arg), space = id && find(id)?.space;
     if (!space) return;
     const at = space.tabs.findIndex((t) => t.id === id);
-    const ids = space.tabs.filter((t, i) => !pinned(t.id) && which(t, i, at)).map((t) => t.id);
+    const ids = space.tabs.filter((t, i) => !stays(t.id) && which(t, i, at)).map((t) => t.id);
     if (ids.length) this.close(ids, true);
     else notify({ title: none, timeout: 3000 });
   }
@@ -162,7 +206,8 @@ export class TabActions {
   // Pinned tabs stand together at the left, as in VS Code.
   /** @param {string[]} ids @param {boolean} on */
   pin(ids, on) {
-    const changed = ids.filter((id) => pinned(id) !== on);
+    // An entry has the pin of its tab in the other space.
+    const changed = ids.map(tabOf).filter((id) => id && pinned(id) !== on);
     if (!changed.length) return;
     const space = find(changed[0]).space, before = space.tabs.filter((t) => pinned(t.id)).length;
     this.savePins(changed, on);
@@ -259,9 +304,8 @@ export class TabActions {
 
   /** @param {string} id @param {boolean} relative @param {AsyncContext} cx */
   async copyPath(id, relative, cx) {
-    const pane = leadOf(find(id).tab, panes()), file = fileOf(pane), path = file?.path ?? pane?.cwd;
+    const { path, on, file } = placeOf(id);
     if (!path) return;
-    const on = file ? file.on : find(id).space.machine;
     let text = path;
     if (relative) {
       const folder = file ? path.replace(/\/[^/]*$/, "") || "/" : path;
@@ -274,8 +318,8 @@ export class TabActions {
 
   /** @param {string} id */
   async reveal(id) {
-    const pane = leadOf(find(id).tab, panes()), file = fileOf(pane), path = file?.path ?? pane?.cwd;
-    if (!path || file?.on || (!file && find(id).space.machine)) return;
+    const { path, on, file } = placeOf(id);
+    if (!path || on) return;
     await reveal(path, file ? path.replace(/\/[^/]*$/, "") || "/" : path);
   }
 
@@ -354,14 +398,19 @@ export class TabActions {
       },
       "close-right": () => this.closeSome((_t, i, at) => i > at, arg, "No tab to close at the right"),
       "close-files": () => this.closeSome((t) => savedFiles(t.id), arg, "No saved file to close"),
-      "close-all": () => this.closeSome(() => true, arg, "All tabs are pinned"),
+      "close-all": () => this.closeSome(() => true, arg, "No tab to close: all are pinned or show in all spaces"),
       "close-pane": () => {
         const pane = arg || panes().find((p) => p.focused)?.pane;
         const tab = panes().find((p) => p.pane === pane)?.tab;
         if (tab && inTab(tab).length === 1) this.closeTabs([tab]);
-        else if (pane) closePane(pane, nameOf, this.opening);
+        else if (pane) {
+          this.globals.closing([pane]);
+          closePane(pane, nameOf, this.opening);
+        }
       },
       "pin": () => this.pin(ids(), !ids().every(pinned)),
+      "all-spaces": () => this.toggleGlobal(one()),
+      "bring": () => later((cx) => this.bring(arg, cx)),
       "keep-open": () => { for (const id of ids()) for (const p of inTab(id)) if (p.name) keepOpen(p.name); },
       "move-left": () => { const id = one(); if (id) this.move(id, find(id).tab.index - 1); },
       "move-right": () => { const id = one(); if (id) this.move(id, find(id).tab.index + 1); },

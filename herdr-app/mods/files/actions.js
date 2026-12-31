@@ -3,7 +3,7 @@ import { notify, openOverlay, panes, run, setShared, shared, spaces } from "herd
 import { askFirst, shortName } from "../../shared/ask.js";
 import { PINNED } from "../../shared/sessions/close.js";
 import { menuSize } from "../../shared/ui/menu.js";
-import { DIRTY, EDITOR, baseName, fileKey, keyPath, openFile, replaceTab } from "../../shared/window/open.js";
+import { DIRTY, EDITOR, baseName, fileKey, globalFiles, keyPath, openFile, replaceTab, setGlobal } from "../../shared/window/open.js";
 import { menuItems } from "./menu.js";
 import { openName } from "./name.js";
 import { branchOf } from "./projects.js";
@@ -89,6 +89,7 @@ export class FileActions {
       await projects.open(found.tree, cx);
       await this.panel.reveal(found.tree, to.slice(under(found.root, "").length), cx, true);
     }
+    if (kind === "rename" && to !== file.path) renameGlobal(file, under(place.slice(0, place.lastIndexOf("/")), baseName(to)));
     if (kind === "file") await openFile({ path: to, on, space }, cx);
     if (old.length) await this.follow(old, place, under(place.slice(0, place.lastIndexOf("/")), baseName(to)), cx);
   }
@@ -110,6 +111,17 @@ export class FileActions {
       if (alone(tab, pane)) takePlace(next, tab);
       run("pane.close", { pane });
     }
+  }
+}
+
+/** The files of all spaces stay so under their new name, also those without a tab. @param {File} file @param {string} to */
+function renameGlobal({ place, on }, to) {
+  for (const [key, name] of Object.entries(globalFiles())) {
+    const old = keyPath(key), path = to + old.slice(place.length);
+    if (!within(place, old) || fileKey(old, on) !== key) continue;
+    // A name that the person gave the tab stays.
+    setGlobal(fileKey(path, on), name === baseName(old) ? baseName(path) : name);
+    setGlobal(key, null);
   }
 }
 
