@@ -1,4 +1,4 @@
-"""Check how workbench-voice.py builds and starts the speech program, with a fake compiler.
+"""Check how listen.py builds and starts the speech program, with a fake compiler.
 
 With WORKBENCH_VOICE_SPEECH=1 on macOS 27, it also builds the real program. That one hears a voice of macOS from a file
 and uses a clipboard of its own. It can download the English speech model.
@@ -19,7 +19,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-HELPERS = Path(__file__).resolve().parents[3] / "helpers/voice"
+SCRIPTS = Path(__file__).resolve().parents[5] / "herdr-app/mods/voice/scripts"
 # A "program" that writes a final state, as the compiler gives it.
 COMPILER = """#!/bin/sh
 echo build >> "$LOG"
@@ -41,23 +41,24 @@ chmod +x "$2"
 
 
 def install(home):
-    root = home / "Private Workbench"
-    (root / "bin").mkdir(parents=True)
-    for kind in ("py", "swift"):
-        shutil.copyfile(HELPERS / f"workbench-voice.{kind}", root / f"bin/workbench-voice.{kind}")
-    return root
+    """The scripts and the cache, each in its own folder."""
+    scripts = home / "Private Workbench/scripts"
+    scripts.mkdir(parents=True)
+    for file in ("listen.py", "listen.swift"):
+        shutil.copyfile(SCRIPTS / file, scripts / file)
+    return scripts, home / "Private Workbench/cache/voice"
 
 
-def load(root):
-    spec = importlib.util.spec_from_file_location("voice", root / "bin/workbench-voice.py")
+def load(scripts):
+    spec = importlib.util.spec_from_file_location("listen", scripts / "listen.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 def fake(home):
-    root, log = install(home), home / "log"
-    voice, cache = load(root), root / "cache/voice"
+    (scripts, cache), log = install(home), home / "log"
+    voice = load(scripts)
     (home / "path").mkdir()
     (home / "path/swiftc").write_text(COMPILER)
     (home / "path/swiftc").chmod(0o700)
@@ -72,7 +73,7 @@ def fake(home):
         out = StringIO()
         try:
             with redirect_stdout(out), redirect_stderr(StringIO()):
-                voice.main(["listen", name, "en-US"])
+                voice.main([str(cache), name, "en-US"])
         finally:
             for key in env:
                 del os.environ[key]
@@ -118,7 +119,7 @@ def fake(home):
     assert "too long" in listen("late", WAIT="hang")["error"], "it ends before the card stops waiting"
     voice.LONGEST = 580
     # A new version replaces the program.
-    with (root / "bin/workbench-voice.swift").open("a") as file:
+    with (scripts / "listen.swift").open("a") as file:
         file.write("// new\n")
     listen()
     listen(mac="27.4")
@@ -157,13 +158,13 @@ function run([name, text]) {
 
 
 def speech(home):
-    root, sound, board = install(home), home / "voice.aiff", f"workbench-voice-{os.getpid()}"
+    (scripts, cache), sound, board = install(home), home / "voice.aiff", f"workbench-voice-{os.getpid()}"
     sp.run(["say", "-v", "Samantha", "-o", sound, "Please run the tests, and then open a pull request."], check=True)
 
     def record(name, *answers, sound=str(sound), change=lambda: None):
         """Start a recording and give each answer when the state is right, after `change` at the paste. Gives the states, the clipboard at the paste and the result."""
-        folder, states, seen = root / "cache/voice" / name, [], None
-        process = sp.Popen([sys.executable, "-I", str(root / "bin/workbench-voice.py"), "listen", name, "en-US", str(sound), board], stdout=sp.PIPE, text=True)
+        folder, states, seen = cache / name, [], None
+        process = sp.Popen([sys.executable, "-IS", str(scripts / "listen.py"), str(cache), name, "en-US", str(sound), board], stdout=sp.PIPE, text=True)
         waiting, live, end = list(answers), None, time.monotonic() + 30
         while process.poll() is None:
             if time.monotonic() > end:
@@ -214,7 +215,7 @@ def speech(home):
 
 if __name__ == "__main__":
     if platform.system() == "Darwin" and int(platform.mac_ver()[0].split(".")[0]) >= 27:
-        sp.run(["swiftc", "-parse-as-library", "-typecheck", HELPERS / "workbench-voice.swift"], check=True)
+        sp.run(["swiftc", "-parse-as-library", "-typecheck", SCRIPTS / "listen.swift"], check=True)
     path, mac_ver = os.environ["PATH"], platform.mac_ver
     with tempfile.TemporaryDirectory() as tmp:
         fake(Path(tmp).resolve())

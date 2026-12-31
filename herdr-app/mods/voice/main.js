@@ -1,20 +1,20 @@
 // The Voice card: it shows what you say while you say it, and then pastes it into the terminal, without Enter.
-// workbench-voice.py does the listening on this Mac. The two talk through the files of a folder: see workbench-voice.swift.
+// scripts/listen.py does the listening on this Mac. The two talk through the files of a folder: see scripts/listen.swift.
 import { exceptionMessage } from "../../shared/errors.js";
 import { View } from "gpui-kit";
 import { appHome, checking, closeOverlay, exec, focused, nextCommand, notify, panes, props, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
-import { helperPath, workbenchRoot } from "../../shared/paths.js";
+import { scriptPath, workbenchRoot } from "../../shared/paths.js";
 import { shortcut } from "../../shared/window/shortcut.js";
-import { giveKeyboardBack } from "../../shared/ui/lists/focus.js";
+import { giveKeyboardBack } from "../../shared/ui/keyboard.js";
 import { Menu } from "../../shared/ui/layout/menu.js";
 import { MOD, isDown, voice } from "../../shared/window/voice.js";
-import { drawCard } from "./card.js";
+import { drawCard } from "./view/card.js";
 
 /** @import { AsyncContext, Context, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Recording } from "../../shared/window/voice.js" */
-/** @import { Action, Name } from "./card.js" */
-/** What workbench-voice.swift writes. `names` are those of the `languages`. @typedef {{ state: string, text: string, level: number, language: string, languages: string[], names: string[], error: string, note?: string }} Live */
+/** @import { Action, Name } from "./view/card.js" */
+/** What scripts/listen.swift writes. `names` are those of the `languages`. @typedef {{ state: string, text: string, level: number, language: string, languages: string[], names: string[], error: string, note?: string }} Live */
 
 const LANGUAGE = `${MOD}.language`; // the last choice
 const TALK = "workbench-notes.voice"; // what the key does
@@ -123,7 +123,7 @@ export default class Voice extends View {
 
   /** @param {Context} cx */
   start(cx) {
-    const id = `${Date.now().toString(36)}${++this.count}`, recording = { folder: `${workbenchRoot(appHome())}/cache/voice/${id}`, over: false, given: false, pasting: false };
+    const id = `${Date.now().toString(36)}${++this.count}`, cache = `${workbenchRoot(appHome())}/cache/voice`, recording = { folder: `${cache}/${id}`, over: false, given: false, pasting: false };
     // Only one can listen, also after a reload of this mod.
     const { recording: old } = voice;
     if (old) cx.spawn(() => this.answer("cancel", old));
@@ -136,7 +136,7 @@ export default class Voice extends View {
       /** @type {Live} */
       let end;
       try {
-        const r = await exec("python3", ["-I", helperPath(appHome(), "voice"), "listen", id, String(shared(LANGUAGE) ?? "")], { timeout: LONGEST });
+        const r = await exec("python3", ["-ISB", scriptPath(appHome(), "voice", "listen.py"), cache, id, String(shared(LANGUAGE) ?? "")], { timeout: LONGEST });
         if (r.code !== 0) throw Error(r.stderr.trim().split("\n").at(-1) || "Voice could not start.");
         end = JSON.parse(r.stdout.trim().split("\n").at(-1));
       } catch (e) {

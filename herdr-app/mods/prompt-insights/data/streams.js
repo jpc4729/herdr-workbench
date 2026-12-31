@@ -1,5 +1,5 @@
 // The pages of saved history of one machine, each checked, and their merge into one page of all machines.
-import { request } from "../../../shared/sessions/search.js";
+import { request } from "../../../shared/sessions/request.js";
 
 /** @import { Host, Pattern, Row, Summary, Totals, View } from "./metrics.js" */
 /** @typedef {{revision: string, scope: string, offset: number}} Cursor */

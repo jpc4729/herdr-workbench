@@ -15,7 +15,7 @@ import { errorMessage } from "../../shared/errors.js";
 import { pause, refreshDue } from "../../shared/git/checkout/refresh.js";
 import { location as place, shownTerminal } from "../../shared/sessions/live/last-terminal.js";
 import { Dropdown } from "../../shared/ui/controls/dropdown.js";
-import { giveKeyboardBack, RingWatch } from "../../shared/ui/lists/focus.js";
+import { giveKeyboardBack, RingWatch } from "../../shared/ui/keyboard.js";
 import { PANEL_ROW, TEXT } from "../../shared/ui/look.js";
 import { PopupMenu, menuSize } from "../../shared/ui/layout/menu.js";
 import { baseName } from "../../shared/window/files/open.js";

@@ -5,7 +5,7 @@
 import { exceptionMessage } from "../errors.js";
 import { agents, checking, machines, window } from "herdr";
 import { panelShown } from "../window/layout/panels.js";
-import { request } from "./search.js";
+import { request } from "./request.js";
 import { shownTarget, targetKey } from "./live/target.js";
 import { readTree } from "../git/checkout/tree.js";
 

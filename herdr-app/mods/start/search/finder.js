@@ -16,7 +16,8 @@ import { browser, linesOf } from "./results.js";
 import { sessionGroups } from "./session-menu.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { Detail, Hit } from "../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../shared/sessions/request.js" */
+/** @import { Detail } from "../../../shared/sessions/search.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { KnownAgent } from "../model.js" */
 /** @import { Line } from "./results.js" */

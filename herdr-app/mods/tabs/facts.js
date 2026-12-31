@@ -3,7 +3,7 @@
 import { panes, shared } from "herdr";
 import { PINNED } from "../../shared/sessions/close.js";
 import { label, leadOf, shortFolder, showsPreview, tabFiles, tabNotes } from "../../shared/sessions/live/label.js";
-import { stateDetail } from "../../shared/sessions/live/agents.js";
+import { stateDetail } from "../../shared/sessions/live/status.js";
 import { entryKey, rowTabs, tabOf } from "../../shared/window/files/global.js";
 import { DIFFS, DIRTY, EDITOR, TITLES, TROUBLE, baseName, isGlobal, isKey, keyPath } from "../../shared/window/files/open.js";
 

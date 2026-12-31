@@ -1,8 +1,8 @@
 """Start the speech program of the Voice card, and build it first if this Mac does not have it yet.
 
-    workbench-voice.py listen ID LANGUAGE [AUDIO PASTEBOARD]
+    listen.py CACHE ID LANGUAGE [AUDIO PASTEBOARD]
 
-ID names the folder of this recording, cache/voice/ID, where workbench-voice.swift and the card talk to each other.
+CACHE keeps the built program and a folder ID for this recording, where listen.swift and the card talk to each other.
 The last line of the output is the final state, as JSON. The folder is gone then, with the text in it.
 """
 
@@ -19,7 +19,6 @@ import time
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().with_suffix(".swift")
-CACHE = Path(__file__).resolve().parents[1] / "cache/voice"
 MACOS = 27  # the first one with all of the speech functions that the program uses
 ENDS = 3  # seconds that the program has to end after a cancel, and to give back the clipboard
 LONGEST = 580  # seconds. The card waits for 600, and what it then stops cannot delete the text.
@@ -37,17 +36,17 @@ def show(folder, **live):
     part.replace(folder / "live.json")
 
 
-def program(folder):
+def program(cache, folder):
     """The program of this source and this macOS. A build takes some seconds, once."""
     version = platform.mac_ver()[0]
     if not version or int(version.split(".")[0]) < MACOS:
         raise Failure(f"Voice needs macOS {MACOS} or later.")
     name = hashlib.sha256(SOURCE.read_bytes() + version.encode()).hexdigest()[:16]
-    built = CACHE / f"program-{name}"
+    built = cache / f"program-{name}"
     if built.exists():
         return built
     show(folder)
-    with tempfile.TemporaryDirectory(dir=CACHE, prefix="build-") as tmp:
+    with tempfile.TemporaryDirectory(dir=cache, prefix="build-") as tmp:
         new = Path(tmp) / "voice"
         try:
             done = sp.run(["swiftc", "-parse-as-library", "-O", "-o", str(new), str(SOURCE)], stdin=sp.DEVNULL,
@@ -59,15 +58,15 @@ def program(folder):
             why = re.search(r"error: (.{1,60})", done.stderr) if done else None
             raise Failure(f"Voice could not be built{f' ({why[1]})' if why else ''}. Install or update the developer tools for macOS {MACOS}, then try again.")
         new.replace(built)
-    for old in CACHE.glob("program-*"):
+    for old in cache.glob("program-*"):
         if old != built:
             old.unlink(missing_ok=True)
     return built
 
 
-def sweep():
+def sweep(cache):
     """Delete what a crash left, because it can have text."""
-    for old in CACHE.iterdir():
+    for old in cache.iterdir():
         try:
             if old.is_dir() and time.time() - old.stat().st_mtime > OLD:
                 shutil.rmtree(old, ignore_errors=True)
@@ -90,20 +89,22 @@ def follow(child, folder, app, end):
     return code
 
 
-def listen(name, language, *test):
+def listen(cache, name, language, *test):
     app, end = os.getppid(), time.monotonic() + LONGEST
     if not re.fullmatch(r"[a-z0-9]{1,32}", name):
         raise Failure("Voice got a bad ID.")
-    CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    sweep()
-    folder = CACHE / name
+    if not cache.is_absolute():
+        raise Failure("Voice got a bad folder.")
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    sweep(cache)
+    folder = cache / name
     # The card can close before this starts. Its "cancel" is then in the folder already.
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)
     try:
         try:
             show(folder, state="starting")
-            path = program(folder)
+            path = program(cache, folder)
             if (folder / "cancel").exists():
                 return print(json.dumps({"state": "done", "text": "", "error": ""}))
             child = sp.Popen([str(path), str(folder), language, *test], stdin=sp.DEVNULL, stdout=sp.DEVNULL)
@@ -123,9 +124,9 @@ def listen(name, language, *test):
 
 
 def main(args):
-    if len(args) not in (3, 5) or args[0] != "listen":
+    if len(args) not in (3, 5):
         sys.exit(__doc__)
-    listen(*args[1:])
+    listen(Path(args[0]), *args[1:])
 
 
 if __name__ == "__main__":

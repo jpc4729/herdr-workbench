@@ -1,6 +1,7 @@
 // Each view owns a search. The helper joins live and saved sessions on one
 // machine. Only machine-qualified hits cross between the sidebar and popup.
-import { agents, appHome, checking, exec, machines, panes, run, shared, spaces, terminals } from "herdr";
+import { agents, appHome, checking, machines, panes, run, shared, spaces, terminals } from "herdr";
+import { machineReady, request } from "./request.js";
 import { claudeCommand } from "./profiles.js";
 import { managedId, projects, workbenchPath } from "../paths.js";
 import { childTitle, clean, givenName, isChild, sessionName } from "./live/place.js";
@@ -8,10 +9,7 @@ import { projectList } from "../window/layout/views.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Titled } from "./live/place.js" */
-/** @typedef {{tool: string, profile: string, id: string, name: string, time: number, cwd: string}} Session */
-/** @typedef {Session & {terminal: string, state: string, pid: number, terminalPid: number, created: number}} Live */
-/** @typedef {Session & {key: string, role: "name" | "user" | "assistant", nameMatch?: boolean, excerpt: string, at: number, count: number, terminal?: string, state?: string, closed?: number, gone?: boolean}} Match */
-/** @typedef {Match & {machine: string, sourceKey: string, process: string, anchor?: string, byte?: number, sessionRevision?: string, turn?: string, savedTime?: number}} Hit */
+/** @import { Hit, Live, Session } from "./request.js" */
 /** @typedef {{at: number, role: string, text: string}} Message */
 /** @typedef {{offset: number, byte: number, reverse: boolean}} Cursor */
 /** @typedef {{hit: Hit, acting: boolean, error: string}} Picked */
@@ -52,19 +50,6 @@ function closedTimes() {
 /** @param {Hit} hit */
 export const lastOpen = (hit) => Math.max(hit.closed ?? 0, hit.time);
 
-// Older helpers and live-only titles remain searchable. A saved session can
-// also have a terminal, so check the source identity, not the pane status.
-/** @param {Omit<Hit, "excerpt">} [hit] */
-export function canAnalyze(hit) {
-  if (!hit || typeof hit.machine !== "string" || typeof hit.sourceKey !== "string" || !hit.sourceKey
-    || hit.sourceKey.startsWith("live:") || typeof hit.sessionRevision !== "string" || !hit.sessionRevision) return false;
-  if (hit.role === "name") return hit.turn === undefined && hit.anchor === undefined && hit.byte === undefined;
-  return (hit.role === "user" || hit.role === "assistant")
-    && Number.isSafeInteger(hit.at) && hit.at >= 0
-    && (hit.byte === undefined || Number.isSafeInteger(hit.byte) && hit.byte >= 0)
-    && typeof hit.turn === "string" && hit.turn.length > 0 && typeof hit.anchor === "string" && hit.anchor.length > 0;
-}
-
 const PAGE = 30;
 const EDIT_DELAY = 120;
 /** @param {Hit} hit */
@@ -73,28 +58,6 @@ const totals = () => ({ all: 0, running: 0, blocked: 0, completed: 0, idle: 0 })
 /** @typedef {keyof ReturnType<typeof totals>} Status */
 /** @param {unknown} error */
 const reason = (error) => error instanceof Error ? error.message : "Session history is unavailable.";
-
-/** @param {string} machine */
-const ready = (machine) => machines().some((m) => (m.name ?? "") === machine && m.layout === "ready");
-
-// A machine's exec starts in its own home. Never send the local home path to it.
-/** @param {string} machine @param {{op: string} & Record<string, unknown>} input */
-export async function request(machine, input) {
-  if (!ready(machine)) throw new Error("Machine offline.");
-  const cmd = machine ? "workbench-search" : workbenchPath(appHome()) + "-search";
-  let data;
-  try {
-    const result = await exec(cmd, [JSON.stringify(input)], {
-      on: machine || null, timeout: input.op === "refresh" ? 600_000 : 30_000,
-    });
-    if (result.code === 0) data = JSON.parse(result.stdout);
-  } catch {
-    // An exec error may quote the private argument. Never display it.
-  }
-  if (!data || typeof data !== "object") throw new Error("Session history is unavailable.");
-  if (data.error) throw Object.assign(new Error(data.error), { code: data.code });
-  return data;
-}
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -533,7 +496,7 @@ export class SessionSearch {
       try {
         const perform = await action(d.hit);
         if (!current()) return;
-        if (!ready(d.hit.machine)) throw new Error("Machine offline.");
+        if (!machineReady(d.hit.machine)) throw new Error("Machine offline.");
         perform();
       } catch (e) {
         if (!current()) return;

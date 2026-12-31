@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings, theme } from "herdr";
 import { spacesIcon } from "../../paths.js";
-import { stateWords } from "../../sessions/live/agents.js";
+import { stateWords } from "../../sessions/live/status.js";
 import { spinner } from "../icon.js";
 import { SMALL } from "../look.js";
 

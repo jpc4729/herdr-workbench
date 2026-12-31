@@ -2,7 +2,7 @@
 import { appHome } from "herdr";
 import { dataHome } from "../../shared/paths.js";
 import { preview } from "../../shared/storage/previews.js";
-import { request } from "../../shared/sessions/search.js";
+import { request } from "../../shared/sessions/request.js";
 import { shownTarget, targetKey } from "../../shared/sessions/live/target.js";
 import { linesOf } from "./text.js";
 

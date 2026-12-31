@@ -6,7 +6,8 @@ import { scratch } from "../../support/scratch.mjs";
 import { fakeHerdr } from "../../support/herdr.mjs";
 
 const herdr = fakeHerdr();
-const { SessionSearch, canAnalyze } = await import("../../../../herdr-app/shared/sessions/search.js");
+const { canAnalyze } = await import("../../../../herdr-app/shared/sessions/request.js");
+const { SessionSearch } = await import("../../../../herdr-app/shared/sessions/search.js");
 const savedId = "00000000-0012-0034-0056-000000000001";
 
 const ready = { name: null, layout: "ready" };
@@ -821,8 +822,8 @@ test("a direct resume checks the session first, says why it failed, and stops wh
 
 test("only a validated local Claude resume uses the installed Accounts script", async () => {
   const row = { ...hit(savedId), key: "saved", tool: "claude", profile: "claude-1" };
-  const home = scratch + "/herdr-app", script = home + "/mods/workbench-accounts/session.py";
-  mkdirSync(home + "/mods/workbench-accounts", { recursive: true });
+  const home = scratch + "/herdr-app", script = home + "/mods/workbench-accounts/scripts/session.py";
+  mkdirSync(home + "/mods/workbench-accounts/scripts", { recursive: true });
   writeFileSync(script, "");
   const argv = [scratch + "/bin/workbench", "--account-helper", row.profile, "recover", row.id];
   let remove = false;
@@ -836,7 +837,7 @@ test("only a validated local Claude resume uses the installed Accounts script", 
   await cx.settle();
   search.resume(cx, search.rows[0], () => {});
   await cx.settle();
-  assert.deepEqual(runs, [["space.new", { machine: "", folder: "/repo", argv: ["python3", "-I", script, "resume", row.profile, row.id] }]]);
+  assert.deepEqual(runs, [["space.new", { machine: "", folder: "/repo", argv: ["python3", "-ISB", script, "resume", row.profile, row.id] }]]);
   remove = true;
   search.resume(cx, search.rows[0], () => {});
   await cx.settle();

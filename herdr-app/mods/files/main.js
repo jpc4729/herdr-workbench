@@ -7,7 +7,7 @@ import { checking, nextCommand, notify, panes, props, settings, spaces, theme } 
 import { copyText } from "../../shared/window/copy.js";
 import { errorMessage } from "../../shared/errors.js";
 import { location } from "../../shared/sessions/live/last-terminal.js";
-import { RING, giveKeyboardBack, RingWatch } from "../../shared/ui/lists/focus.js";
+import { RING, giveKeyboardBack, RingWatch } from "../../shared/ui/keyboard.js";
 import { CLEAR, TEXT } from "../../shared/ui/look.js";
 import { PopupMenu } from "../../shared/ui/layout/menu.js";
 import { stateNote } from "../../shared/ui/layout/state.js";

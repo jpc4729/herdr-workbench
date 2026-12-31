@@ -1,11 +1,11 @@
 // The words of a session that the search found: its name, account and place, when it was open, and what the user can do with it.
 import { sessionChoices } from "../../../shared/sessions/fork.js";
-import { HIT_STATES, stateWords } from "../../../shared/sessions/live/agents.js";
+import { HIT_STATES, stateWords } from "../../../shared/sessions/live/status.js";
 import { lastOpen, searchCheckout } from "../../../shared/sessions/search.js";
 import { age, ago } from "../../../shared/time.js";
 import { accountName, toolName } from "../../../shared/tools.js";
 
-/** @import { Hit } from "../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../shared/sessions/request.js" */
 
 /** @param {Hit} hit */
 export const hitName = (hit) => hit.name || "Untitled session";

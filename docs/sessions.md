@@ -239,6 +239,8 @@ Recovery on macOS needs `hc` and `lsof` on PATH. Spaces keeps a private record i
 
 Recovery checks each terminal separately. Only one terminal can restore a given conversation in the same account. Private lock files and claim markers can remain in the recovery folder after a record is gone. The markers prevent an older record from starting the same conversation again.
 
+A layout without the Workbench launcher can register a new local Claude Code conversation with Core before Claude writes its session ID. This applies only to a retained, top-level terminal and a managed account with a known login. On restart, recovery checks the login, original folder, process record and saved conversation before it resumes. A missing or conflicting record stops recovery. Linked accounts keep their normal start. If you press Ctrl+Z to suspend a new standalone session, exit the temporary shell to continue the same session. If the launcher is installed, the existing recovery path stays in use.
+
 If you see “Cannot save sessions for recovery”, Workbench automatically retries the terminals that failed. If it cannot identify them, it retries the batch. If the warning persists, check that Herdr Core is running and that you can write to the recovery folder.
 
 If a resume fails, fix the problem shown in that terminal and run `workbench-recover` there. If the terminal or its record is gone, use “Resume a session…” in the folder menu.

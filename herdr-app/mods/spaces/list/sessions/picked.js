@@ -5,12 +5,13 @@ import { div } from "gpui-kit";
 import { notify, panes } from "herdr";
 import { copyText } from "../../../../shared/window/copy.js";
 import { errorText } from "../../../../shared/errors.js";
-import { TOOL_OF, identifyAll } from "../../../../shared/sessions/fork.js";
+import { identifyAll } from "../../../../shared/sessions/fork.js";
 import { ask, endings } from "../../../../shared/sessions/close.js";
 import { ICON, chromeIcon, icon as drawIcon } from "../../../../shared/ui/icon.js";
 import { SMALL, TEXT, focusRing } from "../../../../shared/ui/look.js";
 import { LAST, reaches } from "../../../../shared/ui/lists/session-row.js";
 import { withWarningIcon } from "../../toasts.js";
+import { TOOL_OF } from "../../../../shared/tools.js";
 import { total } from "../../../../shared/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */

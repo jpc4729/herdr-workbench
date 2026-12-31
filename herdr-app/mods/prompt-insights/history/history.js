@@ -6,7 +6,7 @@ import { Patterns } from "../view/patterns.js";
 import { Detail } from "./detail.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Hit } from "../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../shared/sessions/request.js" */
 /** @import { Insights, Pattern, Row, Selection, View as Section } from "../data/metrics.js" */
 /** @import { UI } from "../view/ui.js" */
 /** @import { Filters } from "./filters.js" */

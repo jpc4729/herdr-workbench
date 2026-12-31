@@ -1,7 +1,7 @@
 // Reads one session that the search found, a page of its messages at a time.
 import { div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { canAnalyze } from "../../../shared/sessions/search.js";
+import { canAnalyze } from "../../../shared/sessions/request.js";
 import { iconButton, spacer, textButton } from "../../../shared/ui/controls/button.js";
 import { chromeIcon } from "../../../shared/ui/icon.js";
 import { SMALL } from "../../../shared/ui/look.js";

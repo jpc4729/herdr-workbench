@@ -44,7 +44,7 @@ pub(super) fn forget(root: &Path, account: &str) -> Result<()> {
     Ok(())
 }
 
-// Keep this list and the expiry protocol in sync with mods/accounts/session.py.
+// Keep this list and the expiry protocol in sync with mods/accounts/scripts/session.py.
 fn transcript(name: &str) -> bool {
     if name == "transcript.md" {
         return true;

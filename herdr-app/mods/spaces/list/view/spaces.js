@@ -12,7 +12,7 @@ import { pickBox, pickOf } from "../sessions/picked.js";
 import { addButton, alertButton, changesDot, countChip, foldButton, lastColumn, marks, noFold, offscreen, pad } from "./rows.js";
 import { summary, summaryDetail, waitingMenu } from "../sessions/waiting.js";
 import { kidsDetail } from "../../../../shared/sessions/live/agents.js";
-import { RING } from "../../../../shared/ui/lists/focus.js";
+import { RING } from "../../../../shared/ui/keyboard.js";
 import { ICON, icon } from "../../../../shared/ui/icon.js";
 import { PANEL_ROW, SMALL, TEXT, faint, focusRing } from "../../../../shared/ui/look.js";
 import { kidsChip, more, rowNote, sessionLine, hoverRow } from "../../../../shared/ui/lists/session-row.js";

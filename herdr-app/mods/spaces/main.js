@@ -41,7 +41,7 @@ import { inSessions, openView } from "../../shared/window/layout/views.js";
 /** @import { Entry, Jump, Row, SessionItem } from "./list/model.js" */
 /** @import { SessionFilter } from "./list/view/results.js" */
 /** @import { RowMenu } from "./list/view/rows.js" */
-/** @import { Hit } from "../../shared/sessions/search.js" */
+/** @import { Hit } from "../../shared/sessions/request.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { KnownAgents } from "../../shared/window/start.js" */
 /** @typedef {{step?: string, repo?: string, path?: string, worktree?: string, branch?: string, folder?: string, label?: string, agents?: KnownAgents, profileTsv?: string, session?: {title: string, profile: string, target?: string, id?: string, from?: {id: string, profile: string, folder: string}[]}}} Start */

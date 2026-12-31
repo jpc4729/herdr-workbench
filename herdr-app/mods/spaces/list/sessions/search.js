@@ -6,7 +6,7 @@ import { SessionSearch } from "../../../../shared/sessions/search.js";
 import { RowViewport } from "../../../../shared/ui/lists/viewport.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { Hit } from "../../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../../shared/sessions/request.js" */
 /** @import { SessionFilter } from "../view/results.js" */
 /** @typedef {{query: string, sort: SessionSearch["sort"], status: SessionFilter, limit: number, selected: string, first: string, y: number}} ReaderSearch */
 

@@ -1,10 +1,10 @@
 // The data of Insights: loads and pages the prompts, sessions and patterns of each machine.
 import { checking, machines } from "herdr";
-import { canAnalyze, request } from "../../../shared/sessions/search.js";
+import { canAnalyze, request } from "../../../shared/sessions/request.js";
 import { begin, code, empty, grouped, hostName, merge, problem, read, rowKey } from "./streams.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Hit } from "../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../shared/sessions/request.js" */
 /** @import { Cursor, Query, Stream } from "./streams.js" */
 /** @typedef {"overview" | "sessions" | "prompts" | "patterns" | "recommendations"} View */
 /** @typedef {{machine: string, tool: string, project: string, q: string, days: number}} Scope */

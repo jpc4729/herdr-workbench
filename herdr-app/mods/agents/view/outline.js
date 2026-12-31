@@ -2,7 +2,8 @@
 import { agents, appHome, focused, home, machines, panes, spaces, terminals } from "herdr";
 import { agentTree, checkoutsOf, namesOf, rowText } from "../model.js";
 import { byCheckout, sessionGroups, topState } from "../../../shared/sessions/live/groups.js";
-import { countWords, kidsDetail, liveKids, readyRows, reports, urgency } from "../../../shared/sessions/live/agents.js";
+import { kidsDetail, liveKids, readyRows, reports, urgency } from "../../../shared/sessions/live/agents.js";
+import { countWords } from "../../../shared/sessions/live/status.js";
 import { workers } from "../../../shared/sessions/live/runs.js";
 import { total } from "../../../shared/words.js";
 

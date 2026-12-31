@@ -5,11 +5,18 @@ export const dataHome = (appDir) => appDir.replace(/\/\.config\/herdr-app\/?$/, 
 /** @param {string} appDir */
 export const workbenchRoot = (appDir) => dataHome(appDir).replace(/\/[^/]+\/?$/, "");
 
+// A program that a mod starts. It is in the scripts/ folder of the mod that owns it, also for the other mods.
+/** @param {string} appDir @param {string} mod @param {string} file */
+export const scriptPath = (appDir, mod, file) => `${appDir}/mods/workbench-${mod}/scripts/${file}`;
+
 /** @param {string} appDir */
-export const sessionPath = (appDir) => `${appDir}/mods/workbench-accounts/session.py`;
+export const sessionPath = (appDir) => scriptPath(appDir, "accounts", "session.py");
+
+/** @param {string} appDir */
+export const foregroundPath = (appDir) => scriptPath(appDir, "accounts", "foreground.zsh");
 
 /** @param {string} appDir @param {...string} args */
-export const claudeSession = (appDir, ...args) => ["python3", "-I", sessionPath(appDir), ...args];
+export const claudeSession = (appDir, ...args) => ["python3", "-ISB", sessionPath(appDir), ...args];
 
 // install.sh --projects writes the user's own folder here.
 const PROJECTS = "";

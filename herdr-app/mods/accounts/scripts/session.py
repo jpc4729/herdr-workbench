@@ -1,6 +1,7 @@
 """Start Claude Code in the caller's folder, or list the accounts it can use.
 
-python3 -I session.py profiles | start ACCOUNT | resume ACCOUNT UUID
+python3 -ISB session.py profiles | start ACCOUNT | resume ACCOUNT UUID
+Herdr alone uses restore ACCOUNT UUID PID after a lost direct start.
 """
 
 import fcntl
@@ -11,18 +12,21 @@ import re
 import stat
 import sys
 import time
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 # A terminal can inherit the environment of a different Workbench.
-APP = Path(__file__).parents[2]
+APP = Path(__file__).parents[3]
 ROOT = APP.parent.parent / ".local/share/herdr-workbench" if APP.parts[-2:] == (".config", "herdr-app") else APP.parent
+FOREGROUND = str(Path(__file__).with_name("foreground.zsh"))
 ACCOUNTS = ROOT / "accounts"
 PROVIDER = ("AGY_", "ANTHROPIC_", "ANTIGRAVITY_", "CLAUDE", "CODEX_", "GEMINI_",
             "GROK_", "HERD_", "OPENAI_", "WORKBENCH_", "XAI_")
+LSOF = "/usr/sbin/lsof" if sys.platform == "darwin" else "/usr/bin/lsof"
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 ACCOUNT = re.compile(r"claude-[a-z0-9][a-z0-9_-]{0,31}")
+CLAIM = re.compile(rb"([0-9]{10}) ([0-9a-f]{64})(?: ([0-9]{10}))?")
 
 
 def info(path):
@@ -391,12 +395,16 @@ def setup(env, home, lock):
     return start["args"] + rules["args"] + with_settings(options(home, defaults), settings)
 
 
-def record_start(name):
+def state_folder(name):
     folder = ROOT
-    for part in ("state", "workbench", "started"):
+    for part in ("state", "workbench", name):
         folder /= part
         private_dir(folder, create=True)
-    path = folder / str(os.getpid())
+    return folder
+
+
+def record_start(name):
+    path = state_folder("started") / str(os.getpid())
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(fd, "wb") as file:
         check_record(os.fstat(fd), path)
@@ -473,7 +481,402 @@ def provider(search):
     raise ValueError("Install claude and put it on PATH before starting")
 
 
-def launch(name, resume):
+def local_terminal():
+    # Spaces and Zsh still own recovery on existing and partial installs.
+    return (os.environ.get("OSC7577_TOKEN") and os.environ.get("HC_SCOPE")
+            and os.environ.get("HC_TERMINAL_ID") and os.path.isabs(os.environ.get("HC_TERMINAL_SOCKET", ""))
+            and os.isatty(0) and os.isatty(1) and os.getuid() == os.geteuid()
+            and os.getpgrp() == os.getpid() and os.tcgetpgrp(1) == os.getpid()
+            and os.path.samestat(os.fstat(0), os.fstat(1))
+            and not any(os.environ.get(k) for k in ("SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "TMUX", "HERDR_ENV", "HERDR_PANE_ID"))
+            and not any(info(ROOT / "bin" / file) for file in ("workbench", "workbench-core", "workbench-recovery.py")))
+
+
+def kept_terminal(args, previous, command):
+    # Never append a session ID to a custom command, prompt or continuation.
+    terminal = os.environ.get("HC_TERMINAL_ID", "")
+    if not local_terminal() or not re.fullmatch("t[a-z0-9]+", terminal):
+        return None
+    pairs = {"--agents", "--plugin-dir", "--append-system-prompt-file", "--settings",
+             "--permission-mode", "--model", "--effort"}
+    if len(args) % 2 or any(k not in pairs or not v or v.startswith("-") for k, v in zip(args[::2], args[1::2])):
+        return None
+    return root_terminal(Path(os.environ["HC_TERMINAL_SOCKET"]), terminal, previous, command)
+
+
+def foreground_parent(root):
+    # The waiting shell must be the only process between us and the Core root.
+    if os.getppid() == root:
+        return sys.argv[1] == "retire"
+    import subprocess
+
+    parent = os.getppid()
+    if os.environ.get("WORKBENCH_FOREGROUND") != str(parent) or os.getpgid(parent) != parent:
+        return False
+    try:
+        result = subprocess.run(["/bin/ps", "-p", str(parent), "-o", "ppid=", "-o", "uid=", "-o", "comm="],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=1, check=False,
+                                env={"PATH": os.defpath})
+    except subprocess.TimeoutExpired:
+        return False
+    return (not result.returncode and not result.stderr and os.getppid() == parent
+            and result.stdout.split() == [str(root).encode(), str(os.geteuid()).encode(), b"/bin/zsh"])
+
+
+def root_terminal(endpoint, terminal, previous, command):
+    # Children also lead a Unix session. Ask only the Core that supplied
+    # this terminal, never a default socket or a client that could start one.
+    import socket
+
+    private_dir(endpoint.parent)
+    data = endpoint.lstat()
+    if not stat.S_ISSOCK(data.st_mode) or data.st_uid != os.geteuid() or endpoint.resolve() != endpoint:
+        raise ValueError
+    pid = os.getpid()
+    request = {"jsonrpc": "2.0", "id": pid, "method": "terminal.get", "params": {"terminal": terminal}}
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(0.5)
+        connection.connect(str(endpoint))
+        connection.sendall((json.dumps(request) + "\n").encode())
+        with connection.makefile("rb") as stream:
+            line = stream.readline(1024 * 1024)
+    if not line.endswith(b"\n") or not os.path.samestat(data, endpoint.lstat()):
+        raise ValueError
+    reply = provider_row(line)
+    row = reply.get("result")
+    if (reply.get("jsonrpc") != "2.0" or reply.get("id") != pid or "error" in reply
+            or not isinstance(row, Fields) or row.repeated or row.get("address") != terminal
+            or row.get("machine") not in (None, "") or row["parent"] is not None or row.get("keep") is not True
+            or row.get("state") != "live" or type(row.get("pid")) is not int or row["pid"] != os.getsid(0)
+            or type(row.get("created_ms")) is not int or row["created_ms"] <= 0):
+        raise ValueError
+    wrapped = row["pid"] != pid
+    if wrapped:
+        # Desktop's space.new keeps zsh as the terminal root. Verify its
+        # foreground job and our waiting shell. Check separate argv entries,
+        # never parse a shell command or infer an account from its text.
+        labels, argv = row["labels"], row["argv"]
+        if (not foreground_parent(row["pid"]) or not isinstance(labels, Fields) or labels.repeated
+                or any(not isinstance(labels.get(k), str) or not labels[k] for k in ("herdr.space", "herdr.tab"))
+                or not strings(argv)):
+            raise ValueError
+        if previous:
+            # Core presents the replacement login shell, hiding the private
+            # restore command. The original terminal's claim must also match.
+            if argv != ["/bin/zsh", "-l"]:
+                raise ValueError
+        elif argv[:2] != ["/bin/zsh", "-lic"] or argv[3:] != ["/bin/zsh", "/bin/zsh", "-dfim", FOREGROUND, "python3", *command]:
+            raise ValueError
+    return (str(endpoint), terminal, row["created_ms"]), wrapped
+
+
+def provider_row(data):
+    value = parse_json(data.decode())
+    if not isinstance(value, Fields) or value.repeated:
+        raise ValueError
+    return value
+
+
+def login_identity(config):
+    # As in Account::who, one user can have a personal and a team account.
+    # Only their IDs enter the digest. Refuse an unknown or changed sign-in.
+    with open_record(config / ".claude.json", provider_cache=True) as file:
+        if not file:
+            raise ValueError
+        login = provider_row(file.read())["oauthAccount"]
+    if not isinstance(login, Fields) or login.repeated:
+        raise ValueError
+    user, team = login.get("accountUuid"), login.get("organizationUuid", "")
+    if not isinstance(user, str) or not user or not isinstance(team, str):
+        raise ValueError
+    return user, team
+
+
+def check_cache_dir(path):
+    data = path.lstat()
+    if not stat.S_ISDIR(data.st_mode) or data.st_uid != os.geteuid() or data.st_mode & 0o022:
+        raise ValueError
+
+
+def check_session(config, key, pid):
+    # The process can switch chats without changing PID. A launch argument
+    # alone cannot prove which conversation was still active on hangup.
+    cwd = os.getcwd()
+    sessions = config / "sessions"
+    check_cache_dir(sessions)
+
+    def read_session(path):
+        with open_record(path, provider_cache=True) as file:
+            if not file or os.fstat(file.fileno()).st_size > 16384:
+                raise ValueError
+            return provider_row(file.read(16385))
+
+    old = read_session(sessions / f"{pid}.json")
+    if (type(old.get("pid")) is not int or old["pid"] != pid or old.get("sessionId") != key or old.get("cwd") != cwd
+            or old.get("kind", "interactive") != "interactive" or old.get("entrypoint", "cli") != "cli"):
+        raise ValueError
+    for path in sessions.iterdir():
+        if path.suffix != ".json" or not path.stem.isdecimal() or not 0 < int(path.stem) < 2**31:
+            continue
+        try:
+            os.kill(int(path.stem), 0)
+        except (ProcessLookupError, PermissionError):
+            # A stale PID may now belong to a different user.
+            continue
+        if read_session(path)["sessionId"] == key:
+            raise ValueError
+
+
+def saved_prompt(content):
+    if isinstance(content, str):
+        return bool(content.strip())
+    # Match the text blocks understood by the saved-session reader.
+    return isinstance(content, list) and any(
+        isinstance(block, Fields) and not block.repeated
+        and block.get("type") in ("text", "Text", "input_text", "output_text")
+        and isinstance(block.get("text"), str) and block["text"].strip()
+        for block in content
+    )
+
+
+def check_history(config, key):
+    import subprocess
+
+    cwd = os.getcwd()
+    # Check the transcript itself, without following project links or taking a
+    # title, a snapshot or an empty file as evidence of a saved conversation.
+    projects = config / "projects"
+    check_cache_dir(projects)
+    matches = []
+    for folder in projects.iterdir():
+        entry = folder.lstat()
+        if stat.S_ISLNK(entry.st_mode) or entry.st_uid != os.geteuid() or entry.st_mode & 0o022:
+            raise ValueError
+        path = folder / f"{key}.jsonl"
+        if stat.S_ISDIR(entry.st_mode) and info(path):
+            matches.append(path)
+    (path,) = matches
+    if path.is_symlink() or path.resolve() != path:
+        raise ValueError
+    with open_record(path, provider_cache=True) as file:
+        if not file:
+            raise ValueError
+        before = os.fstat(file.fileno())
+        remaining = 1024 * 1024
+        while remaining:
+            line = file.readline(remaining)
+            if not line:
+                raise ValueError
+            remaining -= len(line)
+            row = provider_row(line)
+            if (row.get("sessionId", key) != key or row.get("cwd", cwd) != cwd
+                    or row.get("entrypoint", "cli") != "cli" or row.get("isSidechain")):
+                raise ValueError
+            if row.get("type") == "user" and not row.get("isMeta"):
+                message = row.get("message")
+                if (row.get("cwd") == cwd and row.get("sessionId") == key and isinstance(message, Fields)
+                        and not message.repeated and message.get("role") == "user" and saved_prompt(message.get("content"))):
+                    break
+                raise ValueError
+        else:
+            raise ValueError
+
+    # Claude may also be open outside Herdr. As in workbench-recovery.py,
+    # only an unambiguous "no open files" is safe.
+    try:
+        result = subprocess.run([LSOF, "-nP", "-t", "--", path], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=2, check=False, env={"PATH": os.defpath})
+    except subprocess.TimeoutExpired:
+        raise ValueError from None
+    after = path.lstat()
+    check_record(after, path, provider_cache=True)
+    if (result.returncode != 1 or result.stdout or result.stderr or not os.path.samestat(before, after)
+            or before.st_ctime_ns != after.st_ctime_ns or path.resolve() != path):
+        raise ValueError
+
+
+def check_input():
+    # Like the shell hook, never pass a partial line to an automatically
+    # resumed agent. Canonical mode hides it from select until Return.
+    import select
+    import termios
+
+    try:
+        original = termios.tcgetattr(0)
+        probe = original.copy()
+        probe[3] &= ~termios.ICANON
+        try:
+            termios.tcsetattr(0, termios.TCSANOW, probe)
+            if select.select([0], [], [], 0)[0]:
+                raise ValueError
+        finally:
+            termios.tcsetattr(0, termios.TCSANOW, original)
+    except termios.error:
+        raise ValueError from None
+
+
+def resume_frame(name=None, key=None, owner=None, *, wrapped=False):
+    import base64
+    import hashlib
+
+    def encode(value):
+        if CONTROL.search(value):
+            raise ValueError
+        return base64.b64encode(value.encode()).decode("ascii")
+
+    # Herdr Core resume/protocol.rs: the terminal receives only Base64 fields,
+    # a decimal PID and timestamp, and the MAC. Never send a shell command.
+    pid = owner or os.getpid()
+    fields = "clear=1"
+    if name:
+        argv = ["/bin/zsh", "-dfim", FOREGROUND, sys.executable] if wrapped else [sys.executable, "-ISB", __file__]
+        argv.extend(["restore", name, key, str(pid)])
+        fields = f"argv={','.join(map(encode, argv))}:cwd={encode(os.getcwd())}"
+    body = f"pid={pid}:time={int(time.time())}:{fields}"
+    mac = hashlib.sha256(f"{body}:{os.environ['OSC7577_TOKEN']}".encode()).hexdigest()
+    frame = f"\033]7577;{body}:mac={mac}\007".encode("ascii")
+    if len(frame) > 8192:
+        raise ValueError
+    return frame
+
+
+@contextmanager
+def claim_file(path, create=False):
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(path, flags | os.O_CREAT if create else flags, 0o600)
+    with os.fdopen(fd, "r+b") as file:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        data = os.fstat(fd)
+        check_record(data, path)
+        if not os.path.samestat(data, path.lstat()):
+            raise ValueError
+        yield file
+
+
+def expire_claims(current):
+    # A terminal loss or a direct exec can leave a claim behind. Check
+    # week-old claims on fresh starts. Give a newly observed dead
+    # process another week, even if it had been running for months.
+    cutoff = time.time() - 7 * 24 * 3600
+    with suppress(OSError):
+        for path in current.parent.iterdir():
+            if (path == current or not re.fullmatch("[0-9a-f]{64}", path.name)
+                    or path.lstat().st_mtime >= cutoff):
+                continue
+            with suppress(OSError, ValueError, OverflowError), claim_file(path) as file:
+                match = CLAIM.fullmatch(file.read(87))
+                if not match:
+                    continue
+                pid = int(match[1])
+                if not pid:
+                    if os.fstat(file.fileno()).st_mtime < cutoff:
+                        path.unlink()
+                    continue
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    file.seek(0)
+                    file.write(b"0000000000")
+
+
+def cancel_claim(slot, file, owner=None):
+    with suppress(OSError, ValueError):
+        os.write(1, resume_frame(owner=owner))
+    with suppress(OSError):
+        if os.path.samestat(os.fstat(file.fileno()), slot.lstat()):
+            slot.unlink()
+
+
+def digest(values):
+    import hashlib
+
+    return hashlib.sha256(settings_json(values).encode()).hexdigest().encode()
+
+
+def retire(args):
+    # If the terminal itself disappeared, keep its claim for Core recovery.
+    if os.getpgrp() != os.getpid() or os.getppid() != os.getsid(0):
+        return
+    with suppress(OSError, ValueError, KeyError, OverflowError, RuntimeError):
+        terminal = kept_terminal([], args[0] == "restore", args)
+        if not terminal or not terminal[1]:
+            return
+        slot = state_folder("kept") / digest(terminal[0]).decode("ascii")
+        with claim_file(slot) as file:
+            marker = CLAIM.fullmatch(file.read(87))
+            if marker and marker[3] and int(marker[3]) == os.getpid():
+                owner = int(marker[1])
+                if 0 < owner < 2**31:
+                    try:
+                        os.kill(owner, 0)
+                    except ProcessLookupError:
+                        cancel_claim(slot, file, owner)
+
+
+def register(config, program, terminal, key, previous, cleanup):
+    # One digest per terminal. Rotate it before exec, so a concurrent replay
+    # cannot pass in the gap before Claude writes its new PID record.
+    location, wrapped = terminal
+    ready = (config.parent / ".ready").lstat()
+    folder = os.stat(".")
+    login = login_identity(config)
+    identity = [str(config), config.stat().st_ino, ready.st_ino, ready.st_ctime_ns, login,
+                os.getcwd(), folder.st_dev, folder.st_ino, os.path.realpath(program), key, wrapped]
+    frame = resume_frame(config.parent.name, key, wrapped=wrapped)
+    slot = state_folder("kept") / digest(location).decode("ascii")
+    if not previous:
+        expire_claims(slot)
+    file = cleanup.enter_context(claim_file(slot, create=not previous))
+    record = file.read(87)
+    marker = CLAIM.fullmatch(record)
+    if record and not marker:
+        raise ValueError
+    if previous:
+        if (not marker or bool(marker[3]) != wrapped or int(marker[1]) != previous
+                or marker[2] != digest([*identity, previous, int(marker[3] or 0)])):
+            raise ValueError
+        check_history(config, key)
+        check_session(config, key, previous)
+        if login_identity(config) != login:
+            raise ValueError
+        check_input()
+    file.seek(0)
+    pid = os.getpid()
+    waiter = os.getppid() if wrapped else 0
+    file.write(f"{pid:010} ".encode() + digest([*identity, pid, waiter]))
+    if waiter:
+        file.write(f" {waiter:010}".encode())
+    file.truncate()
+    file.flush()
+    cleanup.callback(cancel_claim, slot, file)
+    if os.write(1, frame) != len(frame):
+        raise ValueError
+
+
+def keep(config, program, env, args, key, previous, cleanup):
+    try:
+        terminal = kept_terminal(args, previous, sys.argv[1:])
+        if (not terminal or not os.path.isabs(program) or not os.access(LSOF, os.X_OK)
+                or env.get("CLAUDE_CONFIG_DIR") != str(config)):
+            if previous:
+                raise ValueError
+            return
+        if not previous:
+            from uuid import uuid4
+
+            key = str(uuid4())
+        register(config, program, terminal, key, previous, cleanup)
+        env.pop("OSC7577_TOKEN", None)
+        env.pop("WORKBENCH_FOREGROUND", None)
+        if not previous:
+            args.extend(["--session-id", key])
+    except (OSError, ValueError, KeyError, OverflowError, RuntimeError):
+        cleanup.close()
+        if previous:
+            raise ValueError("Cannot verify this Claude session for recovery") from None
+
+
+def launch(name, resume, previous=None):
     # Match the exact spelling also on a case-insensitive filesystem.
     if name not in os.listdir(ACCOUNTS):
         raise ValueError("No such Claude account")
@@ -485,11 +888,16 @@ def launch(name, resume):
         env = environment(config, linked)
         args = setup(env, ACCOUNTS / name, lock)
         program = provider(env.get("PATH", ""))
-        if resume:
-            args.extend(["--resume", resume])
-        record_start(name)
-        sweep_handoffs()
-        os.execve(program, ["claude", *args], env)
+        if previous and linked:
+            raise ValueError("Cannot recover a linked account")
+        with ExitStack() as cleanup:
+            if not linked and (previous or not resume):
+                keep(config, program, env, args, resume, previous, cleanup)
+            if resume:
+                args.extend(["--resume", resume])
+            record_start(name)
+            sweep_handoffs()
+            os.execve(program, ["claude", *args], env)
 
 
 def main(args):
@@ -497,12 +905,18 @@ def main(args):
     if args == ["profiles"] and not info(ROOT):
         return
     check_root()
+    if len(args) >= 4 and args[0] == "retire" and re.fullmatch("[0-9]{1,3}", args[1]):
+        retire(args[2:])
+        sys.exit(int(args[1]))
     if args == ["profiles"]:
         profiles()
     elif len(args) == 2 and args[0] == "start":
         launch(args[1], None)
     elif len(args) == 3 and args[0] == "resume" and UUID.fullmatch(args[2]):
         launch(args[1], args[2])
+    elif (len(args) == 4 and args[0] == "restore" and UUID.fullmatch(args[2])
+          and re.fullmatch("[1-9][0-9]{0,9}", args[3]) and int(args[3]) < 2**31):
+        launch(args[1], args[2], int(args[3]))
     else:
         raise ValueError("Expected profiles, start ACCOUNT or resume ACCOUNT UUID")
 

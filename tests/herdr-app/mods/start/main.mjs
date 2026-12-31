@@ -383,11 +383,11 @@ await popupTest("Esc closes the providers back to the list that loaded under the
 function accountsHome(name) {
   const home = scratch + "/" + name, root = home + "/.local/share/herdr-workbench";
   app.appHome = home + "/.config/herdr-app";
-  const mod = app.appHome + "/mods/workbench-accounts", script = mod + "/session.py";
+  const mod = app.appHome + "/mods/workbench-accounts/scripts", script = mod + "/session.py";
   mkdirSync(root + "/bin", { recursive: true });
   mkdirSync(mod, { recursive: true });
   writeFileSync(script, "");
-  return { root, script, bin: root + "/bin" };
+  return { root, script, foreground: mod + "/foreground.zsh", bin: root + "/bin" };
 }
 
 await repoTest("without the launcher a branch cannot start a worktree before its account fails", async ({ at }) => {
@@ -426,9 +426,10 @@ for (const failure of ["disappears", "fails"]) await repoTest("a worktree cannot
 });
 
 await repoTest("Start lists and opens a ready Claude account without the launcher", async ({ accounts }) => {
-  const { root, script } = accountsHome("ready");
+  const { root, script, foreground } = accountsHome("ready");
+  writeFileSync(foreground, "");
   app.exec = async (name, args) => {
-    assert.deepEqual([name, ...args], ["python3", "-I", script, "profiles"]);
+    assert.deepEqual([name, ...args], ["python3", "-ISB", script, "profiles"]);
     return { code: 0, stdout: "claude-team\tClaude Code\tclaude\t\t\t\t0\n", stderr: "" };
   };
   const ui = accounts();
@@ -436,7 +437,7 @@ await repoTest("Start lists and opens a ready Claude account without the launche
   ui.choose("Claude Code · team");
   ui.choose("Claude Code · team");
   await ui.settle();
-  assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "", argv: ["python3", "-I", script, "start", "claude-team"] }]]);
+  assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "", argv: ["/bin/zsh", "-dfim", foreground, "python3", "start", "claude-team"] }]]);
 
   symlinkSync(root + "/missing", root + "/project-accounts.json");
   const invalid = accounts();
@@ -445,6 +446,18 @@ await repoTest("Start lists and opens a ready Claude account without the launche
   await invalid.settle();
   assert.equal(app.runs.length, 1, "a broken preference must require an explicit account");
   assert.equal(invalid.get("rs-project-problem").$role, "alert");
+});
+
+await repoTest("an installed launcher still owns recovery for direct Claude starts", async ({ accounts }) => {
+  const { bin, script, foreground } = accountsHome("launcher"), execute = app.exec;
+  writeFileSync(bin + "/workbench", "");
+  writeFileSync(foreground, "");
+  app.exec = (name, args, options) => execute(name === bin + "/workbench" ? command : name, args, options);
+  const ui = accounts();
+  await ui.settle();
+  ui.choose("Claude Code · team");
+  await ui.settle();
+  assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "", argv: ["python3", "-ISB", script, "start", "claude-team"] }]]);
 });
 
 await repoTest("a case variant of a project mapping still requires explicit selection", async ({ accounts }) => {

@@ -5,7 +5,7 @@ import { placeName, sessionId, validOwner } from "../model.js";
 import { managedId } from "../../../../shared/paths.js";
 
 /** @import { Item, Saved, Terminal } from "../model.js" */
-/** @import { Hit } from "../../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../../shared/sessions/request.js" */
 /** @typedef {{terminal: string, tool: string, title: string, cwd: string, path: string, repo: string, checkout: string, activeAt: number}} Live */
 /** @typedef {{id: string, folder: string, home: string, profile: string}} Identity */
 /** @typedef {Live & Identity & {idAt: number, generation: symbol, pid: number, created: number, profile: string, possible: string, verification: "unknown" | "verified" | "withdrawn"}} Tracked */

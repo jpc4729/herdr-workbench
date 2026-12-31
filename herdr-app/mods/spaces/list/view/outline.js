@@ -1,13 +1,15 @@
 // The lines of the lists: one record for each direct child of the scroll area. What is folded and which line to reveal do
 // not depend on what fits on the screen.
 import { herdOpen } from "../model.js";
-import { HIT_STATES, urgency } from "../../../../shared/sessions/live/agents.js";
+import { urgency } from "../../../../shared/sessions/live/agents.js";
+import { HIT_STATES } from "../../../../shared/sessions/live/status.js";
 import { byCheckout, sessionGroups, topState } from "../../../../shared/sessions/live/groups.js";
 
 /** @import { Entry, Group, Item, Kid, Place, SessionItem } from "../model.js" */
 /** @import { Group as Members } from "../../../../shared/sessions/live/groups.js" */
 /** @import { Machine } from "../../../../shared/sessions/live/agents.js" */
-/** @import { Hit, SessionSearch } from "../../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../../shared/sessions/request.js" */
+/** @import { SessionSearch } from "../../../../shared/sessions/search.js" */
 /** @typedef {{kind: "repo", group: Group} | {kind: "place", place: Place, repo: string} | {kind: "session", entry: Entry, place: Place, open: boolean} | {kind: "kid", kid: Kid}} Content */
 /** `last` is the index of the last line below it. @typedef {Content & {id: string, depth: number, last?: number}} Line */
 /** @typedef {{kind: "machine", id: string, machine: Machine}} Offline */

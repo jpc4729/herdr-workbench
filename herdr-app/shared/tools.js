@@ -7,6 +7,8 @@ export const TOOLS = [
   { tool: "agy", name: "Antigravity" },
   { tool: "grok", name: "Grok" },
 ];
+/** The tool of workbench for each program key of Herdr. @type {Record<string, string>} */
+export const TOOL_OF = { claude: "claude", codex: "codex", antigravity: "agy", agy: "agy", grok: "grok" };
 const NAMES = new Map([...TOOLS.map(({ tool, name }) => /** @type {[string, string]} */ ([tool, name])), ["antigravity", "Antigravity"]]);
 const EFFORTS = new Map([["xhigh", "Extra high"], ["", "Not known"]]);
 

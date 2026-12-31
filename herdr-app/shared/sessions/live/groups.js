@@ -1,6 +1,7 @@
 // How Sessions and Agents order their rows: the pinned first, then one group for each state or for each checkout.
 import { openOverlay, setShared, shared } from "herdr";
-import { stateWords, statusOrder, topStatus } from "./agents.js";
+import { statusOrder, topStatus } from "./agents.js";
+import { stateWords } from "./status.js";
 import { ICON, chromeIcon } from "../../ui/icon.js";
 import { menuSize } from "../../ui/layout/menu.js";
 

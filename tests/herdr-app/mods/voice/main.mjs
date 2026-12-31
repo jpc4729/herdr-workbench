@@ -404,7 +404,7 @@ test("bars follow the voice, and a spinner shows all other work", async () => {
 
 test("no limit cuts a recording of five minutes short", async () => {
   await open(false);
-  const helper = (kind) => readFileSync(new URL(`../../../../workbench-cli/helpers/voice/workbench-voice.${kind}`, import.meta.url), "utf8");
+  const helper = (kind) => readFileSync(new URL(`../../../../herdr-app/mods/voice/scripts/listen.${kind}`, import.meta.url), "utf8");
   const longest = Number(helper("swift").match(/let longest = ([\d.]+)/)[1]), ends = Number(helper("py").match(/^LONGEST = (\d+)/m)[1]);
   assert.ok(longest === 300 && ends > longest + 60 && app.options.timeout > ends * 1000, "and the helper ends before the app stops it, so that it can delete the text");
 });
@@ -695,11 +695,12 @@ test("a new recording ends one that a reload of the mod left", async () => {
   assert.notEqual(voice.recording.folder, "/root/cache/voice/old");
 });
 
-test("the card and the real workbench-voice.py understand each other", async () => {
-  const root = join(scratch, "a root"), repo = fileURLToPath(new URL("../../../../workbench-cli/helpers/voice/", import.meta.url));
-  for (const folder of ["bin", "herdr-app", "path"]) mkdirSync(join(root, folder), { recursive: true });
-  for (const kind of ["py", "swift"]) copyFileSync(join(repo, `workbench-voice.${kind}`), join(root, `bin/workbench-voice.${kind}`));
-  // A "compiler" whose program speaks as workbench-voice.swift does.
+test("the card and the real listen.py understand each other", async () => {
+  const root = join(scratch, "a root"), repo = fileURLToPath(new URL("../../../../herdr-app/mods/voice/scripts/", import.meta.url));
+  const scripts = join(root, "herdr-app/mods/workbench-voice/scripts");
+  for (const folder of [scripts, join(root, "path")]) mkdirSync(folder, { recursive: true });
+  for (const kind of ["py", "swift"]) copyFileSync(join(repo, `listen.${kind}`), join(scripts, `listen.${kind}`));
+  // A "compiler" whose program speaks as listen.swift does.
   writeFileSync(join(root, "path/swiftc"), `#!/bin/sh
 while test "$1" != -o; do shift; done
 cat > "$2" <<'PROGRAM'

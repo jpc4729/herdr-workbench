@@ -23,7 +23,7 @@ import { total } from "../../../../shared/words.js";
 /** @import { View } from "./rows.js" */
 /** @import { Start } from "../../main.js" */
 /** @import { GitOp } from "../../../../shared/git/menu.js" */
-/** @import { Hit } from "../../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../../shared/sessions/request.js" */
 /** @import { Group, Item } from "../../../../shared/ui/layout/menu.js" */
 /** @typedef {ReturnType<GitEngine["prOf"]>} Pr */
 

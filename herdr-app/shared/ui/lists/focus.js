@@ -5,7 +5,8 @@
 // (pane.go) gives the keyboard to the row the list names, else the first, and
 // so does an overlay of this copy that closes, if a row had the keyboard when
 // it opened. A click leaves it on its pane.
-import { checking, focused, run } from "herdr";
+import { checking } from "herdr";
+import { giveKeyboardBack } from "../keyboard.js";
 import { div } from "gpui-kit";
 import { Popup } from "gpui-base";
 
@@ -13,9 +14,6 @@ import { Popup } from "gpui-base";
 /** @typedef {(cx: Context) => void} RowAction */
 /** @typedef {{activate: RowAction, menu?: RowAction, pick?: RowAction, fold?: (folded: boolean, cx: Context) => void, pointerMenu?: RowAction}} RowKeys */
 
-// A row's focus ring is a 1 px border, clear until the row has the keyboard.
-// Each row takes it off its padding, so its lanes stay where they were.
-export const RING = 1;
 const NO_RING = "#00000000";
 // The keys that move the keyboard between rows: a focused row shows its ring
 // only after one of them, not after a click.
@@ -24,30 +22,6 @@ const MOVE_KEYS = new Set(["tab", "shift-tab", "up", "down", "left", "right"]);
 const MENU_KEYS = new Set(["menu", "shift-f10"]);
 // On a focused row that folds, ← folds it and → unfolds it, as in a tree.
 const FOLD_KEYS = new Map([["left", true], ["right", false]]);
-
-// Gives the keyboard to the pane that herdr says has the focus, else to its
-// layout terminal block.
-export function giveKeyboardBack() {
-  const pane = focused();
-  if (pane?.pane) run("pane.focus", { pane: pane.pane });
-  else if (pane?.terminal) run("pane.focus", { terminal: pane.terminal });
-}
-
-/** Draws the ring of a panel away when the keyboard leaves, because Herdr does not say that. */
-export class RingWatch {
-  watching = false;
-
-  /** Call at each draw of the ring. @param {() => boolean} shows whether the ring must still show @param {Context} cx */
-  watch(shows, cx) {
-    if (this.watching) return;
-    this.watching = true;
-    cx.timer.after(80, (cx) => {
-      this.watching = false;
-      if (shows()) this.watch(shows, cx);
-      else cx.notify();
-    });
-  }
-}
 
 export class RowFocus {
   // `menuFocus` is the focus handle of the rows' menu, for a list whose rows have one.

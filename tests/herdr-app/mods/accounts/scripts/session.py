@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[4] / "herdr-app/mods/accounts/session.py"
+SCRIPT = Path(__file__).resolve().parents[5] / "herdr-app/mods/accounts/scripts/session.py"
 SESSION = "01234567-89ab-cdef-0123-456789abcdef"
 FAKE = """#!/bin/sh
 exec "$PYTHON" -I -c '
@@ -28,7 +28,7 @@ class Fixture:
         self.home = folder / "home"
         self.root = self.home / ".local/share/herdr-workbench" if standard else folder / "private root"
         self.app = self.home / ".config/herdr-app" if standard else self.root / "herdr-app"
-        self.script = self.app / "mods/workbench-accounts/session.py"
+        self.script = self.app / "mods/workbench-accounts/scripts/session.py"
         self.project = self.home / "test project"
         tools = folder / "tools"
         for path in (self.root / "bin", self.script.parent, self.project, tools):
@@ -51,7 +51,7 @@ class Fixture:
         return path
 
     def run(self, *args):
-        return subprocess.Popen([sys.executable, "-I", self.script, *args], cwd=self.project, env=self.env,
+        return subprocess.Popen([sys.executable, "-ISB", self.script, *args], cwd=self.project, env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def call(self, *args, fail=False):
@@ -141,7 +141,7 @@ def handoffs(f):
     (fresh / f".expiring-{int(time.time())}").touch()
 
     def rust_start():
-        launcher = SCRIPT.parents[3] / "workbench-cli/target/release/workbench"
+        launcher = SCRIPT.parents[4] / "workbench-cli/target/release/workbench"
         subprocess.run([launcher, "--here", "--start", account.name], cwd=f.project,
                        env={**f.env, "WORKBENCH_ROOT": str(f.root)}, capture_output=True, check=True, timeout=10)
 
@@ -488,4 +488,6 @@ if __name__ == "__main__":
         profiles(Fixture(base / "profiles", True))
         setup_records(Fixture(base / "records", True))
         accounts(Fixture(base / "accounts", True))
+        kept = runpy.run_path(str(Path(__file__).parent / "support/kept.py"))
+        kept["check"](Fixture(base / "kept", True))
         handoffs(Fixture(base / "handoffs", True))

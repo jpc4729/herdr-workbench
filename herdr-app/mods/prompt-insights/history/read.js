@@ -1,5 +1,5 @@
 // Reads the messages of a saved session, and proves for each reply that it is still the same message.
-import { request } from "../../../shared/sessions/search.js";
+import { request } from "../../../shared/sessions/request.js";
 
 /** @import { EditorState } from "gpui-base" */
 /** @import { Selection } from "../data/metrics.js" */

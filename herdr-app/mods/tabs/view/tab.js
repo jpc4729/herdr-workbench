@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { PREVIEW_WORD, viewIcon } from "../../../shared/sessions/live/label.js";
 import { fileGlyph } from "../../../shared/ui/icons/file-icons.js";
-import { RING } from "../../../shared/ui/lists/focus.js";
+import { RING } from "../../../shared/ui/keyboard.js";
 import { ICON, icon } from "../../../shared/ui/icon.js";
 import { MARK, SMALL, TEXT, inkOn, mix } from "../../../shared/ui/look.js";
 import { logo, stateMark } from "../../../shared/ui/icons/status.js";

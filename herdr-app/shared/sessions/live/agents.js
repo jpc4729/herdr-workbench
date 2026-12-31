@@ -1,6 +1,7 @@
 // The live agents and terminals: their states in words, their order, and which rows they become.
 
-import { childTitle, isChild, sessionName, workbenchLabels } from "./place.js";
+import { childTitle, workbenchLabels } from "./place.js";
+import { countWords, stateDetail } from "./status.js";
 import { age } from "../../time.js";
 import { total } from "../../words.js";
 
@@ -8,21 +9,6 @@ import { total } from "../../words.js";
 /** @import { Worker, Workers } from "./runs.js" */
 /** @typedef {TerminalSelectionState & {address: string, parent?: string, keep?: boolean, state: string, status?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, cwd?: string, machine?: string, created_ms?: number, turn?: number, program?: Program, foreground?: {pid?: number, argv?: string[], name?: string}, report?: {state?: string, app?: string, kind?: string}}} Terminal */
 /** @typedef {{terminal: Terminal, pane: PaneInfo | null, title: string, workbench: string | null, status: Status | null, lines: string[], exited: boolean}} Helper */
-
-const STATE = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
-/** @param {Status | null} status */
-export const stateWords = (status) => STATE[status] ?? "Unreported";
-// The states of the search helper as the ones of an agent.
-/** @type {Record<string, Status>} */
-export const HIT_STATES = { blocked: "blocked", running: "working", completed: "done", idle: "idle" };
-// What follows a number of agents, such as "2 need you" and "1 working".
-/** @param {Status | "unreported"} status @param {number} count */
-export const countWords = (status, count) => status === "blocked" && count !== 1 ? "need you" : stateWords(/** @type {Status} */ (status)).toLowerCase();
-
-/** @param {Status | null} status @param {string} [age] @param {string} [reason] @param {string} [words] in place of the state */
-export function stateDetail(status, age, reason, words = status === "done" ? "Done, unread" : stateWords(status)) {
-  return [age ? `${words} for ${age}` : words, reason].filter(Boolean).join(" · ");
-}
 
 /** What the row of a worker says beside its name, and the icon for it in a narrow list. @typedef {{ text: string, icon: string }} Mark */
 
@@ -168,13 +154,6 @@ function kidStatus(k, pane) {
   if (k.status === "error") return "blocked";
   if (k.status === "done") return "idle";
   return k.status === "blocked" || k.status === "working" || k.status === "idle" ? k.status : null;
-}
-
-// The name of the row of `pane`, in Spaces and in Agents.
-/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes @param {Terminal[]} terminals */
-export function rowName(pane, spaces, panes, terminals) {
-  const term = terminals.find((t) => t.address === pane.terminal);
-  return term && isChild(term.address, terminals, panes) ? childTitle(term, pane) : sessionName(pane, spaces, panes).title;
 }
 
 // One tooltip part, such as "reviewer · claude · opus · high · attempt 2".

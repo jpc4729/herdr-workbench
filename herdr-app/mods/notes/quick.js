@@ -6,12 +6,11 @@ import { div } from "gpui-kit";
 import { HoverCard } from "gpui-base";
 import { notify, setShared, shared, writeTextFile } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
-import { TOOL_OF } from "../../shared/sessions/fork.js";
 import { shownTarget } from "../../shared/sessions/live/target.js";
 import { CHANGED, RECENT, choices, entryId } from "../../shared/sharpen/model.js";
 import { RepoSource, SessionSource, checkSession, contentOf, helper, readsOf } from "../../shared/sharpen/source.js";
-import { toolName } from "../../shared/tools.js";
-import { giveKeyboardBack } from "../../shared/ui/lists/focus.js";
+import { TOOL_OF, toolName } from "../../shared/tools.js";
+import { giveKeyboardBack } from "../../shared/ui/keyboard.js";
 import { quickCard } from "./view/quick-card.js";
 
 /** @import { Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */

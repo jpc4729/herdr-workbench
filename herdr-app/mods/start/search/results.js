@@ -15,7 +15,7 @@ import { hitName, identity, lastOpenWords, speaker } from "./hits.js";
 import { ROW_PAD, SECTION_HEIGHT, agentOf } from "../view/rows.js";
 
 /** @import { Element } from "gpui-kit" */
-/** @import { Hit } from "../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../shared/sessions/request.js" */
 /** @import { State } from "../../../shared/ui/layout/state.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { KnownAgent } from "../model.js" */

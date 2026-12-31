@@ -1,7 +1,7 @@
-// Turns speech into text on this Mac, for the Voice card. workbench-voice.py builds and starts it:
-//   workbench-voice FOLDER LANGUAGE [AUDIO PASTEBOARD]
+// Turns speech into text on this Mac, for the Voice card. listen.py builds and starts it:
+//   listen FOLDER LANGUAGE [AUDIO PASTEBOARD]
 // It writes what it hears to FOLDER/live.json, with a state: starting, downloading, listening, finishing, paste, and at
-// the end done or failed. workbench-voice.py writes "building" before that. The card answers with empty files in FOLDER:
+// the end done or failed. listen.py writes "building" before that. The card answers with empty files in FOLDER:
 //   stop     the user finished. The text goes on the clipboard, and the state is "paste".
 //   cancel   the card closed. The clipboard stays as it is, or gets back what it had.
 //   pasted   the terminal has the text. The clipboard gets back what it had.
@@ -62,7 +62,7 @@ final class Board: @unchecked Sendable {
   }
 
   func has(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) }
-  /// The card closed, or workbench-voice.py ended.
+  /// The card closed, or listen.py ended.
   var dropped: Bool { has("cancel") || !has("live.json") || getppid() == 1 }
 }
 
@@ -242,7 +242,7 @@ func give(_ text: String, _ board: Board, _ pasteboard: NSPasteboard) async {
   static func main() async {
     let arguments = CommandLine.arguments
     guard arguments.count == 3 || arguments.count == 5 else {
-      FileHandle.standardError.write(Data("usage: workbench-voice FOLDER LANGUAGE [AUDIO PASTEBOARD]\n".utf8))
+      FileHandle.standardError.write(Data("usage: listen FOLDER LANGUAGE [AUDIO PASTEBOARD]\n".utf8))
       exit(2)
     }
     let board = Board(URL(fileURLWithPath: arguments[1], isDirectory: true)), test = arguments.count == 5

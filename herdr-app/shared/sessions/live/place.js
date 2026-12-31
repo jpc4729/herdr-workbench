@@ -153,3 +153,10 @@ export function withoutPlace(title, names) {
   }
   return title;
 }
+
+// The name of the row of `pane`, in Spaces and in Agents.
+/** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @param {PaneInfo[]} panes @param {Titled[]} terminals */
+export function rowName(pane, spaces, panes, terminals) {
+  const term = terminals.find((t) => t.address === pane.terminal);
+  return term && isChild(term.address, terminals, panes) ? childTitle(term, pane) : sessionName(pane, spaces, panes).title;
+}

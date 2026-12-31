@@ -3,7 +3,7 @@
 import { appHome, exec } from "herdr";
 import { helperPath, workbenchPath } from "../../../shared/paths.js";
 import { DAY, accounts, resetText } from "../../../shared/sessions/accounts.js";
-import { request } from "../../../shared/sessions/search.js";
+import { request } from "../../../shared/sessions/request.js";
 import { ago, day } from "../../../shared/time.js";
 import { accountName, toolName } from "../../../shared/tools.js";
 import { sentence } from "../../../shared/words.js";

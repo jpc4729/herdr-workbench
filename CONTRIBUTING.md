@@ -19,7 +19,7 @@ Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks
 | `scripts/`       | `release` prepares a [release](#releases). `mod-performance` measures two isolated Herdr windows on macOS.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
 
-`bin/workbench` runs the launcher or opens Herdr with `--desktop`. In the window, the Accounts mod runs `session.py` for a local Claude Code start in an existing folder and for a validated local Claude resume. It uses the existing account and the setup built by `workbench-setup.py`. With no launcher, it can list ready Claude accounts and their locally cached usage. It never reads usage from a linked home.
+`bin/workbench` runs the launcher or opens Herdr with `--desktop`. In the window, the Accounts mod runs `session.py` for a local Claude Code start in an existing folder and for a validated local Claude resume. It uses the existing account and the setup built by `workbench-setup.py`. With no launcher, it can list ready Claude accounts and their locally cached usage. It never reads usage from a linked home. For a new standalone session, `foreground.zsh` lets the Desktop shell wait for Claude and clear its recovery record on normal exit. Only `session.py` checks the account and decides whether to register or resume it.
 
 The launcher still handles connections, other tools, worktrees and copies between accounts. Before Start changes a worktree it calls `--account-helper ID check-start` to check the account and setup without creating directories, replacing plugin links or starting a session. Search still uses `workbench-search` to validate the transcript and check for a running session.
 
@@ -30,7 +30,6 @@ The launcher still handles connections, other tools, worktrees and copies betwee
 - `src/bin/workbench-render/` draws the rows of the picker.
 - `helpers/` holds the launcher's direct entry points. `workbench-data.zsh` loads the scripts in `picker/`. `workbench-shell.zsh` is for the user's `~/.zshrc`.
 - `helpers/setup/` builds the agent environment. `helpers/insights/` reads usage, and `helpers/panels/` serves the panels. The app can start the Python helpers with Python 3.9 on macOS. The installer puts every helper in `bin/`. The `artifact` and `report-checks` skills look there for `workbench-sets.py`, so in a checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
-- `helpers/voice/workbench-voice.swift` listens for Voice. `workbench-voice.py` builds it on the user's Mac. After a change to it, run `WORKBENCH_VOICE_SPEECH=1 tests/run workbench-cli/tests/helpers/voice` on macOS 27. It uses real speech from a file and no microphone. CI runs on Linux and cannot build it.
 
 ### `herdr-app/`
 
@@ -52,15 +51,17 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 | `artifacts`                                                             | The pane beside a terminal for the documents of its session                                |
 | `prompt-insights`                                                       | The Insights tab                                                                           |
 
-A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. The installer follows the imports from `main.js`, so a new JS file needs no other change. Name a new picture in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
+[The folders of a mod](docs/conventions.md#the-folders-of-a-mod) says where each file goes and why. The installer follows the imports from `main.js`, so a new JS file needs no other change. Name a new picture in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
 
 The folders in `shared/` group modules by job. Use `sessions/` for accounts, live terminals and history, `git/` for checkouts and pull requests, `window/` for layout and commands, `storage/` for saved sets and notes, and `sharpen/` for prompt sources. In Spaces, `bar/`, `git/` and `list/` share a host.
+
+In Voice, `scripts/listen.swift` hears the user, and `scripts/listen.py` builds it on their Mac. After a change to it, run `WORKBENCH_VOICE_SPEECH=1 tests/run mods/voice/scripts` on macOS 27. It uses real speech from a file and no microphone. CI runs on Linux and cannot build it.
 
 Use the controls in `shared/ui/` before you draw a new one. Put a control there when two mods need it.
 
 | Path | What it has |
 | --- | --- |
-| `look.js`, `icon.js` | Sizes, colors, text, focus rings, action icons and the spinner |
+| `look.js`, `icon.js`, `keyboard.js` | Sizes, colors, text, focus rings, focus return, action icons and the spinner |
 | `controls/` | Buttons, choices, dropdowns, fields, messages and tabs |
 | `layout/` | Dialogs, panels, menus, popups, footers and messages for empty, loading or failed views |
 | `lists/` | Filters, scrolling, focus, visible rows, sessions and changed files |
@@ -83,6 +84,10 @@ tests/run
 
 `python3 -I tests/skills/workbench/hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
 
+For first-launch recovery on macOS, run `python3 -I tests/herdr-app/support/recovery/core.py`. It starts an isolated Core with fake Claude accounts, hangs up the first session and checks which conversation restarts. It does not need a provider login.
+
+On macOS, `scripts/mod-performance` compares two throwaway windows with six terminals each. Keep both windows visible and in the background. Use `--short` for a smoke test, `--idle` to catch any work during a quiet minute, or `--hour` for the usual ten-minute report and an hour of printing after the idle minute. Discard a run if a window loses visibility or takes focus. Each five-second visibility check allows one second of timer delay. A longer gap makes the run invalid. CPU and memory cover the whole app. The growth figure compares the first and last minutes of the difference between the two windows.
+
 ## Tests
 
 `tests/run` runs all of them. With a word, it runs each file whose path contains it. So the path of a folder runs the tests of one feature, and of nothing else:
@@ -96,7 +101,7 @@ tests/run
 | `tests/run tests/herdr-app/exports`                      | Whether each export of the mods has a user                                 |
 | `tests/run tests/skills/workbench`                       | One skill. The same for each folder in `tests/skills/`.                    |
 | `tests/run tests/bin`                                    | The launcher and `scratch`                                                 |
-| `tests/run tests/scripts`                                | The release script                                                         |
+| `tests/run tests/scripts`                                | The release script and the mod performance report                           |
 | `tests/run tests/install`                                | The installer, the list of files and the imports of each mod               |
 | `tests/run workbench-cli/src`                            | The unit tests of the Rust programs                                        |
 | `tests/run workbench-cli/tests/search`                   | `workbench-search`. `insights`, `work` and `render` are the other targets. |
@@ -106,6 +111,8 @@ tests/run
 A `support/` folder has fixtures and fakes, and no tests. Several files run at the same time, so each one uses its own temporary folder and no fixed port. Wait for a condition and not for a time.
 
 Add a test for behavior that a user or another program depends on and that could plausibly break. Leave out constants, exact colors and what another test already covers.
+
+The [offline search trial](tests/herdr-app/support/search/) uses fake accounts and private database copies. It is excluded from the app package. `tests/run tests/herdr-app/shared/sessions` compares the two readers and exercises recovery checks without a real process lookup. For refresh timing on macOS, run `/usr/bin/python3 -ISB tests/herdr-app/support/search/refresh.py workbench-cli/target/release/workbench-search`. Add `--full-size` only with 20 GiB free in the temporary folder.
 
 After you change the text of the Workbench skill, the worker templates, the worker role or a `next` step of `herd.py`, you can compare the old and the new text with real Claude sessions: `python3 -I tests/skills/workbench/support/wording.py --old <commit>`. It spends your provider quota, about 60 short sessions, so `tests/run` never starts it.
 

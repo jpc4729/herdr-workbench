@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { app, root } from "./support/host.mjs";
 import { ACCOUNTS, repoTest } from "./support/repo.mjs";
 
-const accountsMod = `${root}/herdr-app/mods/workbench-accounts`;
+const accountsMod = `${root}/herdr-app/mods/workbench-accounts/scripts`;
 mkdirSync(accountsMod, { recursive: true });
 writeFileSync(`${accountsMod}/session.py`, "");
 

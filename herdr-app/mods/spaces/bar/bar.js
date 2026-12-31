@@ -10,7 +10,7 @@ import { RowFocus } from "../../../shared/ui/lists/focus.js";
 import { chromeIcon } from "../../../shared/ui/icon.js";
 import { EDGE_GAP } from "../../../shared/ui/look.js";
 import { findNode } from "../../../shared/window/layout/tree.js";
-import { countWords } from "../../../shared/sessions/live/agents.js";
+import { countWords } from "../../../shared/sessions/live/status.js";
 import { spacesIcon } from "../../../shared/paths.js";
 import { followRuns } from "../../../shared/sessions/live/runs.js";
 import { withKey } from "../../../shared/window/shortcut.js";

@@ -6,7 +6,7 @@ import { home } from "herdr";
 import { LETTER_COLORS, LETTER_WORDS } from "../../../shared/git/checkout/letters.js";
 import { tilde } from "../../../shared/paths.js";
 import { fileIcon } from "../../../shared/ui/icons/file-icons.js";
-import { RING } from "../../../shared/ui/lists/focus.js";
+import { RING } from "../../../shared/ui/keyboard.js";
 import { ICON, chevron, chromeIcon, icon, spinner } from "../../../shared/ui/icon.js";
 import { CLEAR, PANEL_ROW, SMALL, focusRing } from "../../../shared/ui/look.js";
 import { LAST, moreButton } from "../../../shared/ui/lists/session-row.js";

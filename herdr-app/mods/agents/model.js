@@ -1,7 +1,7 @@
 // The agents with their sub-agents, the checkout of each one, and what a row says.
 
-import { emptySummary, liveKids, liveTree, rowName, tally, topStatus } from "../../shared/sessions/live/agents.js";
-import { addSpaceRoot, checkoutName, folderLabel, placeOf, sessionName, withoutPlace } from "../../shared/sessions/live/place.js";
+import { emptySummary, liveKids, liveTree, tally, topStatus } from "../../shared/sessions/live/agents.js";
+import { addSpaceRoot, checkoutName, folderLabel, placeOf, rowName, sessionName, withoutPlace } from "../../shared/sessions/live/place.js";
 import { projects } from "../../shared/paths.js";
 
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */

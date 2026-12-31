@@ -8,7 +8,7 @@ import { errorMessage } from "../../shared/errors.js";
 import { PINNED, ask, closePane, endings } from "../../shared/sessions/close.js";
 import { label, leadOf, tabFiles } from "../../shared/sessions/live/label.js";
 import { findNode } from "../../shared/window/layout/tree.js";
-import { rowName } from "../../shared/sessions/live/agents.js";
+import { rowName } from "../../shared/sessions/live/place.js";
 import { entryKey, tabOf } from "../../shared/window/files/global.js";
 import { baseName, editorOf, globalFiles, isGlobal, keepOpen, keyMachine, keyPath, openFile, setGlobal, showFile } from "../../shared/window/files/open.js";
 import { openPanels, panelShown, showPanels } from "../../shared/window/layout/panels.js";

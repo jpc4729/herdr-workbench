@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of ../package.sh for the Herdr window: the layout and each file of each mod.
 # Herdr loads a mod only from its own folder, so each mod gets a copy of the shared files that it needs, in shared/.
-# The imports of a mod give its JS files, so this names only the other ones.
+# The imports of a mod give its JS files, and scripts/ has the programs that it starts, so this names only the other ones.
 package_app() {
   local emit=$1
   "$emit" herdr-app/layouts/workbench.jq bin/workbench.jq
@@ -22,7 +22,7 @@ package_app() {
     filled/{notes,open-artifacts,open-insights,panel-changes,panel-checks,panel-connections,panel-sharpen,panel-sources,talk,toggle-stickies}.svg
   package_mod "$emit" voice mic.svg
   package_mod "$emit" agents LICENSE
-  package_mod "$emit" accounts session.py
+  package_mod "$emit" accounts
   package_mod "$emit" vitals
   package_mod "$emit" prompt-insights chart.svg
   package_mod "$emit" menu LICENSE
@@ -60,13 +60,19 @@ package_app() {
 package_mod() {
   local emit=$1 mod=$2 file src
   shift 2
-  for file in mod.json $(package_imports "$mod") "$@"; do
+  for file in mod.json $(package_imports "$mod") $(package_scripts "$mod") "$@"; do
     case $file in
       shared/*) src=herdr-app/$file ;;
       *) src=herdr-app/mods/$mod/$file ;;
     esac
     "$emit" "$src" "herdr-app/mods/workbench-$mod/$file"
   done
+}
+
+# The programs that a mod starts.
+package_scripts() {
+  local mod=${BASH_SOURCE[0]%/*}/mods/$1
+  if [[ -d $mod/scripts ]]; then (cd "$mod" && find scripts -type f ! -name '.*' ! -path '*/__pycache__/*' | sort); fi
 }
 
 # The JS files of a mod: main.js, link.js if Herdr gives it the links of a terminal, and each file that they import, also

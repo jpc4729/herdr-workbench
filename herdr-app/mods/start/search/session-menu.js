@@ -8,7 +8,7 @@ import { hitName, startsFrom } from "./hits.js";
 import { workbench } from "../launch.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Hit } from "../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../shared/sessions/request.js" */
 /** @import { Group, Item } from "../../../shared/ui/layout/menu.js" */
 /** @typedef {import("./finder.js").SearchPopup} SearchPopup */
 

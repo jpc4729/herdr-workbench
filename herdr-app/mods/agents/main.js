@@ -18,7 +18,7 @@ import { Folds } from "./state/folds.js";
 import { outline } from "./view/outline.js";
 import { drawLine } from "./view/rows.js";
 import { ORDER_CAPTION, byCheckout, orderMenu } from "../../shared/sessions/live/groups.js";
-import { countWords } from "../../shared/sessions/live/agents.js";
+import { countWords } from "../../shared/sessions/live/status.js";
 import { followRuns } from "../../shared/sessions/live/runs.js";
 import { RowFocus } from "../../shared/ui/lists/focus.js";
 import { TEXT } from "../../shared/ui/look.js";

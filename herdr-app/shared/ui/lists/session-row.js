@@ -5,7 +5,7 @@ import { byCheckout, openOrderMenu, orderLabel } from "../../sessions/live/group
 import { kidsDetail, topCount, topStatus } from "../../sessions/live/agents.js";
 import { spacesIcon } from "../../paths.js";
 import { iconButton } from "../controls/button.js";
-import { RING } from "./focus.js";
+import { RING } from "../keyboard.js";
 import { ICON, chevron, chromeIcon, icon } from "../icon.js";
 import { PANEL_ROW, SMALL, TEXT, faint } from "../look.js";
 import { menuSize } from "../layout/menu.js";

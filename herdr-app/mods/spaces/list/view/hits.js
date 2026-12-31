@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { hitGroups } from "./menus.js";
 import { lastColumn } from "./rows.js";
-import { HIT_STATES, stateWords } from "../../../../shared/sessions/live/agents.js";
+import { HIT_STATES, stateWords } from "../../../../shared/sessions/live/status.js";
 import { SORTS, nextSort, searchCheckout } from "../../../../shared/sessions/search.js";
 import { spacesIcon } from "../../../../shared/paths.js";
 import { age } from "../../../../shared/time.js";
@@ -20,7 +20,7 @@ import { total } from "../../../../shared/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { RowMenu, View } from "./rows.js" */
-/** @import { Hit } from "../../../../shared/sessions/search.js" */
+/** @import { Hit } from "../../../../shared/sessions/request.js" */
 /** @import { Theme } from "../../../../shared/ui/look.js" */
 
 /** In px: the line of an excerpt. */

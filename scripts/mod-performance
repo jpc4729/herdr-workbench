@@ -54,6 +54,11 @@ def benchmark(runs, idle, active):
         samples[tick] = [sample(pid) for pid in pids]
         if tick % 10 == 0:
             print(f"{tick:3}s", *[f"CPU {cpu:.3f}s, {mem:.2f} MiB" for cpu, mem in samples[tick]], flush=True)
+        if active > 540 and tick == idle + 540:
+            # Keep the original interval comparable even in the hour-long run.
+            if report(runs, first * 1000, samples, idle, 540):
+                return 1
+            sys.stdout.flush()
         if tick == idle and active:
             for run in runs:
                 (run / "start").write_text(str(first + idle + .25))
@@ -69,6 +74,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--short", action="store_true", help="20 seconds idle, 20 seconds active")
+    mode.add_argument("--hour", action="store_true", help="after the idle minute, measure growth over an hour of printing")
     mode.add_argument("--idle", action="store_true", help="fail on any Workbench program, redraw request or render in 60 idle seconds")
     parser.add_argument("--runs", type=Path, help="use this private temporary folder with a short path")
     args = parser.parse_args()
@@ -80,7 +86,9 @@ def main():
         runs = stage(stack, args.runs)
         if args.short:
             return benchmark(runs, 20, 20)
-        return benchmark(runs, 60, 0 if args.idle else 540)
+        if args.idle:
+            return benchmark(runs, 60, 0)
+        return benchmark(runs, 60, 3600 if args.hour else 540)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 // What the Voice card draws: how it goes, the words or the list of languages, and what can be done now.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { textButton } from "../../shared/ui/controls/button.js";
-import { chromeIcon, icon, spinner } from "../../shared/ui/icon.js";
-import { GAP, MARK, PAD, SMALL, spoken } from "../../shared/ui/look.js";
-import { surface } from "../../shared/ui/layout/popup.js";
+import { textButton } from "../../../shared/ui/controls/button.js";
+import { chromeIcon, icon, spinner } from "../../../shared/ui/icon.js";
+import { GAP, MARK, PAD, SMALL, spoken } from "../../../shared/ui/look.js";
+import { surface } from "../../../shared/ui/layout/popup.js";
 
 /** @import { Context, Element, FocusHandle } from "gpui-kit" */
-/** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { Menu } from "../../shared/ui/layout/menu.js" */
+/** @import { Theme } from "../../../shared/ui/look.js" */
+/** @import { Menu } from "../../../shared/ui/layout/menu.js" */
 /** @typedef {"language" | "key" | "cancel" | "paste" | "again" | "close" | "copy"} Name */
 /** `about` has its key, or why it is `off`. @typedef {{ name: Name, text: string, about?: string, main?: boolean, off?: boolean, press: (cx: Context) => void }} Action */
 /**

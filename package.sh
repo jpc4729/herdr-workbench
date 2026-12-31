@@ -11,7 +11,7 @@ package_files() {
   for file in workbench-{data,shell}.zsh workbench-{agy,codex,handoff,limits,recovery}.py \
     picker/workbench-{accounts,discovery,keys,render,sessions,usage}.zsh \
     insights/{agent-stats,workbench-insights}.py panels/workbench-{mcp,sets,sharpen,sources}.py \
-    setup/workbench-{editor,setup.py,statusline} voice/workbench-voice.{py,swift}; do
+    setup/workbench-{editor,setup.py,statusline}; do
     "$emit" "workbench-cli/helpers/$file" "bin/${file##*/}"
   done
   for file in AGENTS.md {artifact,dev-sandbox,plan-work,report-checks,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \

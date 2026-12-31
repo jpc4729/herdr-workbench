@@ -9,7 +9,7 @@ test("normal Herdr and Workbench find the same accounts, projects and saved data
     assert.equal(workbenchRoot(home + "/"), root);
     assert.equal(projects(home), root + "/projects/");
     assert.equal(dataHome(home), root + "/herdr-app");
-    assert.deepEqual(claudeSession(home, "start", "claude-1"), ["python3", "-I", home + "/mods/workbench-accounts/session.py", "start", "claude-1"]);
+    assert.deepEqual(claudeSession(home, "start", "claude-1"), ["python3", "-ISB", home + "/mods/workbench-accounts/scripts/session.py", "start", "claude-1"]);
   }
   assert.equal(workbenchRoot("/custom/home/herdr-app"), "/custom/home");
   assert.equal(workbenchRoot("/custom/home/.config/another-app"), "/custom/home/.config");

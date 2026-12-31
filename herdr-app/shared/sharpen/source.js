@@ -4,7 +4,7 @@
 import { agents, appHome, checking, exec, panes } from "herdr";
 import { location, shownTerminal } from "../sessions/live/last-terminal.js";
 import { helperPath, repoLabel } from "../paths.js";
-import { request } from "../sessions/search.js";
+import { request } from "../sessions/request.js";
 import { shownTarget, targetKey, targetOf } from "../sessions/live/target.js";
 
 /** @import { Context } from "gpui-kit" */

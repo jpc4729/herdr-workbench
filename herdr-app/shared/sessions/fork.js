@@ -2,15 +2,14 @@
 import { exceptionMessage } from "../errors.js";
 import { notify, panes, terminals } from "herdr";
 import { copyText } from "../window/copy.js";
-import { request } from "./search.js";
+import { TOOL_OF } from "../tools.js";
+import { request } from "./request.js";
 import { ICON, chromeIcon } from "../ui/icon.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @typedef {"fork" | "summary" | "copy-id"} Action */
 /** What the workbench-start popup needs to start from a session. @typedef {{ step: "fork" | "summary", folder: string, session: { id: string, profile: string, title: string } }} ForkProps */
 
-/** The tool of workbench for each program key of Herdr. @type {Record<string, string>} */
-export const TOOL_OF = { claude: "claude", codex: "codex", antigravity: "agy", agy: "agy", grok: "grok" };
 /** @type {{ action: Action, label: string, icon: string }[]} */
 const CHOICES = [
   { action: "fork", label: "Fork session…", icon: ICON.fork },

@@ -19,7 +19,7 @@ import { UI } from "./view/ui.js";
 import { Limits, SAVED_TOOLS, SessionLinks, Usage } from "./data/usage.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { Hit } from "../../shared/sessions/search.js" */
+/** @import { Hit } from "../../shared/sessions/request.js" */
 /** @import { Frame } from "./history/view/page.js" */
 /** What openInsights shares. Only an opening from a search has a caller. @typedef {{ caller?: string, hit?: Omit<Hit, "excerpt">, restore?: Record<string, unknown> }} Opening */
 /** @typedef {keyof typeof PLACES} Place */
