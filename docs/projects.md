@@ -1,6 +1,6 @@
 # Project folders
 
-Set `workbench` to the installed launcher path in the [quick start](../README.md#quick-start-on-macos). Keep your current projects in place. Click `+` in the sidebar header, enter a folder such as `~/work/api`, press Enter and pick an account. You can also run `"$workbench" --here` in that folder. Neither option needs a Git repository.
+Set `workbench` to the installed launcher path in the [install page](install.md#install-on-macos). Keep your current projects in place. Click `+` in the sidebar header, enter a folder such as `~/work/api`, press Enter and pick an account. You can also run `"$workbench" --here` in that folder. Neither option needs a Git repository.
 
 Run `"$workbench" --root` to find the [Workbench folder](storage.md).
 

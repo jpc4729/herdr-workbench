@@ -1,6 +1,22 @@
 # Accounts
 
-[Connect an account](../README.md#connect-an-account) first. This page explains the names of the accounts, what is private, your own settings and options, and the removal.
+## Connect an account
+
+1. Click `+` in the sidebar header. Choose “Connect account” and select a provider.
+2. If your profile has [settings for this tool](#start-with-your-own-settings), type `1` in the terminal to start with them, or `2` for the defaults of the tool.
+3. Complete the provider's sign-in in the terminal or browser it opens. Enter credentials only with the provider. If it stops halfway, do these steps again: Workbench goes on with the same account.
+4. Open `+` again. Enter an existing folder such as `~/code/my-app` or an absolute path. Press Enter and choose the new account.
+
+If you already use a tool, Workbench can use its folder where it is, with the login and history that it has. Set `workbench` as in the [install page](install.md#install-on-macos) first:
+
+```sh
+"$workbench" --list imports
+"$workbench" --use claude-default
+```
+
+The first command lists the folders that it finds, such as `~/.claude` as `claude-default` and `~/.codex-work` as `codex-work`. The second one adds a small record under `<root>/accounts/`, and changes nothing in the folder. The tool still writes there, as when you start it yourself. Codex and Grok must keep their login in `auth.json`. To stop, use `--remove-account claude-default`, which logs nothing out and leaves the folder as it is.
+
+## Names, usage and sign-in
 
 Repeat the same steps for another account. The first Claude account is `claude-default`, followed by `claude-1`, `claude-2` and so on. Codex, Antigravity (`agy`) and Grok each have their own sequence. If a sign-in does not finish, Accounts shows the account with “Try again”, and `--list not-ready` lists it. Connecting the tool again without a name goes on with that account and keeps its ID and settings, unless it has imported sessions.
 
@@ -19,7 +35,7 @@ Workbench keeps the settings, login and history of each account that you connect
 
 ## Start with your own settings
 
-A new account starts with the defaults of its tool. A Claude Code account also gets a [status line](#the-status-line-of-claude-code). To offer your own settings too, put them in `accounts/<tool>/` of your [profile](../README.md#rules-skills-and-roles), with the names that they have in the folder of the tool:
+A new account starts with the defaults of its tool. A Claude Code account also gets a [status line](#the-status-line-of-claude-code). To offer your own settings too, put them in `accounts/<tool>/` of your [profile](profile.md), with the names that they have in the folder of the tool:
 
 ```text
 ~/my-workbench/accounts/
@@ -87,13 +103,13 @@ An account can have options that Workbench passes to the tool before its own eac
 ["--permission-mode", "auto"]
 ```
 
-To give each account of a tool the same options, put them in the `options.json` of your [profile](../README.md#rules-skills-and-roles). An account with its own file uses only that one, so `[]` gives it none.
+To give each account of a tool the same options, put them in the `options.json` of your [profile](profile.md). An account with its own file uses only that one, so `[]` gives it none.
 
 For Codex, your options replace `--ask-for-approval=on-request`. If the file of an account is invalid or other users can access it, no session starts in the account and the error names the file. Workbench workers do not use these options.
 
 ## Use the colors of VS Code
 
-Workbench has the VS Code themes “Dark 2026” and “Light 2026” for the tools that it starts. Without a choice, each tool keeps its own theme. To choose one for all accounts, put a `theme.json` in your [profile](../README.md#rules-skills-and-roles) and run `"$workbench" --setup`:
+Workbench has the VS Code themes “Dark 2026” and “Light 2026” for the tools that it starts. Without a choice, each tool keeps its own theme. To choose one for all accounts, put a `theme.json` in your [profile](profile.md) and run `"$workbench" --setup`:
 
 ```json
 { "theme": "dark-2026" }

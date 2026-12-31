@@ -78,7 +78,7 @@ Open `…` on a repository in Spaces. See [Project folders](projects.md) for the
 
 ### A rule for branch names
 
-To keep the names of new branches in one form, put a `branches.json` in your [profile](../README.md#rules-skills-and-roles) and run `"$workbench" --setup`:
+To keep the names of new branches in one form, put a `branches.json` in your [profile](profile.md) and run `"$workbench" --setup`:
 
 ```json
 {

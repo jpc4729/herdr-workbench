@@ -4,4 +4,4 @@ Report a vulnerability or a possible credential leak in private, with “Report 
 
 Only the newest commit on `main` gets fixes.
 
-Workbench starts tools that run commands with the permissions of your user. It reads their login folders and transcripts, and keeps its own data in one private folder. See [storage and sign-in](docs/storage.md) for what it stores, and [optional workers](README.md#optional-workbench-workers) for what agents can do.
+Workbench starts tools that run commands with the permissions of your user. It reads their login folders and transcripts, and keeps its own data in one private folder. See [storage and sign-in](docs/storage.md) for what it stores, and [optional workers](docs/workers.md) for what agents can do.

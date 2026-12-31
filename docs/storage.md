@@ -34,7 +34,7 @@ Keep this directory and its backups private. Workbench stores the following data
 
 ## Rules, skills and roles
 
-`<root>/setup.json` keeps your choices: the `--projects` folder, the `--profile` folder and what you switched off. `workbench --setup` builds `<root>/setup` from them, and each start reads it. The build never writes in your profile. [What each session loads](../README.md#rules-skills-and-roles) lists the files.
+`<root>/setup.json` keeps your choices: the `--projects` folder, the `--profile` folder and what you switched off. `workbench --setup` builds `<root>/setup` from them, and each start reads it. The build never writes in your profile. [What each session loads](profile.md) lists the files.
 
 The setup changes only a Codex account outside `<root>`, one that you added with `--use`. It gets the link `plugins/cache/workbench` in its own folder. It points at `<root>/setup/codex`, and Codex reads it only when Workbench starts it. If something else has that name, Workbench stops and leaves it. With a [`theme.json`](accounts.md#use-the-colors-of-vs-code), it also gets the links `themes/dark-2026.tmTheme` and `themes/light-2026.tmTheme`, and a file of yours with such a name stays. `--remove-account` removes the links.
 
@@ -46,7 +46,7 @@ If you choose [your own settings](accounts.md#start-with-your-own-settings) for 
 
 An account that you add with `--use` has a private `.linked` file with the path of your existing folder in place of a tool folder. Workbench never copies, moves, logs out or deletes that folder. For `~/.claude` it leaves `CLAUDE_CONFIG_DIR` unset, because Claude Code names its login for the value of that variable.
 
-A main session receives `WORKBENCH_MAIN_CONFIG` and a [worker](../README.md#optional-workbench-workers) receives `WORKBENCH_HERD_CONFIG`. The launcher sets both to `<root>/config`. The worker script uses that directory for Core configuration and `<root>/state` for Core state when starting a child.
+A main session receives `WORKBENCH_MAIN_CONFIG` and a [worker](workers.md) receives `WORKBENCH_HERD_CONFIG`. The launcher sets both to `<root>/config`. The worker script uses that directory for Core configuration and `<root>/state` for Core state when starting a child.
 
 Each account has a private `.ready` file after its first verified sign-in. It stores the expected identity for Antigravity. A `.pending` file blocks new sessions during the first login of an account and during a repeat login. If both markers exist after an interruption, `--relogin` checks the saved identity and completes the retry. If a first Antigravity login stopped, the retry looks for a login in a temporary empty profile, `accounts/.empty-<id>`. One there comes from the system keyring and not from the account, so Workbench refuses it. Codex and Grok also need a private `auth.json` before a session can start.
 

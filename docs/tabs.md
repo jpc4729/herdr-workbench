@@ -39,6 +39,8 @@ After a close, the tab that you used before shows. “Reopen closed tab” bring
 
 “Focus mode: Hide or show sidebar and panel” hides both, and shows them again.
 
+Each space remembers its open panels. If the Git button beside the tabs is hidden, choose “Workbench: Show the Git button” in the command palette.
+
 ## Keep a file in all spaces
 
 Right-click the tab of a file and choose “Show in all spaces”, or choose “Tab: Show file in all spaces, or only here” in the command palette. The file then stands in the row of tabs of each space, after its other tabs, also after a restart. The icon of Spaces marks it.

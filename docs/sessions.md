@@ -86,6 +86,8 @@ While the sidebar is closed, the bar also has the logo and the state of each ses
 
 At the bottom are CPU, RAM and the free disk space, [Accounts](accounts.md), the computer of the shown space, and Settings.
 
+CPU, RAM and disk update every 15 seconds while the window is visible. Click them, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
+
 ## Read the sidebar
 
 The sidebar opens in the view that you used last. The logo identifies the tool. The indicators show the session state in priority order.
@@ -200,7 +202,7 @@ If the filter has no matches, choose “Show all sessions”. If the focused row
 
 ## Use the Zsh integration
 
-For the optional shell integration, add this line to your interactive Zsh startup file, usually `~/.zshrc`. Replace the default path with your [installed path](../README.md#quick-start-on-macos) if you chose another root.
+For the optional shell integration, add this line to your interactive Zsh startup file, usually `~/.zshrc`. Replace the default path with your [installed path](install.md#install-on-macos) if you chose another root.
 
 ```sh
 source "$HOME/Library/Application Support/herdr-workbench/bin/workbench-shell.zsh"
@@ -210,7 +212,7 @@ In a new Zsh session, run `workbench` by name to use the shell function. Press `
 
 ## Set up another machine
 
-The installer is for a computer with Herdr Desktop. On a machine that you only reach from Spaces, install Git, zsh, jq, ripgrep, fzf 0.71 or later, Python, Rust, Cargo and a C compiler, such as `build-essential` on Debian and Ubuntu. The [quick start](../README.md#quick-start-on-macos) has the versions. Then clone this repo, build the [release](../README.md#checks) and run this in Bash from the checkout:
+The installer is for a computer with Herdr Desktop. On a machine that you only reach from Spaces, install Git, zsh, jq, ripgrep, fzf 0.71 or later, Python, Rust, Cargo and a C compiler, such as `build-essential` on Debian and Ubuntu. The [install page](install.md#install-on-macos) has the versions. Then clone this repo, build the [release](../CONTRIBUTING.md#checks) and run this in Bash from the checkout:
 
 ```sh
 umask 077
@@ -239,7 +241,7 @@ If a resume fails, fix the problem shown in that terminal and run `workbench-rec
 
 ## Reopen at macOS login
 
-The installer leaves login items alone. The installed launcher can print a LaunchAgent for the current installation. Set `workbench` as in the [quick start](../README.md#quick-start-on-macos). Inspect the output first. It includes the absolute entries in your current PATH. Use a shell with trusted paths for `herdr-app`, `hc`, `jq` and your provider commands.
+The installer leaves login items alone. The installed launcher can print a LaunchAgent for the current installation. Set `workbench` as in the [install page](install.md#install-on-macos). Inspect the output first. It includes the absolute entries in your current PATH. Use a shell with trusted paths for `herdr-app`, `hc`, `jq` and your provider commands.
 
 ```sh
 "$workbench" --login-plist

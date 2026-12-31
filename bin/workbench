@@ -56,7 +56,7 @@ fi
 bin=$(cd "$(dirname "$0")" && pwd -P)
 if [[ ! -x "$bin/workbench-core" ]]; then
   exe="${bin%/*}/workbench-cli/target/release/workbench"
-  [[ -x "$exe" ]] || fail "build the release as described in README.md"
+  [[ -x "$exe" ]] || fail "build the release as described in CONTRIBUTING.md"
   case ${1-} in
     --desktop | --login-plist | --setup) fail "use the installed launcher for $1" ;;
   esac

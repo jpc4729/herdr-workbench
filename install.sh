@@ -50,7 +50,7 @@ if ! "$dry"; then
   done
   # Without its developer tools, macOS has a cc that only offers to install them.
   cc --version > /dev/null 2>&1 || missing+=(cc)
-  ((${#missing[@]} == 0)) || fail "missing ${missing[*]}. The README has the commands that install them."
+  ((${#missing[@]} == 0)) || fail "missing ${missing[*]}. See docs/install.md for the commands that install them."
   python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' || fail "Python 3.9 or later is required"
   fzf --version | awk -F. '$1 > 0 || $2 >= 71 {ok=1} END {exit !ok}' || fail 'fzf 0.71 or later is required'
   # Before the build, which takes a minute, and before the root exists. paths.rs has the same choices.

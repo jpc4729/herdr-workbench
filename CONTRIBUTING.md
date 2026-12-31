@@ -1,6 +1,6 @@
 # Contributing to Herdr Workbench
 
-Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for the mod tests. They use `node:module` registration hooks. Test provider flows with fake commands and a temporary home.
+Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks](#checks). The mod tests use the `node:module` registration hooks of Node.js 24. Test provider flows with fake commands and a temporary home.
 
 ## Where things are
 
@@ -15,7 +15,7 @@ Start with the [prerequisites and checks](README.md#checks). Use Node.js 24 for 
 | `roles/`         | The rules of the worker and the reviewer                                                     |
 | `rules/`         | The flow, which each main session loads. Test it for all four tools, and keep it short.      |
 | `skills/`        | The skills for the agents. `AGENTS.md` says when to use them and when to add one. `run-herdr-app` is only for this checkout and is not installed.   |
-| `docs/`          | One page for each part of the window                                                         |
+| `docs/`          | One page for each part of the window, and the pictures of the README in `images/`            |
 | `scripts/`       | `release`, which prepares a [release](#releases). It is not installed.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
 
@@ -69,6 +69,21 @@ What the mods draw alike is in `shared/ui/`, so that the window looks like one p
 
 In words, a failure is “Cannot <verb> <object>” with the reason after it, the button after it is “Try again”. `shared/errors.js` writes the reason, `shared/words.js` counts and lists, and `shared/time.js` and `shared/tools.js` dates and the names of tools. `shared/ask.js` asks before a loss, and `shared/copy.js` copies a text and says so.
 
+## Checks
+
+Run these from the repo root with Node.js 24 and Python 3.11 or later:
+
+```sh
+(cd workbench-cli && env -u CARGO_BUILD_TARGET cargo build --locked --release --target-dir target)
+cargo fmt --check --manifest-path workbench-cli/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- -D warnings
+tests/run
+```
+
+[Tests](#tests) shows how to run only some of them. On macOS, `tests/run` tests the helpers with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/install/package.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/projects.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them.
+
+`python3 -I tests/skills/workbench/hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
+
 ## Tests
 
 `tests/run` runs all of them. With a word, it runs each file whose path contains it. So the path of a folder runs the tests of one feature, and of nothing else:
@@ -111,4 +126,4 @@ Never move or delete a published tag. Correct a bad release with a new version. 
 
 For a bug report, include the operating system, the output of `workbench --version`, tool versions, steps to reproduce and the expected and actual result. Remove account names, paths, tokens, transcripts and private repository details. For a possible credential leak, contact the maintainer privately before posting details.
 
-For a pull request, describe the user-visible change, add a regression test, update any affected instructions and list the checks you ran. Keep new storage under the Workbench root. Include license notices for new assets.
+For a pull request, describe the user-visible change, add a regression test, update any affected instructions and list the checks you ran. Keep new storage under the Workbench root. Include license notices for new assets. If you change something that a picture in `docs/images/` shows, take it again with the [macOS preview](skills/run-herdr-app/SKILL.md): a window of 1512 x 945 points, the dark theme and only invented data.
