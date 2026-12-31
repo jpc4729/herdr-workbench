@@ -46,8 +46,21 @@ export default class NewMenu extends View {
     /** @type {Agent[]} */
     this.agents = /** @type {Record<string, Agent[]>} */ (shared(KNOWN))?.[this.machine] ?? [];
     this.menu = new PopupMenu(cx, () => this.groups());
+    // A file or a diff has no folder of its own. The sidebar then takes the repository of the last terminal.
+    const place = this.pane ?? shownTerminal()?.pane;
+    /** Whether the worktrees of a repository can show. */
+    this.inRepo = Boolean(place && (place.branch || srcRepo(place.cwd, appHome())));
+    if (place?.cwd && !this.inRepo) cx.spawn((cx) => this.findRepo(place.cwd, cx));
     cx.spawn((cx) => this.readAccounts(cx));
     this.findAgents(cx);
+  }
+
+  /** Herdr names no branch for a detached HEAD, so only Git knows. @param {string} cwd @param {Context} cx */
+  async findRepo(cwd, cx) {
+    const read = await exec("git", ["rev-parse", "--git-dir"], { cwd, on: this.machine || null }).catch(/** @returns {null} */ () => null);
+    if (read?.code !== 0) return;
+    this.inRepo = true;
+    cx.notify();
   }
 
   /** @param {Context} cx */
@@ -119,11 +132,10 @@ export default class NewMenu extends View {
 
   /** @returns {Group[]} */
   groups() {
-    // A file or a diff has no folder of its own. The sidebar then takes the repository of the last terminal.
-    const { space } = this, pane = this.pane ?? shownTerminal()?.pane, repo = pane && (pane.branch || srcRepo(pane.cwd, appHome()));
+    const { space } = this;
     /** @param {string} label @param {string} icon @param {string} command @param {Record<string, unknown>} [args] @returns {Item} */
     const item = (label, icon, command, args) => ({ label, icon, keys: command, run: () => { run(command, args); } });
-    const worktree = { off: repo ? "" : "The folder of this tab is in no Git repository" };
+    const worktree = { off: this.inRepo ? "" : "The folder of this tab is in no Git repository" };
     return [
       // The row of tabs asks for the file: the tasks of this menu stop when it closes.
       [item("New terminal", ICON.terminal, "tab.new", { space: space?.id }), item("Open file…", ICON.file, "workbench-tabs.open-file")],

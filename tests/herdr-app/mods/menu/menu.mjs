@@ -10,6 +10,7 @@ fakeHerdr(app, {
   spaces: () => [{ id: "s1", active: true, machine: app.machine, tabs: app.tabs }], panes: () => app.panes,
   knownAgents: () => app.agents, keys: () => [{ section: "global", action: "tab.new", keys: "cmd-t" }],
   exec: async (...args) => {
+    if (args[0] === "git") return { code: args[2].cwd === app.detached ? 0 : 128, stdout: "", stderr: "" };
     app.listed.push(args);
     return args[1][1] === "accounts" ? { code: 0, stdout: app.accounts, stderr: "" } : { code: 0, stdout: "", stderr: "", ...await app.project };
   },
@@ -176,4 +177,6 @@ test("a file or a diff has no folder, so the last terminal says if there is a re
   };
   assert.deepEqual(await worktrees("/repo", "main"), ["New worktree…", "Open worktree…"]);
   assert.deepEqual(await worktrees("/tmp"), []);
+  app.detached = "/detached";
+  assert.deepEqual(await worktrees("/detached"), ["New worktree…", "Open worktree…"], "Herdr names no branch for a detached HEAD");
 });
