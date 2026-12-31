@@ -10,9 +10,8 @@ from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
-CLI = Path(__file__).resolve().parents[2]
-sys.path.append(str(CLI / "tests/support"))
-from install import PYTHON  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from install import CLI, PYTHON
 
 SCRIPT = CLI / "helpers/workbench-agy.py"
 

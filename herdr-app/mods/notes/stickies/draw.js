@@ -2,10 +2,10 @@
 import { div } from "gpui-kit";
 import { Textarea, h_flex, v_flex } from "gpui-base";
 import { settings } from "herdr";
-import { iconButton, linkButton, textButton } from "../../../shared/ui/button.js";
+import { iconButton, linkButton, textButton } from "../../../shared/ui/controls/button.js";
 import { ICON } from "../../../shared/ui/icon.js";
 import { CLEAR, GAP, TEXT } from "../../../shared/ui/look.js";
-import { stateNote, tryAgain } from "../../../shared/ui/state.js";
+import { stateNote, tryAgain } from "../../../shared/ui/layout/state.js";
 import { ROWS } from "./stickies.js";
 
 /** @import { Color, Context } from "gpui-kit" */

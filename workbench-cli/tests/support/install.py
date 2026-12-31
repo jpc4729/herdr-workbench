@@ -16,9 +16,15 @@ PYTHON = [sys.executable, "-I", *CACHED]
 
 
 def program(path, code):
-    """Make a program from Python code. The shell starts it, so a path can have spaces, and Python skips that line."""
-    words = " ".join(f'"{word}"' for word in ("exec", *PYTHON, "$0", "$@"))
-    path.write_text(f"#!/bin/sh\n{words}\n{code}")
+    """Run a Python fixture with the test interpreter and its cache, even under a path with spaces."""
+    # The shell executes the first line of the Python docstring. Quote fixed words
+    # separately from the script name and arguments supplied by the shell.
+    # A literal backslash in a path must also survive Python parsing the docstring.
+    command = shlex.join(PYTHON).replace("\\", r"""'"\\"'""")
+    path.write_text(f"""#!/bin/sh
+'''exec' {command} "$0" "$@"
+' '''
+{code}""")
     path.chmod(0o700)
     return path
 
@@ -48,6 +54,14 @@ def account(root, name):
     if tool == "codex":
         (config / "config.toml").write_text('cli_auth_credentials_store = "file"\n')
     return config
+
+
+def install_picker(bin_dir):
+    helpers = CLI / "helpers"
+    for name in ("workbench-data.zsh", "workbench-codex.py", "workbench-agy.py", "workbench-limits.py"):
+        shutil.copy(helpers / name, bin_dir)
+    for part in (helpers / "picker").glob("workbench-*.zsh"):
+        shutil.copy(part, bin_dir)
 
 
 def launcher(bin_dir):

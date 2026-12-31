@@ -1,20 +1,20 @@
 // What the Explorer does with the file or project of a row: its menu, the dialogs that this opens, and the work after them.
 import { notify, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
-import { askFirst, shortName } from "../../shared/ask.js";
+import { askFirst, shortName } from "../../shared/window/ask.js";
 import { PINNED } from "../../shared/sessions/close.js";
-import { menuSize } from "../../shared/ui/menu.js";
-import { DIRTY, EDITOR, baseName, fileKey, globalFiles, keyPath, openFile, replaceTab, setGlobal } from "../../shared/window/open.js";
-import { menuItems } from "./menu.js";
-import { openName } from "./name.js";
-import { branchOf } from "./projects.js";
+import { menuSize } from "../../shared/ui/layout/menu.js";
+import { DIRTY, EDITOR, baseName, fileKey, globalFiles, keyPath, openFile, replaceTab, setGlobal } from "../../shared/window/files/open.js";
+import { menuItems } from "./view/menu.js";
+import { openName } from "./view/name.js";
+import { branchOf } from "./tree/projects.js";
 import { hasEdits, targetOf, under, within } from "./work.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
-/** @import { Checkouts, File, MenuProps } from "./menu.js" */
-/** @import { Made } from "./name.js" */
-/** @import { Row } from "./project.js" */
-/** @import { Projects } from "./projects.js" */
+/** @import { Checkouts, File, MenuProps } from "./view/menu.js" */
+/** @import { Made } from "./view/name.js" */
+/** @import { Row } from "./tree/project.js" */
+/** @import { Projects } from "./tree/projects.js" */
 /** @import { Kind } from "./work.js" */
 /**
  * What the actions need of the panel. `overlayOpens` comes before each popup, and `keys` says whether the keyboard asks for it. `below` is the place in

@@ -4,14 +4,14 @@ import { h_flex, v_flex } from "gpui-base";
 import { CLEAR, SMALL, amber } from "../../../shared/ui/look.js";
 import { stamp } from "../../../shared/time.js";
 import { toolName } from "../../../shared/tools.js";
-import { tryAgain } from "../../../shared/ui/state.js";
-import { SAVED_TOOLS, sessionKey } from "../usage.js";
+import { tryAgain } from "../../../shared/ui/layout/state.js";
+import { SAVED_TOOLS, sessionKey } from "../data/usage.js";
 import { rates, share } from "./compare.js";
 import { message, numbers } from "./numbers.js";
-import { OUT, longList, note, ruled, title } from "./parts.js";
+import { OUT, longList, note, ruled, title } from "./view/parts.js";
 
-/** @import { Reason, Report, Session } from "../usage.js" */
-/** @import { Page } from "./parts.js" */
+/** @import { Reason, Report, Session } from "../data/usage.js" */
+/** @import { Page } from "./view/parts.js" */
 /** @typedef {"project" | "model"} Group */
 
 const FIRST_ROWS = 8, FIRST_SESSIONS = 5;

@@ -1,6 +1,7 @@
 //! The pages of one conversation lose and repeat no text.
 
-use crate::{run, support};
+use crate::fixture::install;
+use crate::support::run;
 use serde_json::json;
 use std::fs;
 use std::io::Write;
@@ -12,7 +13,7 @@ enum View {
 
 fn check_pages(texts: &[String], at: usize, view: View) {
     let prompts = matches!(view, View::Prompts);
-    let home = support::install();
+    let home = install(&["claude-default"]);
     let root = home.path();
     let dir = root.join("accounts/claude-default/.claude/projects/test");
     fs::create_dir_all(&dir).unwrap();

@@ -1,14 +1,13 @@
 //! Opens and copies the exact text of a match, or refuses one that changed.
 
-use crate::support::{self, run};
+use crate::fixture::{self, install};
+use crate::request::run;
 use serde_json::{Value, json};
-use std::fs;
 use std::path::Path;
 
 fn index(home: &Path, text: &str, title: &str, uuid: &str) {
     let id = "01942906-c44c-7501-90cb-a471bc665c89";
     let dir = home.join("accounts/claude-default/.claude/projects/test");
-    fs::create_dir_all(&dir).unwrap();
     let rows = [
         json!({"type":"user","cwd":home,"sessionId":id,"message":{"content":"Keep going"}}),
         json!({"type":"assistant","message":{"content":"Reply"}}),
@@ -16,11 +15,7 @@ fn index(home: &Path, text: &str, title: &str, uuid: &str) {
         json!({"type":"user","message":{"content":"Last"}}),
         json!({"type":"custom-title","customTitle":title}),
     ];
-    fs::write(
-        dir.join(format!("{id}.jsonl")),
-        rows.iter().map(|v| format!("{v}\n")).collect::<String>(),
-    )
-    .unwrap();
+    fixture::write(dir.join(format!("{id}.jsonl")), fixture::lines(&rows));
     assert_eq!(run(home, json!({"op":"refresh"}))["changed"], true);
 }
 
@@ -38,7 +33,7 @@ fn read_hit(home: &Path, q: &str) -> Value {
 #[test]
 fn saved_search_shows_and_locates_a_late_match_inside_one_page() {
     for prefix in ["x".repeat(10_000), "the 🐦 ".repeat(300)] {
-        let dir = support::install();
+        let dir = install(&["claude-default"]);
         let home = dir.path();
         let text = format!("{prefix} bold fonts");
         index(home, &text, "Project", "target");
@@ -54,7 +49,7 @@ fn late_match_and_single_turn_copy_preserve_every_utf8_byte() {
         format!("{}🐦 bold", "x".repeat(65_535)),
         format!("{}🐦 bold", "\n  line\t\"\\🐦".repeat(11_000)),
     ] {
-        let dir = support::install();
+        let dir = install(&["claude-default"]);
         let home = dir.path();
         index(home, &text, "Project", "target");
         let mut read = read_hit(home, "bold");
@@ -104,7 +99,7 @@ fn late_match_and_single_turn_copy_preserve_every_utf8_byte() {
 #[test]
 fn copy_reads_large_utf8_chunks_bound_to_one_verified_prompt() {
     const MIB: usize = 1024 * 1024;
-    let dir = support::install();
+    let dir = install(&["claude-default"]);
     let home = dir.path();
     let mut text = format!("needle {}🐦", "x".repeat(MIB - 8));
     text.push_str(&"\x01".repeat(MIB));
@@ -174,7 +169,7 @@ fn copy_reads_large_utf8_chunks_bound_to_one_verified_prompt() {
 
 #[test]
 fn session_jumps_and_repeated_turns_keep_their_identity() {
-    let dir = support::install();
+    let dir = install(&["claude-default"]);
     let home = dir.path();
     index(home, "Keep going", "Project", "duplicate");
     let mut name = read_hit(home, "project");
@@ -212,7 +207,7 @@ fn session_jumps_and_repeated_turns_keep_their_identity() {
 
 #[test]
 fn replacements_and_titles_invalidate_hits_and_continuations() {
-    let dir = support::install();
+    let dir = install(&["claude-default"]);
     let home = dir.path();
     index(home, "Keep going", "Project", "old");
     let mut read = read_hit(home, "reply");

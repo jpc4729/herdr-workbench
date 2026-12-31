@@ -7,13 +7,12 @@ import runpy
 import subprocess as sp
 import sys
 import tempfile
-import time
 from pathlib import Path
 from uuid import UUID
 
-CLI = Path(__file__).resolve().parents[2]
-sys.path.append(str(CLI / "tests/support"))
-from install import PYTHON, starts  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from install import CLI, PYTHON, starts
+from wait import gone
 
 SCRIPT = CLI / "helpers/workbench-codex.py"
 FIRST = 50
@@ -52,8 +51,6 @@ def fake_server():
 
     init = read()
     assert init["method"] == "initialize"
-    if mode == "slow-page":
-        time.sleep(1.2)
     write({"id": init["id"], "result": {}})
     ready = read()
     assert ready["method"] == "initialized" and "id" not in ready
@@ -154,10 +151,6 @@ def fake_server():
         "page-2",
     )
     listing = listing_request(useStateDbOnly=True, cursor="page-2")
-    if mode == "slow-page":
-        time.sleep(1.2)
-        page(listing, [thread(UNTITLED, name="Late")])
-        return
     older = [thread(stamp, name="Older") for stamp in range(38, 10, -1)]
     page(
         listing,
@@ -213,12 +206,7 @@ def main():
                 assert not pid_file.exists(), mode
             else:
                 pid = int(pid_file.read_text())
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    pass
-                else:
-                    raise AssertionError(f"{mode}: app-server {pid} still runs")
+                assert gone(pid), f"{mode}: app-server {pid} still runs"
             return result.stdout
 
         older = "".join(

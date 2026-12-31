@@ -7,19 +7,19 @@ import { HoverCard } from "gpui-base";
 import { notify, setShared, shared, writeTextFile } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
 import { TOOL_OF } from "../../shared/sessions/fork.js";
-import { shownTarget } from "../../shared/sessions/target.js";
+import { shownTarget } from "../../shared/sessions/live/target.js";
 import { CHANGED, RECENT, choices, entryId } from "../../shared/sharpen/model.js";
 import { RepoSource, SessionSource, checkSession, contentOf, helper, readsOf } from "../../shared/sharpen/source.js";
 import { toolName } from "../../shared/tools.js";
-import { giveKeyboardBack } from "../../shared/ui/focus.js";
-import { quickCard } from "./quick-card.js";
+import { giveKeyboardBack } from "../../shared/ui/lists/focus.js";
+import { quickCard } from "./view/quick-card.js";
 
 /** @import { Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Choice } from "../../shared/sharpen/model.js" */
 /** @import { Reads } from "../../shared/sharpen/source.js" */
-/** @import { Target } from "../../shared/sessions/target.js" */
-/** @import { Card } from "./quick-card.js" */
+/** @import { Target } from "../../shared/sessions/live/target.js" */
+/** @import { Card } from "./view/quick-card.js" */
 
 /** The command that stops the run of the last terminal, or with `:` and its address of another one. */
 export const STOP = "sharpen-stop";

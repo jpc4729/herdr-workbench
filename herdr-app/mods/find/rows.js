@@ -1,10 +1,10 @@
 // How the rows of the finder look: an open tab, a file, and a line that has the text.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { fileGlyph } from "../../shared/ui/file-icons.js";
+import { fileGlyph } from "../../shared/ui/icons/file-icons.js";
 import { icon } from "../../shared/ui/icon.js";
 import { BUTTON_ROW, GAP, MARK, SMALL, faint, font } from "../../shared/ui/look.js";
-import { logo, stateMark } from "../../shared/ui/status.js";
+import { logo, stateMark } from "../../shared/ui/icons/status.js";
 
 import { placeIn } from "./model.js";
 

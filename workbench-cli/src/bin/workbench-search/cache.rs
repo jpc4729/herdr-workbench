@@ -1,6 +1,7 @@
 //! The private databases of saved history in <root>/cache/workbench-search.
 
-use crate::{Install, index};
+use crate::accounts::Install;
+use crate::index::schema;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags};
 use std::fs::{self, File};
@@ -9,13 +10,13 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::time::Duration;
 
-pub enum Cache {
+pub(super) enum Cache {
     Index,
     Refresh,
     Work,
 }
 
-pub fn private_cache(home: &Path, cache: Cache) -> Result<Connection> {
+pub(super) fn private_cache(home: &Path, cache: Cache) -> Result<Connection> {
     let name = match cache {
         Cache::Work => "work.sqlite3",
         Cache::Index | Cache::Refresh => "index.sqlite3",
@@ -79,7 +80,7 @@ pub fn private_cache(home: &Path, cache: Cache) -> Result<Connection> {
     Ok(db)
 }
 
-pub fn database(install: &Install, op: &str) -> Result<Connection> {
+pub(super) fn database(install: &Install, op: &str) -> Result<Connection> {
     let refresh = op == "refresh";
     let db = private_cache(
         &install.root,
@@ -90,7 +91,7 @@ pub fn database(install: &Install, op: &str) -> Result<Connection> {
         },
     )?;
     // Only a refresh can replace an index from another version.
-    if !refresh && !index::current(&db)? {
+    if !refresh && !schema::current(&db)? {
         return Ok(Connection::open_in_memory()?);
     }
     // A login can be withdrawn between a refresh and a reader request.

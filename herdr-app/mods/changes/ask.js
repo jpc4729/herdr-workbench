@@ -1,10 +1,10 @@
 // The question before a write that can lose work, and the agents that it names.
 import { panes, terminals } from "herdr";
-import { agentLine, askFirst, firstLines } from "../../shared/ask.js";
+import { agentLine, askFirst, firstLines } from "../../shared/window/ask.js";
 import { holds, isBusy, within } from "../../shared/git/agents.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Question } from "../../shared/ask.js" */
+/** @import { Question } from "../../shared/window/ask.js" */
 /** What a yes to the open question does, until when, and whether it still can. @typedef {{ command: string, act: (cx: Context) => void, until: number, holds: () => boolean }} Pending */
 
 export const MOD = "workbench-changes";

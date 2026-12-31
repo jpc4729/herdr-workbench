@@ -1,9 +1,9 @@
 // The editor of the verify recipe, which takes the place of the list.
 import { div } from "gpui-kit";
 import { Textarea, v_flex } from "gpui-base";
-import { askFirst } from "../../shared/ask.js";
-import { buttonRow, textButton } from "../../shared/ui/button.js";
-import { fieldFrame } from "../../shared/ui/field.js";
+import { askFirst } from "../../shared/window/ask.js";
+import { buttonRow, textButton } from "../../shared/ui/controls/button.js";
+import { fieldFrame } from "../../shared/ui/controls/field.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
 
 /** @import { Context } from "gpui-kit" */

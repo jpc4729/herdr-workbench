@@ -1,5 +1,5 @@
 // Lists the files of a folder and searches their text with rg, on the folder's machine.
-import { checkoutRoot } from "../../shared/git/facts.js";
+import { checkoutRoot } from "../../shared/git/checkout/facts.js";
 import { exec, home } from "herdr";
 import { foundLines } from "./model.js";
 

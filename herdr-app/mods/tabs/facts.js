@@ -2,13 +2,13 @@
 // line, and in one sentence to a screen reader.
 import { panes, shared } from "herdr";
 import { PINNED } from "../../shared/sessions/close.js";
-import { label, leadOf, shortFolder, showsPreview, tabFiles, tabNotes } from "../../shared/sessions/label.js";
-import { stateDetail } from "../../shared/sessions/live.js";
-import { entryKey, rowTabs, tabOf } from "../../shared/window/global-files.js";
-import { DIFFS, DIRTY, EDITOR, TITLES, TROUBLE, baseName, isGlobal, isKey, keyPath } from "../../shared/window/open.js";
+import { label, leadOf, shortFolder, showsPreview, tabFiles, tabNotes } from "../../shared/sessions/live/label.js";
+import { stateDetail } from "../../shared/sessions/live/agents.js";
+import { entryKey, rowTabs, tabOf } from "../../shared/window/files/global.js";
+import { DIFFS, DIRTY, EDITOR, TITLES, TROUBLE, baseName, isGlobal, isKey, keyPath } from "../../shared/window/files/open.js";
 
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
-/** @import { TabFile } from "../../shared/sessions/label.js" */
+/** @import { TabFile } from "../../shared/sessions/live/label.js" */
 /** `inside` has its panes and `lead` the main one. `note` tells it apart from a tab with the same name. `unsaved` is for edits that are not on disk, and `failed` if their save failed. `deleted`: the file is gone. `everywhere`: the file shows in all spaces, and `away` if its tab is not in this one.
  * @typedef {{ id: string, tab: TabInfo, name: string, note?: string, file?: TabFile, lead?: PaneInfo, inside: PaneInfo[], preview: boolean, pin: boolean, unsaved: boolean, failed: boolean, deleted: boolean, everywhere: boolean, away: boolean, tip: string, spoken: string }} Facts */
 

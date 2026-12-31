@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 stage_file() {
   local dest="$tmp/$2"
   [[ -f "$1" && ! -L "$1" && ! -e "$dest" ]] || { echo "bad package entry: $1 -> $2" >&2; exit 1; }
-  mkdir -p "${dest%/*}"
+  [[ -d "${dest%/*}" ]] || mkdir -p "${dest%/*}"
   if [[ "$1" == *.js ]]; then package_js "$1" > "$dest"; else cp "$1" "$dest"; fi
 }
 package_files stage_file
@@ -28,7 +28,10 @@ def files(folder, pattern="*"):
 
 
 # Each source file is in the package. The preview skill is only for this checkout.
-assert files(root / "bin") == files(Path("workbench-cli/helpers")) | files(Path("bin")) | {"workbench.jq"}
+helpers = files(Path("workbench-cli/helpers"))
+commands = {Path(file).name for file in helpers}
+assert len(commands) == len(helpers), "helpers share an installed name"
+assert files(root / "bin") == commands | files(Path("bin")) | {"workbench.jq"}
 assert files(root / "skills") == {file for file in files(Path("skills")) if not file.startswith("run-herdr-app/")}
 assert files(root / "roles") == files(Path("roles"))
 assert files(root / "rules") == files(Path("rules"))

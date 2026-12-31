@@ -1,10 +1,10 @@
 // The choices of the Commit dialog, and the exact request that its button sends.
-import { shortName } from "../../shared/ask.js";
+import { shortName } from "../../shared/window/ask.js";
 import { branchError } from "../../shared/git/branch-name.js";
 import { total } from "../../shared/words.js";
 
-/** @import { Option } from "../../shared/ui/choice.js" */
-/** @import { Letter } from "../../shared/git/letters.js" */
+/** @import { Option } from "../../shared/ui/controls/choice.js" */
+/** @import { Letter } from "../../shared/git/checkout/letters.js" */
 /** @typedef {"staged" | "push" | "pr"} Action */
 /** A changed file with its Git letter in each group, or null where it has no change. @typedef {{ path: string, staged: Letter | null, changes: Letter | null }} Entry */
 /** What the dialog starts with: a message that waits, and after “Review again” also the other answers. @typedef {{ message: string, action?: Action, branch?: string }} Draft */

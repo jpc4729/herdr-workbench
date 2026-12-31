@@ -2,7 +2,7 @@
 // node can test it: its rows and their order, and what each one says. Times are
 // in seconds.
 
-/** @import { Account, Status, Usage, Windows } from "../../shared/accounts.js" */
+/** @import { Account, Status, Usage, Windows } from "../../shared/sessions/accounts.js" */
 /** @import { LoginStatus } from "./login.js" */
 /**
  * @typedef {Awaited<ReturnType<typeof import("herdr").knownAgents>>[number]} KnownAgent
@@ -14,7 +14,7 @@
  */
 
 import { tilde } from "../../shared/paths.js";
-import { DAY, NONE, nearLimit, until } from "../../shared/accounts.js";
+import { DAY, NONE, nearLimit, until } from "../../shared/sessions/accounts.js";
 import { age, ago } from "../../shared/time.js";
 import { TOOLS, accountName } from "../../shared/tools.js";
 import { total } from "../../shared/words.js";

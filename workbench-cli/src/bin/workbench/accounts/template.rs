@@ -1,7 +1,7 @@
 //! The settings that a new account can start with: the files in accounts/<tool> of
 //! the user's profile. The account gets copies, because its folder has no links.
 
-use super::helper::CLAUDE_USAGE;
+use super::session::helper::CLAUDE_USAGE;
 use super::{Account, private_file};
 use crate::paths;
 use anyhow::{Context, Result, ensure};

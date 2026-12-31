@@ -24,7 +24,7 @@ def fail(message):
 
 
 def git(*args):
-    done = subprocess.run(["git", "-C", str(ROOT), *args], stdout=subprocess.PIPE, text=True)
+    done = subprocess.run(["git", "-C", str(ROOT), *args], stdout=subprocess.PIPE, text=True, check=False)
     if done.returncode:
         fail(f"git {args[0]} failed")
     return done.stdout.strip()
@@ -33,7 +33,7 @@ def git(*args):
 def package(path, before=""):
     """The text of a Cargo file, and where it has the version of this package."""
     text = path.read_text()
-    found = list(re.finditer(rf'^{before}version = "({VERSION})"$', text, re.M))
+    found = list(re.finditer(rf'^{before}version = "({VERSION})"$', text, re.MULTILINE))
     if len(found) != 1:
         fail(f"expected one package version in {path.relative_to(ROOT)}")
     return text, found[0]
@@ -45,7 +45,7 @@ def packages():
 
 def newest():
     """The title and the text of the first section of the changelog."""
-    parts = re.split(r"^## (.+)\n", CHANGELOG.read_text(), maxsplit=2, flags=re.M)
+    parts = re.split(r"^## (.+)\n", CHANGELOG.read_text(), maxsplit=2, flags=re.MULTILINE)
     if len(parts) < 3 or not parts[2].strip():
         fail("the first section of CHANGELOG.md is missing or empty")
     return parts[1], parts[2].strip()

@@ -1,15 +1,15 @@
 // The lines of the Rules & skills panel: the banner, the verify recipe, the groups and what is in them.
 import { div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { textButton } from "../../shared/ui/button.js";
-import { toggle } from "../../shared/ui/choice.js";
+import { textButton } from "../../shared/ui/controls/button.js";
+import { toggle } from "../../shared/ui/controls/choice.js";
 import { chevron } from "../../shared/ui/icon.js";
 import { BUTTON_ROW, GAP, PAD, SMALL, faint, focusRing, spoken } from "../../shared/ui/look.js";
-import { sectionTitle } from "../../shared/ui/panel.js";
+import { sectionTitle } from "../../shared/ui/layout/panel.js";
 import { banner, count, kindOf, switchAbout } from "./model.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Group, Item, Sources } from "./model.js" */
 /** @import { RecipeState } from "./recipe.js" */

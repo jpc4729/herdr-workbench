@@ -5,18 +5,18 @@ import { appHome, exec, notify, openOverlay, run } from "herdr";
 import { errorText } from "../../shared/errors.js";
 import { claudeCommand } from "../../shared/sessions/profiles.js";
 import { managedId, workbenchPath } from "../../shared/paths.js";
-import { DIALOG_SIZE, popupSize } from "../../shared/ui/popup.js";
+import { DIALOG_SIZE, popupSize } from "../../shared/ui/layout/popup.js";
 import { folderFilter } from "../../shared/sessions/search.js";
 import { openStart } from "../../shared/window/start.js";
-import { newWorktreeArgs } from "./branches.js";
-import { dropStale, openPr, repoDir } from "./git.js";
+import { newWorktreeArgs } from "./worktree/branches.js";
+import { dropStale, openPr, repoDir } from "./worktree/git.js";
 import { targetsBranch } from "./model.js";
 import { projectOf } from "./loading.js";
-import { usesProject } from "./steps.js";
+import { usesProject } from "./view/steps.js";
 import { withProject } from "./profiles.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Session } from "./actions.js" */
+/** @import { Session } from "./worktree/actions.js" */
 /** @import { Profile } from "./profiles.js" */
 /** @typedef {import("./main.js").default} RepoStart */
 

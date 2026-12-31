@@ -12,9 +12,8 @@ from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
-CLI = Path(__file__).resolve().parents[2]
-sys.path.append(str(CLI / "tests/support"))
-from install import PYTHON, account, install  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from install import CLI, PYTHON, account, install
 
 BOOT, OTHER_BOOT, CLAUDE, CODEX, CHILD, AGY = (str(UUID(int=n)) for n in range(1, 7))
 
@@ -37,8 +36,8 @@ def main(home):
     agy = account(root, "agy-1") / "antigravity-cli"
     state = root / "state"
     records = state / "workbench/recovery"
-    env = dict(HOME=str(home), PATH=f".:{home}:/bin:/usr/bin", XDG_STATE_HOME="/unrelated",
-               HC_TERMINAL_ID="t1", HC_SCOPE="test", BOOT=BOOT, CODEX_HOME="/wrong", CLAUDE_CONFIG_DIR="/wrong")
+    env = {"HOME": str(home), "PATH": f".:{home}:/bin:/usr/bin", "XDG_STATE_HOME": "/unrelated",
+               "HC_TERMINAL_ID": "t1", "HC_SCOPE": "test", "BOOT": BOOT, "CODEX_HOME": "/wrong", "CLAUDE_CONFIG_DIR": "/wrong"}
 
     def fake(name, script):
         put(home / name, "#!/bin/sh\nset -eu\n" + script).chmod(0o700)
@@ -77,9 +76,9 @@ if test -e "${0%/*}/exit"; then exit 3; fi
 
     def terminal(address, name="zsh", pid=0, root=None, **fields):
         root = root or os.getpid()
-        current = dict(address=address, state="live", keep=True, pid=root, created_ms=123,
-                       labels={"herdr.space": "s1", "herdr.tab": "tab1"},
-                       foreground=dict(name=name, pid=pid or root, cwd=str(folder), argv=[name, "PRIVATE"]))
+        current = {"address": address, "state": "live", "keep": True, "pid": root, "created_ms": 123,
+                       "labels": {"herdr.space": "s1", "herdr.tab": "tab1"},
+                       "foreground": {"name": name, "pid": pid or root, "cwd": str(folder), "argv": [name, "PRIVATE"]}}
         put(home / address, json.dumps(current | fields))
 
     def run(*args, fail=False, stdin=sp.DEVNULL, identities=(), guard=False, **settings):
@@ -98,7 +97,7 @@ sys.argv.pop(0)
 runpy.run_path(sys.argv[0], run_name="__main__")
 """])
         result = sp.run([*command, script, *args], env=env | settings,
-                        stdin=stdin, capture_output=True, text=True, timeout=20)
+                        stdin=stdin, capture_output=True, text=True, timeout=20, check=False)
         assert bool(result.returncode) == fail, (args, result)
         assert "Traceback" not in result.stderr and "PRIVATE" not in result.stderr
         if "--report" in args:
@@ -107,12 +106,12 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         return result.stderr
 
     def rollout(key, source="cli", owner=codex):
-        start = dict(type="session_meta", payload=dict(id=key, source=source, cwd=str(folder)))
+        start = {"type": "session_meta", "payload": {"id": key, "source": source, "cwd": str(folder)}}
         return put(owner / f"sessions/2026/01/02/rollout-2026-01-02T00-00-00-{key}.jsonl",
                    json.dumps(start) + "\nPRIVATE\n")
 
     session = put(profile / "sessions/111111.json",
-                  json.dumps(dict(pid=111111, sessionId=CLAUDE, cwd=str(folder), kind="interactive")))
+                  json.dumps({"pid": 111111, "sessionId": CLAUDE, "cwd": str(folder), "kind": "interactive"}))
     transcript = put(profile / f"projects/repo/{CLAUDE}.jsonl", "PRIVATE\n")
     main_thread = rollout(CODEX)
     subagent = rollout(CHILD, {"subagent": {}})
@@ -131,8 +130,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
     terminal("t2", "codex", 222222, root=12345)
     terminal("t3", "agy", 333333, root=12345)
     identities = [
-        dict(terminal="t2", tool="codex", id=CODEX, profile="codex-regular", folder=str(folder), pid=222222),
-        dict(terminal="t3", tool="agy", id=AGY, profile="agy-1", folder=str(folder), pid=333333),
+        {"terminal": "t2", "tool": "codex", "id": CODEX, "profile": "codex-regular", "folder": str(folder), "pid": 222222},
+        {"terminal": "t3", "tool": "agy", "id": AGY, "profile": "agy-1", "folder": str(folder), "pid": 333333},
     ]
     run("snapshot", "t1:claude", "t2:codex", "t3:agy", identities=identities)
     one, two, three = (records / f"t{n}.json" for n in (1, 2, 3))
@@ -155,8 +154,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
     report = run("snapshot", "--report", "t1:claude", "tmissing:none", "t2:codex", "t3:agy", fail=True)
     verified = {row["terminal"]: row | {"created_ms": 123} for row in identities}
-    verified["t1"] = dict(terminal="t1", tool="claude", id=CLAUDE, profile="claude-work",
-                          folder=str(folder), pid=111111, created_ms=123)
+    verified["t1"] = {"terminal": "t1", "tool": "claude", "id": CLAUDE, "profile": "claude-work",
+                          "folder": str(folder), "pid": 111111, "created_ms": 123}
     assert report == {"failed": ["tmissing"], "verified": verified}, report
 
     # Codex can exit between hc get and lsof. Core may still report the
@@ -254,8 +253,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
     assert run("restore", fail=True)
     two.write_bytes(saved)
     # Only this terminal and generation may claim the session.
-    for fields in [dict(parent="t3"), dict(keep=False), dict(machine="other"), dict(created_ms=999), dict(labels={}),
-                   dict(state="finished"), dict(name="codex", pid=222222)]:
+    for fields in [{"parent": "t3"}, {"keep": False}, {"machine": "other"}, {"created_ms": 999}, {"labels": {}},
+                   {"state": "finished"}, {"name": "codex", "pid": 222222}]:
         terminal("t2", **fields)
         run("restore")
     terminal("t2")

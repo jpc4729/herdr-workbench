@@ -1,7 +1,8 @@
 //! The output of one step, read again from its transcript.
 
 use super::log::list;
-use crate::{field, private_file};
+use crate::field;
+use crate::history::files::private_file;
 use anyhow::Result;
 use serde_json::Value;
 use std::fmt::Write;
@@ -10,7 +11,7 @@ use std::path::Path;
 
 // The output of a step from its record, which starts at `start`. Only text can
 // come back, so image data stays in the transcript.
-pub fn read(tool: &str, path: &Path, start: u64, id: &str) -> Result<Option<String>> {
+pub(super) fn read(tool: &str, path: &Path, start: u64, id: &str) -> Result<Option<String>> {
     Ok(find(tool, &record(path, start)?, id))
 }
 
@@ -22,7 +23,7 @@ fn record(path: &Path, start: u64) -> Result<Value> {
     Ok(serde_json::from_slice(&line)?)
 }
 
-pub fn answer(path: &Path, start: u64) -> Option<String> {
+pub(super) fn answer(path: &Path, start: u64) -> Option<String> {
     let record = record(path, start).ok()?;
     if record["type"] == "assistant" {
         return Some(text(&record["message"]["content"]));
@@ -31,7 +32,7 @@ pub fn answer(path: &Path, start: u64) -> Option<String> {
 }
 
 // herd.py writes one JSON line per command. A shell step can run more than one.
-pub fn run_name(text: &str) -> Option<String> {
+pub(super) fn run_name(text: &str) -> Option<String> {
     let mut names = text.lines().filter_map(|line| {
         let result: Value = serde_json::from_str(line).ok()?;
         Some(result["run"].as_str()?.to_owned())
@@ -40,7 +41,13 @@ pub fn run_name(text: &str) -> Option<String> {
     names.all(|other| other == name).then_some(name)
 }
 
-pub fn workbench(tool: &str, path: &Path, start: u64, id: &str, agent: &str) -> Option<String> {
+pub(super) fn workbench(
+    tool: &str,
+    path: &Path,
+    start: u64,
+    id: &str,
+    agent: &str,
+) -> Option<String> {
     let output = read(tool, path, start, id).ok()??;
     let (run, name) = agent.strip_prefix("workbench:")?.split_once(':')?;
     let mut reports = output.lines().filter_map(|line| {
@@ -64,7 +71,7 @@ fn find(tool: &str, record: &Value, id: &str) -> Option<String> {
 
 // The output of a command from its record, or None if a part of it can be
 // missing there.
-pub fn whole(tool: &str, line: &[u8], id: &str) -> Option<String> {
+pub(super) fn whole(tool: &str, line: &[u8], id: &str) -> Option<String> {
     let record: Value = serde_json::from_slice(line).ok()?;
     let output = find(tool, &record, id)?;
     // Claude Code moves a long output to a file or cuts it. Codex keeps 64 KB.
@@ -132,7 +139,7 @@ fn patch(hunks: &[Value]) -> String {
 }
 
 // Where the longest end of the text starts that fits as JSON.
-pub fn tail(text: &str, budget: usize) -> usize {
+pub(super) fn tail(text: &str, budget: usize) -> usize {
     let mut left = budget;
     let mut start = text.len();
     for (i, c) in text.char_indices().rev() {

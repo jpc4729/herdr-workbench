@@ -2,7 +2,7 @@
 // main.js gives each row its handlers and draws the line where the row goes.
 
 /** @import { Context, Element, MouseButtonEvent, MouseMoveEvent, Point, Task } from "gpui-kit" */
-/** @import { RowAction } from "./rows.js" */
+/** @import { RowAction } from "./view/rows.js" */
 
 // A press held this long without moving HOLD_SLOP px is a hold, not a click
 // (see holdable): macOS's long-press delay.

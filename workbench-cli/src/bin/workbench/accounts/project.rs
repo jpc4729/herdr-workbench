@@ -4,7 +4,7 @@
 //! login, so each record also has the login that it was made for. In all cases where Workbench
 //! cannot tell which account is right, it asks before a session starts.
 
-use super::{Account, Accounts, TOOLS, parse};
+use super::{Account, Accounts, TOOLS, parse_profile};
 use crate::paths;
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
@@ -44,9 +44,9 @@ struct Store {
 }
 
 // One account of a project. `problem` tells why it cannot start, if it cannot.
-pub struct Chosen {
-    pub id: String,
-    pub problem: Option<String>,
+struct Chosen {
+    id: String,
+    problem: Option<String>,
 }
 
 fn utf8(path: &Path) -> Result<String> {
@@ -147,7 +147,7 @@ impl Accounts {
             .with_context(|| format!("{} is not valid", path.display()))?;
         for (tool, record) in store.projects.values().flatten() {
             ensure!(
-                parse(&record.id).is_some_and(|(index, ..)| TOOLS[index] == tool),
+                parse_profile(&record.id).is_some_and(|(index, ..)| TOOLS[index] == tool),
                 "{} is not valid",
                 path.display()
             );
@@ -203,7 +203,7 @@ impl Accounts {
     }
 
     // The accounts of the project of this folder, by tool.
-    pub fn project(&self, folder: &Path) -> Result<Vec<Chosen>> {
+    fn project(&self, folder: &Path) -> Result<Vec<Chosen>> {
         let records = self
             .records(folder)
             .context("cannot read the account of this project")?;
@@ -227,7 +227,7 @@ impl Accounts {
 
     // Those that can start. An account that cannot, or a setting that Workbench cannot read,
     // brings the question of confirm_for_project.
-    pub fn ready_for_project(&self, folder: &Path) -> Vec<String> {
+    pub(crate) fn ready_for_project(&self, folder: &Path) -> Vec<String> {
         let chosen = self.project(folder).unwrap_or_default();
         let ready = chosen.into_iter().filter(|c| c.problem.is_none());
         ready.map(|c| c.id).collect()
@@ -235,7 +235,7 @@ impl Accounts {
 
     // One line for each of these folders whose project has accounts that can start: the folder,
     // then the accounts.
-    pub fn list_folders(&self, folders: &[String]) -> Result<ExitCode> {
+    pub(crate) fn list_folders(&self, folders: &[String]) -> Result<ExitCode> {
         if self.projects_store()?.projects.is_empty() {
             return Ok(ExitCode::SUCCESS);
         }
@@ -274,7 +274,7 @@ impl Accounts {
         Ok(ExitCode::SUCCESS)
     }
 
-    pub fn list_project(&self) -> Result<ExitCode> {
+    pub(crate) fn list_project(&self) -> Result<ExitCode> {
         match self.project(&env::current_dir()?) {
             Ok(chosen) => {
                 for Chosen { id, problem } in chosen {
@@ -291,7 +291,7 @@ impl Accounts {
         }
     }
 
-    pub fn choose_for_project(&self, id: &str) -> Result<ExitCode> {
+    pub(crate) fn choose_for_project(&self, id: &str) -> Result<ExitCode> {
         let account = self.get(id)?;
         let login = account.who().with_context(|| format!("cannot use {id}"))?;
         let record = Record {
@@ -301,7 +301,7 @@ impl Accounts {
         self.change_project(account.tool, Some(record))
     }
 
-    pub fn clear_project(&self, tool: &str) -> Result<ExitCode> {
+    pub(crate) fn clear_project(&self, tool: &str) -> Result<ExitCode> {
         ensure!(
             TOOLS.contains(&tool),
             "--project-account takes claude, codex, agy or grok with --clear"
@@ -367,7 +367,7 @@ impl Accounts {
     // Asks before `id` starts in place of an account of the project that cannot start now, or
     // that Workbench cannot read. The picker always has its cursor on some account, so without
     // this question one Enter could use the wrong one.
-    pub fn confirm_for_project(&self, folder: &Path, id: &str) -> Result<()> {
+    pub(crate) fn confirm_for_project(&self, folder: &Path, id: &str) -> Result<()> {
         let why = match self.project(folder) {
             Err(err) => format!("Workbench {err:#}."),
             Ok(chosen) => {

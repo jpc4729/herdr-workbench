@@ -1,22 +1,18 @@
 //! The accounts in <root>/accounts: which there are, their checks and their environment.
 
-pub mod handoffs;
-mod helper;
-pub mod imports;
-mod in_use;
-mod launch;
+pub(super) mod handoffs;
+pub(super) mod imports;
 mod login;
 mod project;
-pub mod remove;
-mod session_setup;
+pub(super) mod remove;
+mod session;
 mod template;
 
-use crate::{cli, paths};
+use crate::{cli::Mode, paths};
 use anyhow::{Context, Result, bail, ensure};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::{env, fs};
 use template::Template;
 
@@ -34,20 +30,20 @@ const REMOVING: &str = ".removing";
 // The account is logged out and keeps its history. The email is on its second line.
 const REMOVED: &str = ".removed";
 
-pub struct Accounts {
-    pub root: PathBuf,
-    pub bin: PathBuf,
-    pub projects: PathBuf,
-    pub ids: String,
+pub(super) struct Accounts {
+    pub(super) root: PathBuf,
+    pub(super) bin: PathBuf,
+    pub(super) projects: PathBuf,
+    pub(super) ids: String,
     // The tool folder of each account in `ids`, in the same order.
-    pub configs: String,
+    pub(super) configs: String,
     checking_start: bool,
 }
 
 // `home` has what Workbench keeps for an account. The tool's own folder is in
 // it, or it is an existing folder of the user that stays where it is.
-pub struct Account {
-    pub tool: &'static str,
+pub(super) struct Account {
+    pub(super) tool: &'static str,
     home: PathBuf,
     config: PathBuf,
     linked: bool,
@@ -55,26 +51,6 @@ pub struct Account {
 
 fn folder_name(tool: &str) -> String {
     format!(".{}", if tool == "agy" { "gemini" } else { tool })
-}
-
-// A login in the environment would win over the login of the account.
-fn provider_variable(name: &str) -> bool {
-    [
-        "AGY_",
-        "ANTHROPIC_",
-        "ANTIGRAVITY_",
-        "CLAUDE",
-        "CODEX_",
-        "GEMINI_",
-        "GROK_",
-        "HERD_",
-        "OPENAI_",
-        "WORKBENCH_",
-        "XAI_",
-    ]
-    .iter()
-    .any(|prefix| name.starts_with(prefix))
-        || matches!(name, "GOOGLE_API_KEY" | "GOOGLE_APPLICATION_CREDENTIALS")
 }
 
 fn valid_name(tool: &str, name: &str) -> bool {
@@ -88,7 +64,7 @@ fn valid_name(tool: &str, name: &str) -> bool {
 }
 
 // The default and numbered profiles keep their original order, then names.
-fn parse(id: &str) -> Option<(usize, u64, &str)> {
+fn parse_profile(id: &str) -> Option<(usize, u64, &str)> {
     let (tool, suffix) = id.split_once('-')?;
     let index = TOOLS.iter().position(|name| *name == tool)?;
     let number = if suffix == "default" {
@@ -105,10 +81,28 @@ fn parse(id: &str) -> Option<(usize, u64, &str)> {
     Some((index, number, suffix))
 }
 
+// Only inspect accounts participating in the requested session operation.
+// A Claude transfer also needs its source, identified by the transcript path.
+fn requested(mode: &Mode, id: &str, entry: &fs::DirEntry) -> bool {
+    match mode {
+        Mode::Session(target, chosen) => {
+            id == chosen
+                || chosen.starts_with("claude-")
+                    && id.starts_with("claude-")
+                    && Account::at("claude", entry.path()).is_ok_and(|account| {
+                        Path::new(target).starts_with(account.config.join("projects"))
+                    })
+        }
+        Mode::Fork(fork) => id == fork.from || id == fork.to,
+        Mode::Combine(sources, to) => id == to || sources.iter().any(|source| source.from == id),
+        _ => true,
+    }
+}
+
 impl Accounts {
-    pub fn load(root: PathBuf, mode: &cli::Mode) -> Result<Self> {
+    pub(super) fn load(root: PathBuf, mode: &Mode) -> Result<Self> {
         let checking_start =
-            matches!(mode, cli::Mode::Helper(_, args) if helper::checks_start(args));
+            matches!(mode, Mode::Helper(_, args) if session::helper::checks_start(args));
         if !checking_start {
             paths::initialize(&root)?;
         }
@@ -131,22 +125,22 @@ impl Accounts {
         // check their own home without opening unrelated accounts.
         if matches!(
             mode,
-            cli::Mode::Repos
-                | cli::Mode::Pins
-                | cli::Mode::Pin(..)
-                | cli::Mode::Helper(..)
-                | cli::Mode::Connect(..)
-                | cli::Mode::Relogin(_)
-                | cli::Mode::Link(_)
-                | cli::Mode::NotReady
-                | cli::Mode::Removal(_)
-                | cli::Mode::Remove(..)
-                | cli::Mode::Start(_)
-                | cli::Mode::Project
-                | cli::Mode::FolderAccounts(_)
-                | cli::Mode::ProjectAccount(_)
-                | cli::Mode::ClearProject(_)
-                | cli::Mode::Handoff(..)
+            Mode::Repos
+                | Mode::Pins
+                | Mode::Pin(..)
+                | Mode::Helper(..)
+                | Mode::Connect(..)
+                | Mode::Relogin(_)
+                | Mode::Link(_)
+                | Mode::NotReady
+                | Mode::Removal(_)
+                | Mode::Remove(..)
+                | Mode::Start(_)
+                | Mode::Project
+                | Mode::FolderAccounts(_)
+                | Mode::ProjectAccount(_)
+                | Mode::ClearProject(_)
+                | Mode::Handoff(..)
         ) {
             return Ok(accounts);
         }
@@ -156,31 +150,10 @@ impl Accounts {
             let Ok(id) = entry.file_name().into_string() else {
                 continue;
             };
-            // Resuming by ID must not probe other accounts. A Claude transfer
-            // also needs the source home, identified by its transcript path.
-            if let cli::Mode::Session(target, chosen) = mode {
-                let source = chosen.starts_with("claude-")
-                    && id.starts_with("claude-")
-                    && Account::at("claude", entry.path()).is_ok_and(|account| {
-                        Path::new(target).starts_with(account.config.join("projects"))
-                    });
-                if &id != chosen && !source {
-                    continue;
-                }
-            }
-            if let cli::Mode::Fork(fork) = mode
-                && id != fork.from
-                && id != fork.to
-            {
+            if !requested(mode, &id, &entry) {
                 continue;
             }
-            if let cli::Mode::Combine(sources, to) = mode
-                && &id != to
-                && sources.iter().all(|source| source.from != id)
-            {
-                continue;
-            }
-            let account = if matches!(mode, cli::Mode::Accounts { .. }) {
+            let account = if matches!(mode, Mode::Accounts { .. }) {
                 accounts.registered(&id)
             } else {
                 accounts.get(&id)
@@ -189,7 +162,7 @@ impl Accounts {
                 found.push((id, account.config.display().to_string()));
             }
         }
-        found.sort_by(|(a, _), (b, _)| parse(a).cmp(&parse(b)));
+        found.sort_by(|(a, _), (b, _)| parse_profile(a).cmp(&parse_profile(b)));
         let (ids, configs): (Vec<_>, Vec<_>) = found.into_iter().unzip();
         Ok(Self {
             ids: ids.join("\n"),
@@ -208,7 +181,7 @@ impl Accounts {
     }
 
     fn validated(&self, id: &str) -> Result<Account> {
-        let (index, number, suffix) = parse(id).context("invalid account ID")?;
+        let (index, number, suffix) = parse_profile(id).context("invalid account ID")?;
         let tool = TOOLS[index];
         if matches!(self.root.join("accounts").join(id).symlink_metadata(), Err(err) if err.kind() == ErrorKind::NotFound)
         {
@@ -234,7 +207,7 @@ impl Accounts {
         Ok(account)
     }
 
-    pub fn get(&self, id: &str) -> Result<Account> {
+    pub(super) fn get(&self, id: &str) -> Result<Account> {
         let account = self.registered(id)?;
         ensure!(
             !account.home.join(PENDING).try_exists()? && account.has_credentials()?,
@@ -264,7 +237,7 @@ impl Accounts {
     }
 }
 
-pub fn session_id(id: &str) -> bool {
+pub(super) fn session_id(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => b == b'-',
@@ -288,6 +261,10 @@ fn remove_marker(path: &Path) -> io::Result<()> {
 }
 
 impl Account {
+    fn root(&self) -> &Path {
+        self.home.ancestors().nth(2).unwrap_or(&self.home)
+    }
+
     fn at(tool: &'static str, home: PathBuf) -> Result<Self> {
         let record = home.join(LINKED);
         let linked = paths::private_record(&record)?.is_some();
@@ -335,7 +312,7 @@ impl Account {
 
     // The transcript of a Claude session. A worktree move can leave an older copy.
     // Claude Code resumes the one of the current folder.
-    pub fn transcript(&self, id: &str) -> Result<PathBuf> {
+    pub(super) fn transcript(&self, id: &str) -> Result<PathBuf> {
         let here = self.project_here()?;
         let mut found = Vec::new();
         let projects = match fs::read_dir(self.config.join("projects")) {
@@ -361,7 +338,7 @@ impl Account {
 
     // If this account has a copy that a resume here takes in place of this transcript: a
     // longer one, which the transfer keeps, or one of the current folder.
-    pub fn has_other(&self, owner: &Account, transcript: &Path) -> Result<bool> {
+    pub(super) fn has_other(&self, owner: &Account, transcript: &Path) -> Result<bool> {
         let copy = self.config.join(transcript.strip_prefix(&owner.config)?);
         let size = transcript.symlink_metadata()?.len();
         let file = transcript.file_name().context("missing transcript name")?;
@@ -470,82 +447,5 @@ impl Account {
             );
         }
         Ok(())
-    }
-
-    // The options that the user wants for each session of this account, as a JSON
-    // list in options.json. A file that is not valid starts no session.
-    pub fn start_options(&self) -> Result<Option<Vec<String>>> {
-        let path = self.home.join("options.json");
-        if paths::private_record(&path)?.is_none() {
-            return Ok(None);
-        }
-        serde_json::from_slice::<Vec<String>>(&fs::read(&path)?)
-            .ok()
-            .filter(|options| {
-                options
-                    .iter()
-                    .all(|option| !option.is_empty() && !option.contains(char::is_control))
-            })
-            .with_context(|| {
-                format!(
-                    "no session started, because {} is not a JSON list of options",
-                    path.display()
-                )
-            })
-            .map(Some)
-    }
-
-    // The tool runs as the user would start it, with the user's Git, SSH and shell
-    // settings. Only the login, and what is private to Workbench, is different.
-    pub fn command(&self, program: &str) -> Command {
-        let mut cmd = Command::new(program);
-        // The separate Workbench window has the XDG folders in its root, and keeps
-        // the user's own values beside them. A shell profile can derive more paths
-        // from them, such as GNUPGHOME.
-        let root = self.root();
-        let window = ["cache", "config", "data", "state"].map(|name| root.join(name));
-        for (key, value) in env::vars_os() {
-            let Some(name) = key.to_str().filter(|name| !provider_variable(name)) else {
-                cmd.env_remove(key);
-                continue;
-            };
-            let value = Path::new(&value);
-            let folder = name.starts_with("XDG_") || matches!(name, "TMPDIR" | "TMP" | "TEMP");
-            let derived =
-                !name.starts_with("HC_") && window.iter().any(|path| value.starts_with(path));
-            if derived || folder && value.starts_with(root) {
-                match env::var_os(format!("WORKBENCH_USER_{name}")) {
-                    Some(value) => cmd.env(name, value),
-                    None => cmd.env_remove(name),
-                };
-            }
-        }
-        if self.linked
-            && let Some(home) = self.config.parent()
-        {
-            cmd.env("HOME", home);
-        }
-        match self.tool {
-            "claude" if self.tool_default() => &mut cmd,
-            "claude" => cmd.env("CLAUDE_CONFIG_DIR", &self.config),
-            "codex" => cmd.env("CODEX_HOME", &self.config),
-            "agy" => {
-                cmd.env("GEMINI_HOME", &self.config);
-                // Only a private HOME separates a second Antigravity login.
-                if !self.linked {
-                    paths::temp(&mut cmd, &self.home);
-                    cmd.env("HOME", &self.home)
-                        .env("XDG_CONFIG_HOME", self.home.join(".config"))
-                        .env("XDG_CACHE_HOME", self.home.join(".cache"))
-                        .env("XDG_DATA_HOME", self.home.join(".local/share"))
-                        .env("XDG_STATE_HOME", self.home.join(".local/state"))
-                        .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
-                }
-                &mut cmd
-            }
-            "grok" => cmd.env("GROK_HOME", &self.config),
-            _ => &mut cmd,
-        };
-        cmd
     }
 }

@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { app, cx, FILE_TAB, fileKey, focus, focusFile, git, open, RepoFiles, repository, settle, sleep, start, write, forget } from "../../support/files.mjs";
+import { app, cx, FILE_TAB, fileKey, focusFile, git, open, RepoFiles, repository, settle, start, write, forget } from "./support/host.mjs";
 import { all, until } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
-const { openFile } = await import("../../../../herdr-app/shared/window/open.js");
+const { openFile } = await import("../../../../herdr-app/shared/window/files/open.js");
 
 beforeEach(forget);
 const BESIDE = "Open beside, ⌘↵";
@@ -420,8 +420,9 @@ test("reveal opens the folders above the shown file and leaves the keyboard", as
   assert.deepEqual([ui.view.filter.open, app.revealed], [false, 5]);
   // A panel that just opened has no list yet.
   const fresh = open();
+  app.revealed = null;
   app.send("reveal");
-  await sleep(40);
+  await until(() => app.revealed !== null, "the newly opened Explorer revealed the file");
   await settle();
   assert.equal(app.revealed, fresh.names().indexOf("z") + 1);
 });

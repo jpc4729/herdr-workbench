@@ -4,33 +4,33 @@
 import { View, div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
 import { checking, nextCommand, notify, panes, props, settings, spaces, theme } from "herdr";
-import { copyText } from "../../shared/copy.js";
+import { copyText } from "../../shared/window/copy.js";
 import { errorMessage } from "../../shared/errors.js";
-import { location } from "../../shared/sessions/last-terminal.js";
-import { RING, giveKeyboardBack, RingWatch } from "../../shared/ui/focus.js";
+import { location } from "../../shared/sessions/live/last-terminal.js";
+import { RING, giveKeyboardBack, RingWatch } from "../../shared/ui/lists/focus.js";
 import { CLEAR, TEXT } from "../../shared/ui/look.js";
-import { PopupMenu } from "../../shared/ui/menu.js";
-import { stateNote } from "../../shared/ui/state.js";
-import { EDITOR, fileKey, keyPath, openFile } from "../../shared/window/open.js";
-import { reveal } from "../../shared/window/reveal.js";
-import { shareFilesFilter } from "../../shared/window/views.js";
+import { PopupMenu } from "../../shared/ui/layout/menu.js";
+import { stateNote } from "../../shared/ui/layout/state.js";
+import { EDITOR, fileKey, keyPath, openFile } from "../../shared/window/files/open.js";
+import { reveal } from "../../shared/window/files/reveal.js";
+import { shareFilesFilter } from "../../shared/window/layout/views.js";
 import { FileActions } from "./actions.js";
-import { FileFilter } from "./filter.js";
-import { LiveEdits } from "./live-edits.js";
-import { folderOf, menuItems } from "./menu.js";
-import { NameDialog } from "./name.js";
-import { Pointer } from "./pointer.js";
-import { holds } from "./project.js";
-import { Projects } from "./projects.js";
-import { DARK, INSET, LIGHT, ROW, drawRow } from "./rows.js";
+import { FileFilter } from "./tree/filter.js";
+import { LiveEdits } from "./tree/live-edits.js";
+import { folderOf, menuItems } from "./view/menu.js";
+import { NameDialog } from "./view/name.js";
+import { Pointer } from "./view/pointer.js";
+import { holds } from "./tree/project.js";
+import { Projects } from "./tree/projects.js";
+import { DARK, INSET, LIGHT, ROW, drawRow } from "./view/rows.js";
 import { trash, under } from "./work.js";
 
 /** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { File } from "./menu.js" */
-/** @import { Made } from "./name.js" */
-/** @import { ProjectTree, Row } from "./project.js" */
-/** @import { Scene } from "./rows.js" */
+/** @import { File } from "./view/menu.js" */
+/** @import { Made } from "./view/name.js" */
+/** @import { ProjectTree, Row } from "./tree/project.js" */
+/** @import { Scene } from "./view/rows.js" */
 /** A file with its real path. `on` is undefined if no project is on its machine. @typedef {{ path: string, on: string | null | undefined }} ShownFile */
 
 /** The title of a notice when a command fails. @type {Record<string, string>} */

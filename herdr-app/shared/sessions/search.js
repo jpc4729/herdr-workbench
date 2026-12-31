@@ -3,11 +3,11 @@
 import { agents, appHome, checking, exec, machines, panes, run, shared, spaces, terminals } from "herdr";
 import { claudeCommand } from "./profiles.js";
 import { managedId, projects, workbenchPath } from "../paths.js";
-import { childTitle, clean, givenName, isChild, sessionName } from "./place.js";
-import { projectList } from "../window/views.js";
+import { childTitle, clean, givenName, isChild, sessionName } from "./live/place.js";
+import { projectList } from "../window/layout/views.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Titled } from "./place.js" */
+/** @import { Titled } from "./live/place.js" */
 /** @typedef {{tool: string, profile: string, id: string, name: string, time: number, cwd: string}} Session */
 /** @typedef {Session & {terminal: string, state: string, pid: number, terminalPid: number, created: number}} Live */
 /** @typedef {Session & {key: string, role: "name" | "user" | "assistant", nameMatch?: boolean, excerpt: string, at: number, count: number, terminal?: string, state?: string, closed?: number, gone?: boolean}} Match */

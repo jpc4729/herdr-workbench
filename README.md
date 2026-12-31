@@ -47,7 +47,7 @@
 
 Artifacts and Checks work with Claude Code and Codex.
 
-### [Voice](docs/voice.md)
+### [Voice](docs/guides/voice.md)
 
 After a one-time setup, hold <kbd>Ctrl</kbd> <kbd>Space</kbd> and talk to any agent. Your Mac turns speech into text in the input box, with no server or quota. You press Enter to send it. Needs macOS 27.
 
@@ -82,9 +82,9 @@ Each session that you start from Workbench loads these skills. A main session, t
 | [`ship-check`](skills/ship-check/SKILL.md)                                 | Checks the change against the request, and adds a review if the risk calls for it |
 | [`report-checks`](skills/report-checks/SKILL.md)                           | Saves the result and its proof in Checks                                   |
 | [`artifact`](skills/artifact/SKILL.md)                                     | Makes the document beside the session                                      |
-| [`workbench`](skills/workbench/SKILL.md)                                   | On request, runs [workers](docs/workers.md) of any tool in their own terminals |
+| [`workbench`](skills/workbench/SKILL.md)                                   | On request, runs [workers](docs/guides/workers.md) of any tool in their own terminals |
 
-[Workflows](docs/workflows.md) explains the sizes, the risks and the plan files. To add your own rules and skills, make a [profile folder](docs/profile.md).
+[Workflows](docs/guides/workflows.md) explains the sizes, the risks and the plan files. To add your own rules and skills, make a [profile folder](docs/setup/profile.md).
 
 ## Install
 
@@ -116,7 +116,7 @@ Read the list, then install:
 ```
 
 > [!IMPORTANT]
-> Workbench adds no approval rules to a main session. Your own rules and the permission mode of the tool still apply, but they can allow a push to Git. [Set your own limits](docs/profile.md#set-your-own-limits) before you start.
+> Workbench adds no approval rules to a main session. Your own rules and the permission mode of the tool still apply, but they can allow a push to Git. [Set your own limits](docs/setup/profile.md#set-your-own-limits) before you start.
 
 1. Run the `--desktop` command that the installer prints. Use it each time to open Workbench.
 2. Click `+` in the sidebar, choose “Connect account” and sign in, or [use a login that you already have](docs/accounts.md#connect-an-account).
@@ -128,11 +128,11 @@ Workbench installs into one private folder. Your projects, shell and usual Herdr
 
 | Topic            | Pages                                                                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Start            | [Install, update and remove](docs/install.md) · [Accounts](docs/accounts.md) · [Project folders](docs/projects.md) · [Picker](docs/picker.md) |
-| Window           | [Sessions](docs/sessions.md) · [Tabs, search and keys](docs/tabs.md) · [Explorer](docs/files.md) · [Git and worktrees](docs/git.md)     |
-| Panels and tools | [Artifacts](docs/artifacts.md) · [Checks](docs/checks.md) · [Connections](docs/connections.md) · [Rules & skills](docs/sources.md) · [Notes and Stickies](docs/notes.md) · [Sharpen](docs/sharpen.md) · [Voice](docs/voice.md) |
-| Agents           | [Workflows](docs/workflows.md) · [Profile](docs/profile.md) · [Workers](docs/workers.md)                                                |
-| Project          | [Storage and sign-in](docs/storage.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)                                      |
+| Start            | [Install, update and remove](docs/install.md) · [Accounts](docs/accounts.md) · [Project folders](docs/setup/projects.md) · [Picker](docs/guides/picker.md) |
+| Window           | [Sessions](docs/sessions.md) · [Tabs, search and keys](docs/guides/tabs.md) · [Explorer](docs/files.md) · [Git and worktrees](docs/git.md)     |
+| Panels and tools | [Artifacts](docs/artifacts.md) · [Checks](docs/checks.md) · [Connections](docs/connections.md) · [Rules & skills](docs/sources.md) · [Notes and Stickies](docs/notes.md) · [Sharpen](docs/sharpen.md) · [Voice](docs/guides/voice.md) |
+| Agents           | [Workflows](docs/guides/workflows.md) · [Profile](docs/setup/profile.md) · [Workers](docs/guides/workers.md)                                                |
+| Project          | [Storage and sign-in](docs/setup/storage.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)                                      |
 
 ## License
 

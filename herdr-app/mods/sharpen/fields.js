@@ -1,5 +1,5 @@
 // The text fields of the panel: which one has the keyboard, and which one had it last. Enter sends their text.
-import { MessageField } from "../../shared/ui/message.js";
+import { MessageField } from "../../shared/ui/controls/message.js";
 
 /** @import { Context } from "gpui-kit" */
 

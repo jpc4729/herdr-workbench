@@ -1,8 +1,10 @@
 //! What earlier reads found in each transcript, in a private database.
 
+#[cfg(test)]
+mod tests;
+
 use super::log::{Log, Step, Work};
-use crate::index::{prefix, same_file, stamp};
-use crate::private_file;
+use crate::history::files::{prefix, private_file, same_file, stamp};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::cell::RefCell;
@@ -24,7 +26,7 @@ const KEEP: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 // What earlier reads found in each transcript, so that a read parses only the
 // new lines. A database in memory gives the same results from the start.
-pub struct Store<'a> {
+pub(super) struct Store<'a> {
     db: &'a Connection,
     home: &'a str,
     // The logs that this request read.
@@ -32,18 +34,18 @@ pub struct Store<'a> {
 }
 
 // Enough to place a step in its session. Its data can stay in the database.
-pub struct Key {
-    pub place: i64,
-    pub id: String,
-    pub at: i64,
-    pub edit: bool,
-    pub script: Option<i64>,
+pub(super) struct Key {
+    pub(super) place: i64,
+    pub(super) id: String,
+    pub(super) at: i64,
+    pub(super) edit: bool,
+    pub(super) script: Option<i64>,
 }
 
 // The steps of one transcript. It holds those that this read adds or changes,
 // and finds the others in the database.
 #[derive(Default)]
-pub struct Steps<'a> {
+pub(super) struct Steps<'a> {
     saved: Option<(&'a Connection, i64)>,
     next: i64,
     held: Vec<(i64, Step)>,
@@ -52,7 +54,7 @@ pub struct Steps<'a> {
 }
 
 impl Steps<'_> {
-    pub fn get(&mut self, id: &str) -> Result<Option<&mut Step>> {
+    pub(super) fn get(&mut self, id: &str) -> Result<Option<&mut Step>> {
         if !self.places.contains_key(id)
             && let Some((db, log)) = self.saved
         {
@@ -68,7 +70,7 @@ impl Steps<'_> {
         Ok(held.map(|(_, step)| step))
     }
 
-    pub fn push(&mut self, step: Step) {
+    pub(super) fn push(&mut self, step: Step) {
         self.hold(self.next, step);
         self.next += 1;
     }
@@ -80,7 +82,7 @@ impl Steps<'_> {
 }
 
 impl<'a> Store<'a> {
-    pub fn new(db: &'a Connection, home: &'a str) -> Result<Self> {
+    pub(super) fn new(db: &'a Connection, home: &'a str) -> Result<Self> {
         // Text of a deleted transcript must not stay in free pages.
         db.pragma_update(None, "secure_delete", true)?;
         let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -107,7 +109,7 @@ impl<'a> Store<'a> {
 
     // Bring the saved state of one transcript up to date. Its steps are then
     // in the database, not in the log.
-    pub fn read(&self, tool: &str, path: &Path) -> Result<(i64, Log<'a>)> {
+    pub(super) fn read(&self, tool: &str, path: &Path) -> Result<(i64, Log<'a>)> {
         let mut file = private_file(path)?;
         let meta = file.metadata()?;
         let now = format!("{}:{}:{}", stamp(&meta), meta.ctime(), meta.ctime_nsec());
@@ -194,7 +196,7 @@ impl<'a> Store<'a> {
         Ok((row, log))
     }
 
-    pub fn keys(&self, log: i64) -> Result<Vec<Key>> {
+    pub(super) fn keys(&self, log: i64) -> Result<Vec<Key>> {
         let mut query = self
             .db
             .prepare_cached("SELECT place,id,at,edit,script FROM steps WHERE log=?")?;
@@ -212,14 +214,14 @@ impl<'a> Store<'a> {
         Ok(keys)
     }
 
-    pub fn step(&self, log: i64, place: i64) -> Result<Step> {
+    pub(super) fn step(&self, log: i64, place: i64) -> Result<Step> {
         step(self.db, log, place)
     }
 
     // Forget transcripts that are gone or old, but not those that this request
     // read. The value says if any went. Only a read that saved something can have
     // made the database larger, so the others skip this.
-    pub fn sweep(&self) -> Result<bool> {
+    pub(super) fn sweep(&self) -> Result<bool> {
         if self.db.total_changes() == 0 {
             return Ok(false);
         }

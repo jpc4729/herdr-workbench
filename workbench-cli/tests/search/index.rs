@@ -1,6 +1,7 @@
 //! What a refresh keeps, changes and deletes in the private index.
 
-use crate::{Home, ID, SECOND, append, support};
+use crate::fixture;
+use crate::support::{Home, ID, SECOND, append};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -8,7 +9,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 #[test]
 fn a_middle_edit_and_append_do_not_preserve_deleted_text() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let file = home.claude("claude-default", ID, "Chat");
     let pad = json!({"type":"assistant","message":{"content":"x".repeat(2000)}});
     append(&file, pad.clone());
@@ -29,7 +30,7 @@ fn a_middle_edit_and_append_do_not_preserve_deleted_text() {
 
 #[test]
 fn private_cache_append_partial_replace_truncate_delete_and_links() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let file = home.claude("claude-default", ID, "Before");
     let cache = home.root().join("cache/workbench-search");
     home.run(json!({"op":"refresh"}));
@@ -69,7 +70,7 @@ fn private_cache_append_partial_replace_truncate_delete_and_links() {
 #[test]
 fn refresh_is_atomic_while_another_view_opens() {
     use std::process::Stdio;
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     home.claude("claude-default", ID, "Initial");
     home.run(json!({"op":"refresh"}));
     let path = home.claude("claude-default", SECOND, "Second");
@@ -83,7 +84,8 @@ fn refresh_is_atomic_while_another_view_opens() {
         )
         .unwrap();
     }
-    let process = support::command(home.root(), json!({"op":"refresh"}))
+    let process = fixture::command(home.root())
+        .arg(json!({"op":"refresh"}).to_string())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -100,7 +102,7 @@ fn refresh_is_atomic_while_another_view_opens() {
 
 #[test]
 fn an_unreadable_project_does_not_hide_readable_siblings() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let dir = home.root().join("accounts/claude-default/.claude/projects");
     for name in ["one", "two"] {
         home.write(
@@ -130,7 +132,7 @@ fn an_unreadable_project_does_not_hide_readable_siblings() {
 
 #[test]
 fn an_index_from_another_version_is_empty_until_a_refresh_rebuilds_it() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     home.claude("claude-default", ID, "Rebuilt");
     home.run(json!({"op":"refresh"}));
     let db = rusqlite::Connection::open(home.root().join("cache/workbench-search/index.sqlite3"))
@@ -146,7 +148,7 @@ fn an_index_from_another_version_is_empty_until_a_refresh_rebuilds_it() {
 #[test]
 fn an_account_with_a_new_id_keeps_its_unchanged_history() {
     for old in ["claude", "claude-old"] {
-        let home = Home::new();
+        let home = Home::new(&["claude-default"]);
         home.claude("claude-default", ID, "Kept");
         home.run(json!({"op":"refresh"}));
         let db =
@@ -173,7 +175,7 @@ fn an_account_with_a_new_id_keeps_its_unchanged_history() {
 
 #[test]
 fn title_index_upgrades_in_place_and_tracks_renames_and_deletions() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let file = home.claude("claude-default", ID, "Café notes");
     home.claude("claude-default", SECOND, "Café notes");
     home.run(json!({"op":"refresh"}));
@@ -239,7 +241,7 @@ fn title_index_upgrades_in_place_and_tracks_renames_and_deletions() {
 
 #[test]
 fn a_deleted_transcript_leaves_no_text_in_the_index_files() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let file = home.claude("claude-default", ID, "zebratoken99 Chat");
     home.claude("claude-default", SECOND, "Other");
     append(

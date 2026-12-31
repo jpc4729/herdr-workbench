@@ -1,6 +1,9 @@
 //! The picker: the list of repositories and sessions in fzf, and the row that the user selects.
 
-use crate::{Workbench, logos};
+mod bindings;
+pub(super) mod logos;
+
+use crate::Workbench;
 use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use signal_hook::consts::{SIGCHLD, SIGHUP, SIGINT, SIGTERM};
@@ -11,23 +14,81 @@ use std::io::{self, IsTerminal};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use std::{env, fs, thread};
 
 #[derive(Debug)]
-pub struct Selection {
-    pub key: String,
-    pub kind: String,
-    pub target: String,
-    pub folder: String,
-    pub owner: String,
-    pub pick: String,
-    pub fixed: bool,
+pub(super) struct Selection {
+    pub(super) key: String,
+    pub(super) kind: String,
+    pub(super) target: String,
+    pub(super) folder: String,
+    pub(super) owner: String,
+    pub(super) pick: String,
+    pub(super) fixed: bool,
 }
 
-pub fn pick(
+impl Workbench {
+    pub(super) fn pick(&self, query: Option<&str>, chosen: Option<&str>) -> Result<ExitCode> {
+        let (layout, info) = match query {
+            None => ("here".to_owned(), String::new()),
+            Some("") if !has_checkout(&self.accounts.projects, 3) => {
+                ("here".to_owned(), String::new())
+            }
+            Some(_) => layout()?,
+        };
+        ensure!(
+            !self.accounts.ids.is_empty(),
+            "connect an account with workbench --connect claude, codex, agy or grok"
+        );
+        let Some(row) = pick(self, &layout, query.unwrap_or_default(), &info, chosen)? else {
+            return Ok(ExitCode::FAILURE);
+        };
+        self.open(row, chosen)
+    }
+}
+
+// The row of workbench --here for the saved session target, from the lines of
+// workbench --list sessions: kind, target, tool, profile, age, folder and title.
+// The folder of the line keeps the logical path of the shell.
+pub(super) fn saved(sessions: &[u8], target: &str, chosen: &str, tool: &str) -> Option<Selection> {
+    sessions.split(|b| *b == b'\n').find_map(|line| {
+        let fields: Vec<_> = std::str::from_utf8(line).ok()?.split('\t').collect();
+        let [kind, found, _, owner, _, folder, _] = fields[..] else {
+            return None;
+        };
+        // Claude can transfer a session. Other providers require its owner.
+        let account = if tool == "claude" {
+            kind == "r"
+        } else {
+            owner == chosen
+        };
+        (found == target && account).then(|| Selection {
+            key: String::new(),
+            kind: kind.to_owned(),
+            target: found.to_owned(),
+            folder: folder.to_owned(),
+            owner: owner.to_owned(),
+            pick: chosen.to_owned(),
+            fixed: true,
+        })
+    })
+}
+
+fn has_checkout(root: &Path, depth: u8) -> bool {
+    !root.is_symlink()
+        && root.read_dir().is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                !entry.file_name().as_encoded_bytes().starts_with(b".")
+                    && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                    && (depth == 1 || has_checkout(&entry.path(), depth - 1))
+            })
+        })
+}
+
+fn pick(
     workbench: &Workbench,
     layout: &str,
     query: &str,
@@ -75,7 +136,7 @@ pub fn pick(
 }
 
 // The view of the list and the facts of each branch, from the environment.
-pub fn layout() -> Result<(String, String)> {
+fn layout() -> Result<(String, String)> {
     let layout = env::var("WORKBENCH_LAYOUT")
         .ok()
         .filter(|v| !v.is_empty())
@@ -196,9 +257,9 @@ fn run(
         fzf.arg(listen);
     }
     if layout == "here" {
-        here(&mut fzf, tmp, ctl)?;
+        bindings::here(&mut fzf, tmp, ctl)?;
     } else {
-        sessions(&mut fzf, tmp, ctl, layout, query, info)?;
+        bindings::sessions(&mut fzf, tmp, ctl, layout, query, info)?;
     }
     if logos::write(tmp)? {
         // Append to the discovery guard. A single match can bypass start,
@@ -222,136 +283,6 @@ fn read(tmp: &Path, name: &str) -> Result<String> {
         value.pop();
     }
     Ok(value)
-}
-
-fn bind(fzf: &mut Command, ctl: &str, bindings: &[(&str, &str)]) {
-    for (key, action) in bindings {
-        fzf.arg(format!("--bind={key}:transform:{ctl} {action}"));
-    }
-}
-
-fn here(fzf: &mut Command, tmp: &Path, ctl: &str) -> Result<()> {
-    let records: usize = read(tmp, "records")?.parse()?;
-    fzf.stdin(fs::File::open(tmp.join("items"))?).args([
-        // All rows are ready. Position the cursor before showing the first frame.
-        "--sync",
-        "--no-sort",
-        "--header-lines=1",
-        "--info=inline-right",
-        "--pointer=▸",
-    ]);
-    bind(
-        fzf,
-        ctl,
-        &[
-            ("load", "loaded"),
-            ("enter", "enter {1}"),
-            ("double-click", "enter {1}"),
-            ("tab", "profile 1 {1} {5} {4} {*f1..2}"),
-            ("shift-tab", "profile -1 {1} {5} {4} {*f1..2}"),
-            ("resize", &format!("resize {records}")),
-        ],
-    );
-    if records > 0 {
-        bind(
-            fzf,
-            ctl,
-            &[("focus", "focus {1} {5}"), ("change", "focus {1} {5}")],
-        );
-    }
-    Ok(())
-}
-
-fn terminal_size() -> Option<(u16, u16)> {
-    if let (Ok(cols), Ok(lines)) = (env::var("COLUMNS"), env::var("LINES"))
-        && let (Ok(cols), Ok(lines)) = (cols.parse::<u16>(), lines.parse::<u16>())
-        && cols > 0
-        && lines > 0
-    {
-        return Some((cols, lines));
-    }
-    let size = Command::new("stty")
-        .arg("size")
-        .stdin(Stdio::inherit())
-        .output()
-        .ok()?;
-    let mut fields = str::from_utf8(&size.stdout).ok()?.split_whitespace();
-    let lines = fields.next()?.parse().ok()?;
-    let columns = fields.next()?.parse().ok()?;
-    (lines > 0 && columns > 0).then_some((columns, lines))
-}
-
-fn sessions(
-    fzf: &mut Command,
-    tmp: &Path,
-    ctl: &str,
-    layout: &str,
-    query: &str,
-    info: &str,
-) -> Result<()> {
-    if tmp.join("loading").try_exists()? {
-        // fzf must own discovery so Escape can cancel it.
-        let (cols, lines) = terminal_size().unwrap_or((80, 24));
-        fzf.stdin(Stdio::inherit())
-            .env(
-                "FZF_DEFAULT_COMMAND",
-                format!("{ctl} discover {cols} {lines}"),
-            )
-            .arg("--bind=start:unbind(ctrl-t,enter,double-click)");
-    } else {
-        fzf.stdin(fs::File::open(tmp.join("first"))?)
-            .env("FZF_DEFAULT_COMMAND", "");
-    }
-    let pr = u8::from(info.split_whitespace().any(|name| name == "pr"));
-    fzf.args([
-        "--header-border=line",
-        "--info=inline",
-        "--pointer=▌",
-        "--id-nth=2,5",
-    ])
-    .arg(format!("--header={}", read(tmp, "title")?))
-    .arg(format!("--prompt={}", read(tmp, "prompt")?))
-    .arg(format!("--preview-window={}", read(tmp, "pane")?))
-    .arg(format!(
-        "--preview={ctl} details {{1}} {{2}} {{4}} {{5}} {pr}"
-    ))
-    .arg(format!("--query={query}"));
-    if !query.is_empty() {
-        fzf.args(["--select-1", "--exit-0"]);
-    }
-    bind(
-        fzf,
-        ctl,
-        &[
-            ("load", "loaded {1} {5} {4}"),
-            ("enter", "enter"),
-            ("double-click", "enter"),
-            ("resize", "resize {1} {5} {4}"),
-            ("ctrl-/", "preview {1} {5} {4}"),
-            ("ctrl-g", "codex {1}"),
-            ("ctrl-t", "shell"),
-            ("ctrl-o", "next {1} {2}"),
-            ("ctrl-s", "pin {9}"),
-            ("focus", "focus {1} {5} {4}"),
-            ("tab", "profile 1 {1} {5} {4}"),
-            ("shift-tab", "profile -1 {1} {5} {4}"),
-        ],
-    );
-    if layout == "tree" {
-        fzf.args(["--exact", "--no-sort"]).arg(format!(
-            "--bind=change:untrack-current+transform:{ctl} change"
-        ));
-        bind(
-            fzf,
-            ctl,
-            &[("right", "right {6} {7} {8}"), ("left", "left {6} {7} {8}")],
-        );
-    } else {
-        fzf.arg("--bind=change:untrack-current");
-        // Only flat searches can change the header without reloading the list.
-        bind(fzf, ctl, &[("result", "result {1} {5} {4}")]);
-    }
-    Ok(())
 }
 
 // The suggested account for a row, as _workbench_chosen shows it in the prompt: the first line
@@ -424,7 +355,47 @@ fn selection(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{picked, saved, selection};
+    use std::fs;
+
+    #[test]
+    fn session_finds_only_the_entire_target_with_its_owner_and_folder() {
+        let sessions =
+            b"r\t/h/.claude/projects/-w/abc.jsonl\tclaude\tclaude-default\t5m\t/w/link\tTidy\n\
+        x\t0194\tcodex\tcodex-1\t1h\t/w/link\tAudit\n";
+        let row = saved(
+            sessions,
+            "/h/.claude/projects/-w/abc.jsonl",
+            "claude-team",
+            "claude",
+        )
+        .unwrap();
+        assert_eq!(
+            (row.key.as_str(), row.kind.as_str(), row.owner.as_str()),
+            ("", "r", "claude-default")
+        );
+        assert_eq!(
+            (row.folder.as_str(), row.pick.as_str()),
+            ("/w/link", "claude-team")
+        );
+        assert!(row.fixed);
+        for absent in ["019", "abc", "codex", "", "0194\tcodex", "0194"] {
+            assert!(saved(sessions, absent, "claude-team", "claude").is_none());
+        }
+    }
+
+    #[test]
+    fn session_of_both_codex_accounts_goes_to_the_chosen_one() {
+        let sessions = b"x\t0194\tcodex\tcodex-default\t1h\t/w\tAudit\n\
+        x\t0194\tcodex\tcodex-1\t2h\t/w\tAudit\n";
+        for owner in ["codex-default", "codex-1"] {
+            assert_eq!(
+                saved(sessions, "0194", owner, "codex").unwrap().owner,
+                owner
+            );
+        }
+        assert!(saved(sessions, "0194", "codex-2", "codex").is_none());
+    }
 
     #[test]
     fn profile_and_session_rows_keep_their_own_fields_and_actions() {

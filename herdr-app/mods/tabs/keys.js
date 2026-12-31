@@ -5,7 +5,7 @@
 // The tab bar answers most of them, so they hold only while the layout of
 // Workbench shows. In another layout Herdr's own keys work as before.
 import { appHome, checking, keys, notify, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
-import { askFirst, firstLines } from "../../shared/ask.js";
+import { askFirst, firstLines } from "../../shared/window/ask.js";
 import { formatShortcut } from "../../shared/window/shortcut.js";
 
 /** @typedef {Record<string, unknown>} Section */

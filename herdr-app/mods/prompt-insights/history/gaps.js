@@ -4,7 +4,7 @@ import { v_flex } from "gpui-base";
 import { SMALL } from "../../../shared/ui/look.js";
 import { total } from "../../../shared/words.js";
 
-/** @import { Insights } from "../metrics.js" */
+/** @import { Insights } from "../data/metrics.js" */
 /** @import { History } from "./history.js" */
 
 /** The limits, which need no action. One session can have more than one. @param {Insights} model */

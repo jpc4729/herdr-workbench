@@ -80,7 +80,7 @@ The same in a terminal, in the folder of the session:
 
 ## Use the bar
 
-The bar at the left edge always shows. Its icons open Spaces, Sessions, the [Explorer](files.md) and [“Go to file, tab or text”](tabs.md#find-a-file-a-tab-or-text). Click the icon of the view that shows to close the sidebar. A red dot on Spaces means that an agent needs you.
+The bar at the left edge always shows. Its icons open Spaces, Sessions, the [Explorer](files.md) and [“Go to file, tab or text”](guides/tabs.md#find-a-file-a-tab-or-text). Click the icon of the view that shows to close the sidebar. A red dot on Spaces means that an agent needs you.
 
 While the sidebar is closed, the bar also has the logo and the state of each session that works, is done or needs you, the most urgent first. Point at one to read its name, state and checkout, and click it to go there. The number beside the moon counts the idle sessions, and a click on it opens Sessions.
 
@@ -218,7 +218,11 @@ The installer is for a computer with Herdr Desktop. On a machine that you only r
 umask 077
 root=$(workbench-cli/target/release/workbench --init-root)
 mkdir -p "$root/bin"
-cp bin/* workbench-cli/helpers/* "$root/bin"
+source ./package.sh
+copy_command() {
+  if [[ $1 == bin/* || $1 == workbench-cli/helpers/* ]]; then cp "$1" "$root/$2"; fi
+}
+package_files copy_command
 cp workbench-cli/target/release/workbench "$root/bin/workbench-core"
 cp workbench-cli/target/release/workbench-{search,render} "$root/bin"
 cp -R roles skills "$root" && rm -r "$root/skills/run-herdr-app"

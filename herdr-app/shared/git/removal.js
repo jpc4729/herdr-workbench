@@ -1,7 +1,7 @@
 // The checks before a worktree or a branch is removed: files, submodules, a stale record, and what is merged. Start
 // shows them, and Spaces repeats them before it removes.
 import { exec } from "herdr";
-import { gitError } from "./state.js";
+import { gitError } from "./checkout/state.js";
 
 /** @import { ExecResult } from "herdr" */
 /** Runs Git in a folder. @typedef {(cwd: string, args: string[]) => Promise<ExecResult>} RunGit */

@@ -1,8 +1,8 @@
 // The notes of the folder, newest first, and how one goes to the Trash.
 import { exec, notify, panes, readTextFile, run, shared } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
-import { checkNote, noteTitle, notesFolder } from "../../shared/notes.js";
-import { DIRTY, EDITOR, baseName, fileKey, keyPath, setGlobal } from "../../shared/window/open.js";
+import { checkNote, noteTitle, notesFolder } from "../../shared/storage/notes.js";
+import { DIRTY, EDITOR, baseName, fileKey, keyPath, setGlobal } from "../../shared/window/files/open.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** `words`: what a search looks in. `unsaved`: it has no file yet. @typedef {{ path: string, title: string, at: number, words: string, unsaved?: boolean }} Note */

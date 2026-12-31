@@ -1,7 +1,6 @@
 """What the tests of the Sharpen helper share: an install with fake tools that do what `plan` says, and the helper itself."""
 
 import json
-import os
 import runpy
 import shutil
 import subprocess as sp
@@ -10,7 +9,8 @@ import time
 from pathlib import Path
 from uuid import UUID
 
-from install import CLI, PYTHON, install, program
+from install import CLI, PYTHON, install, program, python3
+from wait import until
 
 SECRET = "make the ROUGHPROMPT faster"
 RULE = "RULETEXT: open with the job"
@@ -72,6 +72,7 @@ if plan.get("init"):
 if plan.get("hang"):
     child = subprocess.Popen(["sleep", "60"])
     (home / "child").write_text(str(child.pid))
+    (home / "runner").write_text(str(os.getppid()))
     if plan["hang"] == "stubborn":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     (home / "ready").touch()
@@ -80,24 +81,6 @@ sys.stdout.write(plan.get("out", ""))
 sys.stderr.write(plan.get("err", ""))
 sys.exit(plan.get("code", 0))
 '''
-
-
-def until(check, what):
-    end = time.monotonic() + 20
-    while time.monotonic() < end:
-        found = check()
-        if found:
-            return found
-        time.sleep(0.02)
-    raise AssertionError(f"timed out: {what}")
-
-
-def gone(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    return False
 
 
 def json_result(text=REPLY, **more):
@@ -120,7 +103,8 @@ class World:
     def __init__(self, home):
         self.home, self.state, self.folder = home, home / "state", home / "state/workbench/sharpen"
         self.bin = install(home, "claude-default", "claude-team", "codex-default", "agy-default", "grok-default")
-        self.script = shutil.copy(CLI / "helpers/workbench-sharpen.py", self.bin)
+        python3(self.bin)
+        self.script = shutil.copy(CLI / "helpers/panels/workbench-sharpen.py", self.bin)
         for tool in ("claude", "codex", "grok", "agy"):
             program(self.bin / tool, FAKE)
         self.skill = home / "skills/sharpen-prompt/SKILL.md"
@@ -130,7 +114,7 @@ class World:
             (self.skill.parent / name).mkdir()
         (self.skill.parent / "references/session.md").write_text(USE)
         shutil.copy(CLI.parent / "skills/sharpen-prompt/scripts/session.py", self.skill.parent / "scripts")
-        shutil.copy(CLI / "helpers/agent-stats.py", self.bin)
+        shutil.copy(CLI / "helpers/insights/agent-stats.py", self.bin)
         self.env = {"HOME": str(home.parent), "PATH": f".:{self.bin}:/bin:/usr/bin", "XDG_STATE_HOME": str(home.parent / "other"), "TMPDIR": "/wrong",
                     "CLAUDE_CONFIG_DIR": "/wrong", "CODEX_HOME": "/wrong", "GROK_HOME": "/wrong", "ANTHROPIC_API_KEY": "wrong",
                     "CLAUDE_CODE_OAUTH_TOKEN": "wrong", "CLAUDE_CODE_USE_BEDROCK": "1"}
@@ -151,7 +135,7 @@ class World:
         return result
 
     def plan(self, **what):
-        for name in ("log", "ready", "child"):
+        for name in ("log", "ready", "child", "runner"):
             (self.home / name).unlink(missing_ok=True)
         (self.home / "plan").write_text(json.dumps(what))
 

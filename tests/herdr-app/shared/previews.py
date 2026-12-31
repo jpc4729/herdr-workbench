@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parents[3] / "workbench-cli/helpers/workbench-sets.py"
+SOURCE = Path(__file__).resolve().parents[3] / "workbench-cli/helpers/panels/workbench-sets.py"
 ID = f"{time.time_ns() // 1_000_000}-1234567890abcdef"
 
 
@@ -22,7 +22,7 @@ def check(home):
     shutil.copyfile(SOURCE, script)
 
     def call(kind, *names, key=ID, fail=False):
-        result = subprocess.run([sys.executable, "-I", script, kind, key, *names], env={"HOME": str(home)})
+        result = subprocess.run([sys.executable, "-I", script, kind, key, *names], env={"HOME": str(home)}, check=False)
         assert (result.returncode != 0) == fail
 
     for kind, name in (("checks", "1.png"), ("artifacts", "view-1234567890abcdef-1.png"), ("artifacts", "clip-1.gif")):

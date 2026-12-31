@@ -5,18 +5,18 @@ import { div } from "gpui-kit";
 import { HoverCard, h_flex, v_flex } from "gpui-base";
 import { placeName, sessionLabel } from "../list/model.js";
 import { show } from "../host.js";
-import { kidsDetail, liveKids, stateDetail, topStatus, urgency } from "../../../shared/sessions/live.js";
-import { openView } from "../../../shared/window/views.js";
+import { kidsDetail, liveKids, stateDetail, topStatus, urgency } from "../../../shared/sessions/live/agents.js";
+import { openView } from "../../../shared/window/layout/views.js";
 import { EDGE_BUTTON, EDGE_ICON } from "../../../shared/ui/look.js";
-import { surface } from "../../../shared/ui/popup.js";
-import { logo, number, stateIcon, symbol } from "../../../shared/ui/status.js";
+import { surface } from "../../../shared/ui/layout/popup.js";
+import { logo, number, stateIcon, symbol } from "../../../shared/ui/icons/status.js";
 import { total } from "../../../shared/words.js";
 
-/** @import { Context, Element } from "gpui-kit" */
+/** @import { Element } from "gpui-kit" */
 /** @import { Status } from "herdr" */
 /** @import { Entry, Item, Place, Row } from "../list/model.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { RowFocus } from "../../../shared/ui/focus.js" */
+/** @import { RowFocus } from "../../../shared/ui/lists/focus.js" */
 const TITLE_LINE = 18, TITLE_LETTERS = 60; // the height of a line in px, and what fits in two
 /** `row`: the session or sub-agent with `status`. @typedef {{ entry: Entry, place: Place, row: Row, status: Status }} Mark */
 

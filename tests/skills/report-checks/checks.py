@@ -8,35 +8,22 @@ import stat
 import struct
 import subprocess as sp
 import sys
-import tempfile
 import time
 import unittest
-import zlib
 from pathlib import Path
+from typing import ClassVar
 
-REPO = Path(__file__).resolve().parents[3]
-SCRIPT, HELPER = REPO / "skills/report-checks/scripts/checks.py", REPO / "workbench-cli/helpers/workbench-sets.py"
-SECRET = "PRIVATETEXT"
-SESSION = "01942906-c44c-7501-90cb-a471bc665c89"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
+from skill import HC, SECRET, SESSION, SUPPORT, SessionCase, png
+
 OTHER = "01942906-c44c-7501-90cb-a471bc665c90"
 DAY = 24 * 60 * 60 * 1000
 STEP = {"id": "call-1", "agent": "", "at": 1000, "end": 2000, "state": "done", "kind": "command",
         "text": "", "cwd": "/", "folder": "/repo", "exit": 0, "test": True, "masked": False}
 NOTE = {"text": "a", "note": "n"}
 
-HC = r'''#!@PYTHON@ -I
-import os, sys
-from pathlib import Path
-home = Path(__file__).resolve().parents[1]
-assert os.environ["XDG_STATE_HOME"] == str(home / "state")
-assert os.environ["XDG_CONFIG_HOME"] == str(home / "config")
-if sys.argv[1:] != ["get", "t7", "--json"] or not (home / "terminal").exists():
-    sys.exit(3)
-print((home / "terminal").read_text())
-'''
-
 # The identify request is an argument. The work request, which can have a command, comes on stdin.
-READER = r'''#!@PYTHON@ -I
+READER = r'''
 import json, os, signal, sys
 from pathlib import Path
 home, args, stdin = Path(__file__).resolve().parents[1], sys.argv[1:], sys.stdin.read()
@@ -57,22 +44,14 @@ else:
     more = {"mixed": False, "later": None, "files": [], "cut": {"agents": 0}, **plan.get("reply", {})}
     print(json.dumps({"status": "ok", "session": owner, "step": step, "here": here, "agents": plan["agents"], **more}))
 '''
-PROGRAMS = {"hc": HC, "workbench-search": READER}
-
-
-def png(width, height):
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    rows = (b"\0" + b"\x80" * width * 3) * height
-    header = struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 # Outside macOS, supply the external converter in the temporary installation.
 # Its output is a synthetic PNG with the requested size, made from the fixture above.
-SIPS = r'''#!@PYTHON@ -I
-import runpy, struct, sys
+SIPS = r'''
+import struct, sys
+sys.path.insert(0, @SUPPORT@)
+from skill import png
 from pathlib import Path
 args = sys.argv[1:]
 data = Path(args[-1] if "-g" in args else args[-3]).read_bytes()
@@ -83,7 +62,6 @@ if "-g" in args:
     print(f"image\n  format: png\n  pixelWidth: {width}\n  pixelHeight: {height}")
 else:
     scale = int(args[args.index("-Z") + 1]) / max(width, height) if "-Z" in args else 1
-    png = runpy.run_path(@FIXTURE@)["png"]
     Path(args[-1]).write_bytes(png(round(width * scale), round(height * scale)))
 '''
 
@@ -96,71 +74,26 @@ def mode(path):
     return stat.S_IMODE(path.lstat().st_mode)
 
 
-class Checks(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # One file with a link in each test, because macOS checks a new program at its first run.
-        folder = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(folder.cleanup)
-        cls.programs = Path(folder.name)
-        for name, code in PROGRAMS.items():
-            (cls.programs / name).write_text(code.replace("@PYTHON@", sys.executable))
-            (cls.programs / name).chmod(0o755)
-        cls.wide_picture = png(2000, 1000)
+class Checks(SessionCase):
+    entry = "report-checks/scripts/checks.py"
+    kind = "checks"
+    programs: ClassVar[dict] = {"hc": HC, "workbench-search": READER}
+    if not Path("/usr/bin/sips").is_file():
+        programs["sips"] = SIPS.replace("@SUPPORT@", repr(str(SUPPORT)))
+    wide_picture = png(2000, 1000)
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.home = Path(folder.name).resolve()
-        self.app = self.home / "herdr-app"
-        self.script = self.home / "skills/report-checks/scripts/checks.py"
-        self.script.parent.mkdir(parents=True)
-        shutil.copy(SCRIPT, self.script)
-        self.sets = self.app / "data/checks"
-        self.repo = self.home / "repo"
-        for path in (self.app, self.repo, self.home / "bin"):
-            path.mkdir()
-        for name in PROGRAMS:
-            os.link(self.programs / name, self.home / "bin" / name)
-        shutil.copy(HELPER, self.home / "bin")
-        if not Path("/usr/bin/sips").is_file():
-            fake = self.home / "bin/sips"
-            fake.write_text(SIPS.replace("@PYTHON@", sys.executable).replace("@FIXTURE@", repr(str(Path(__file__).resolve()))))
-            fake.chmod(0o700)
+        super().setUp()
+        if "sips" in self.programs:
+            fake = self.bin / "sips"
             self.script.write_text(self.script.read_text().replace('"/usr/bin/sips"', repr(str(fake))))
-        # A managed provider has a private HOME and XDG paths of its own.
-        account = self.home / "accounts/claude-work"
-        account.mkdir(parents=True)
-        self.env = {"HOME": str(account), "PATH": f".:{self.home}/bin:{os.environ['PATH']}", "HC_TERMINAL_ID": "t7",
-                    "XDG_STATE_HOME": str(account / ".local/state"), "HERDR_APP_HOME": str(self.home / "wrong"), "GIT_CONFIG_NOSYSTEM": "1"}
-        self.git("init", "-q", "-b", "main")
-        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one")
-        self.show("claude")
         self.plan()
         self.wide = self.home / "wide.png"
         self.wide.write_bytes(self.wide_picture)
 
-    def git(self, *args):
-        return sp.check_output(["git", "-C", self.repo, *args], env=self.env, text=True).strip()
-
-    def show(self, tool, pid=None):
-        """What the terminal shows. This test is an ancestor of each run, as the agent is."""
-        argv, name = ([tool], "2.1.358") if tool == "claude" else ([f"/opt/bin/{tool}", "--no-daemon"], tool)
-        foreground = {"argv": argv, "name": name, "pid": pid or os.getpid(), "cwd": str(self.repo)}
-        (self.home / "terminal").write_text(json.dumps({"address": "t7", "foreground": foreground}))
-
     def plan(self, tool="claude", key=SESSION, **more):
         plan = {"identity": {"tool": tool, "profile": f"{tool}-work", "id": key}, "steps": {}, "agents": [], **more}
         (self.home / "plan").write_text(json.dumps(plan))
-
-    def run_(self, *args, before=(), cwd=None, **env):
-        done = sp.run([*before, sys.executable, "-I", str(self.script), *map(str, args)], stdin=sp.DEVNULL,
-                      env={k: v for k, v in {**self.env, **env}.items() if v is not None},
-                      cwd=cwd or self.repo, capture_output=True, text=True, timeout=60, check=False)
-        # `show` is the only action that prints the saved text.
-        self.assertNotIn(SECRET, done.stderr + ("" if args == ("show",) else done.stdout))
-        self.assertNotIn("Traceback", done.stderr)
-        return done
 
     def file(self, content, name="report.json"):
         path = self.home / name
@@ -171,7 +104,7 @@ class Checks(unittest.TestCase):
         return {"rate": 1, "verdict": "v", "groups": [{"name": "g", "checks": checks}] if checks else [], **more}
 
     def attempt(self, *checks, cwd=None, before=(), **more):
-        return self.run_("save", self.file(self.report(*checks, **more)), cwd=cwd, before=before)
+        return self.run_skill("save", self.file(self.report(*checks, **more)), cwd=cwd, before=before)
 
     def save(self, *checks, **more):
         done = self.attempt(*checks, **more)
@@ -179,24 +112,16 @@ class Checks(unittest.TestCase):
         self.assertRegex(done.stdout, r"^Saved in ")
         return self.saved()[0]
 
-    def saved(self):
-        """The folder and content of each set, newest first."""
-        paths = sorted(self.sets.glob("[0-9]*"), reverse=True)
-        return [(path, json.loads((path / "set.json").read_text())) for path in paths]
-
     def checks(self):
         return [check for group in self.saved()[0][1]["groups"] for check in group["checks"]]
 
     def picture(self, file=None, **more):
         return {"text": SECRET, "picture": str(file or self.wide), **more}
 
-    def files(self):
-        return {str(path): path.read_bytes() for path in self.sets.rglob("*") if path.is_file()}
-
     def refused(self, message, content):
         """The save says why, writes nothing and leaves no work folder."""
         before = self.files()
-        done = self.run_("save", self.file(content))
+        done = self.run_skill("save", self.file(content))
         self.assertEqual((done.returncode, done.stdout), (1, ""))
         self.assertIn(message, done.stderr)
         self.assertEqual(self.files(), before)
@@ -245,9 +170,9 @@ class Checks(unittest.TestCase):
                 self.refused(message, self.report(NOTE, **more))
         before = self.files()
         for text in ("", f'{{"{SECRET}', "[" * 100_000, "[]", "{}", {"claims": []}, self.report(NOTE, **{SECRET: 1}), {SECRET: "x" * 300_000}):
-            self.assertEqual(self.run_("save", self.file(text)).returncode, 1)
+            self.assertEqual(self.run_skill("save", self.file(text)).returncode, 1)
         for args in ((SECRET,), ("save",), ("save", self.home / SECRET), ("save", self.home), ("show", SECRET)):
-            self.assertEqual(self.run_(*args).returncode, 1)
+            self.assertEqual(self.run_skill(*args).returncode, 1)
         self.assertEqual(self.files(), before)
 
     def test_the_rate_cannot_say_more_than_the_report_proves(self):
@@ -295,7 +220,7 @@ class Checks(unittest.TestCase):
         saves = []
         for n in range(4):
             file = self.file(self.report(self.picture(text=f"save {n}")), f"{n}.json")
-            saves.append(sp.Popen([sys.executable, "-I", self.script, "save", file], env=self.env, cwd=self.repo, stdout=sp.DEVNULL))
+            saves.append(sp.Popen([*self.command, "save", file], env=self.env, cwd=self.repo, stdout=sp.DEVNULL))
         self.assertEqual([save.wait(60) for save in saves], [0] * 4)
         ((folder, _),) = self.saved()
         self.assertEqual({path.name for path in folder.iterdir()}, {"set.json", "1.png"})
@@ -314,12 +239,12 @@ class Checks(unittest.TestCase):
 
     def test_show_gives_a_file_that_saves_the_same_report(self):
         self.plan(steps={"test": STEP}, agents=[self.agent("Review it", "VERDICT: ready | fine")])
-        self.assertEqual(self.run_("show").stdout, "This session has no report yet.\n")
+        self.assertEqual(self.run_skill("show").stdout, "This session has no report yet.\n")
         first, content = self.save(self.picture(failed=True), {"text": "a", "command": "test", "note": "n"}, {"text": "b", "review": "Review it"},
                                    {**NOTE, "failed": True}, missing=[{"text": "c", "why": "d", "blocks": True}], rate=4)
-        shown = json.loads(self.run_("show").stdout)
+        shown = json.loads(self.run_skill("show").stdout)
         self.assertEqual(shown["groups"][0]["checks"][0], {"text": SECRET, "picture": str(first / "1.png"), "failed": True})
-        self.assertEqual(self.run_("save", self.file(shown)).returncode, 0)
+        self.assertEqual(self.run_skill("save", self.file(shown)).returncode, 0)
         ((second, again),) = self.saved()
         self.assertNotEqual(first, second)
         for one in (content, again):
@@ -339,13 +264,13 @@ class Checks(unittest.TestCase):
             other = folder.with_name(f"{content['at'] + n}-{n:016x}")
             shutil.copytree(folder, other)
             (other / "set.json").write_text(json.dumps({**content, **damaged}))
-        self.assertEqual(json.loads(self.run_("show").stdout)["groups"][0]["checks"], [NOTE])
+        self.assertEqual(json.loads(self.run_skill("show").stdout)["groups"][0]["checks"], [NOTE])
 
     def test_a_copied_session_has_its_own_report_and_proof(self):
         first, _ = self.save(NOTE)
         other = {"tool": "claude", "profile": "claude-other", "id": SESSION}
         self.plan(identity=other, answers={"profile": "claude-work"}, steps={"test": STEP})
-        self.assertEqual(self.run_("show").stdout, "This session has no report yet.\n")
+        self.assertEqual(self.run_skill("show").stdout, "This session has no report yet.\n")
         self.refused("The session record cannot be read now", self.report({"text": "copy", "command": "test"}))
         self.save(NOTE)
         self.assertTrue(first.exists())
@@ -538,7 +463,7 @@ class Checks(unittest.TestCase):
 
         def nothing(words, **env):
             for args in (("save", file), ("show",)):
-                done = self.run_(*args, **env)
+                done = self.run_skill(*args, **env)
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
                 self.assertIn(words, done.stdout)
                 self.assertFalse(self.sets.exists())
@@ -551,15 +476,17 @@ class Checks(unittest.TestCase):
         self.show("zsh")
         nothing("no session that the window can read")
         with sp.Popen(["/bin/sleep", "60"]) as other:
-            self.show("codex", other.pid)
-            nothing("another session")
-            other.kill()
+            try:
+                self.show("codex", other.pid)
+                nothing("another session")
+            finally:
+                other.kill()
         self.show("claude")
         self.plan(key="")
         nothing("could not identify")
-        (self.home / "bin/workbench-search").unlink()
+        (self.bin / "workbench-search").unlink()
         nothing("could not identify")
-        (self.home / "bin/workbench-sets.py").unlink()  # a copy of the skill for another tool
+        (self.bin / "workbench-sets.py").unlink()  # a copy of the skill for another tool
         nothing("Nothing saved: this copy of the skill is not in an installed")
 
     def test_private_text_goes_out_only_on_stdin_and_each_report_names_its_session(self):
@@ -587,12 +514,12 @@ class Checks(unittest.TestCase):
         self.assertEqual(json.loads(work["stdin"])["folder"], str(self.home))
 
     def test_the_example_in_the_help_is_valid(self):
-        example = json.loads(re.search(r"^\{.*?^.*\]\}\]\}$", self.run_("--help").stdout, re.MULTILINE | re.DOTALL)[0])
+        example = json.loads(re.search(r"^\{.*?^.*\]\}\]\}$", self.run_skill("--help").stdout, re.MULTILINE | re.DOTALL)[0])
         checks = [check for group in example["groups"] for check in group["checks"]]
         checks[0]["picture"] = str(self.wide)
         self.plan(steps={check["command"]: STEP for check in checks if "command" in check},
                   agents=[self.agent(check["review"], "VERDICT: ready | fine") for check in checks if "review" in check])
-        self.assertEqual(self.run_("save", self.file(example)).returncode, 0)
+        self.assertEqual(self.run_skill("save", self.file(example)).returncode, 0)
         self.assertEqual([[name for name in ("picture", "command", "review") if check[name]] for check in self.checks()],
                          [["picture"], ["command"], [], ["command"], ["review"]])
 

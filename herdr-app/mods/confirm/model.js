@@ -1,7 +1,7 @@
 // The data of the workbench-confirm dialog, with no UI and no herdr import, so that
 // node can test it.
 
-/** @import { Question } from "../../shared/ask.js" */
+/** @import { Question } from "../../shared/window/ask.js" */
 
 // What the dialog shows for its props: `title` asks the question, `detail`
 // says in one or two sentences what runs, `lines` holds one line each (an agent that

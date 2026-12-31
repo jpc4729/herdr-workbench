@@ -5,7 +5,7 @@ import { ICON, chromeIcon } from "../ui/icon.js";
 import { total } from "../words.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Group, Item } from "../ui/menu.js" */
+/** @import { Group, Item } from "../ui/layout/menu.js" */
 /** `conflicts` shows the files with conflicts. @typedef {"finish" | "sync" | "pull" | "push" | "fetch" | "stash" | "pop" | "abort" | "conflicts" | "output" | "settings"} GitOp */
 /** Whether an action can run now. `busy`: it runs now. `tip` says what it would do or why it is off, and `hint` the same in one or two words, at the right in the menu. @typedef {{ enabled: boolean, busy: boolean, tip: string, hint: string }} Action */
 /** A merge or a rebase that stopped, and how many files still have conflicts. @typedef {{ op: string, files: number }} Conflict */

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // What the shared parts of the views do: their keys, what cannot run, and text that can be read.
+import { contrast as contrastRatio, rgb } from "./support/contrast.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -7,16 +8,19 @@ import { all, fakeHerdr, find, focusHandle, text } from "../../support/herdr.mjs
 
 const app = {};
 fakeHerdr(app);
-const ui = new URL("../../../../herdr-app/shared/", import.meta.url), load = (name) => import(new URL(name, ui));
-const { textButton, iconButton } = await load("ui/button.js"), { faint, inkOn } = await load("ui/look.js"), { PopupMenu, menuHeight } = await load("ui/menu.js");
-const { stateNote, tryAgain } = await load("ui/state.js"), { tabAfter, viewTabs } = await load("ui/tabs.js"), { radioRows, toggle } = await load("ui/choice.js");
-const { question } = await load("ask.js"), { accountName, effortName, toolName } = await load("tools.js");
+const ui = new URL("../../../../herdr-app/shared/", import.meta.url);
+const { textButton, iconButton } = await import("../../../../herdr-app/shared/ui/controls/button.js");
+const { faint, inkOn } = await import("../../../../herdr-app/shared/ui/look.js");
+const { PopupMenu, menuHeight } = await import("../../../../herdr-app/shared/ui/layout/menu.js");
+const { stateNote, tryAgain } = await import("../../../../herdr-app/shared/ui/layout/state.js");
+const { tabAfter, viewTabs } = await import("../../../../herdr-app/shared/ui/controls/tabs.js");
+const { radioRows, toggle } = await import("../../../../herdr-app/shared/ui/controls/choice.js");
+const { question } = await import("../../../../herdr-app/shared/window/ask.js");
+const { accountName, effortName, toolName } = await import("../../../../herdr-app/shared/tools.js");
 
 const themes = Object.fromEntries(["dark", "light"].map((name) => [name, JSON.parse(readFileSync(new URL(`../themes/${name}-2026.json`, ui), "utf8")).colors]));
 const t = themes.dark, cx = { focus_handle: () => focusHandle(app), notify() {}, stop_propagation() {} };
-const channel = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-const light = (hex) => [1, 3, 5].map((at) => channel(parseInt(hex.slice(at, at + 2), 16))).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
+const contrast = (a, b) => contrastRatio(rgb(a), rgb(b));
 
 test("the text of the themes can be read on each surface, also on a danger button", () => {
   for (const [name, colors] of Object.entries(themes)) {

@@ -1,5 +1,8 @@
 // Why something failed, in words for the user.
 
+/** Keep the full reason for a command or a recovery message. @param {unknown} error */
+export const exceptionMessage = (error) => error instanceof Error ? error.message : String(error);
+
 // Herdr's errors about files that the user can meet, and what to do about them. SSH adds “(publickey)” or “, please try again.” to its own.
 /** @type {[RegExp, string][]} */
 const FILE_ERRORS = [

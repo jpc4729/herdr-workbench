@@ -1,33 +1,16 @@
 //! Which session a terminal shows, and whether a saved session is safe to resume.
 
-use crate::support::{self, lsof, run};
-use crate::{Home, ID, SECOND, write};
+use crate::fixture::{install, write};
+use crate::lsof::lsof;
+use crate::request::run;
+use crate::support::{Home, ID, SECOND, rollout};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-
-pub const OLD: &str = "01942906-c44c-7501-90cb-a471bc665c89";
-
-const CURRENT: &str = "01942906-c44c-7501-90cb-a471bc665c90";
-
-pub fn rollout(home: &Path, profile: &str, id: &str, events: &[Value]) -> PathBuf {
-    let meta = json!({"type":"session_meta","payload":{"cwd":home,"id":id,"source":"cli"}});
-    let lines = std::iter::once(&meta)
-        .chain(events)
-        .map(|v| format!("{v}\n"))
-        .collect::<String>();
-    write(
-        home.join(format!(
-            "accounts/{profile}/.codex/sessions/2026/01/01/rollout-a-{id}.jsonl"
-        )),
-        lines,
-    )
-}
 
 #[test]
 fn only_trust_a_recovery_record_for_the_current_rollout() {
-    let home = Home::new();
+    let home = Home::new(&["codex-default", "codex-regular"]);
     lsof(home.root(), &[]);
     let root = home.root().canonicalize().unwrap();
     let path = home.write(
@@ -95,7 +78,7 @@ fn only_trust_a_recovery_record_for_the_current_rollout() {
 
 #[test]
 fn a_large_first_record_can_still_resume() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     lsof(home.root(), &[]);
     home.write(&format!("accounts/claude-default/.claude/projects/test/{ID}.jsonl"), &[
         json!({"type":"user","cwd":home.root(),"sessionId":ID,"message":{"content":[
@@ -111,7 +94,7 @@ fn a_large_first_record_can_still_resume() {
 
 #[test]
 fn validates_current_owner_cwd_and_id_without_starting_a_process() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default", "claude-team1"]);
     lsof(home.root(), &[]);
     let file = home.claude("claude-team1", ID, "Saved");
     home.claude("claude-default", SECOND, "Default");
@@ -154,7 +137,7 @@ fn validates_current_owner_cwd_and_id_without_starting_a_process() {
 
 #[test]
 fn a_removed_account_is_hidden_and_its_session_says_why_it_cannot_start() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default", "claude-team1"]);
     lsof(home.root(), &[]);
     let kept = home.claude("claude-team1", ID, "Walrus old");
     home.claude("claude-default", SECOND, "Walrus new");
@@ -194,14 +177,14 @@ fn a_removed_account_is_hidden_and_its_session_says_why_it_cannot_start() {
 
 #[test]
 fn focus_rechecks_the_open_rollout_even_when_the_terminal_pid_is_unchanged() {
-    let temp = support::install();
-    let home = temp.path().canonicalize().unwrap();
-    let old = rollout(&home, "codex-default", OLD, &[]);
-    let current = rollout(&home, "codex-regular", CURRENT, &[]);
+    let temp = install(&["codex-default", "codex-regular", "codex-team"]);
+    let home = temp.path().to_owned();
+    let old = rollout(&home, "codex-default", ID, &[]);
+    let current = rollout(&home, "codex-regular", SECOND, &[]);
     write(
         home.join("state/workbench/recovery/t3.json"),
         json!({
-            "id":OLD,"cwd":home,"terminal":"t3","pid":22,"created_ms":42,"tool":"codex",
+            "id":ID,"cwd":home,"terminal":"t3","pid":22,"created_ms":42,"tool":"codex",
             "socket":home.join("run/hc.sock"),"file":old
         })
         .to_string(),
@@ -210,15 +193,15 @@ fn focus_rechecks_the_open_rollout_even_when_the_terminal_pid_is_unchanged() {
         run(
             &home,
             json!({"op":"identify","live":[{"tool":"codex","pid":72,"terminal":"remote/t3",
-        "terminalPid":22,"created":42,"cwd":home,"id":OLD}]}),
+        "terminalPid":22,"created":42,"cwd":home,"id":ID}]}),
         )["live"][0]
             .clone()
     };
     lsof(&home, std::slice::from_ref(&current));
     let result = identify();
     assert_eq!(result["profile"], "codex-regular");
-    assert_eq!(result["id"], CURRENT);
-    let moved = rollout(&home, "codex-team", CURRENT, &[]);
+    assert_eq!(result["id"], SECOND);
+    let moved = rollout(&home, "codex-team", SECOND, &[]);
     lsof(&home, std::slice::from_ref(&moved));
     assert_eq!(identify()["profile"], "codex-team");
     lsof(&home, &[old, current]);
@@ -227,29 +210,29 @@ fn focus_rechecks_the_open_rollout_even_when_the_terminal_pid_is_unchanged() {
 
 #[test]
 fn launch_ids_do_not_override_open_conversations() {
-    let temp = support::install();
-    let home = temp.path().canonicalize().unwrap();
+    let temp = install(&["agy-default", "grok-default"]);
+    let home = temp.path().to_owned();
     for (tool, path) in [
         (
             "agy",
-            format!("accounts/agy-default/.gemini/antigravity-cli/presence/{CURRENT}.lock"),
+            format!("accounts/agy-default/.gemini/antigravity-cli/presence/{SECOND}.lock"),
         ),
         (
             "grok",
-            format!("accounts/grok-default/.grok/agent-host/sessions/{CURRENT}/session.sqlite"),
+            format!("accounts/grok-default/.grok/agent-host/sessions/{SECOND}/session.sqlite"),
         ),
     ] {
         let active = write(home.join(path), "");
         let identify = || {
-            run(&home,json!({"op":"identify","live":[{"tool":tool,"pid":72,"profile":format!("{tool}-default"),"id":OLD,"cwd":home}]}))["live"][0].clone()
+            run(&home,json!({"op":"identify","live":[{"tool":tool,"pid":72,"profile":format!("{tool}-default"),"id":ID,"cwd":home}]}))["live"][0].clone()
         };
         lsof(&home, &[active]);
-        assert_eq!(identify()["id"], CURRENT);
+        assert_eq!(identify()["id"], SECOND);
         assert_eq!(identify()["profile"], format!("{tool}-default"));
         let query = run(
             &home,
             json!({"op":"query","live":[{"tool":tool,"pid":72,
-            "profile":format!("{tool}-default"),"id":OLD,"cwd":home,"terminal":"t1","state":"running"}]}),
+            "profile":format!("{tool}-default"),"id":ID,"cwd":home,"terminal":"t1","state":"running"}]}),
         );
         let row = &query["rows"][0];
         assert_eq!(row["terminal"], "t1");

@@ -71,7 +71,7 @@ In a small window, scroll the file list and the form separately. A commit review
 
 ## Manage worktrees
 
-Open `…` on a repository in Spaces. See [Project folders](projects.md) for the optional repository tree and Worktrunk setup.
+Open `…` on a repository in Spaces. See [Project folders](setup/projects.md) for the optional repository tree and Worktrunk setup.
 
 - Choose “New session in a checkout…” to search local and remote branches. Fetch first to refresh the list. A dot marks an open checkout. Press `Cmd K` or right-click a branch for actions. In a short window, scroll to the end of the list or press Up on the first row to reach the last action.
 - Choose “New worktree…”, enter a branch name such as `fix/login-timeout` and select a profile. Each name that Git takes works, up to 200 characters. Workbench refuses `@`, names that start with `refs/` and names with braces, because other commands read them in another way. The dialog also says if the branch or its folder already exists. Your profile can have [its own rule](#a-rule-for-branch-names). Review any Worktrunk hook prompts in the terminal.
@@ -79,7 +79,7 @@ Open `…` on a repository in Spaces. See [Project folders](projects.md) for the
 
 ### A rule for branch names
 
-To keep the names of new branches in one form, put a `branches.json` in your [profile](profile.md) and run `"$workbench" --setup`:
+To keep the names of new branches in one form, put a `branches.json` in your [profile](setup/profile.md) and run `"$workbench" --setup`:
 
 ```json
 {

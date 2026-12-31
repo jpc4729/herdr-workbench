@@ -4,18 +4,18 @@
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { appHome, checking, home, nextCommand, run, settings, theme } from "herdr";
-import { remember } from "../../shared/saved-sets.js";
+import { remember } from "../../shared/storage/saved-sets.js";
 import { dataHome, tilde } from "../../shared/paths.js";
-import { shownTerminal } from "../../shared/sessions/last-terminal.js";
+import { shownTerminal } from "../../shared/sessions/live/last-terminal.js";
 import { SessionData } from "../../shared/sessions/session.js";
-import { Lines } from "../../shared/ui/lines.js";
+import { Lines } from "../../shared/ui/lists/lines.js";
 import { TEXT } from "../../shared/ui/look.js";
-import { panelHeader } from "../../shared/ui/panel.js";
-import { stateLine, tryAgain } from "../../shared/ui/state.js";
-import { Opening, panelShown } from "../../shared/window/panels.js";
+import { panelHeader } from "../../shared/ui/layout/panel.js";
+import { stateLine, tryAgain } from "../../shared/ui/layout/state.js";
+import { Opening, panelShown } from "../../shared/window/layout/panels.js";
 import { Outputs } from "./outputs.js";
 import { SavedReports, currentOf } from "./report.js";
-import { reportLines, resultNote } from "./rows.js";
+import { reportLines, resultNote } from "./view/rows.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */

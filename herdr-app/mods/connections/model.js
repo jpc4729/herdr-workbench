@@ -19,7 +19,7 @@ import { accountName, toolName } from "../../shared/tools.js";
 /** A server as one account has it, and the ID of its row. `own` is what `ownName` says. @typedef {{ id: string, account: string, server: Server, own?: string }} Place */
 /** One line of the list: a service with the accounts that have it, or a server in a file of the repository. `under` tells it from another line with the same name, and `words` is what the filter reads. @typedef {{ key: string, name: string, brand: string, places: Place[], under: string, file?: RepoFile, server?: Server, words?: string }} Group */
 /** What a cell of the table says. `ok` is a check that connected. @typedef {"none" | "off" | "on" | "ok" | "wants"} Mark */
-/** @import { Question } from "../../shared/ask.js" */
+/** @import { Question } from "../../shared/window/ask.js" */
 /** @typedef {"login" | "logout" | "on" | "off" | "remove"} Act */
 /** @typedef {{ act: Act, text: string, about: string }} Action */
 

@@ -5,7 +5,7 @@ use std::iter::Peekable;
 use std::slice::Iter;
 
 #[derive(Clone, Debug)]
-pub enum Node {
+pub(super) enum Node {
     And(Box<Node>, Box<Node>),
     // The name, its values and the commands. `for x; do` has no values to follow.
     For(String, Vec<Word>, Box<Node>),
@@ -24,26 +24,26 @@ pub enum Node {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Mode {
+pub(super) enum Mode {
     Background,
     Wait,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Until {
+pub(super) enum Until {
     Fails,
     Passes,
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Simple {
-    pub words: Vec<Word>,
-    pub redirects: Vec<Word>,
+pub(super) struct Simple {
+    pub(super) words: Vec<Word>,
+    pub(super) redirects: Vec<Word>,
 }
 
 // The commands of a script and how they depend on each other, or None if a form
 // is not one of the nodes above.
-pub fn parse(tokens: &[Token]) -> Option<Node> {
+pub(super) fn parse(tokens: &[Token]) -> Option<Node> {
     let mut parser = Parser(tokens.iter().peekable(), 0);
     parser.ends();
     if parser.0.peek().is_none() {

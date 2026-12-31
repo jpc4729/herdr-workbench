@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import traceback
+from pathlib import Path
 
 from install import CLI, PYTHON, launcher, program
 
@@ -128,6 +129,12 @@ def put(path, words=""):
     return path
 
 
+def install_mcp(bin_dir):
+    for name in ("workbench-sources.py", "workbench-mcp.py"):
+        put(bin_dir / name, (CLI / "helpers/panels" / name).read_text())
+    return bin_dir / "workbench-mcp.py"
+
+
 def loaded(helper):
     spec = importlib.util.spec_from_file_location("workbench_mcp", helper)
     module = importlib.util.module_from_spec(spec)
@@ -178,15 +185,13 @@ class World:
         (self.root / "herdr-app").mkdir(parents=True)
         put(self.root / ".workbench-root")
         launcher(self.root / "bin")
-        for name in ("workbench-mcp.py", "workbench-sources.py"):
-            put(self.root / "bin" / name, (CLI / "helpers" / name).read_text())
+        self.helper = install_mcp(self.root / "bin")
         for account, folder in FOLDERS.items():
             (self.home / folder).mkdir(parents=True)
             put(self.root / "accounts" / account / ".linked", f"{self.home / folder}\n")
             put(self.root / "accounts" / account / ".ready", "me@example.com" if account.startswith("agy") else "")
             if account.startswith(("codex", "grok")):
                 put(self.home / folder / "auth.json", "{}")
-        self.helper = self.root / "bin/workbench-mcp.py"
         self.module, self.code = loaded(self.helper), compile(self.helper.read_text(), str(self.helper), "exec")
         self.env = {"HOME": str(self.home), "PATH": f"{self.tools}:/usr/bin:/bin", "CLAUDE_CONFIG_DIR": "/wrong", "LANG": "en_US.UTF-8"}
         self.managed()
@@ -312,3 +317,9 @@ trust_level = "trusted"
     def trust(self):
         for folder in (".grok", ".whole/.grok"):
             put(self.home / folder / "trusted_folders.toml", f'[folders."{self.repo}"]\ntrusted = true\n')
+
+
+def test(main):
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as folder:
+        main(World(Path(folder).resolve()))

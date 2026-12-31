@@ -23,7 +23,7 @@
 //   for the local `branch`.
 // - { step: "cleanup", repo, path }: the merged worktrees and branches of a repo.
 // - { step: "search", hit? }: the search of the sidebar, or a session that it found, which
-//   the separate picker in finder.js shows. With recent: true, only the sessions
+//   the separate picker in search/finder.js shows. With recent: true, only the sessions
 //   that are not open, the last closed first, where Enter resumes one. `query`
 //   is the first text of the search field, and `agents` has the logos.
 // `repo` is owner/repo (null for an actions or cleanup step outside
@@ -33,37 +33,38 @@
 // pane, space }, `busy`, the working and blocked agents as { path, title, status },
 // and `engine`, the copyId of the workbench-spaces engine that runs removals.
 //
-// This file has the state and the keys. model.js has the rows and the cursor rules, steps.js the words of each step, loading.js
-// reads the lists, list.js draws them, and choose.js does what the user chose, with launch.js, marks.js and removals.js.
+// This file has the state and the keys. model.js has the rows and the cursor rules, view/steps.js the words of each step, loading.js
+// reads the lists, view/list.js draws them, and choose.js does what the user chose, with launch.js, marks.js and worktree/removals.js.
+import { loadAgentLogos } from "../../shared/window/start.js";
 import { View, div } from "gpui-kit";
 import { InputState, ScrollHandle } from "gpui-base";
-import { checking, closeOverlay, knownAgents, props, theme } from "herdr";
+import { checking, closeOverlay, props, theme } from "herdr";
 import { ICON } from "../../shared/ui/icon.js";
-import { textField } from "../../shared/ui/field.js";
-import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
+import { textField } from "../../shared/ui/controls/field.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/layout/dialog.js";
 import { DIALOG_ROW } from "../../shared/ui/look.js";
-import { START_SIZE, overlaySize } from "../../shared/ui/popup.js";
-import { sessionsAt } from "./actions.js";
-import { BranchList } from "./branch-list.js";
+import { START_SIZE, overlaySize } from "../../shared/ui/layout/popup.js";
+import { sessionsAt } from "./worktree/actions.js";
+import { BranchList } from "./view/branch-list.js";
 import { chooseRow, toggle } from "./choose.js";
-import { SearchPopup } from "./finder.js";
-import { FOOTER_HEIGHT, footer } from "../../shared/ui/footer.js";
-import { drawList } from "./list.js";
+import { SearchPopup } from "./search/finder.js";
+import { FOOTER_HEIGHT, footer } from "../../shared/ui/layout/footer.js";
+import { drawList } from "./view/list.js";
 import { loadStep, newHints, projectOf } from "./loading.js";
 import { togglePin, toggleProject } from "./marks.js";
 import { cursorAt, enters, hasActions, moved, startAt, targetsBranch } from "./model.js";
-import { NewBranch } from "./new-branch.js";
+import { NewBranch } from "./worktree/new-branch.js";
 import { profiles, withProject } from "./profiles.js";
-import { runCleanup, runRow } from "./removals.js";
-import { rowKey, rowSizes } from "./rows.js";
-import { stepRows } from "./step-rows.js";
-import { ACTIONS_KEY, RUN_KEY, firstStep, keyHints, listsProfiles, titleOf, usesProject } from "./steps.js";
+import { runCleanup, runRow } from "./worktree/removals.js";
+import { rowKey, rowSizes } from "./view/rows.js";
+import { stepRows } from "./view/step-rows.js";
+import { ACTIONS_KEY, RUN_KEY, firstStep, keyHints, listsProfiles, titleOf, usesProject } from "./view/steps.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { InputState as Field } from "gpui-base" */
 /** @import { StartProps, KnownAgent, Step, Lists, Row, Target, Repo } from "./model.js" */
-/** @import { WorktreeChoice, Subject } from "./branches.js" */
-/** @import { PendingLoss } from "./actions.js" */
+/** @import { WorktreeChoice, Subject } from "./worktree/branches.js" */
+/** @import { PendingLoss } from "./worktree/actions.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 
 const GAP = 4, EDGES = 2 + 12, FIELD = 34, TITLE = 24; // in px: between the parts, the border and the space around them, and two parts
@@ -71,7 +72,7 @@ const GAP = 4, EDGES = 2 + 12, FIELD = 34, TITLE = 24; // in px: between the par
 export default class RepoStart extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
-    /** @type {StartProps | import("./finder.js").SearchProps} */
+    /** @type {StartProps | import("./search/finder.js").SearchProps} */
     const p = props() ?? {};
     this.openingSize = overlaySize(START_SIZE);
     if (p.step === "search") {
@@ -161,10 +162,7 @@ export default class RepoStart extends View {
     if (checking()) return;
     // The popup takes the keyboard after it opens, as in the shipped picker.
     cx.timer.after(600, () => this.focus());
-    if (!this.agents.length) cx.spawn(async (cx) => {
-      try { this.agents = await knownAgents(); } catch { this.agents = []; }
-      cx.notify();
-    });
+    if (!this.agents.length) loadAgentLogos(this, cx);
     this.newBranch.readRule(cx);
     if (initial) this.readProject(cx);
     else loadStep(this, cx);

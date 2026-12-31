@@ -16,7 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from install import CLI, PYTHON  # noqa: E402
+from install import CLI, PYTHON
+from wait import until
 
 THREAD = "01234567-89ab-7def-8123-456789abcdef"
 TOOLS = {
@@ -48,10 +49,7 @@ def provider(root, tool, args):
             (home / "logged-out").unlink()
         if home.name == "codex-lock" and not (home / "waiting").exists():
             (home / "waiting").touch()
-            deadline = time.monotonic() + 30
-            while not (home / "continue").exists():
-                assert time.monotonic() < deadline
-                time.sleep(0.02)
+            until((home / "continue").exists, "login is released", timeout=30)
         if tool == "agy":
             (home / "signed-in").touch()
         if tool in ("codex", "grok"):
@@ -117,7 +115,6 @@ def waits(env, *args, answer=""):
                 line = process.stdout.readline()
                 assert line, f"the terminal closed after: {shown}"
                 shown += line
-            time.sleep(0.2)
             assert process.poll() is None, shown
             os.write(master, b"\n")
             return process.wait(30), shown

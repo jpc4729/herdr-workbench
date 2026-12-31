@@ -1,53 +1,53 @@
 // The Git panel, whose ID is still `changes`: from Herdr 0.1.21's changes mod, under the Apache License
 // 2.0 in LICENSE. A file's tab keeps the last terminal's folder, so a commit
 // goes to the repository of that folder, and the letters are those of the Explorer.
-// refresh.js has the Git scan, the folder watch and the refresh times, which
+// shared/git/checkout/refresh.js has the Git scan, the folder watch and the refresh times, which
 // both panels share. A refresh redraws only for a visible change, and the list
 // of files draws only the rows on screen. The groups, the buttons and the
 // menu of a row, the keyboard, the questions, the history, the tab for a diff, the
-// branch, its pull request and the notice of an old list are not Herdr's. git.js has what runs in Git.
+// branch, its pull request and the notice of an old list are not Herdr's. git/commands.js has what runs in Git.
 // This view has the state of the panel, its keys and its commands. The other modules draw its parts.
 import { View } from "gpui-kit";
 import { ScrollHandle, VirtualListScrollHandle, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, openOverlay, props, settings, theme } from "herdr";
-import { copyText } from "../../shared/copy.js";
+import { copyText } from "../../shared/window/copy.js";
 import { errorMessage } from "../../shared/errors.js";
-import { pause, refreshDue } from "../../shared/git/refresh.js";
-import { location as place, shownTerminal } from "../../shared/sessions/last-terminal.js";
-import { Dropdown } from "../../shared/ui/dropdown.js";
-import { giveKeyboardBack, RingWatch } from "../../shared/ui/focus.js";
+import { pause, refreshDue } from "../../shared/git/checkout/refresh.js";
+import { location as place, shownTerminal } from "../../shared/sessions/live/last-terminal.js";
+import { Dropdown } from "../../shared/ui/controls/dropdown.js";
+import { giveKeyboardBack, RingWatch } from "../../shared/ui/lists/focus.js";
 import { PANEL_ROW, TEXT } from "../../shared/ui/look.js";
-import { PopupMenu, menuSize } from "../../shared/ui/menu.js";
-import { baseName } from "../../shared/window/open.js";
+import { PopupMenu, menuSize } from "../../shared/ui/layout/menu.js";
+import { baseName } from "../../shared/window/files/open.js";
 import { MOD, agentsIn, flat } from "./ask.js";
-import { DiffTab, openDiff } from "./diff-tab.js";
-import { COMMIT, CommitForm, FIELD_KEYS } from "./form.js";
-import { stage, stageAll, unstage, unstageAll } from "./git.js";
-import { HEADER, History, MORE, commitStop } from "./history.js";
-import { FileList } from "./list.js";
-import { fileItems } from "./menu.js";
-import { actionNote, agentsNote, lastLine } from "./notes.js";
-import { branchPart, emptyPart, failurePart, filesPart, titleRow } from "./parts.js";
-import { Preview } from "./preview.js";
-import { PullRequest } from "./pull.js";
+import { DiffTab, openDiff } from "./diff/tab.js";
+import { COMMIT, CommitForm, FIELD_KEYS } from "./view/form.js";
+import { stage, stageAll, unstage, unstageAll } from "./git/commands.js";
+import { HEADER, History, MORE, commitStop } from "./view/history.js";
+import { FileList } from "./view/list.js";
+import { fileItems } from "./view/menu.js";
+import { actionNote, agentsNote, lastLine } from "./view/notes.js";
+import { branchPart, emptyPart, failurePart, filesPart, titleRow } from "./view/parts.js";
+import { Preview } from "./diff/preview.js";
+import { PullRequest } from "./view/pull.js";
 import { Questions, quoted } from "./questions.js";
-import { readCheckout } from "./read.js";
-import { backRow, repoList } from "./repos.js";
+import { readCheckout } from "./git/read.js";
+import { backRow, repoList } from "./git/repos.js";
 import { askSidebar } from "./sidebar.js";
-import { Writes, failureNote } from "./writes.js";
+import { Writes, failureNote } from "./git/writes.js";
 
-/** @import { Context, Element, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Conflict, GitOp } from "../../shared/git/menu.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { Branch } from "./branch.js" */
-/** @import { Target } from "./diff-tab.js" */
-/** @import { At, Commit } from "./git.js" */
-/** @import { File as MenuFile } from "./menu.js" */
-/** @import { Repo } from "./repos.js" */
-/** @import { Changed, File } from "./status.js" */
-/** @import { Step } from "./writes.js" */
+/** @import { Branch } from "./view/branch.js" */
+/** @import { Target } from "./diff/tab.js" */
+/** @import { At, Commit } from "./git/commands.js" */
+/** @import { File as MenuFile } from "./view/menu.js" */
+/** @import { Repo } from "./git/repos.js" */
+/** @import { Changed, File } from "./git/status.js" */
+/** @import { Step } from "./git/writes.js" */
 /** `above` is the folder of the terminal, if the user opened a repository below it. @typedef {{ cwd: string | null, on: string | null, above?: string, name?: string }} Location */
-/** One stay in a folder. `taken`: the rows that go to the other group. @typedef {import("../../shared/git/refresh.js").Visit & { key: string, taken: Set<string>, lastStatus?: number, filesOnly?: boolean, staged?: string | null, reload?: boolean }} Visit */
+/** One stay in a folder. `taken`: the rows that go to the other group. @typedef {import("../../shared/git/checkout/refresh.js").Visit & { key: string, taken: Set<string>, lastStatus?: number, filesOnly?: boolean, staged?: string | null, reload?: boolean }} Visit */
 /** What the panel draws of the data that a refresh can change. @typedef {ReturnType<Changes["look"]>} Look */
 
 
@@ -175,7 +175,7 @@ export default class Changes extends View {
     cx.notify();
   }
 
-  /** The checkout, for git.js. @returns {At} */
+  /** The checkout, for git/commands.js. @returns {At} */
   at() {
     return { exec, root: this.root, on: this.on };
   }
@@ -281,7 +281,7 @@ export default class Changes extends View {
 
   /** @param {Context} cx @param {boolean} [force] */
   refresh(cx, force = false) {
-    const { cwd, on, above } = this.location(), next = this.key(), visiting = next !== this.context?.key;
+    const { cwd, on } = this.location(), next = this.key(), visiting = next !== this.context?.key;
     if (visiting) {
       this.context?.watch?.cancel();
       this.context = { key: next, on, dirtyAt: 0, taken: new Set() };

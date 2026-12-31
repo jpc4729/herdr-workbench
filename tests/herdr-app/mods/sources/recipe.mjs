@@ -230,7 +230,7 @@ test("another folder during an edit does not change the editor, and then its own
   show(other);
   await pass(view);
   late({ code: 0, stdout: `${join(root, ".git")}\n`, stderr: "" });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise(setImmediate);
   assert.equal(view.recipe.path, fileOf(other));
 });
 

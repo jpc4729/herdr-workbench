@@ -46,12 +46,12 @@ try:
 except (Failure, OSError):
     failed(f"No session was started: {SHARPEN['SESSION_READER']} is missing or is a link. Install Workbench again.")
 gutter = READER["gutter"]
-REQUEST = re.compile(r"\s*<USER_REQUEST>\r?\n?(.*?)\r?\n?</USER_REQUEST>", re.S)
+REQUEST = re.compile(r"\s*<USER_REQUEST>\r?\n?(.*?)\r?\n?</USER_REQUEST>", re.DOTALL)
 GROK_USER = "USER (not verified):"
 GROK = {"## User": GROK_USER, "## Assistant": "ASSISTANT:", "## Tool": "RESULT:", "## Tools": "RESULT:",
         **dict.fromkeys(("## System", "## Developer", "## Reasoning", "## Thinking"))}
 # The last section. A reply that was cut off does not have it.
-LAST = re.compile(r"^#{1,6} *(?:\d+[.)] *)?\**Next steps\b.*\n\s*\S", re.M | re.I)
+LAST = re.compile(r"^#{1,6} *(?:\d+[.)] *)?\**Next steps\b.*\n\s*\S", re.MULTILINE | re.IGNORECASE)
 RULES = """You write a handoff. A session of a coding agent ends, and a new one, maybe in another tool, continues its work with only your text and the same folder.
 Use no tools and do not continue the work. Write only the handoff, with no text before or after it, in the main language of the user, in at most 1,500 words.
 Use these level 2 headings in this order, in English. Write "None" under a heading that has nothing:

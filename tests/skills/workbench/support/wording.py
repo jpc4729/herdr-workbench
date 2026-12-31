@@ -26,12 +26,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import herd_bench
 from herd_bench import (
-    DIRECT_ARGS,
-    FAKE_HC,
-    FAKE_TOOL,
     REPO,
     Bench,
     coordinator,
+    make_tools,
     terminal,
 )
 
@@ -292,9 +290,7 @@ def main():
         root = Path(folder).resolve()
         tools = root / "tools"
         tools.mkdir()
-        for name in ("hc", *DIRECT_ARGS):
-            (tools / name).write_text((FAKE_HC if name == "hc" else FAKE_TOOL).format(python=sys.executable))
-            (tools / name).chmod(0o755)
+        make_tools(tools)
         texts = {"old": texts_of(args.old, root / "old"), "new": texts_of(None, root / "new")}
         out = args.out or root / "out"
         out.mkdir(parents=True, exist_ok=True)

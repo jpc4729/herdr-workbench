@@ -1,6 +1,8 @@
 //! The sessions of Antigravity.
 
-use crate::{rows, run, support, write};
+use crate::fixture::{install, write};
+use crate::lsof::lsof;
+use crate::support::{rows, run};
 use rusqlite::{Connection, params};
 use serde_json::json;
 use std::fs;
@@ -12,7 +14,7 @@ const CHILD: &str = "6ee574bf-b21a-4380-a7f4-455b32d11bd7";
 
 #[test]
 fn agy_joins_top_level_summaries_to_explicit_requests_and_planner_text() {
-    let dir = support::install_with_prefix("home #1");
+    let dir = crate::fixture::install_with_prefix("home #1", &["agy-default"]);
     let home = dir.path().to_owned();
     let state = home.join("accounts/agy-default/.gemini/antigravity-cli");
     fs::create_dir_all(&state).unwrap();
@@ -100,11 +102,11 @@ fn agy_joins_top_level_summaries_to_explicit_requests_and_planner_text() {
 
 #[test]
 fn agy_resumes_through_the_managed_launcher() {
-    let dir = support::install();
-    let home = dir.path().canonicalize().unwrap();
+    let dir = install(&["agy-default"]);
+    let home = dir.path().to_owned();
     let state = home.join("accounts/agy-default/.gemini/antigravity-cli");
     write(state.join(format!("conversations/{ID}.db")), "");
-    support::lsof(&home, &[]);
+    lsof(&home, &[]);
     let db = Connection::open(state.join("conversation_summaries.db")).unwrap();
     db.execute_batch(&format!(
         "CREATE TABLE conversation_summaries AS SELECT '{ID}' conversation_id, 'Plan' title,

@@ -185,11 +185,15 @@ def report(value, folder):
         missing.append({"text": text(entry["text"], f"{where}: text", TEXT), "why": text(entry["why"], f"{where}: why", WHY),
                         "blocks": flag(entry.get("blocks", False), f"{where}: blocks")})
     for n, entry in enumerate(listed(value["groups"], "groups", 0, GROUPS), 1):
-        keys(entry, f"Group {n}", ("name", "checks"))
-        checks = listed(entry["checks"], f"Group {n}: checks", 1, CHECKS)
-        found = [(f"Group {n}, check {m}", one_check(check, f"Group {n}, check {m}", folder)) for m, check in enumerate(checks, 1)]
-        places += found
-        groups.append({"name": text(entry["name"], f"Group {n}: name", NAME), "checks": [check for _, check in found]})
+        group = f"Group {n}"
+        keys(entry, group, ("name", "checks"))
+        checks = []
+        for m, item in enumerate(listed(entry["checks"], f"{group}: checks", 1, CHECKS), 1):
+            where = f"{group}, check {m}"
+            check = one_check(item, where, folder)
+            places.append((where, check))
+            checks.append(check)
+        groups.append({"name": text(entry["name"], f"{group}: name", NAME), "checks": checks})
     if len(places) > CHECKS:
         raise Failure(f"The groups can have {CHECKS} checks in all.")
     if not places and not missing:
@@ -197,16 +201,17 @@ def report(value, folder):
     return {"rate": rate, "verdict": text(value["verdict"], "verdict", VERDICT), "missing": missing, "groups": groups}, places
 
 
-def most(content, checks):
+def rate_limit(content, checks):
     """The highest rate that the report allows, and why."""
-    limits = [
-        (3, "with no check", not checks),
-        (4, "with a failed check", any(check["failed"] for check in checks)),
-        (6, "if something that is missing blocks the release", any(entry["blocks"] for entry in content["missing"])),
-        (7, "if only notes and commands that ran elsewhere, or in a folder that the record does not tell, prove the checks", not any(check["picture"] or check["review"] or check["command"] and check["command"]["here"] for check in checks)),
-        (9, "if something is missing", bool(content["missing"])),
-    ]
-    return next(((rate, why) for rate, why, applies in limits if applies), (10, ""))
+    if not checks:
+        return 3, "with no check"
+    if any(check["failed"] for check in checks):
+        return 4, "with a failed check"
+    if any(entry["blocks"] for entry in content["missing"]):
+        return 6, "if something that is missing blocks the release"
+    if not any(c["picture"] or c["review"] or c["command"] and c["command"]["here"] for c in checks):
+        return 7, "if only notes and commands that ran elsewhere, or in a folder that the record does not tell, prove the checks"
+    return (9, "if something is missing") if content["missing"] else (10, "")
 
 
 # The proofs. What the session record says counts, not the file.
@@ -346,6 +351,8 @@ def doubts(places, files):
     """A line for each command that ran elsewhere, and for each proof from before the last change of a file."""
     for where, check in places:
         proof = next(filter(None, (check[name] for name in PROOFS)), None)
+        if not proof:
+            continue
         if check["command"] and not proof["here"]:
             if proof["folder"]:
                 why = f"the command ran in {json.dumps(proof['folder'], ensure_ascii=False)}, which is not in this checkout. If it must prove this checkout, run it here"
@@ -353,7 +360,8 @@ def doubts(places, files):
                 why = "the record does not tell that this command worked only in this checkout, because it has a path outside of it, works in several folders, or has its folder in a variable, or the folder is gone. If it must prove this checkout, keep its files here, use one folder for each command and write that folder as plain text"
             yield f"{where}: {why}, and save again. The panel shows it as “elsewhere”."
         # A reviewer may not have seen a change from during the review.
-        later = [path for at, path in files if proof and at > proof.get("start", proof["at"])]
+        since = proof.get("start", proof["at"])
+        later = [path for at, path in files if at > since]
         if later:
             count = f"{len(later)} files" if len(later) > 1 else "1 file"
             yield f"{where}: {count} changed after it, such as {json.dumps(later[0], ensure_ascii=False)}. If that can change the result, check it again and save again."
@@ -361,7 +369,12 @@ def doubts(places, files):
 
 def summary(content, checks):
     failed, missing = sum(check["failed"] for check in checks), len(content["missing"])
-    return ", ".join([f"rate {content['rate']}", f"{len(checks) - failed} passed", *[f"{failed} failed"] * bool(failed), *[f"{missing} missing"] * bool(missing)])
+    parts = [f"rate {content['rate']}", f"{len(checks) - failed} passed"]
+    if failed:
+        parts.append(f"{failed} failed")
+    if missing:
+        parts.append(f"{missing} missing")
+    return ", ".join(parts)
 
 
 def save(source):
@@ -370,15 +383,19 @@ def save(source):
     content, places = report(document(source), source.parent)
     checks = [check for _, check in places]
     prove(live, owner, where["checkout"] or os.getcwd(), places)
-    highest, why = most(content, checks)
+    highest, why = rate_limit(content, checks)
     if content["rate"] > highest:
         raise Failure(f"Nothing saved: rate can be at most {highest} {why}.")
     pictures = [(place, check["picture"]) for place, check in places if check["picture"]]
     with sets.work_folder(folder) as work:
         stage = Path(work) / "set"
         stage.mkdir()
-        with ThreadPoolExecutor(6) as pool:
-            list(pool.map(lambda one: convert(*one[1], one[0], Path(work), stage), enumerate(pictures, 1)))
+        if pictures:
+            with ThreadPoolExecutor(6) as pool:
+                jobs = [pool.submit(convert, place, picture, n, Path(work), stage)
+                        for n, (place, picture) in enumerate(pictures, 1)]
+                for job in jobs:
+                    job.result()
         target = sets.publish(folder, stage, [owner["tool"], owner["profile"], owner["id"]], {"session": owner, **where, **content}, OWN)
     print(f"Saved in {target}: {summary(content, checks)}. The user sees it in the Checks panel.")
     for line in doubts(places, changed(live, owner, where["checkout"])):

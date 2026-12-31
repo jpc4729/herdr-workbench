@@ -1,10 +1,10 @@
 # Explorer
 
-Choose the Explorer in the [bar at the left edge](sessions.md#use-the-bar), or “Sidebar: Show Explorer” in the command palette (`Cmd Shift P`). It lists the projects of Spaces in the same order, and then all other repositories in your [projects folder](projects.md), also those without a session. Each one has its branch after its name, and its number of changed files at the right. A repository without a session can show the name of its folder in place of the branch. Click a project to open its files.
+Choose the Explorer in the [bar at the left edge](sessions.md#use-the-bar), or “Sidebar: Show Explorer” in the command palette (`Cmd Shift P`). It lists the projects of Spaces in the same order, and then all other repositories in your [projects folder](setup/projects.md), also those without a session. Each one has its branch after its name, and its number of changed files at the right. A repository without a session can show the name of its folder in place of the branch. Click a project to open its files.
 
 The project of the focused terminal opens by itself. When you go to another project, it closes again, unless you opened or closed something in it. A project shows the checkout of that terminal. To see another one, point at the row and click the branch, or choose it under “Show checkout” in the menu of the row. This changes only what the Explorer shows, and no branch in Git.
 
-In a small window, the sidebar and an open panel leave little room for the terminal. Click the icon of the Explorer again to close the sidebar, or choose “Focus mode: Hide or show sidebar and panel” in the command palette to hide both. A tab keeps [at least 320 px](tabs.md#use-a-narrow-window).
+In a small window, the sidebar and an open panel leave little room for the terminal. Click the icon of the Explorer again to close the sidebar, or choose “Focus mode: Hide or show sidebar and panel” in the command palette to hide both. A tab keeps [at least 320 px](guides/tabs.md#use-a-narrow-window).
 
 While the window is active, open projects and Git refresh when a file or Git reference changes. Workbench checks remote folders and folders without a working watch every 10 seconds. These refreshes are at least two seconds apart, or more in a repository that Git scans slowly. The color and the number of a closed project on this computer refresh every minute, and so does the list of repositories. All of this stops while the Explorer or the panel is closed. One that you open again can take about two seconds to catch up. A new folder, a commit in Git and a return to the window can refresh sooner.
 
@@ -14,9 +14,9 @@ A file tab has no folder of its own. While you are in one, or in an Insights tab
 
 ## Open a file
 
-Click a file in the Explorer to see it in a preview tab. The tab says “preview” after the name. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file, tab or text”](tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
+Click a file in the Explorer to see it in a preview tab. The tab says “preview” after the name. The next preview takes its place, so your tabs stay few. A double-click or an edit keeps the tab open, and so does “Keep open” in the menu of the tab. `Option`-click opens the file beside the terminal. To find a file by name, use [“Go to file, tab or text”](guides/tabs.md#find-a-file-a-tab-or-text). For any other file on this Mac, choose “Open file…” in the `+` menu of the tab bar or in the command palette (`Cmd Shift P`).
 
-The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. A file that you [keep in all spaces](tabs.md#keep-a-file-in-all-spaces) comes to your space instead. Tabs of files with the same name also show the folder.
+The file opens in its own tab beside your terminals. If it is already open, Herdr shows its tab, also when that tab is in another space. A file that you [keep in all spaces](guides/tabs.md#keep-a-file-in-all-spaces) comes to your space instead. Tabs of files with the same name also show the folder.
 
 In a terminal, `Cmd`-click the path of a file, such as `src/main.ts` or `src/main.ts:12:5`, to open it in a tab, at that line. This works for each UTF-8 text file up to 1 MiB on this Mac, also `.html`. Images and other files open as they do without Workbench.
 

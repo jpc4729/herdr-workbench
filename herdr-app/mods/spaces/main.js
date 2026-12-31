@@ -1,50 +1,49 @@
 // The sidebar of Spaces and Sessions. Spaces groups checkouts under <root>/projects/<owner>/<repo>/<folder> by repo and
 // other local folders by branch, and remote spaces stay separate. Sessions has the same live agents and their sub-agents in
-// one flat list. This file has the state of the list, its commands and its frame. In list/, spaces.js draws the rows of
+// one flat list. This file has the state of the list, its commands and its frame. In list/view/, spaces.js draws the rows of
 // Spaces, results.js those of Sessions and hits.js its search, frame.js puts them together, head.js is what is above them
 // and menus.js has the menus.
 // The layout also has the other parts of this mod: the bar at the left edge with its foot, in bar/bar.js, and the title row
-// above the sidebar, in list/title.js. host.js has what the bar and this list share.
+// above the sidebar, in list/view/title.js. host.js has what the bar and this list share.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, v_flex } from "gpui-base";
 import {
-  spaces, machines, openOverlay, theme, layout, checking, nextCommand, window, knownAgents, settings, props,
+  spaces, machines, theme, layout, checking, nextCommand, window, settings, props,
 } from "herdr";
-import { SETTLE, join, moveStored, rowOrder, saveOrder, show, sidebar, stored } from "./host.js";
+import { SETTLE, join, moveStored, rowOrder, saveOrder, show, showOverlay, sidebar, stored } from "./host.js";
 import { Bar, Foot } from "./bar/bar.js";
-import { factsOf } from "./git/io.js";
+import { factsOf } from "./git/checkout/io.js";
 import { RowDrag } from "./list/drag.js";
-import { drawLines, groupsIn, lineToReveal, pickableLines, resumedOf, shownLines } from "./list/frame.js";
-import { listHead, noRows } from "./list/head.js";
-import { moreResults } from "./list/hits.js";
+import { drawLines, groupsIn, lineToReveal, pickableLines, resumedOf, shownLines } from "./list/view/frame.js";
+import { listHead, noRows } from "./list/view/head.js";
+import { moreResults } from "./list/view/hits.js";
 import { hasKid, keepShutAfter, nextWaiting, reorder, revealTarget, sessionsIn, toggleHerds, waitingJump } from "./list/model.js";
-import { resultId } from "./list/outline.js";
-import { Picked, clearPicked, pickableIn, pickedActions, pickedBar } from "./list/picked.js";
-import { PICKER, resumedNotice } from "./list/results.js";
-import { SidebarSearch } from "./list/session-search.js";
-import { titleRow } from "./list/title.js";
-import { followRuns } from "../../shared/sessions/runs.js";
-import { RowFocus } from "../../shared/ui/focus.js";
-import { watched } from "../../shared/ui/lines.js";
+import { resultId } from "./list/view/outline.js";
+import { Picked, clearPicked, pickableIn, pickedActions, pickedBar } from "./list/sessions/picked.js";
+import { PICKER, resumedNotice } from "./list/view/results.js";
+import { SidebarSearch } from "./list/sessions/search.js";
+import { titleRow } from "./list/view/title.js";
+import { followRuns } from "../../shared/sessions/live/runs.js";
+import { RowFocus } from "../../shared/ui/lists/focus.js";
+import { watched } from "../../shared/ui/lists/lines.js";
 import { TEXT, TWO_LINES } from "../../shared/ui/look.js";
-import { Menu } from "../../shared/ui/menu.js";
-import { popupSize } from "../../shared/ui/popup.js";
-import { END, WORDS_WIDTH, dropMenu, hoverRow } from "../../shared/ui/session-row.js";
-import { NOTE_WIDTH } from "../../shared/ui/status.js";
-import { RowViewport } from "../../shared/ui/viewport.js";
-import { SidebarWidth } from "../../shared/window/layout.js";
-import { startPopup } from "../../shared/window/start.js";
-import { inSessions, openView } from "../../shared/window/views.js";
+import { Menu } from "../../shared/ui/layout/menu.js";
+import { END, WORDS_WIDTH, dropMenu, hoverRow } from "../../shared/ui/lists/session-row.js";
+import { NOTE_WIDTH } from "../../shared/ui/icons/status.js";
+import { RowViewport } from "../../shared/ui/lists/viewport.js";
+import { SidebarWidth } from "../../shared/window/layout/tree.js";
+import { loadAgentLogos, startPopup } from "../../shared/window/start.js";
+import { inSessions, openView } from "../../shared/window/layout/views.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { OverlaySpec } from "herdr" */
-/** @import { Facts } from "./git/commands.js" */
+/** @import { Facts } from "./git/checkout/commands.js" */
 /** @import { Entry, Jump, Row, SessionItem } from "./list/model.js" */
-/** @import { SessionFilter } from "./list/results.js" */
-/** @import { RowMenu } from "./list/rows.js" */
+/** @import { SessionFilter } from "./list/view/results.js" */
+/** @import { RowMenu } from "./list/view/rows.js" */
 /** @import { Hit } from "../../shared/sessions/search.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @typedef {Awaited<ReturnType<typeof knownAgents>>} KnownAgents */
+/** @import { KnownAgents } from "../../shared/window/start.js" */
 /** @typedef {{step?: string, repo?: string, path?: string, worktree?: string, branch?: string, folder?: string, label?: string, agents?: KnownAgents, profileTsv?: string, session?: {title: string, profile: string, target?: string, id?: string, from?: {id: string, profile: string, folder: string}[]}}} Start */
 /** The menu that is open: the `id` of its row, `path`, the checkout whose stash it shows, and `back`, which gives the keyboard to where it was, if that was no row. The popup of what waits has
  * the `scope` of its row, and `key` and `at` of its chosen line. @typedef {{id: string, path: string | null, back?: (() => void) | null, read?: Promise<Facts>, scope?: string, key?: string | null, at?: number}} OpenMenu */
@@ -122,10 +121,7 @@ export default class RepoSpaces extends View {
     // Git refreshes run on the timer even when no result needs a redraw.
     cx.timer.every(SETTLE, (cx) => this.engine.refreshDue(cx));
     cx.timer.every(30000, (cx) => { if (window()?.visible && (this.sessionsView || this.hovered || this.focus.hasKeyboard())) cx.notify(); });
-    cx.spawn(async (cx) => {
-      try { this.agents = await knownAgents(); } catch { this.agents = []; }
-      cx.notify();
-    });
+    loadAgentLogos(this, cx);
     cx.spawn(async (cx) => {
       for (;;) this.command(await nextCommand(), cx);
     });
@@ -284,8 +280,7 @@ export default class RepoSpaces extends View {
   // sidebar had the keyboard: the "focus" after it closes gives it back only then.
   /** @param {OverlaySpec} spec */
   showOverlay(spec) {
-    this.focus.overlayOpening();
-    openOverlay({ ...spec, ...popupSize(spec.width, spec.height) });
+    showOverlay(this.focus, spec);
   }
 
   // The bar says whether the list shows Spaces or Sessions.

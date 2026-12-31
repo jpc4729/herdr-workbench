@@ -1,4 +1,3 @@
-#!/usr/bin/env -S python3 -I
 """Check on the real hc that it gives the JSON that herd.py reads, also after a restart.
 
 Runs only in a scratch hc core: its own HC_SESSION, HOME and XDG folders below

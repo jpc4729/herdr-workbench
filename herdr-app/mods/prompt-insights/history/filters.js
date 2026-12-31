@@ -2,15 +2,15 @@
 // offers. The totals know a project by its name, and the prompts by its folders on one machine.
 import { h_flex } from "gpui-base";
 import { machines, spaces } from "herdr";
-import { baseName } from "../../../shared/window/open.js";
+import { baseName } from "../../../shared/window/files/open.js";
 import { TOOLS, toolName } from "../../../shared/tools.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Group, Item } from "../../../shared/ui/menu.js" */
-/** @import { Insights, Scope } from "../metrics.js" */
-/** @import { Picker } from "../picker.js" */
-/** @import { UI } from "../ui.js" */
-/** @import { Usage } from "../usage.js" */
+/** @import { Group, Item } from "../../../shared/ui/layout/menu.js" */
+/** @import { Insights, Scope } from "../data/metrics.js" */
+/** @import { Picker } from "../view/picker.js" */
+/** @import { UI } from "../view/ui.js" */
+/** @import { Usage } from "../data/usage.js" */
 /** `inHistory`: the section shows prompts, so a folder or a machine can be chosen. `before` and `after` are around each change.
  * @typedef {{ model: Insights, usage: Usage, picker: Picker, inHistory: () => boolean, before: () => void, after: (cx: Context) => void }} Source */
 /** @typedef {"days" | "project" | "tool" | "machine"} Name */
@@ -42,7 +42,7 @@ export class Filters {
     this.priorMachine = null;
   }
 
-  /** For the totals. @returns {import("../usage.js").Filter} */
+  /** For the totals. @returns {import("../data/usage.js").Filter} */
   get usage() {
     const { days, tool, project, machine } = this.source.model.scope;
     return { days, tool, project: this.project, folder: this.project ? "" : project, machine: !this.project && project ? machine : "" };

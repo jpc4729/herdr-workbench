@@ -1,7 +1,7 @@
 // The Accounts dialog, over `workbench --list accounts`: the accounts of each tool
 // with the usage that Workbench saved, of any age. It shows cached limits at once,
-// then refreshes the due accounts. list.js draws the list, name-step.js connects a
-// new account and remove-step.js removes one. `props.connect` has the tool of
+// then refreshes the due accounts. view/list.js draws the list, view/name-step.js connects a
+// new account and view/remove-step.js removes one. `props.connect` has the tool of
 // a new account, for a caller that wants its name step first.
 
 import { View } from "gpui-kit";
@@ -9,17 +9,17 @@ import { ScrollHandle } from "gpui-base";
 import { appHome, checking, closeOverlay, knownAgents, props, run, theme } from "herdr";
 import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { TOOLS } from "../../shared/tools.js";
-import { dialogFrame } from "../../shared/ui/dialog.js";
-import { overlaySize } from "../../shared/ui/popup.js";
-import { accountList } from "./list.js";
+import { dialogFrame } from "../../shared/ui/layout/dialog.js";
+import { overlaySize } from "../../shared/ui/layout/popup.js";
+import { accountList } from "./view/list.js";
 import { connecting, loginSpace } from "./login.js";
 import { actionOf, ageState, cursorRows, due, firstCursor, installedTools, keyOf, removable, sections } from "./model.js";
-import { NameStep } from "./name-step.js";
-import { RemoveStep } from "./remove-step.js";
+import { NameStep } from "./view/name-step.js";
+import { RemoveStep } from "./view/remove-step.js";
 import { lastLine, listAccounts, readLogin } from "./workbench.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { Account } from "../../shared/accounts.js" */
+/** @import { Account } from "../../shared/sessions/accounts.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { LoginStatus, LoginTarget } from "./login.js" */
 /** @import { CursorRow, KnownAgent } from "./model.js" */

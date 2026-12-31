@@ -4,34 +4,34 @@ import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, nextCommand, run, shared, theme } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
-import { location, shownTerminal } from "../../shared/sessions/last-terminal.js";
+import { shownTerminal } from "../../shared/sessions/live/last-terminal.js";
 import { CHANGED as RUNS, entryId } from "../../shared/sharpen/model.js";
-import { Filter } from "../../shared/ui/filter.js";
-import { Lines } from "../../shared/ui/lines.js";
+import { Filter } from "../../shared/ui/lists/filter.js";
+import { Lines } from "../../shared/ui/lists/lines.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
-import { panelHeader } from "../../shared/ui/panel.js";
-import { stateNote, tryAgain } from "../../shared/ui/state.js";
-import { Opening } from "../../shared/window/panels.js";
+import { panelHeader } from "../../shared/ui/layout/panel.js";
+import { stateNote, tryAgain } from "../../shared/ui/layout/state.js";
+import { Opening } from "../../shared/window/layout/panels.js";
 import { thousands } from "../../shared/words.js";
-import { modelName } from "./choice.js";
+import { modelName } from "./model/choice.js";
 import { Composer } from "./composer.js";
-import { KEYS, newPrompt } from "./draw/composer.js";
-import { UNDO, deletedLine, fieldOf, rowOf, threadEnd, threadRow, turn } from "./draw/thread.js";
+import { KEYS, newPrompt } from "./view/composer.js";
+import { UNDO, deletedLine, fieldOf, rowOf, threadEnd, threadRow, turn } from "./view/thread.js";
 import { Fields } from "./fields.js";
-import { History } from "./history.js";
-import { Models } from "./models.js";
-import { ModelPicker } from "./picker.js";
-import { Removal } from "./removal.js";
-import { PROMPT_CHARACTERS, isLive, preview } from "./thread.js";
-import { Threads } from "./threads.js";
+import { History } from "./history/history.js";
+import { Models } from "./model/models.js";
+import { ModelPicker } from "./view/picker.js";
+import { Removal } from "./history/removal.js";
+import { PROMPT_CHARACTERS, isLive, preview } from "./history/thread.js";
+import { Threads } from "./history/threads.js";
 
 /** @import { Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Choice, Entry } from "../../shared/sharpen/model.js" */
 /** @import { Reads } from "../../shared/sharpen/source.js" */
-/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { State } from "../../shared/ui/state.js" */
-/** @import { Thread } from "./thread.js" */
+/** @import { State } from "../../shared/ui/layout/state.js" */
+/** @import { Thread } from "./history/thread.js" */
 /** Where a text comes from: the new prompt, with no thread, or the field of a thread. `check`: only if the shown terminal still has the session. @typedef {{ thread?: string | null, typed?: boolean, check?: boolean }} From */
 
 export default class Sharpen extends View {

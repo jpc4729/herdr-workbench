@@ -1,7 +1,7 @@
 // The pictures of an artifact. Herdr cannot show HTML, so artifact.py lets WebKit of macOS draw the page
 // for the width of the pane and the look of the terminal. It also makes a clip of a video, which Herdr can play.
 import { appHome, exec, settings } from "herdr";
-import { picturePath } from "../../shared/previews.js";
+import { picturePath } from "../../shared/storage/previews.js";
 import { dataHome, workbenchRoot } from "../../shared/paths.js";
 
 /** @import { Color } from "gpui-kit" */

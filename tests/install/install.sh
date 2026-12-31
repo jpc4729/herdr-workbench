@@ -12,11 +12,10 @@ root=$WORKBENCH_ROOT
 bin="$root/bin"
 app="$root/herdr-app"
 fixture="$tmp/checkout"
-mkdir -p "$HOME" "$tmp/bin" "$fixture/workbench-cli"
+mkdir -p "$HOME" "$tmp/bin" "$fixture/workbench-cli/assets"
 cp "$repo"/{install.sh,package.sh,LICENSE} "$fixture/"
-mkdir -p "$fixture/workbench-cli/assets"
 cp "$repo/workbench-cli/assets/LICENSE-LobeHub.txt" "$fixture/workbench-cli/assets/"
-cp -R "$repo/herdr-app" "$repo/herdr-core" "$repo/bin" "$repo/skills" "$repo/roles" "$repo/rules" "$fixture/"
+cp -R "$repo"/{herdr-app,herdr-core,bin,skills,roles,rules} "$fixture/"
 cp -R "$repo"/workbench-cli/{helpers,themes} "$fixture/workbench-cli/"
 touch "$fixture/herdr-app/mods/vitals/private" "$fixture/workbench-cli/helpers/private" \
   "$fixture/herdr-app/mods/files/icons/private.svg" "$fixture/skills/artifact/private"
@@ -26,40 +25,7 @@ for tool in hc herdr-app rg zsh git; do ln -s /usr/bin/false "$tmp/bin/$tool"; d
 printf '%s\n' '#!/bin/sh' 'echo 0.71.0' > "$tmp/bin/fzf"
 chmod +x "$tmp/bin/fzf"
 # With build.target configured, Cargo leaves the old target/release untouched.
-cat > "$tmp/bin/rustc" << 'BASH'
-#!/usr/bin/env bash
-set -eu
-[[ $1 == -vV ]]
-[[ $BUILD != no-host ]] || exit 0
-echo 'host: aarch64-apple-darwin'
-BASH
-cat > "$tmp/bin/cargo" << 'BASH'
-#!/usr/bin/env bash
-set -eu
-[[ ${CARGO_BUILD_TARGET-unset} == unset && $PWD == */checkout/workbench-cli ]]
-[[ " $* " == *" --locked "* && " $* " == *" --release "* && " $* " == *" --target-dir target "* ]]
-[[ $BUILD != build-fail ]] || exit 1
-release=target/configured/release
-if [[ " $* " == *" --target aarch64-apple-darwin "* ]]; then release=target/aarch64-apple-darwin/release; fi
-mkdir -p "$release"
-echo "$WORKBENCH_VERSION" > "$release/version"
-cat > "$release/workbench" << 'SH'
-#!/usr/bin/env bash
-set -eu
-[[ $1 == --init-root && ! -L $WORKBENCH_ROOT ]]
-mkdir -p "$WORKBENCH_ROOT"
-echo "$WORKBENCH_ROOT"
-SH
-chmod +x "$release/workbench"
-[[ $BUILD != incomplete ]] || exit 0
-echo "$BUILD" > "$release/workbench-render"
-chmod +x "$release/workbench-render"
-[[ $BUILD != missing-search ]] || exit 0
-echo search > "$release/workbench-search"
-[[ $BUILD != nonexec-search ]] || exit 0
-chmod +x "$release/workbench-search"
-if [[ $BUILD == conflict ]]; then echo edited > "$WORKBENCH_ROOT/bin/workbench.jq"; fi
-BASH
+cp "$repo"/tests/install/support/{cargo,rustc} "$tmp/bin/"
 chmod +x "$tmp/bin"/{cargo,rustc}
 
 apply() {
@@ -143,14 +109,20 @@ echo other > "$bin/cs"
 # With Git, the build gets the tag and commit.
 mkdir "$fixture/.git"
 rm "$tmp/bin/git"
-printf '%s\n' '#!/bin/sh' '[ "$3" = describe ] && echo v9.8.7-1-gabc' > "$tmp/bin/git"
+cat > "$tmp/bin/git" << 'SH'
+#!/bin/sh
+[ "$3" = describe ] && echo v9.8.7-1-gabc
+SH
 chmod +x "$tmp/bin/git"
 apply normal || fail 'repeat install failed'
 [[ $(< "$built") == v9.8.7-1-gabc ]] || fail 'the build got no version'
 [[ $(< "$bin/cs") == other && ! -e "$bin/workbench.bak" ]] || fail 'repeat install changed files'
 
-# The rest does not depend on the number of files, so it goes on with a few.
+# The complete package has been installed and updated. Start the remaining cases
+# with just the files they exercise, without walking the whole import graph again.
+mv "$root" "$tmp/full"
 cat >> "$fixture/herdr-app/package.sh" << 'BASH'
+package_imports() { echo main.js; }
 package_app() {
   "$1" herdr-app/layouts/workbench.jq bin/workbench.jq
   package_mod "$1" agents model.js
@@ -166,11 +138,13 @@ code="$tmp/my \"code\" & more"
 mkdir "$code"
 code=$(cd "$code" && pwd -P)
 apply normal --projects "$code" || fail 'install with a projects folder failed'
-for _ in 1 2; do
+check_projects() {
   [[ $(jq -r .projects "$root/setup.json") == "$code" && -z $(find "$root/setup.json" ! -perm 600) ]] || fail 'lost the projects folder'
   grep -Fxq "const PROJECTS = $(jq .projects "$root/setup.json");" "$app/mods/workbench-spaces/shared/paths.js" || fail 'the mods read another folder'
-  apply normal || fail 'repeat install with a projects folder failed'
-done
+}
+check_projects
+apply normal || fail 'repeat install with a projects folder failed'
+check_projects
 mkdir -p "$tmp/profile"
 echo 'My rule.' > "$tmp/profile/rules.md"
 apply normal --profile "$tmp/profile" || fail 'install with a profile failed'
@@ -203,7 +177,7 @@ rm "$core.bak.1"
 # An update that stops halfway can run again.
 cp "$bin/.workbench-install" "$tmp/finished"
 chmod a-w "$root/roles"
-echo '# half' >> "$fixture/workbench-cli/helpers/workbench-setup.py"
+echo '# half' >> "$fixture/workbench-cli/helpers/setup/workbench-setup.py"
 echo '# half' >> "$fixture/roles/worker.md"
 if [[ $(id -u) != 0 ]]; then reject normal; fi
 chmod u+w "$root/roles"

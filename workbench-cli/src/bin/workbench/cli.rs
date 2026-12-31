@@ -8,23 +8,23 @@ use std::path::Path;
 
 /// A new session from another one, which stays as it is.
 #[derive(Debug)]
-pub struct Fork {
-    pub id: String,
-    pub from: String,
-    pub to: String,
-    pub summary: bool,
+pub(super) struct Fork {
+    pub(super) id: String,
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) summary: bool,
 }
 
 /// One of the sessions that a new one starts from, and the folder where it ran.
 #[derive(Debug)]
-pub struct Source {
-    pub id: String,
-    pub from: String,
-    pub folder: String,
+pub(super) struct Source {
+    pub(super) id: String,
+    pub(super) from: String,
+    pub(super) folder: String,
 }
 
 #[derive(Debug)]
-pub enum Mode {
+pub(super) enum Mode {
     // These need no account, so they run before the accounts load.
     Version,
     Root,
@@ -60,7 +60,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn parse(args: &[String]) -> Result<Self> {
+    pub(super) fn parse(args: &[String]) -> Result<Self> {
         let fields: Vec<_> = args.iter().map(String::as_str).collect();
         Ok(match fields.as_slice() {
             ["--version"] => Mode::Version,
@@ -174,7 +174,7 @@ fn executable(path: &Path) -> bool {
         .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
 }
 
-pub fn on_path(program: &str) -> bool {
+pub(super) fn on_path(program: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|dir| executable(&dir.join(program))))
 }

@@ -1,11 +1,11 @@
 // The report that a page draws, or what stands in its place: that it is read now, that it is empty or why it is not there.
 import { ago } from "../../../shared/time.js";
-import { tryAgain } from "../../../shared/ui/state.js";
-import { SAVED_TOOLS, tokens } from "../usage.js";
+import { tryAgain } from "../../../shared/ui/layout/state.js";
+import { SAVED_TOOLS, tokens } from "../data/usage.js";
 
-/** @import { State } from "../../../shared/ui/state.js" */
-/** @import { Report } from "../usage.js" */
-/** @import { Column, Page } from "./parts.js" */
+/** @import { State } from "../../../shared/ui/layout/state.js" */
+/** @import { Report } from "../data/usage.js" */
+/** @import { Column, Page } from "./view/parts.js" */
 
 /** @param {Page} page @param {Column} column @param {State} state */
 export function message({ ui }, column, state) {

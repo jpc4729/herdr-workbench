@@ -3,17 +3,17 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, spaces, theme } from "herdr";
-import { shortFolder } from "../../shared/sessions/label.js";
-import { ARTIFACTS } from "../../shared/sessions/last-terminal.js";
-import { NO_ARTIFACT } from "../../shared/window/artifact-pane.js";
-import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/window/open.js";
-import { hasAgent, sessionName } from "../../shared/sessions/place.js";
+import { shortFolder } from "../../shared/sessions/live/label.js";
+import { ARTIFACTS } from "../../shared/sessions/live/last-terminal.js";
+import { NO_ARTIFACT } from "../../shared/window/layout/artifact-pane.js";
+import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/window/files/open.js";
+import { hasAgent, sessionName } from "../../shared/sessions/live/place.js";
 import { withKey } from "../../shared/window/shortcut.js";
-import { iconButton } from "../../shared/ui/button.js";
-import { fileGlyph } from "../../shared/ui/file-icons.js";
+import { iconButton } from "../../shared/ui/controls/button.js";
+import { fileGlyph } from "../../shared/ui/icons/file-icons.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { GAP, MARK, PAD, SMALL, TEXT, inkOn, mix } from "../../shared/ui/look.js";
-import { logo, stateMark } from "../../shared/ui/status.js";
+import { logo, stateMark } from "../../shared/ui/icons/status.js";
 
 /** @import { Color, Element } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */

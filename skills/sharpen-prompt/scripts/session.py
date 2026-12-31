@@ -1,4 +1,3 @@
-#!/usr/bin/env -S python3 -I
 """Find a saved session, or print it in a compact form.
 
 Reads transcripts of ready Workbench accounts only. `find` and `read` know
@@ -116,18 +115,21 @@ CODEX_QUIET = {"Reasoning", "ContextCompaction", "ImageView", "SubAgentActivity"
 CURRENT = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
 
+def account_homes(tool):
+    try:
+        return STATS["managed_homes"]().get(tool, {})
+    except (OSError, subprocess.SubprocessError):
+        sys.exit("Could not list Workbench accounts.")
+
+
 def transcripts():
     """{id: copies}, newest session first, each ID's longest copy first.
 
     A session resumed with another account has a copy in each home, and the
     copies can differ. A copy is (size, mtime, path).
     """
-    try:
-        homes = STATS["managed_homes"]()["claude"]
-    except (OSError, subprocess.SubprocessError):
-        sys.exit("Could not list Workbench accounts.")
     copies = defaultdict(list)
-    for home in homes:
+    for home in account_homes("claude"):
         projects = home / "projects"
         if projects.is_symlink():
             continue
@@ -150,6 +152,15 @@ def transcripts():
     return dict(newest_first)
 
 
+def parse_record(line):
+    """Ignore partial writes and JSON values that are not transcript records."""
+    try:
+        record = json.loads(line.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
 def load(path, marks, skip_tool_results=False):
     """Yield each parsed record whose raw line holds one of the marks."""
     with STATS["transcript_file"](path) as lines:
@@ -158,11 +169,8 @@ def load(path, marks, skip_tool_results=False):
                 continue
             if skip_tool_results and TOOL_RESULT_MARK in line:
                 continue
-            try:
-                record = json.loads(line.decode("utf-8", "replace"))
-            except ValueError:
-                continue  # A line that is still being written.
-            if isinstance(record, dict) and not record.get("isSidechain"):
+            record = parse_record(line)
+            if record is not None and not record.get("isSidechain"):
                 yield record
 
 
@@ -382,14 +390,20 @@ class Turns:
         self.folder = self.branch = self.title = ""
         self.whole = whole  # Else no later call can read what a clip leaves out.
 
+    def keep_item(self, text):
+        """Only read --item can retrieve clipped text. Context needs no copy of it."""
+        if not self.whole:
+            return ""
+        self.items.append(text)
+        return f", whole text: --item {len(self.items)}"
+
     def clip(self, text, limit):
         """Keep the head and the tail: what ran, and how it ended."""
         if len(text) <= limit:
             return text
-        self.items.append(text)
         half = limit // 2
         gone = len(text) - 2 * half
-        more = f", whole text: --item {len(self.items)}" if self.whole else ""
+        more = self.keep_item(text)
         return f"{text[:half]}\n[... {gone} characters clipped{more} ...]\n{text[-half:]}"
 
     def mark(self, text):
@@ -410,8 +424,7 @@ class Turns:
 
     def add_path(self, name, path, args):
         """Add an edit with its path only."""
-        self.items.append(SECRET.sub(MASKED, args))
-        more = f", whole text: --item {len(self.items)}" if self.whole else ""
+        more = self.keep_item(SECRET.sub(MASKED, args))
         self.add(f"TOOL {one_line(name)}:", f"{path}\n[body not shown{more}]")
 
 
@@ -561,18 +574,15 @@ def codex_records(files, only=()):
                 if b'"type":"compacted"' in head:
                     yield {"type": "compacted"}  # It holds a copy of the context.
                 elif any(mark in head for mark in CODEX_MARKS) and (not only or any(word in line for word in only)):
-                    try:
-                        record = json.loads(line.decode("utf-8", "replace"))
-                    except ValueError:
-                        continue  # A line that is still being written.
-                    if isinstance(record, dict) and isinstance(record.get("payload"), dict):
+                    record = parse_record(line)
+                    if record is not None and isinstance(record.get("payload"), dict):
                         yield record
 
 
 def codex_message(record):
     """(role, text) of a message, else None. Injected context has no text."""
     payload = record["payload"]
-    kind, source = record.get("type"), payload
+    kind = record.get("type")
     if kind == "event_msg" and payload.get("type") == "item_completed":
         source = payload["item"]
         role = {"UserMessage": "user", "AgentMessage": "assistant"}.get(source.get("type"))
@@ -765,11 +775,7 @@ def claude_file(home, session, folder):
 
 def context(account, session, check, folder):
     tool = account.partition("-")[0]
-    try:
-        homes = STATS["managed_homes"]().get(tool, {})
-    except (OSError, subprocess.SubprocessError):
-        sys.exit("Could not list Workbench accounts.")
-    home = next((path for path, name in homes.items() if name == account), None)
+    home = next((path for path, name in account_homes(tool).items() if name == account), None)
     if home is None or not re.fullmatch(UUID, session):
         sys.exit("This session is not in a connected Claude Code or Codex account.")
     turns = Turns(whole=False)
@@ -793,8 +799,8 @@ def context(account, session, check, folder):
     head = [
         f"Session: {session} in {'Claude Code' if tool == 'claude' else 'Codex'}",
         *about(turns),
-        "Not shown: thinking, injected context, the steps inside subagents and what the user went back from."
-        " If the user went back and wrote nothing since, a Claude Code transcript does not say so.",
+        ("Not shown: thinking, injected context, the steps inside subagents and what the user went back from."
+         " If the user went back and wrote nothing since, a Claude Code transcript does not say so."),
         "Long output, reports and pasted text are clipped, and edits show only the path. Common secret shapes are masked.",
     ]
     if turns.skipped:

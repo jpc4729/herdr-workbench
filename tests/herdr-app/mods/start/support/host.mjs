@@ -12,7 +12,7 @@ writeFileSync(command, "");
 
 /** What Herdr has and what the popup did. `reset` starts again. */
 export const app = {};
-const herdr = fakeHerdr(app, {
+fakeHerdr(app, {
   appHome: () => app.appHome ?? `${root}/herdr-app`, knownAgents: () => app.known(),
 });
 // The commands of Git and Worktrunk run for real in `app.env`, unless a test takes their place.

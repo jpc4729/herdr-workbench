@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { actions, addsInTerminal, advice, authOf, checkAbout, commandOf, draft, formError, groups, inFile, labels, lastText, markOf, names, ownName, question, reasons, safeText, scopes, sharers, split, stateText, waits, wantsUser } from "../../../../herdr-app/mods/connections/model.js";
-import { server, sid, small } from "../../support/connections.mjs";
+import { server, sid, small } from "./support/host.mjs";
 import { fakeHerdr, picture } from "../../support/herdr.mjs";
 
 // The words, logos and groups of Connections.

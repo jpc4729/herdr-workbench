@@ -1,7 +1,7 @@
 // What the numbers of a report say beside those of the period before or of all work. Nothing here draws.
-import { change, dayLabel, tokens } from "../usage.js";
+import { change, dayLabel, tokens } from "../data/usage.js";
 
-/** @import { Numbers, Report } from "../usage.js" */
+/** @import { Numbers, Report } from "../data/usage.js" */
 
 /** Whether there is a period before to compare with. @param {Report} report @param {number} days */
 export const compared = (report, days) => !!days && tokens(report.previous_total) > 0;

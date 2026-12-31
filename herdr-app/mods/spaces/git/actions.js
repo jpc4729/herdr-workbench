@@ -1,14 +1,14 @@
 // The Git actions of a checkout: which ones can run now and why not, and what the menu, the question before one and its
 // toast say.
-import { firstLines, shortName } from "../../../shared/ask.js";
+import { firstLines, shortName } from "../../../shared/window/ask.js";
 import { GIT_ACTIONS } from "../../../shared/git/menu.js";
 import { branchProblem, can as on, cannot as off, commits, transfers } from "../../../shared/git/transfers.js";
-import { agentLines } from "./agents.js";
-import { stashBranch } from "./commands.js";
+import { agentLines } from "./checkout/agents.js";
+import { stashBranch } from "./checkout/commands.js";
 
-/** @import { Question } from "../../../shared/ask.js" */
+/** @import { Question } from "../../../shared/window/ask.js" */
 /** @import { Action } from "../../../shared/git/menu.js" */
-/** @import { Config, Facts, Git, Operation } from "./commands.js" */
+/** @import { Config, Facts, Git, Operation } from "./checkout/commands.js" */
 /** @import { LiveAgent } from "../list/model.js" */
 /** @typedef {Record<string, Action>} Actions */
 

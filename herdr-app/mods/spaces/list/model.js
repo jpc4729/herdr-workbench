@@ -1,13 +1,13 @@
 // Discover the sidebar's repositories, places, sessions and child terminals.
 
 import { managedId, projects } from "../../../shared/paths.js";
-import { emptySummary, liveKids, liveTree, reports, tally, topStatus, urgency } from "../../../shared/sessions/live.js";
-import { addSpaceRoot, checkoutName, folderLabel, hasAgent, placeOf, sessionName, withoutPlace } from "../../../shared/sessions/place.js";
+import { emptySummary, liveKids, liveTree, reports, tally, topStatus, urgency } from "../../../shared/sessions/live/agents.js";
+import { addSpaceRoot, checkoutName, folderLabel, hasAgent, placeOf, sessionName, withoutPlace } from "../../../shared/sessions/live/place.js";
 
 /** @import { PaneInfo, Program, SpaceInfo, Status } from "herdr" */
-/** @import { Helper, Mark, Summary } from "../../../shared/sessions/live.js" */
-/** @import { Workers } from "../../../shared/sessions/runs.js" */
-/** @typedef {import("../../../shared/sessions/live.js").Terminal & {created_ms?: number}} Terminal */
+/** @import { Helper, Mark, Summary } from "../../../shared/sessions/live/agents.js" */
+/** @import { Workers } from "../../../shared/sessions/live/runs.js" */
+/** @typedef {import("../../../shared/sessions/live/agents.js").Terminal & {created_ms?: number}} Terminal */
 /** @typedef {{path: string, machine: string}} Location */
 /** `placeKey` is the same for all sessions of a checkout or folder. @typedef {{state: "blocked" | "running" | "completed" | "idle", checkout: string, placeKey: string, tool: string, account: string | null, pid: number | null, since: number | null, ageText: string | null, reason: string | null}} SessionReport */
 /** `live` is the terminal's own title, also when a given name hides it. `mark` says what a coordinator does about its worker, and `failed` that a worker ended with an error. @typedef {{terminal: string, pane: string, tab: string, space: string, title: string, live?: string, cwd: string, program: Program, status: Status | null, selected: boolean, detail?: string, mark?: Mark | null, failed?: boolean, session?: SessionReport}} LiveRow */

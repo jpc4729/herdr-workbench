@@ -37,7 +37,7 @@ fn in_provider_home(path: &Path) -> bool {
     .any(|dir| dir.is_absolute() && path.starts_with(dir))
 }
 
-pub fn private_record(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(super) fn private_record(path: &Path) -> Result<Option<fs::Metadata>> {
     let info = match path.symlink_metadata() {
         Ok(info) => info,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
@@ -69,7 +69,7 @@ fn has_receipt(path: &Path) -> Result<bool> {
         && fs::read_to_string(receipt)?.lines().next() == Some("herdr-workbench v1"))
 }
 
-pub fn root(home: &Path) -> Result<PathBuf> {
+pub(super) fn root(home: &Path) -> Result<PathBuf> {
     let path = match env::var_os("WORKBENCH_ROOT") {
         Some(path) => PathBuf::from(path),
         None => env::var_os("XDG_DATA_HOME")
@@ -120,12 +120,12 @@ pub fn root(home: &Path) -> Result<PathBuf> {
 
 // The folder with the checkouts of the user. install.sh --projects can name one
 // outside the root, such as ~/code, in setup.json.
-pub fn projects(root: &Path) -> Result<PathBuf> {
+pub(super) fn projects(root: &Path) -> Result<PathBuf> {
     Ok(chosen(root, "projects")?.unwrap_or_else(|| root.join("projects")))
 }
 
 // The folder with the user's own rules, skills and settings, if there is one.
-pub fn profile(root: &Path) -> Result<Option<PathBuf>> {
+pub(super) fn profile(root: &Path) -> Result<Option<PathBuf>> {
     chosen(root, "profile")
 }
 
@@ -147,7 +147,7 @@ fn chosen(root: &Path, name: &str) -> Result<Option<PathBuf>> {
         .with_context(|| format!("{name} in setup.json is not an absolute path"))
 }
 
-pub fn initialize(path: &Path) -> Result<()> {
+pub(super) fn initialize(path: &Path) -> Result<()> {
     create(path)?;
     match fs::OpenOptions::new()
         .write(true)
@@ -162,7 +162,7 @@ pub fn initialize(path: &Path) -> Result<()> {
 }
 
 // Inspect each component before touching a child, including dangling links.
-pub fn directory_exists(path: &Path) -> Result<bool> {
+pub(super) fn directory_exists(path: &Path) -> Result<bool> {
     let mut dir = PathBuf::new();
     for part in path {
         dir.push(part);
@@ -179,11 +179,11 @@ pub fn directory_exists(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-pub fn owned(info: &fs::Metadata) -> bool {
+pub(super) fn owned(info: &fs::Metadata) -> bool {
     info.uid() == geteuid().as_raw()
 }
 
-pub fn private_dir(path: &Path) -> Result<fs::Metadata> {
+pub(super) fn private_dir(path: &Path) -> Result<fs::Metadata> {
     let info = path.symlink_metadata()?;
     ensure!(
         info.is_dir() && owned(&info) && info.mode() & 0o7777 == 0o700,
@@ -194,7 +194,7 @@ pub fn private_dir(path: &Path) -> Result<fs::Metadata> {
 }
 
 // A launch check must not create any part of the destination.
-pub fn writable_parent(path: &Path) -> Result<&Path> {
+pub(super) fn writable_parent(path: &Path) -> Result<&Path> {
     let mut parent = path;
     while !directory_exists(parent)? {
         parent = parent.parent().context("no parent directory")?;
@@ -204,14 +204,14 @@ pub fn writable_parent(path: &Path) -> Result<&Path> {
     Ok(parent)
 }
 
-pub fn check_private_output(path: &Path) -> Result<()> {
+pub(super) fn check_private_output(path: &Path) -> Result<()> {
     if writable_parent(path)? == path {
         private_dir(path)?;
     }
     Ok(())
 }
 
-pub fn create(path: &Path) -> Result<()> {
+pub(super) fn create(path: &Path) -> Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -222,7 +222,7 @@ pub fn create(path: &Path) -> Result<()> {
 }
 
 // A folder of state/workbench. Each part of its path must be private.
-pub fn state(root: &Path, name: &str) -> Result<PathBuf> {
+pub(super) fn state(root: &Path, name: &str) -> Result<PathBuf> {
     let mut path = root.to_owned();
     for part in ["state", "workbench", name] {
         path.push(part);
@@ -231,7 +231,7 @@ pub fn state(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn temp(cmd: &mut Command, home: &Path) {
+pub(super) fn temp(cmd: &mut Command, home: &Path) {
     for key in ["TMPDIR", "TMP", "TEMP", "XDG_RUNTIME_DIR"] {
         cmd.env(key, home.join("tmp"));
     }

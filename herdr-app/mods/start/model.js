@@ -4,12 +4,12 @@
 // Claude accounts to continue a saved session in. Git and workbench give the lists.
 
 import { TOOLS } from "../../shared/tools.js";
-import { actionRows, cleanupRows } from "./actions.js";
-import { lines } from "./branches.js";
+import { actionRows, cleanupRows } from "./worktree/actions.js";
+import { tsvRows } from "./tsv.js";
 import { forkGroups } from "./profiles.js";
 
-/** @import { Branches, BranchRow, WorktreeChoice } from "./branches.js" */
-/** @import { Agent, Session, ActionFacts, CleanupFacts, ActionInput, CleanupInput, ActionRow, PendingLoss } from "./actions.js" */
+/** @import { Branches, BranchRow, WorktreeChoice } from "./worktree/branches.js" */
+/** @import { Agent, Session, ActionFacts, CleanupFacts, ActionInput, CleanupInput, ActionRow, PendingLoss } from "./worktree/actions.js" */
 /** @import { ForkProfiles, Profile, Profiles } from "./profiles.js" */
 /** @typedef {Awaited<ReturnType<typeof import("herdr").knownAgents>>[number]} KnownAgent */
 /**
@@ -61,7 +61,7 @@ export function lineAt(sizes, y) {
 // The repos of `workbench --list repos`, in its order: { key, label, path, pinned },
 // with `key` as owner/repo and pinned "1" for a repo pinned in workbench.
 /** @param {string} tsv */
-export const repos = (tsv) => lines(tsv)
+export const repos = (tsv) => tsvRows(tsv)
   .filter(([key]) => key)
   .map(([key, label = key, path = "", pinned]) => ({ key, label, path, pinned: pinned === "1" }));
 

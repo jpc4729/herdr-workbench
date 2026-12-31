@@ -1,6 +1,7 @@
 //! Whose sessions the index has: only those of the accounts of this install.
 
-use crate::{Home, ID, SECOND, support};
+use crate::fixture;
+use crate::support::{Home, ID, SECOND};
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -8,7 +9,7 @@ use std::process::Command;
 
 #[test]
 fn ignore_linked_accounts_and_reject_linked_cache_roots() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     home.claude("claude-default", ID, "Main");
     symlink(
         home.root().join("accounts/claude-default"),
@@ -25,14 +26,15 @@ fn ignore_linked_accounts_and_reject_linked_cache_roots() {
 
 #[test]
 fn ignore_unregistered_claude_profiles_and_personal_history() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     home.claude("claude-équipe", ID, "Design");
     home.write(
         &format!(".claude/projects/demo/{ID}.jsonl"),
         &[json!({"type":"user","cwd":home.root(),"message":{"content":"personal"}})],
     );
     home.claude("claude-default", SECOND, "Visible");
-    let output = support::command(home.root(), json!({"op":"refresh"}))
+    let output = fixture::command(home.root())
+        .arg(json!({"op":"refresh"}).to_string())
         .env("XDG_CACHE_HOME", home.root().join("other"))
         .env("CLAUDE_CONFIG_DIR", home.root().join(".claude"))
         .output()
@@ -50,8 +52,8 @@ fn ignore_unregistered_claude_profiles_and_personal_history() {
 
 #[test]
 fn an_installed_binary_uses_its_own_accounts_and_cache() {
-    let home = Home::new();
-    let other = Home::new();
+    let home = Home::new(&["claude-default"]);
+    let other = Home::new(&["claude-default"]);
     home.claude("claude-default", ID, "Managed");
     other.claude("claude-default", ID, "Foreign");
     let search = home.root().join("bin/workbench-search");

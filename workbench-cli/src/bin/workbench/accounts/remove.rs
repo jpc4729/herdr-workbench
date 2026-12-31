@@ -9,8 +9,11 @@
 //! Workbench never logs Antigravity or Grok out. It removes an account of these only
 //! if the first sign-in never finished and its folder has no login and no session.
 
+mod in_use;
+mod logout;
+
 use super::{
-    Account, Accounts, PENDING, READY, REMOVED, REMOVING, handoffs, parse, private_file,
+    Account, Accounts, PENDING, READY, REMOVED, REMOVING, handoffs, parse_profile, private_file,
     remove_marker, template,
 };
 use crate::{child, cli, paths};
@@ -27,13 +30,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum History {
+pub(crate) enum History {
     Keep,
     Delete,
 }
 
 impl History {
-    pub fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "keep" => Some(Self::Keep),
             "delete" => Some(Self::Delete),
@@ -69,7 +72,7 @@ impl State {
 }
 
 // The window that reads the output can close. The removal goes on without it.
-pub(super) fn say(text: &str) {
+fn say(text: &str) {
     let _ = writeln!(io::stdout(), "{text}");
 }
 
@@ -114,16 +117,16 @@ fn find(path: &Path, matches: &dyn Fn(&OsStr) -> bool) -> Result<Option<PathBuf>
 
 impl Accounts {
     // Each account that is not ready: its ID, status, email and number of sessions.
-    pub fn list_not_ready(&self, dir: &Path) -> Result<ExitCode> {
+    pub(crate) fn list_not_ready(&self, dir: &Path) -> Result<ExitCode> {
         let folder = self.root.join("accounts");
         if !paths::directory_exists(&folder)? {
             return Ok(ExitCode::SUCCESS);
         }
         let mut ids: Vec<_> = fs::read_dir(folder)?
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|id| parse(id).is_some())
+            .filter(|id| parse_profile(id).is_some())
             .collect();
-        ids.sort_by(|a, b| parse(a).cmp(&parse(b)));
+        ids.sort_by(|a, b| parse_profile(a).cmp(&parse_profile(b)));
         for id in ids {
             let Ok(account) = self.validated(&id) else {
                 continue;
@@ -180,7 +183,7 @@ impl Accounts {
 
     // One line: the ID, status, email, number of sessions, size, the answers it
     // takes (or the one that a stopped removal has) and the programs to close.
-    pub fn show_removal(&self, dir: &Path, id: &str) -> Result<ExitCode> {
+    pub(crate) fn show_removal(&self, dir: &Path, id: &str) -> Result<ExitCode> {
         let account = self.removable(id)?;
         let state = account.state()?;
         if account.linked {
@@ -211,7 +214,12 @@ impl Accounts {
         Ok(ExitCode::SUCCESS)
     }
 
-    pub fn remove(&self, dir: &Path, id: &str, history: Option<History>) -> Result<ExitCode> {
+    pub(crate) fn remove(
+        &self,
+        dir: &Path,
+        id: &str,
+        history: Option<History>,
+    ) -> Result<ExitCode> {
         let account = self.removable(id)?;
         if account.linked {
             ensure!(
@@ -567,102 +575,6 @@ impl Account {
             Some((size, kb)) if size >= 1 << 10 => format!("{:.0} MB", kb / 1024.0),
             Some((size, _)) => format!("{size} KB"),
         }
-    }
-
-    // The names of the Keychain items that Claude Code has for its config folder.
-    fn keychain_items(&self) -> Result<Vec<String>> {
-        if self.tool != "claude" || !cli::on_path("security") {
-            return Ok(Vec::new());
-        }
-        let out = self
-            .command("python3")
-            .args(["-IS", "-c"])
-            .arg("import hashlib, os, sys; print(hashlib.sha256(os.fsencode(sys.argv[1])).hexdigest()[:8])")
-            .arg(&self.config)
-            .output()?;
-        let key = String::from_utf8(out.stdout)?.trim().to_owned();
-        ensure!(
-            key.len() == 8,
-            "cannot name the Keychain items of the login"
-        );
-        Ok(vec![
-            format!("Claude Code-credentials-{key}"),
-            format!("Claude Code-credentials-{key}-overflow-a"),
-            format!("Claude Code-credentials-{key}-overflow-b"),
-            format!("Claude Code-{key}"),
-        ])
-    }
-
-    // It asks only if the item exists and never reads a login. 44 means no such
-    // item, and 37 and 50 that the private home has no keychain.
-    fn has_item(&self, item: &str) -> Result<bool> {
-        let status = self
-            .command("security")
-            .args(["find-generic-password", "-s", item])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()?;
-        Ok(!matches!(status.code(), Some(37 | 44 | 50)))
-    }
-
-    fn login_file(&self) -> PathBuf {
-        self.config.join(if self.tool == "claude" {
-            ".credentials.json"
-        } else {
-            "auth.json"
-        })
-    }
-
-    fn logged_out(&self, dir: &Path) -> Result<bool> {
-        if self.login_file().symlink_metadata().is_ok() {
-            return Ok(false);
-        }
-        for item in self.keychain_items()? {
-            if self.has_item(&item)? {
-                return Ok(false);
-            }
-        }
-        Ok(!cli::on_path(self.tool) || self.login_status(dir)? == ExitCode::from(3))
-    }
-
-    fn log_out(&self, dir: &Path, id: &str) -> Result<()> {
-        if self.logged_out(dir)? {
-            return Ok(());
-        }
-        say(&format!("Logging {id} out…"));
-        if cli::on_path(self.tool) {
-            let mut cmd = self.command(self.tool);
-            if self.tool == "claude" {
-                cmd.arg("auth");
-            }
-            // The check below decides, not the exit code.
-            cmd.arg("logout")
-                .current_dir(&self.home)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .status()?;
-        }
-        // Claude Code can leave the parts of a large login. With the main item,
-        // which is first, its logout failed.
-        let items = self.keychain_items()?;
-        if let Some(main) = items.first()
-            && !self.has_item(main)?
-        {
-            for item in &items {
-                self.command("security")
-                    .args(["delete-generic-password", "-s", item])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()?;
-            }
-        }
-        ensure!(
-            self.logged_out(dir)?,
-            "the login of {id} is still there, and its folder is as it was"
-        );
-        Ok(())
     }
 
     fn finish_removal(

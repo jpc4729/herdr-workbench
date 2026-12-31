@@ -2,10 +2,15 @@
 //! and the replies, which only `grok export` can give.
 
 use super::{
-    Messages, block_body, checked_messages, decode, folder, unlinked, without_line_ending,
+    Messages, SavedSession, block_body, checked_messages, decode, folder, unlinked,
+    without_line_ending,
 };
-use crate::accounts::Account;
-use crate::{Install, SavedSession, field, history, index, json_lines, private_file, uuid};
+use crate::accounts::{Account, Install};
+use crate::history::{
+    self, Report,
+    files::{json_lines, private_file, same_file, stamp},
+};
+use crate::{field, uuid};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -79,7 +84,7 @@ impl<'a> Inputs<'a> {
             return Ok((parse(file)?, false));
         };
         let path = path.to_str().context("path")?;
-        let mark = index::stamp(&file.metadata()?);
+        let mark = stamp(&file.metadata()?);
         if (matches!(self.mode, InputMode::Snapshot) || self.stale.contains(path))
             && let Some(bytes) = db
                 .prepare_cached("SELECT data FROM grok_inputs WHERE path=? AND mark=?")?
@@ -101,7 +106,7 @@ impl<'a> Inputs<'a> {
                 .prepare_cached("SELECT mark FROM grok_inputs WHERE path=?")?
                 .query_row([path], |row| row.get::<_, String>(0))
                 .optional()?
-                .is_some_and(|old| !index::same_file(&old, &mark));
+                .is_some_and(|old| !same_file(&old, &mark));
         db.prepare_cached("INSERT OR REPLACE INTO grok_inputs VALUES(?,?,?)")?
             .execute(params![path, mark, serde_json::to_vec(&value)?])?;
         self.stale.remove(path);
@@ -159,7 +164,7 @@ fn prompts(
     account: &Account,
     inputs: &mut Inputs,
     unread: &mut HashSet<String>,
-    report: &mut index::Report,
+    report: &mut Report,
 ) -> Result<HashMap<String, Option<SavedSession>>> {
     let mut sources = HashMap::new();
     let profile = &account.profile;
@@ -245,7 +250,7 @@ fn report_unread_projects(
     profile: &str,
     db: Option<&Connection>,
     unread: &HashSet<String>,
-    report: &mut index::Report,
+    report: &mut Report,
 ) -> Result<()> {
     if unread.is_empty() {
         return Ok(());
@@ -268,7 +273,7 @@ pub(super) fn sessions(
     account: &Account,
     inputs: &mut Inputs,
     out: &mut Vec<SavedSession>,
-    report: &mut index::Report,
+    report: &mut Report,
 ) -> Result<()> {
     let profile = &account.profile;
     let state = &account.config;
@@ -352,7 +357,7 @@ pub(super) fn sessions(
 pub(crate) fn export_candidates(
     install: &Install,
     db: Option<&Connection>,
-    report: &mut index::Report,
+    report: &mut Report,
 ) -> Result<Vec<SavedSession>> {
     let mut out = Vec::new();
     if grok_binary().is_some() {

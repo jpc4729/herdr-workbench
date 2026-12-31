@@ -1,10 +1,10 @@
 //! What fits in one reply, and the request for an output.
 
-use crate::support::lsof;
-use crate::{
-    AGENT, Home, ID, activity, agent, bash, call, claude_session, codex_session, ids, item,
-    refused, result, shell, step, time,
+use crate::lsof::lsof;
+use crate::support::records::{
+    activity, bash, call, claude_session, codex_session, item, refused, result, shell,
 };
+use crate::support::{AGENT, Home, ID, agent, ids, step, time};
 use serde_json::{Value, json};
 
 const MANY: i64 = 300;

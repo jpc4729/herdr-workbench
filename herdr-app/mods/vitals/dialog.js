@@ -3,18 +3,18 @@
 // the process did not close when asked. table.js draws its parts.
 import { v_flex } from "gpui-base";
 import { checking, closeOverlay, exec, openOverlay, props, settings, theme, window } from "herdr";
-import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
-import { Filter } from "../../shared/ui/filter.js";
-import { Lines } from "../../shared/ui/lines.js";
-import { badge } from "../../shared/ui/panel.js";
-import { overlaySize, popupSize } from "../../shared/ui/popup.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/layout/dialog.js";
+import { Filter } from "../../shared/ui/lists/filter.js";
+import { Lines } from "../../shared/ui/lists/lines.js";
+import { badge } from "../../shared/ui/layout/panel.js";
+import { overlaySize, popupSize } from "../../shared/ui/layout/popup.js";
 import { parts } from "./model.js";
 import { LIST, keyOf, processes, signalArgs, signalError, sorted } from "./processes.js";
 import { TIMEOUT, readVitals } from "./read.js";
 import { SIDE, heading, message, note, question, row, totals, unread } from "./table.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
-/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Reading } from "./model.js" */
 /** @import { Process, Sort } from "./processes.js" */

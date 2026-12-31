@@ -4,26 +4,26 @@
 import { View, div, image } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, openOverlay, props, run, settings, theme, window as app } from "herdr";
-import { preview } from "../../shared/previews.js";
-import { remember } from "../../shared/saved-sets.js";
+import { preview } from "../../shared/storage/previews.js";
+import { remember } from "../../shared/storage/saved-sets.js";
 import { errorMessage } from "../../shared/errors.js";
-import { NO_ARTIFACT, artifactPane } from "../../shared/window/artifact-pane.js";
-import { copyText } from "../../shared/copy.js";
-import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/sessions/last-terminal.js";
+import { NO_ARTIFACT, artifactPane } from "../../shared/window/layout/artifact-pane.js";
+import { copyText } from "../../shared/window/copy.js";
+import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/sessions/live/last-terminal.js";
 import { SessionData } from "../../shared/sessions/session.js";
-import { shownTarget, targetKey } from "../../shared/sessions/target.js";
-import { linkButton } from "../../shared/ui/button.js";
+import { shownTarget, targetKey } from "../../shared/sessions/live/target.js";
+import { linkButton } from "../../shared/ui/controls/button.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { PAD, SMALL, TEXT } from "../../shared/ui/look.js";
-import { PopupMenu, menuSize } from "../../shared/ui/menu.js";
-import { stateNote, tryAgain } from "../../shared/ui/state.js";
+import { PopupMenu, menuSize } from "../../shared/ui/layout/menu.js";
+import { stateNote, tryAgain } from "../../shared/ui/layout/state.js";
 import { clipOf, draw, fileOf, lookOf, openInBrowser, openSpot } from "./drawing.js";
 import { SavedArtifacts, artifactsOf } from "./store.js";
 import { spotButton } from "./spot.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { Group } from "../../shared/ui/menu.js" */
+/** @import { Group } from "../../shared/ui/layout/menu.js" */
 /** @import { Drawing, Spot } from "./drawing.js" */
 /** @import { Artifact } from "./store.js" */
 /** @typedef {{ artifact: Artifact, drawing: Drawing, target: string }} Page */
@@ -59,7 +59,7 @@ class PaneSession extends SessionData {
   }
 }
 
-/** @param {import("./store.js").Owner} owner */
+/** @param {import("../../shared/storage/saved-sets.js").Owner} owner */
 const sessionKey = ({ tool, profile, id }) => JSON.stringify([tool, profile, id]);
 
 /** The same for each save of one document. @param {Artifact} artifact */

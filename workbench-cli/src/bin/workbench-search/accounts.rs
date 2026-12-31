@@ -8,23 +8,23 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub struct Install {
-    pub root: PathBuf,
-    pub accounts: Vec<Account>,
+pub(super) struct Install {
+    pub(super) root: PathBuf,
+    pub(super) accounts: Vec<Account>,
     // The accounts that a removal has marked. Their history can still be there.
-    pub removed: HashSet<String>,
+    pub(super) removed: HashSet<String>,
 }
 
-pub struct Account {
-    pub profile: String,
-    pub tool: &'static str,
+pub(super) struct Account {
+    pub(super) profile: String,
+    pub(super) tool: &'static str,
     // The folder that has `config`, and the HOME of the sessions.
-    pub home: PathBuf,
-    pub user_home: PathBuf,
-    pub config: PathBuf,
+    pub(super) home: PathBuf,
+    pub(super) user_home: PathBuf,
+    pub(super) config: PathBuf,
 }
 
-pub fn profile_tool(profile: &str) -> Option<&'static str> {
+pub(super) fn profile_tool(profile: &str) -> Option<&'static str> {
     let (name, id) = profile.split_once('-')?;
     if id.is_empty()
         || !id
@@ -73,7 +73,7 @@ fn removed(root: &Path) -> HashSet<String> {
 }
 
 impl Install {
-    pub fn load() -> Result<Self> {
+    pub(super) fn load() -> Result<Self> {
         let exe = env::current_exe()?;
         let bin = exe.parent().context("bin")?;
         let root = if bin.ends_with("bin") {
@@ -102,7 +102,7 @@ impl Install {
         Ok(install)
     }
 
-    pub fn from_ids(root: &Path, ids: &str) -> Result<Self> {
+    fn from_ids(root: &Path, ids: &str) -> Result<Self> {
         let mut accounts = Vec::new();
         for line in ids.lines().filter(|s| !s.is_empty()) {
             let (profile, config) = line.split_once('\t').context("account")?;
@@ -130,20 +130,20 @@ impl Install {
         })
     }
 
-    pub fn account(&self, profile: &str) -> Result<&Account> {
+    pub(super) fn account(&self, profile: &str) -> Result<&Account> {
         self.accounts
             .iter()
             .find(|a| a.profile == profile)
             .context("account")
     }
 
-    pub fn export(&self, profile: &str, id: &str) -> Command {
+    pub(super) fn export(&self, profile: &str, id: &str) -> Command {
         let mut cmd = launcher(&self.root);
         cmd.args(["--account-helper", profile, "export", id]);
         cmd
     }
 
-    pub fn temporary_file(&self) -> Result<fs::File> {
+    pub(super) fn temporary_file(&self) -> Result<fs::File> {
         Ok(tempfile::tempfile_in(
             self.root.join("cache/workbench-search"),
         )?)

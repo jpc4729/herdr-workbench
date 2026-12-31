@@ -2,10 +2,10 @@
 // all panels, and the floating Stickies. Each of these three blocks has its own copy of this view.
 import { View, div } from "gpui-kit";
 import { props, theme } from "herdr";
-import { location } from "../../shared/sessions/last-terminal.js";
-import { Rail } from "./rail.js";
+import { location } from "../../shared/sessions/live/last-terminal.js";
+import { Rail } from "./view/rail.js";
 import { Float } from "./stickies/float.js";
-import { Toolbar } from "./toolbar.js";
+import { Toolbar } from "./view/toolbar.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */

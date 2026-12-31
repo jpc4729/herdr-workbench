@@ -87,6 +87,7 @@ import threading
 import time
 import uuid
 from contextlib import ExitStack, closing, contextmanager, suppress
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
@@ -821,12 +822,8 @@ def work_hash(paths):
 
 def wrote_report(logs, terminal):
     """Whether the worker wrote a report in any round of its attempt."""
-    name = task_name(terminal)
-    attempt, current = current_round(logs, terminal)
-    return any(
-        report_path(logs, name, attempt, number).is_file()
-        for number in range(1, current + 1)
-    )
+    current = Round.current(logs, terminal)
+    return any(current.report(number).is_file() for number in range(1, current.number + 1))
 
 
 def replaced(terminal, logs, terminals):
@@ -862,24 +859,22 @@ def start_failed(terminal, logs, terminals):
     )
 
 
-def failed_starts(logs, name):
-    """The failed starts of a task, as {key: kind}."""
-    path = logs / FAILED_STARTS
-    entry = read_json(path).get(name, {})
+def failed_starts(path, name):
+    """The ledger for the run and this task's failures by attempt."""
+    data = read_json(path)
+    entry = data.setdefault(name, {})
     if isinstance(entry, dict):
-        return entry
+        return data, entry
     raise ValueError(f"invalid failed starts file: {path}")
 
 
 def record_failed_start(logs, name, kind, key):
     """Record the failed start of an attempt once."""
     path = logs / FAILED_STARTS
-    data = read_json(path)
-    entry = failed_starts(logs, name)
-    if key in entry:
-        return
-    data[name] = {**entry, key: kind}
-    write_json(path, data)
+    data, entry = failed_starts(path, name)
+    if key not in entry:
+        entry[key] = kind
+        write_json(path, data)
 
 
 def exit_failures(logs, terminals):
@@ -892,10 +887,13 @@ def exit_failures(logs, terminals):
 def check_failed_starts(logs, name, terminals, record):
     """Refuse a task after two failed starts in this run, also after a restart."""
     found = {key: kind for _, key, kind in exit_failures(logs, terminals)}
-    if record:
+    path = logs / FAILED_STARTS
+    data, prior = failed_starts(path, name)
+    if record and found.keys() - prior.keys():
         for key, kind in found.items():
-            record_failed_start(logs, name, kind, key)
-    failures = {**failed_starts(logs, name), **found}
+            prior.setdefault(key, kind)
+        write_json(path, data)
+    failures = {**prior, **found}
     if len(failures) < FAILED_START_LIMIT:
         return
     kinds = ", ".join(sorted(set(failures.values())))
@@ -936,7 +934,7 @@ def wait_step(info, run):
     tool = quiet_tool(info)
     if not tool:
         return "Start no wait. Go on or end the turn: the worker's line arrives by itself."
-    how = WAIT_TOOLS.get(tool, "your tool for background commands")
+    how = WAIT_TOOLS[tool]
     return (
         f"If no wait runs, start herd.py wait --run {run} with {how}. Then go on or"
         " end the turn: the end of the wait wakes you."
@@ -1304,75 +1302,6 @@ def rounds(logs, name):
         raise ValueError(f"invalid rounds file: {path}")
 
 
-def record_round(logs, name, attempt, round_number):
-    current = rounds(logs, name)
-    current[attempt] = round_number
-    write_json(rounds_file(logs, name), {str(a): r for a, r in sorted(current.items())})
-
-
-def turns_file(logs, name):
-    return logs / f"{name}.turns.json"
-
-
-def record_turn(logs, name, attempt, round_number, turn):
-    """Record the turn that hc gave when it confirmed the start of a round."""
-    path = turns_file(logs, name)
-    data = read_json(path)
-    data[str(attempt)] = {"round": round_number, "turn": turn}
-    write_json(path, data)
-
-
-def expected_turn(logs, name, attempt, round_number):
-    """The turn that hc shows when the current round ends, if only herd.py gave turns.
-
-    hc's turn goes up each time the status leaves `working`. A start, a resume
-    or a send begins one turn, so each round adds one turn. A confirmed send
-    records hc's turn at delivery: that round ends one turn higher, and each
-    later round adds one more. Without a record, a new terminal is at turn 0
-    in round 1. An interrupt only ends the current turn early: it adds no turn.
-    """
-    path = turns_file(logs, name)
-    entry = read_json(path).get(str(attempt), {"round": 1, "turn": 0})
-    if (
-        isinstance(entry, dict)
-        and isinstance(entry.get("round"), int)
-        and isinstance(entry.get("turn"), int)
-    ):
-        return entry["turn"] + round_number - entry["round"] + 1
-    raise ValueError(f"invalid turns file: {path}")
-
-
-def user_turns(logs, terminal):
-    """Whether a live worker has more turns than herd.py gave it: a hint only.
-
-    A person who types in its terminal adds turns. So do turns that the agent
-    starts itself, such as after a background wait ends, a dialog answered
-    mid-turn and a queued send that ends two rounds in one turn. Thus the hint
-    changes no next step, slot or stop.
-    """
-    if terminal["state"] != "live":
-        return False
-    attempt, round_number = current_round(logs, terminal)
-    return terminal["turn"] > expected_turn(logs, task_name(terminal), attempt, round_number)
-
-
-def told_brief_file(logs, name, attempt):
-    """Holds the hash of the brief at the last message to an attempt."""
-    return logs / f"{name}.a{attempt}.brief-told"
-
-
-def record_message(logs, name, attempt, round_number):
-    """Record the round that a message starts, and the brief that it follows."""
-    record_round(logs, name, attempt, round_number)
-    told_brief_file(logs, name, attempt).write_text(brief_hash(logs, name), encoding="utf-8")
-
-
-def report_path(logs, name, attempt, round_number):
-    """The report file of one round. hc does not tell when a turn started, so
-    each round has its own file, and an old report never looks like a new one."""
-    return logs / f"{name}.a{attempt}.r{round_number}.md"
-
-
 def attempt_of(terminal):
     label = terminal["labels"].get("attempt", "")
     if not re.fullmatch(r"[0-9]+", label):
@@ -1380,33 +1309,87 @@ def attempt_of(terminal):
     return int(label)
 
 
-def current_round(logs, terminal):
-    """A worker's (attempt, round)."""
-    attempt = attempt_of(terminal)
-    return attempt, rounds(logs, task_name(terminal)).get(attempt, 1)
+@dataclass(frozen=True)
+class Round:
+    """One worker's turn and files. A send or resume advances its round, a restart its attempt."""
 
+    logs: Path
+    name: str
+    attempt: int
+    number: int
 
-def unconfirmed_file(logs, name, attempt, round_number):
-    """Holds the message file of a round whose send hc did not confirm, and
-    in the next line the worker's turn before that send."""
-    return logs / f"{name}.a{attempt}.r{round_number}.unconfirmed"
+    @classmethod
+    def current(cls, logs, terminal):
+        name, attempt = task_name(terminal), attempt_of(terminal)
+        return cls(logs, name, attempt, rounds(logs, name).get(attempt, 1))
 
+    def next(self):
+        return Round(self.logs, self.name, self.attempt, self.number + 1)
 
-def unconfirmed_message(logs, terminal):
-    """The message file of a send that hc did not confirm, while the screen
-    can still show whether the worker got it, else None.
+    def report(self, number=None):
+        # hc does not tell when a turn started. A separate file keeps old reports out of new rounds.
+        number = self.number if number is None else number
+        return self.logs / f"{self.name}.a{self.attempt}.r{number}.md"
 
-    After a new turn the line can have left the screen, and the worker took
-    some message. Then a second send could give it the same work twice.
-    """
-    name = task_name(terminal)
-    try:
-        lines = unconfirmed_file(logs, name, *current_round(logs, terminal)).read_text(
-            encoding="utf-8"
-        ).splitlines()
-    except OSError:
-        return None
-    return lines[0] if lines[1:] == [str(terminal["turn"])] else None
+    @property
+    def turns(self):
+        return self.logs / f"{self.name}.turns.json"
+
+    @property
+    def told_brief(self):
+        return self.logs / f"{self.name}.a{self.attempt}.brief-told"
+
+    @property
+    def unconfirmed(self):
+        return self.report().with_suffix(".unconfirmed")
+
+    def record(self):
+        current = rounds(self.logs, self.name)
+        current[self.attempt] = self.number
+        write_json(rounds_file(self.logs, self.name), dict(sorted(current.items())))
+
+    def record_message(self):
+        """A delivered message starts a round and tells the worker about the current brief."""
+        self.record()
+        self.told_brief.write_text(brief_hash(self.logs, self.name), encoding="utf-8")
+
+    def record_turn(self, turn):
+        """The turn hc gave at delivery, or zero for the new terminal of a resume."""
+        data = read_json(self.turns)
+        data[str(self.attempt)] = {"round": self.number, "turn": turn}
+        write_json(self.turns, data)
+
+    def record_resume(self):
+        self.record_message()
+        self.record_turn(0)
+
+    def has_user_turns(self, terminal):
+        """More turns than the coordinator sent. A background job can also add a turn,
+        so this hint never changes a next step, slot or stop.
+        """
+        if terminal["state"] != "live":
+            return False
+        # hc counts a turn on leaving working. Each round adds one turn, even after
+        # an interrupt. Without a delivery record the terminal started at zero in round one.
+        entry = read_json(self.turns).get(str(self.attempt), {"round": 1, "turn": 0})
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(key), int) for key in ("round", "turn")):
+            raise ValueError(f"invalid turns file: {self.turns}")
+        expected = entry["turn"] + self.number - entry["round"] + 1
+        return terminal["turn"] > expected
+
+    def brief_changed(self, terminal):
+        told = first_line(self.told_brief) or terminal["labels"].get("brief")
+        return brief_hash(self.logs, self.name) != told
+
+    def unconfirmed_message(self, terminal):
+        """The file of an unconfirmed send while the screen can still show its delivery.
+        After a new turn a second send could give the worker the same work twice.
+        """
+        try:
+            lines = self.unconfirmed.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None
+        return lines[0] if lines[1:] == [str(terminal["turn"])] else None
 
 
 def write_message(logs, name, text):
@@ -1673,7 +1656,8 @@ def start(args):
     untested = hc_untested()
 
     attempt = max(rounds(logs, args.name), default=0) + 1
-    report = report_path(logs, args.name, attempt, 1)
+    initial = Round(logs, args.name, attempt, 1)
+    report = initial.report()
     settings = settings_part(model, effort, owns)
     if args.handoff:
         task = handoff_task_line(brief, settings)
@@ -1740,7 +1724,7 @@ def start(args):
         write_json(guard_file, {"paths": owns})
 
     def record():
-        record_round(logs, args.name, attempt, 1)
+        initial.record()
         # Keep an existing run's notes. New runs need only a cleanup marker.
         with suppress(FileExistsError):
             (logs / "run.md").touch(exist_ok=False)
@@ -1882,20 +1866,19 @@ def text_lines(path):
 def review_excerpt(path):
     """Keep the first finding and the final verdict in the command result for Checks."""
     lines = text_lines(path)
-    if not lines or reviewer_head(path, True)[1] == WAITING:
+    if not lines or reviewer_head(lines, True)[1] == WAITING:
         return ""
     if len(lines) == 1:
         return lines[0][:REPORT_CLIP]
     return lines[0][:REPORT_CLIP] + "\n" + lines[-1][:REPORT_CLIP]
 
 
-def reviewer_head(path, clean_end):
+def reviewer_head(lines, clean_end):
     """(the line to show, its head or None) of a reviewer's report.
 
     A reviewer often starts with a sentence or marks up its lines, so the first
     line with a head decides. After a clean end, any other text is a report too.
     """
-    lines = text_lines(path)
     for line in lines:
         found = REPORT_HEADS["reviewer"].match(line.lstrip(MARKUP))
         if found:
@@ -1908,7 +1891,7 @@ def reviewer_head(path, clean_end):
 def report_head(path, role, clean_end):
     """(the line to show, its head or None). A worker's head starts the first line."""
     if role == "reviewer":
-        return reviewer_head(path, clean_end)
+        return reviewer_head(text_lines(path), clean_end)
     line = first_line(path)
     found = REPORT_HEADS["worker"].match(line or "")
     return line, found[0] if found else None
@@ -1979,13 +1962,6 @@ def progress_note(logs, name, now):
 
 def brief_hash(logs, name):
     return (digest(logs / f"{name}.brief.md") or "missing")[:BRIEF_HASH_LENGTH]
-
-
-def brief_changed(logs, terminal):
-    """Whether the brief file changed after the start and the last message."""
-    name = task_name(terminal)
-    told = first_line(told_brief_file(logs, name, attempt_of(terminal)))
-    return brief_hash(logs, name) != (told or terminal["labels"].get("brief"))
 
 
 def exit_step(row, run, stop_step):
@@ -2159,8 +2135,8 @@ def worker(terminal, folder, handled, now, compare_work=True):
     labels = terminal["labels"]
     name = task_name(terminal)
     logs = folder / "logs"
-    attempt, round_number = current_round(logs, terminal)
-    report = report_path(logs, name, attempt, round_number)
+    current = Round.current(logs, terminal)
+    attempt, report = current.attempt, current.report()
     live = terminal.get("state") == "live"
     status_age = age_s(terminal.get("status_ms"), now)
     progress, progress_age = progress_note(logs, name, now)
@@ -2180,15 +2156,15 @@ def worker(terminal, folder, handled, now, compare_work=True):
         "turn": terminal.get("turn"),
         "exit_code": terminal.get("exit_code"),
         "attempt": attempt,
-        "round": round_number,
+        "round": current.number,
         **report_state(report, labels.get("role"), handled, clean_end),
         "status_ms": terminal.get("status_ms"),
         "status_age_s": status_age,
         "progress": progress,
         "progress_age_s": progress_age,
-        "brief_changed": brief_changed(logs, terminal),
-        "user_turns": user_turns(logs, terminal),
-        "unconfirmed_message": unconfirmed_message(logs, terminal),
+        "brief_changed": current.brief_changed(terminal),
+        "user_turns": current.has_user_turns(terminal),
+        "unconfirmed_message": current.unconfirmed_message(terminal),
     }
     owns = read_owns(logs, name, attempt)
     if owns:
@@ -2472,16 +2448,15 @@ def send(args):
     keep_waiting = caller_wait_step(folder)
     address = target["address"]
     logs = folder / "logs"
-    attempt, round_number = current_round(logs, target)
-    report = report_path(logs, args.name, attempt, round_number + 1)
+    pending = Round.current(logs, target).next()
+    report = pending.report()
     number, message = write_message(logs, args.name, text)
     try:
-        interrupt = press_stop(logs, args.name, attempt, target) if args.interrupt else None
+        interrupt = press_stop(logs, args.name, pending.attempt, target) if args.interrupt else None
     except (OSError, ValueError, SystemExit):
         message.unlink(missing_ok=True)
         raise
     notice = message_notice(number, message, report)
-    record = partial(record_message, logs, args.name, attempt, round_number + 1)
 
     def refused(error):
         message.unlink(missing_ok=True)
@@ -2497,18 +2472,18 @@ def send(args):
     def uncertain():
         # The round advances, as the worker can have the message. Status must
         # not ask for a report of a message that the worker never got.
-        record()
+        pending.record_message()
         # hc counts the interrupted turn when it leaves working, before the send.
         turn = target["turn"]
         if interrupt and interrupt["interrupted"]:
             turn += 1
-        unconfirmed_file(logs, args.name, attempt, round_number + 1).write_text(
+        pending.unconfirmed.write_text(
             f"{message}\n{turn}\n", encoding="utf-8"
         )
 
-    sent = deliver("send", ["--json", "--", address, notice], record, refused, uncertain)
+    sent = deliver("send", ["--json", "--", address, notice], pending.record_message, refused, uncertain)
     if sent.get("started") is True and isinstance(sent.get("turn"), int):
-        record_after_hc(partial(record_turn, logs, args.name, attempt, round_number + 1, sent["turn"]))
+        record_after_hc(partial(pending.record_turn, sent["turn"]))
     result = {
         "name": args.name,
         "run": folder.name,
@@ -2543,7 +2518,7 @@ def ack(args):
     handled_file = folder / "logs/handled.json"
     handled = read_json(handled_file)
     checksum = digest(report)
-    owns = read_owns(folder / "logs", args.name, row["attempt"])
+    owns = row.get("owns")
     if owns:
         work_file = folder / "logs" / ACKED_WORK
         work = read_json(work_file)
@@ -2824,7 +2799,7 @@ def stop(args):
     reviews = {}
     for name, terminal in latest.items():
         if terminal["labels"].get("role") == "reviewer" and not args.force:
-            path = report_path(logs, name, *current_round(logs, terminal))
+            path = Round.current(logs, terminal).report()
             if excerpt := review_excerpt(path):
                 reviews[name] = excerpt
     stopped = [stop_one(terminal) for terminal in terminals]
@@ -2943,7 +2918,7 @@ def shown_exit(terminal, terminals):
     labels = terminal["labels"]
     return (
         not released(terminal)
-        and terminal["reason"] != "killed"
+        and terminal["reason"] != OWN_STOP
         and not any(
             other["created_ms"] > terminal["created_ms"]
             and other["labels"].get("herd") == labels["herd"]
@@ -3207,12 +3182,6 @@ def resume_session(tool, account, terminal, head, claim):
     )
 
 
-def record_resume(logs, name, attempt, round_number):
-    record_message(logs, name, attempt, round_number)
-    # The new terminal starts at turn 0 in this round.
-    record_turn(logs, name, attempt, round_number, 0)
-
-
 def remove_replaced(terminal):
     """Remove the finished terminal that a resume replaced, so that a stop by
     name cannot reach both. Return whether it is gone.
@@ -3247,16 +3216,16 @@ def resume(args):
     info = coordinator_terminal(address)
     mode = report_mode(info)
     check_limit(info, workbench_children(address))
-    attempt, round_number = current_round(logs, old)
+    pending = Round.current(logs, old).next()
+    attempt = pending.attempt
     # The new terminal keeps the attempt, and so the attempt's owned paths.
     owns = read_owns(logs, args.name, attempt)
     unguarded = check_owns(owns) if owns else []
     check_core_root()
 
     brief = logs / f"{args.name}.brief.md"
-    head = task_head(brief, report_path(logs, args.name, attempt, 1))
-    new_round = round_number + 1
-    report = report_path(logs, args.name, attempt, new_round)
+    head = task_head(brief, pending.report(1))
+    report = pending.report()
     model, effort = known_model(tool, role, labels.get("model")), labels.get("effort")
     settings = settings_part(model, effort, owns)
     task = task_line(brief, report, address, mode, settings)
@@ -3290,8 +3259,7 @@ def resume(args):
         release()
         raise
 
-    record = partial(record_resume, logs, args.name, attempt, new_round)
-    started = deliver("run", [*options, *argv], record, lambda _: release())
+    started = deliver("run", [*options, *argv], pending.record_resume, lambda _: release())
     record_after_hc(partial(claim.write_text, f"resumed from {old['address']}", encoding="utf-8"))
     result = outcome(
         f"{wait_step(info, shlex.quote(str(folder)))} Report: {report}.{unguarded_step(unguarded)}",
@@ -3303,7 +3271,7 @@ def resume(args):
         account=account,
         session=session,
         attempt=attempt,
-        round=new_round,
+        round=pending.number,
         message=str(message),
         report=str(report),
         old_terminal_removed=remove_replaced(old),
@@ -3418,11 +3386,27 @@ def clean(args):
 # ---- The command line --------------------------------------------------------
 
 
-def main():
+def command_parser():
     usage = __doc__.split("Usage:\n")[1]
     parser = Parser(usage=usage.strip(), description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    start_cmd = commands.add_parser("start")
+    scoped = []
+
+    def add(name, handler, *, run=True, effects="none"):
+        command = commands.add_parser(name)
+        command.set_defaults(run_command=handler, error_effects=effects)
+        if run:
+            scoped.append(command)
+        return command
+
+    def message(name, handler):
+        command = add(name, handler)
+        command.add_argument("name")
+        command.add_argument("text", nargs="?")
+        command.add_argument("--text-file", help="read the message from this file")
+        return command
+
+    start_cmd = add("start", start)
     start_cmd.add_argument("--name", required=True)
     start_cmd.add_argument("--template", required=True)
     start_cmd.add_argument("--model")
@@ -3445,71 +3429,35 @@ def main():
         metavar="PATH",
         help="a file or folder that the worker owns; refuse a path that a live worker owns",
     )
-    start_cmd.set_defaults(run_command=start)
-    slots_cmd = commands.add_parser("slots")
-    slots_cmd.set_defaults(run_command=slots)
-    runs_cmd = commands.add_parser("runs")
-    runs_cmd.set_defaults(run_command=runs)
-    view_cmd = commands.add_parser("view")
-    view_cmd.set_defaults(run_command=view)
-    status_cmd = commands.add_parser("status")
-    status_cmd.add_argument("--full", action="store_true", help="print every field of a row")
-    status_cmd.set_defaults(run_command=status)
-    send_cmd = commands.add_parser("send")
-    send_cmd.add_argument("name")
-    send_cmd.add_argument("text", nargs="?")
-    send_cmd.add_argument("--text-file", help="read the message from this file")
-    send_cmd.add_argument(
-        "--interrupt", action="store_true", help="first stop a working turn, once"
-    )
-    send_cmd.set_defaults(run_command=send)
-    ack_cmd = commands.add_parser("ack")
-    ack_cmd.add_argument("name")
-    ack_cmd.set_defaults(run_command=ack)
-    keep_cmd = commands.add_parser("keep")
-    keep_cmd.add_argument("name")
-    keep_cmd.set_defaults(run_command=keep_worker)
-    resume_cmd = commands.add_parser("resume")
-    resume_cmd.add_argument("name")
-    resume_cmd.add_argument("text", nargs="?")
-    resume_cmd.add_argument("--text-file", help="read the message from this file")
-    resume_cmd.set_defaults(run_command=resume)
-    wait_cmd = commands.add_parser("wait")
-    wait_cmd.add_argument("--timeout", type=int, default=WAIT_SECONDS, help="seconds")
-    wait_cmd.set_defaults(run_command=wait)
-    stop_cmd = commands.add_parser("stop")
+    add("slots", slots, run=False)
+    add("runs", runs, run=False)
+    add("view", view, run=False)
+    add("status", status).add_argument("--full", action="store_true", help="print every field of a row")
+    message("send", send).add_argument("--interrupt", action="store_true", help="first stop a working turn, once")
+    add("ack", ack).add_argument("name")
+    add("keep", keep_worker).add_argument("name")
+    message("resume", resume)
+    add("wait", wait).add_argument("--timeout", type=int, default=WAIT_SECONDS, help="seconds")
+    # These commands can fail after changing files or terminals without reporting it.
+    stop_cmd = add("stop", stop, effects="unknown")
     stop_cmd.add_argument("names", nargs="*", help="only these workers")
-    stop_cmd.add_argument(
-        "--force", action="store_true", help="also stop workers mid-turn"
-    )
-    stop_cmd.set_defaults(run_command=stop)
-    clean_cmd = commands.add_parser("clean")
-    clean_cmd.set_defaults(run_command=clean)
-    history_cmd = commands.add_parser("clean-history")
-    history_cmd.set_defaults(run_command=clean_histories)
-    for command in (
-        start_cmd,
-        status_cmd,
-        send_cmd,
-        ack_cmd,
-        keep_cmd,
-        resume_cmd,
-        wait_cmd,
-        stop_cmd,
-        clean_cmd,
-    ):
+    stop_cmd.add_argument("--force", action="store_true", help="also stop workers mid-turn")
+    add("clean", clean, effects="unknown")
+    add("clean-history", clean_histories, run=False, effects="unknown")
+    for command in scoped:
         command.add_argument("--run", required=True, help="the run folder")
-    # Only these can fail after changing files or terminals without reporting it.
-    for command in (stop_cmd, clean_cmd, history_cmd):
-        command.set_defaults(error_effects="unknown")
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = command_parser().parse_args()
     try:
         result, code = args.run_command(args)
     except SnapshotError as error:
         # Also stop and clean read each snapshot before they change anything.
         fail(str(error), BAD_RECORD, "none")
     except (OSError, ValueError) as error:
-        effects = getattr(args, "error_effects", "none")
+        effects = args.error_effects
         uncertain = effects == "unknown" or isinstance(error, HcTimeout)
         fail(str(error), UNCERTAIN if uncertain else FIX_AND_RETRY, effects)
     print(json.dumps(result))

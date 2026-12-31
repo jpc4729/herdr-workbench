@@ -5,10 +5,10 @@ use std::str::Chars;
 
 // The deepest form that this reader follows. No real script comes near it, and
 // each level takes some of the stack.
-pub const DEPTH: usize = 40;
+pub(super) const DEPTH: usize = 40;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Op {
+pub(super) enum Op {
     And,
     Background,
     Close,
@@ -20,7 +20,7 @@ pub enum Op {
 }
 
 #[derive(Clone, Debug)]
-pub enum Token {
+pub(super) enum Token {
     Op(Op),
     // The target of a redirection. It is empty for a here document.
     Redirect(Word),
@@ -28,7 +28,7 @@ pub enum Token {
 }
 
 #[derive(Clone, Debug)]
-pub enum Part {
+pub(super) enum Part {
     // An expansion whose value this reader does not know.
     Other(String),
     Quoted(String),
@@ -39,17 +39,17 @@ pub enum Part {
 }
 
 #[derive(Clone, Debug)]
-pub struct Var {
-    pub name: String,
-    pub quoted: bool,
+pub(super) struct Var {
+    pub(super) name: String,
+    pub(super) quoted: bool,
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Word(pub Vec<Part>);
+pub(super) struct Word(pub(super) Vec<Part>);
 
 impl Word {
     // The text, if it can be a word of the shell itself, such as `if`.
-    pub fn bare(&self) -> Option<&str> {
+    pub(super) fn bare(&self) -> Option<&str> {
         match &self.0[..] {
             [Part::Text(text)] => Some(text),
             _ => None,
@@ -57,7 +57,7 @@ impl Word {
     }
 
     // The text with the names of its expansions.
-    pub fn raw(&self) -> String {
+    pub(super) fn raw(&self) -> String {
         let text = |part: &Part| match part {
             Part::Other(text) | Part::Quoted(text) | Part::Text(text) => text.clone(),
             Part::Run(_) => "$()".to_owned(),
@@ -66,7 +66,7 @@ impl Word {
         self.0.iter().map(text).collect()
     }
 
-    pub fn runs(&self) -> impl Iterator<Item = &[Token]> {
+    pub(super) fn runs(&self) -> impl Iterator<Item = &[Token]> {
         self.0.iter().filter_map(|part| match part {
             Part::Run(tokens) => Some(&tokens[..]),
             _ => None,
@@ -100,14 +100,15 @@ enum Place {
     Script,
 }
 
-pub struct Script {
-    pub tokens: Vec<Token>,
+pub(super) struct Script {
+    pub(super) tokens: Vec<Token>,
     // Whether the reader knows all of the syntax. If not, the tokens still name
     // the commands, but not how they depend on each other.
-    pub clear: bool,
+    pub(super) clear: bool,
+    pub(super) pipestatus: bool,
 }
 
-pub fn lex(text: &str) -> Script {
+pub(super) fn lex(text: &str) -> Script {
     let mut lexer = Lexer {
         chars: text.chars().peekable(),
         clear: true,
@@ -117,6 +118,7 @@ pub fn lex(text: &str) -> Script {
     Script {
         tokens,
         clear: lexer.clear,
+        pipestatus: text.contains("pipestatus"),
     }
 }
 
@@ -174,7 +176,7 @@ fn name(text: &str) -> bool {
 }
 
 // The name and the value of `name=value`.
-pub fn assignment(word: &str) -> Option<(&str, &str)> {
+pub(super) fn assignment(word: &str) -> Option<(&str, &str)> {
     word.split_once('=').filter(|(left, _)| name(left))
 }
 

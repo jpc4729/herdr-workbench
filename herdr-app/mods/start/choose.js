@@ -1,14 +1,14 @@
 // What Enter or a click does with a row: it goes on to the next step, checks a row of the cleanup, or starts something.
 import { exec, home } from "herdr";
 import { errorText } from "../../shared/errors.js";
-import { sessionsAt } from "./actions.js";
+import { sessionsAt } from "./worktree/actions.js";
 import { connect, goToSession, resume, start, startEmpty, startIn } from "./launch.js";
 import { loadStep } from "./loading.js";
 import { expandHome } from "./model.js";
-import { confirmLoss, runAction, runCleanup } from "./removals.js";
+import { confirmLoss, runAction, runCleanup } from "./worktree/removals.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { ActionRow } from "./actions.js" */
+/** @import { ActionRow } from "./worktree/actions.js" */
 /** @import { Repo, Row } from "./model.js" */
 /** @typedef {import("./main.js").default} RepoStart */
 

@@ -15,11 +15,11 @@ import subprocess as sp
 import sys
 import tempfile
 import time
-import tomllib
 import traceback
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import suppress
 from pathlib import Path
+
+import tomllib
 
 REPO = Path(__file__).resolve().parents[4]
 SCRIPT = REPO / "skills/workbench/scripts/herd.py"
@@ -58,10 +58,6 @@ TEMPLATES = [
 ]
 
 
-def rendered(name):
-    return (TEMPLATE_DIR / f"{name}.md").read_text(encoding="utf-8")
-
-
 FAKE_HC = """#!{python} -I
 import json, os, sys, time
 from pathlib import Path
@@ -91,7 +87,7 @@ args = sys.argv[1:]
 with open(folder / "log", "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + "\\n")
 canned = folder / (args[0] + ".json")
-if args[0] == "events" and os.environ.get("CHECK_LAUNCH_LOCK"):
+if args[0] in ("run", "events") and os.environ.get("CHECK_LAUNCH_LOCK"):
     import fcntl
     lock = os.open(os.environ["CHECK_LAUNCH_LOCK"], os.O_RDONLY)
     try:
@@ -99,7 +95,7 @@ if args[0] == "events" and os.environ.get("CHECK_LAUNCH_LOCK"):
     except BlockingIOError:
         pass
     else:
-        sys.exit("cleanup took its snapshot without the launch lock")
+        sys.exit(args[0] + " did not hold the launch lock")
 if args[0] == "wait" and os.environ.get("FAIL_AFTER_WAIT"):
     (folder / "events.json").write_text("disconnected\\n")
 pause = folder / (args[0] + ".pause")
@@ -112,8 +108,6 @@ if args[0] == "events" and args[-2:] == ["--terminal", caller]:
     reply = own_record(reply, caller)
 after = folder / ("after-" + args[0] + ".json")
 if after.exists():
-    if args[0] == "run":
-        time.sleep(0.3)  # Give a concurrent start time to see the same free slot.
     (folder / "events.json").write_text(after.read_text())
 later = folder / ("later-" + args[0] + ".json")
 if later.exists():
@@ -169,6 +163,18 @@ SESSION_TOOLS = ("claude", "grok")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
+def rendered(name):
+    return (TEMPLATE_DIR / f"{name}.md").read_text(encoding="utf-8")
+
+
+def worker_settings(bench, account="claude-default"):
+    """The settings of a Claude worker, which take away the user's rules and output style, but no tool."""
+    return {
+        "claudeMdExcludes": [f"{bench.workbench}/accounts/{account}/.claude/CLAUDE.md"],
+        "outputStyle": "default",
+    }
+
+
 def command_args(tool, role):
     fixed, _, _ = DIRECT_ARGS[tool]
     if tool != "claude":
@@ -203,8 +209,7 @@ class Bench:
         for folder in (templates, self.bin, self.hc, self.logs):
             folder.mkdir(parents=True)
         for name in TEMPLATES:
-            source = TEMPLATE_DIR / f"{name}.md"
-            header = source.read_text(encoding="utf-8").split("\n---\n", 1)[0]
+            header = rendered(name).split("\n---\n", 1)[0]
             (templates / f"{name}.md").write_text(
                 f"{header}\n---\n{BODY}\n\n{REPORT_STEPS}\n", encoding="utf-8"
             )
@@ -215,20 +220,19 @@ class Bench:
         for name in ("hc", *DIRECT_ARGS):
             (self.bin / name).hardlink_to(tools / name)
         self.can("events", {"terminals": []})
-        (self.bin / "workbench").symlink_to(REPO / "workbench-cli/target/release/workbench")
-        # herd.py starts these of the install, and hc starts the one on PATH.
+        # herd.py starts the installed launcher, and hc starts the one on PATH.
         own = self.workbench / "bin"
         own.mkdir()
-        (own / "workbench").symlink_to(REPO / "workbench-cli/target/release/workbench")
-        (own / "workbench-sources.py").write_text((REPO / "workbench-cli/helpers/workbench-sources.py").read_text())
-        for tool in DIRECT_ARGS:
-            self.account(f"{tool}-default")
-        # workbench-cli/tests/helpers/workbench-setup.py checks the options that a real setup adds.
+        for folder in (self.bin, own):
+            (folder / "workbench").symlink_to(REPO / "workbench-cli/target/release/workbench")
+        (own / "workbench-sources.py").write_text((REPO / "workbench-cli/helpers/panels/workbench-sources.py").read_text())
+        # workbench-cli/tests/helpers/setup/workbench-setup.py checks the options that a real setup adds.
         setup = self.workbench / "setup"
         setup.mkdir(mode=0o700)
+        empty = json.dumps({"args": [], "rules": {"args": [], "env": {}}, "needs": []})
         for tool in DIRECT_ARGS:
-            empty = {"args": [], "rules": {"args": [], "env": {}}, "needs": []}
-            (setup / f"{tool}.json").write_text(json.dumps(empty))
+            self.account(f"{tool}-default")
+            (setup / f"{tool}.json").write_text(empty)
         (setup / "models.json").write_text(json.dumps(dict.fromkeys(("worker", "reviewer"), "gpt-6.3-astra")))
         self.core_root = printed(f"{self.workbench}\n")
         self.can("exec", self.core_root)
@@ -340,6 +344,11 @@ class Bench:
             if text is not None:
                 text = text if isinstance(text, (str, int)) else json.dumps(text)
                 path.write_text(f"{text}\n", encoding="utf-8")
+
+    def allow_start(self, address="t5", app="claude-code"):
+        """Provide both the coordinator and the new terminal that hc run returns."""
+        self.can("get", coordinator(app))
+        self.can("run", {"address": address})
 
     def pause(self, command, seconds=None):
         """Make the fake hc wait this many seconds, or until the next call of this, before it answers."""
@@ -556,17 +565,9 @@ def herd_module():
 
 
 def herd_options():
-    """Each herd.py command and its `--` options, from the parser that herd.py main() builds."""
-    herd, built = herd_module(), []
-
-    def stop_with_parser(parser):
-        built.append(parser)
-        sys.exit()
-
-    herd.Parser.parse_args = stop_with_parser
-    with suppress(SystemExit):
-        herd.main()
-    (commands,) = [a for a in built[0]._actions if isinstance(a, argparse._SubParsersAction)]
+    """Each herd.py command and its long options."""
+    parser = herd_module().command_parser()
+    (commands,) = [action for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
     return {
         name: {option for option in command._option_string_actions if option.startswith("--")}
         for name, command in commands.choices.items()
@@ -583,16 +584,20 @@ def run_test(test, tools):
     return None
 
 
+def make_tools(tools):
+    """Link each bench to the same executables. macOS checks each new executable at its first run."""
+    for name in ("hc", *DIRECT_ARGS):
+        source = FAKE_HC if name == "hc" else FAKE_TOOL
+        (tools / name).write_text(source.format(python=sys.executable), encoding="utf-8")
+        (tools / name).chmod(0o755)
+
+
 def run_tests(names):
-    """Run each test_ function of a module, some at a time."""
+    """tests/run starts six suites at a time. Give each process a private environment and fixture."""
     tests = [value for name, value in names.items() if name.startswith("test_")]
-    with tempfile.TemporaryDirectory() as folder, ProcessPoolExecutor(4) as pool:
-        # One file with a link in each Bench, as macOS checks each new executable at its first run, which takes 0.15 s.
+    with tempfile.TemporaryDirectory() as folder, ProcessPoolExecutor(2) as pool:
         tools = Path(folder)
-        for name in ("hc", *DIRECT_ARGS):
-            source = FAKE_HC if name == "hc" else FAKE_TOOL
-            (tools / name).write_text(source.format(python=sys.executable), encoding="utf-8")
-            (tools / name).chmod(0o755)
+        make_tools(tools)
         errors = [error for error in pool.map(run_test, tests, itertools.repeat(tools)) if error]
     if errors:
         sys.exit("\n".join(errors))

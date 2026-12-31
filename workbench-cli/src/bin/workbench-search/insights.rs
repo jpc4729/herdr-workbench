@@ -1,6 +1,9 @@
 //! Prompt Insights: totals, prompts and repeated patterns of the user, with filters.
 
-use crate::{patterns, provenance, query};
+mod patterns;
+pub(super) mod provenance;
+
+use crate::{PAGE_BYTES, query};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Row, Rows, Statement, params};
 use serde::{Deserialize, Serialize};
@@ -8,7 +11,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-const PAGE_BYTES: usize = 64 * 1024;
 const MAX_ROWS: usize = 30;
 // `projects` are the folders of one repo. `project` is one folder, as before.
 const FILTER: &str = "(?2='' OR s.tool=?2)
@@ -371,7 +373,7 @@ fn page(
     Ok(reply)
 }
 
-pub fn query(db: &Connection, req: &Value) -> Result<Value> {
+pub(super) fn query(db: &Connection, req: &Value) -> Result<Value> {
     let Some(revision) = provenance::generation(db)? else {
         return Ok(
             json!({"code":"upgrade","error":"Refresh the saved history to use Prompt Insights."}),
@@ -408,7 +410,7 @@ pub fn query(db: &Connection, req: &Value) -> Result<Value> {
             return Ok(invalid());
         }
     }
-    let fts = query::fts(scope.q)?;
+    let fts = query::filter::fts(scope.q)?;
     let analysis = analyze(db, &scope, &fts)?;
     if writing {
         let Some(group) = analysis.groups.iter().find(|g| g.matches_rule(req)) else {

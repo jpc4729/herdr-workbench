@@ -57,7 +57,7 @@ impl Workbench {
     // Starts a new session from a live or saved one, which stays as it is. A tool
     // can fork only its own session. Else workbench-handoff.py writes what the new
     // session reads, and starts it with --handoff.
-    pub fn fork(&self, fork: &cli::Fork) -> Result<ExitCode> {
+    pub(super) fn fork(&self, fork: &cli::Fork) -> Result<ExitCode> {
         let cli::Fork {
             id,
             from,
@@ -100,7 +100,7 @@ impl Workbench {
 
     // Starts a new session from several ones, which stay as they are. It reads the
     // newest part of their transcripts and summarizes them itself.
-    pub fn combine(&self, sources: &[cli::Source], to: &str) -> Result<ExitCode> {
+    pub(super) fn combine(&self, sources: &[cli::Source], to: &str) -> Result<ExitCode> {
         for source in sources {
             ensure!(session_id(&source.id), "invalid session ID");
             self.accounts.get(&source.from)?;
@@ -117,7 +117,7 @@ impl Workbench {
         exec(&mut cmd)
     }
 
-    pub fn handoff(&self, key: &str, id: &str) -> Result<ExitCode> {
+    pub(super) fn handoff(&self, key: &str, id: &str) -> Result<ExitCode> {
         ensure!(session_id(key), "invalid handoff");
         // A start removes old handoffs, so it comes before the check of this one.
         let start = || {
@@ -166,7 +166,7 @@ impl Workbench {
     }
 
     // `asked` is the account that the user named on the command line, if any.
-    pub fn open(&self, row: Selection, asked: Option<&str>) -> Result<ExitCode> {
+    pub(super) fn open(&self, row: Selection, asked: Option<&str>) -> Result<ExitCode> {
         let folder = Path::new(&row.folder);
         let confirm = |folder: &Path, id: &str| {
             if asked == Some(id) {

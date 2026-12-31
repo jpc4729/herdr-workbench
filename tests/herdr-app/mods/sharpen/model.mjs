@@ -2,10 +2,10 @@
 // The parts of Sharpen with no panel: titles, threads, models and the text to select.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GROUPS, OPUS, entry, seen } from "../../support/sharpen.mjs";
+import { GROUPS, OPUS, entry, seen } from "./support/host.mjs";
 import { choices } from "../../../../herdr-app/shared/sharpen/model.js";
-import { choose, label, otherChoice, withChoice } from "../../../../herdr-app/mods/sharpen/choice.js";
-import { exactly, preview, threadsOf, titleOf } from "../../../../herdr-app/mods/sharpen/thread.js";
+import { choose, label, otherChoice, withChoice } from "../../../../herdr-app/mods/sharpen/model/choice.js";
+import { exactly, preview, threadsOf, titleOf } from "../../../../herdr-app/mods/sharpen/history/thread.js";
 
 test("a title and the first words of a prompt are short", () => {
   assert.deepEqual([preview("a\n\n b", 9), preview("abc def", 4)], ["a b", "abc…"]);

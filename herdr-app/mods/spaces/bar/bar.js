@@ -1,29 +1,28 @@
 // The bar at the left edge: a button for each view of the sidebar, and at its foot Accounts, the computer and
 // Settings. It always shows, and while the sidebar is closed it has the agents too, see marks.js. host.js says what it does for a hidden list.
 import { v_flex } from "gpui-base";
-import { checking, layout, nextCommand, openOverlay, run, setShared, spaces, updates, window } from "herdr";
-import { ACCOUNTS, join, show, sidebar } from "../host.js";
+import { checking, layout, nextCommand, run, setShared, spaces, updates, window } from "herdr";
+import { ACCOUNTS, join, show, showOverlay, sidebar } from "../host.js";
 import { agentMarks } from "./marks.js";
 import { nextWaiting, placeName } from "../list/model.js";
-import { edgeButton } from "../../../shared/ui/button.js";
-import { RowFocus } from "../../../shared/ui/focus.js";
+import { edgeButton } from "../../../shared/ui/controls/button.js";
+import { RowFocus } from "../../../shared/ui/lists/focus.js";
 import { chromeIcon } from "../../../shared/ui/icon.js";
 import { EDGE_GAP } from "../../../shared/ui/look.js";
-import { findNode } from "../../../shared/window/layout.js";
-import { countWords } from "../../../shared/sessions/live.js";
+import { findNode } from "../../../shared/window/layout/tree.js";
+import { countWords } from "../../../shared/sessions/live/agents.js";
 import { spacesIcon } from "../../../shared/paths.js";
-import { popupSize } from "../../../shared/ui/popup.js";
-import { followRuns } from "../../../shared/sessions/runs.js";
+import { followRuns } from "../../../shared/sessions/live/runs.js";
 import { withKey } from "../../../shared/window/shortcut.js";
-import { SIDEBAR } from "../../../shared/window/sidebar.js";
-import { PROJECTS, VIEW_NAMES, currentView, listShown, openView, placeAgents, projectList, toggleView } from "../../../shared/window/views.js";
+import { SIDEBAR } from "../../../shared/window/layout/sidebar.js";
+import { PROJECTS, VIEW_NAMES, currentView, listShown, openView, placeAgents, projectList, toggleView } from "../../../shared/window/layout/views.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { OverlaySpec } from "herdr" */
 /** @import { Item, Jump } from "../list/model.js" */
 /** @import { Start } from "../main.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { Project, View } from "../../../shared/window/views.js" */
+/** @import { Project, View } from "../../../shared/window/layout/views.js" */
 /** @typedef {Omit<Parameters<typeof edgeButton>[0], "down">} BarButton */
 
 // The icon of the view that shows is filled. A list has nothing to fill, so its lines are heavier.
@@ -103,8 +102,7 @@ export class Bar {
 
   /** @param {OverlaySpec} spec */
   showOverlay(spec) {
-    this.focus.overlayOpening();
-    openOverlay({ ...spec, ...popupSize(spec.width, spec.height) });
+    showOverlay(this.focus, spec);
   }
 
   /** @param {Start} props */
@@ -176,8 +174,7 @@ export class Foot {
 
   /** @param {OverlaySpec} spec */
   showOverlay(spec) {
-    this.focus.overlayOpening();
-    openOverlay({ ...spec, ...popupSize(spec.width, spec.height) });
+    showOverlay(this.focus, spec);
   }
 
   /** @param {Context} cx @param {Theme} t @returns {Element} */

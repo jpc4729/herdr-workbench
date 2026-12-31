@@ -1,12 +1,12 @@
 //! Which sessions a search finds, their order and their counts.
 
-use crate::{Home, ID, SECOND, append};
+use crate::support::{Home, ID, SECOND, append};
 use serde_json::json;
 use std::fs;
 
 #[test]
 fn role_boundaries_prefix_phrase_rank_count_page_and_exact_anchor() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default", "claude-regular", "claude-team1"]);
     let file = home.claude("claude-team1", ID, "Zulu");
     home.claude("claude-default", ID, "Quick selection");
     home.claude("claude-regular", SECOND, "Alpha");
@@ -70,7 +70,7 @@ fn role_boundaries_prefix_phrase_rank_count_page_and_exact_anchor() {
 
 #[test]
 fn pages_detect_reordered_or_removed_matches() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let first = home.claude("claude-default", ID, "Alpha");
     home.claude("claude-default", SECOND, "Bravo");
     home.run(json!({"op":"refresh"}));
@@ -85,7 +85,7 @@ fn pages_detect_reordered_or_removed_matches() {
 #[test]
 fn recent_sessions_go_by_the_later_of_close_and_last_message() {
     const THIRD: &str = "01942906-c44c-7501-90cb-a471bc665c91";
-    let home = Home::new();
+    let home = Home::new(&["claude-default", "claude-team1"]);
     let folder = home.root().join("worktree");
     fs::create_dir(&folder).unwrap();
     for (id, name) in [(ID, "Alpha"), (SECOND, "Bravo")] {
@@ -141,7 +141,7 @@ fn recent_sessions_go_by_the_later_of_close_and_last_message() {
 
 #[test]
 fn a_title_match_keeps_its_rank_and_opens_the_matching_message() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let file = home.claude("claude-default", ID, "Bold typography");
     append(
         &file,
@@ -164,7 +164,7 @@ fn a_title_match_keeps_its_rank_and_opens_the_matching_message() {
 
 #[test]
 fn live_overlay_counts_identity_and_recovery() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default", "claude-team1"]);
     let transcript = home.claude("claude-team1", ID, "Same");
     home.claude("claude-default", ID, "Same");
     home.write(
@@ -215,7 +215,7 @@ fn live_overlay_counts_identity_and_recovery() {
 
 #[test]
 fn names_match_without_accents_as_messages_do() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     home.claude("claude-default", ID, "Café plan");
     home.run(json!({"op":"refresh"}));
     let live =
@@ -230,7 +230,7 @@ fn names_match_without_accents_as_messages_do() {
 
 #[test]
 fn two_terminals_on_one_session_keep_their_own_rows() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     home.claude("claude-default", ID, "Shared");
     let live: Vec<_> = [(41, "blocked"), (42, "running")]
         .iter()

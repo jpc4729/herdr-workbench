@@ -62,16 +62,15 @@ def read(path, limit=16_384):
         raise ValueError
     with path.open("rb") as file:
         line = file.readline(limit + 1)
-    if len(line) > limit:
-        raise ValueError
-    data = json.loads(line)
-    if not isinstance(data, dict):
-        raise ValueError
-    return data
+    if len(line) <= limit:
+        data = json.loads(line)
+        if isinstance(data, dict):
+            return data
+    raise ValueError
 
 
 def terminal(address):
-    result = sp.run(["hc", "get", address, "--json"], stdin=sp.DEVNULL, capture_output=True, timeout=2)
+    result = sp.run(["hc", "get", address, "--json"], stdin=sp.DEVNULL, capture_output=True, timeout=2, check=False)
     if result.returncode:
         # A removed pane can no longer resume. Other failures need a retry.
         if result.returncode == 3 and json.loads(result.stderr)["error"]["kind"] == "not_found":
@@ -345,8 +344,8 @@ def snapshot(address, tool, boot, homes, report):
         if data != old:
             save(path, data)
         if report or tool in ("codex", "agy"):
-            identity = dict(terminal=address, tool=tool, id=key, profile=OWNERS[home],
-                            folder=cwd, pid=fg["pid"])
+            identity = {"terminal": address, "tool": tool, "id": key, "profile": OWNERS[home],
+                        "folder": cwd, "pid": fg["pid"]}
             if report:
                 identity["created_ms"] = info["created_ms"]
             return identity

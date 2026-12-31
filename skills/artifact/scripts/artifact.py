@@ -159,9 +159,8 @@ class Document(HTMLParser):
         return None
 
     def check(self, tag, given):
-        if tag == "a":
-            if not re.fullmatch(r"https://[^\s\"'<>]{1,2000}", given.get("href", "")):
-                self.fail("a link needs an https address in `href`.")
+        if tag == "a" and not re.fullmatch(r"https://[^\s\"'<>]{1,2000}", given.get("href", "")):
+            self.fail("a link needs an https address in `href`.")
         for name in ("colspan", "rowspan", "start"):
             if name in given and not re.fullmatch(r"\d{1,3}", given[name]):
                 self.fail(f"`{name}` must be a number.")
@@ -179,7 +178,7 @@ class Document(HTMLParser):
         if not given.get(label, "").strip():
             self.fail(f"<{tag}> needs `{label}`, which says what it shows.")
         source = given.get("src", "")
-        if not source or re.match(r"[a-z][a-z0-9+.-]*:", source, re.I):
+        if not source or re.match(r"[a-z][a-z0-9+.-]*:", source, re.IGNORECASE):
             self.fail(f"`src` of <{tag}> must be a file on this computer.")
         path = Path(os.path.abspath(self.folder / os.path.expanduser(source)))
         self.words.append(f"\n[{given[label].strip()}]\n")
@@ -266,7 +265,7 @@ def diagram(data, label):
                 raise Failure(f"`{short(key)}` is not possible in a diagram: the style gives colors and fonts. Use a class, or save it as png.")
             if key == "class":
                 if wrong := set(value.split()) - SVG_CLASSES:
-                    raise Failure(f"class `{short(sorted(wrong)[0])}` is not possible in a diagram.")
+                    raise Failure(f"class `{short(min(wrong))}` is not possible in a diagram.")
             elif not (DRAWN if key in ("d", "transform") else NUMBERS).fullmatch(value):
                 raise Failure(f"`{key}` in the diagram is not a plain number or path.")
             given.append(f' {key}="{html.escape(value)}"')
@@ -366,7 +365,11 @@ def look_of(value):
     look = {f"--{name}": colors[name] for name in LOOK_COLORS if re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", str(colors.get(name)))}
     if isinstance(value.get("font"), str) and re.fullmatch(r"[\w .-]{1,80}", value["font"]):
         look["--font"] = f'"{value["font"]}"'
-    number = lambda name, low, high: value[name] if type(value.get(name)) in (int, float) and low <= value[name] <= high else None
+
+    def number(name, low, high):
+        entry = value.get(name)
+        return entry if type(entry) in (int, float) and low <= entry <= high else None
+
     if size := number("size", 5, 60):
         look["--size"] = f"{size}px"
     return {"look": look, "line": number("line", 0.5, 4) or 1, "scale": number("scale", 1, 6) or 2, "solid": value.get("solid") is True}
@@ -400,17 +403,18 @@ def draw(folder, width, look):
     # WebKit cannot take a picture of a video in time, so its first frame stands for it.
     page = re.sub(r'<video src="(\d+)\.(mp4|mov)" aria-label="([^"]*)" controls preload="metadata"([^>]*)></video>',
                   r'<img data-video="\1.\2" src="\1-poster.png" alt="\3"\4>', page)
-    with sets.work_folder(folder.parent) as work:
+    with sets.work_folder(folder.parent) as temporary:
+        work = Path(temporary)
         # Next to the media, because the page can only read its own folder.
         for file in folder.iterdir():
             if re.fullmatch(r"\d+(-poster)?\.(png|jpg|webp|gif)", file.name):
-                os.link(file, Path(work) / file.name)
-        (Path(work) / "index.html").write_text(page, encoding="utf-8")
-        view = webkit("page", Path(work) / "index.html", work, f"view-{key}", width, TILE, json.dumps(look))
+                os.link(file, work / file.name)
+        (work / "index.html").write_text(page, encoding="utf-8")
+        view = webkit("page", work / "index.html", work, f"view-{key}", width, TILE, json.dumps(look))
         for tile in view["tiles"]:
-            os.replace(Path(work) / tile["image"], folder / tile["image"])
-        (Path(work) / done.name).write_text(json.dumps(view), encoding="utf-8")
-        os.replace(Path(work) / done.name, done)
+            os.replace(work / tile["image"], folder / tile["image"])
+        (work / done.name).write_text(json.dumps(view), encoding="utf-8")
+        os.replace(work / done.name, done)
     old = sorted((path for path in folder.iterdir() if VIEW.fullmatch(path.name)), key=used, reverse=True)[VIEWS:]
     for path in old:
         for file in (*folder.glob(f"{path.stem}-*.png"), path):
@@ -459,6 +463,20 @@ def look(source, target):
                 print(f"Fix: In a narrow pane of {NARROW} px: {problem}")
 
 
+def video_clip(name, video):
+    folder, content = saved(name)
+    if video not in content["videos"]:
+        raise Failure("The artifact has no such video.")
+    clip = folder / f"clip-{Path(video).stem}.gif"
+    if not clip.exists():
+        with sets.work_folder(folder.parent) as work:
+            target = Path(work) / clip.name
+            made = webkit("clip", folder / video, target, CLIP_MOST, seconds=CLIP_SECONDS)
+            if made["frames"]:
+                os.replace(target, clip)
+    return clip.name if clip.exists() else None
+
+
 def main(args):
     os.umask(0o077)
     if args in (["--help"], ["-h"]):
@@ -473,16 +491,7 @@ def main(args):
             raise Failure("The width is not valid.")
         print(json.dumps(draw(folder, int(args[2]), look_of(sets.parsed(args[3])))))
     elif len(args) == 3 and args[0] == "clip":  # by the pane: ID VIDEO
-        folder, content = saved(args[1])
-        if args[2] not in content["videos"]:
-            raise Failure("The artifact has no such video.")
-        clip = folder / f"clip-{Path(args[2]).stem}.gif"
-        if not clip.exists():
-            with sets.work_folder(folder.parent) as work:
-                made = webkit("clip", folder / args[2], Path(work) / clip.name, CLIP_MOST, seconds=CLIP_SECONDS)
-                if made["frames"]:
-                    os.replace(Path(work) / clip.name, clip)
-        print(json.dumps({"clip": clip.name if clip.exists() else None}))
+        print(json.dumps({"clip": video_clip(*args[1:])}))
     else:
         raise Failure("Use `artifact.py save FILE.html` or `artifact.py look FILE.html OUT.png`. `artifact.py --help` describes the document.")
 

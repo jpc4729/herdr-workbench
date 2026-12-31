@@ -1,7 +1,7 @@
 // A place in the page that a click opens: a link, a picture, or a video, which plays in the pane.
 import { div, image } from "gpui-kit";
 import { Button } from "gpui-base";
-import { textButton } from "../../shared/ui/button.js";
+import { textButton } from "../../shared/ui/controls/button.js";
 import { ICON, icon, spinner } from "../../shared/ui/icon.js";
 import { GAP, focusRing } from "../../shared/ui/look.js";
 import { fileOf } from "./drawing.js";

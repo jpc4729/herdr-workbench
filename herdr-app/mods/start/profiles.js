@@ -1,20 +1,17 @@
 // The accounts that a session can start in, from `workbench --list profiles`, and which of them each step offers. It has
 // no UI and no herdr import, so that node can test it. The launcher calls an account a profile.
+import { usageNumber } from "../../shared/sessions/accounts.js";
 import { accountName } from "../../shared/tools.js";
-import { lines } from "./branches.js";
+import { tsvRows } from "./tsv.js";
 
 /** @typedef {{label: string, tool: string, fiveHour: number | null, week: number | null, resets: string | null}} Usage */
 /** @typedef {Usage & {id: string, pools: Usage[], project?: boolean}} Profile */
 /** @typedef {{rows: Profile[], picked: number, problem?: string | null}} Profiles */
-/** @typedef {ReturnType<typeof import("../../shared/accounts.js").projectAccounts>} ProjectAccounts */
+/** @typedef {ReturnType<typeof import("../../shared/sessions/accounts.js").projectAccounts>} ProjectAccounts */
 /** @typedef {ReturnType<typeof forkProfiles>} ForkProfiles */
 
 /** “Claude Code · work” for the ID claude-work. @param {string} id */
 export const nameOf = (id) => accountName(id.split("-")[0], id);
-
-// A usage percent, null when the column is empty or not a number.
-/** @param {string} s */
-const percent = (s) => (s && Number.isFinite(parseFloat(s)) ? parseFloat(s) : null);
 
 // The profiles of `workbench --list profiles`, whose columns are id, label, tool, the
 // 5-hour and weekly percents used, the reset time, and picked ("1" for the one
@@ -31,8 +28,8 @@ export function profiles(tsv) {
   /** @type {Usage[]} */
   let extraPool = null;
   let picked = 0;
-  for (const [id, label = "", tool = "", fiveHour, week, resets = "", pick] of lines(tsv)) {
-    const usage = { label, tool, fiveHour: percent(fiveHour), week: percent(week), resets: resets || null };
+  for (const [id, label = "", tool = "", fiveHour, week, resets = "", pick] of tsvRows(tsv)) {
+    const usage = { label, tool, fiveHour: usageNumber(fiveHour), week: usageNumber(week), resets: resets || null };
     if (!id) extraPool?.push(usage);
     extraPool = null;
     if (!id.startsWith(`${tool}-`) || id.length <= tool.length + 1 || seen.has(id)) continue;

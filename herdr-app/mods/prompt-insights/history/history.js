@@ -1,14 +1,14 @@
-// The history of prompts: its four lists, the search in them and what is open. What it does is here, and page.js draws it.
+// The history of prompts: its four lists, the search in them and what is open. What it does is here, and view/page.js draws it.
 import { InputState, ScrollHandle } from "gpui-base";
-import { returnToSearch } from "../../../shared/insights.js";
-import { grouped } from "../metrics.js";
-import { Patterns } from "../patterns.js";
+import { returnToSearch } from "../../../shared/window/insights.js";
+import { grouped } from "../data/streams.js";
+import { Patterns } from "../view/patterns.js";
 import { Detail } from "./detail.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Hit } from "../../../shared/sessions/search.js" */
-/** @import { Insights, Pattern, Row, Selection, View as Section } from "../metrics.js" */
-/** @import { UI } from "../ui.js" */
+/** @import { Insights, Pattern, Row, Selection, View as Section } from "../data/metrics.js" */
+/** @import { UI } from "../view/ui.js" */
 /** @import { Filters } from "./filters.js" */
 /** @typedef {Exclude<Section, "overview">} List */
 /** What a search opened, and how it goes on when the user comes back. @typedef {{ caller: "popup" | "sidebar", restore: Record<string, unknown>, target: Selection | null }} Entry */

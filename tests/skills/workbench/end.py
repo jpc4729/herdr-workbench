@@ -10,7 +10,6 @@ from herd_bench import (
     BRIEF,
     COORDINATOR,
     check,
-    coordinator,
     printed,
     record,
     refused,
@@ -71,7 +70,6 @@ def test_stop(bench):
         and "still live" in out["stopped"][0]["error"],
         out,
     )
-    bench.can("rm")
 
 
 def test_stop_open_turn(bench):
@@ -97,7 +95,6 @@ def test_stop_open_turn(bench):
     result, seconds = stop([ends], [asks], "ends")
     refused("a stop of a worker that blocks during the wait", result, "blocked")
     check("a wait ends when the worker blocks", seconds < 30, seconds)
-    bench.can("events", {"terminals": []})
 
 
 def test_stop_nothing(bench):
@@ -115,15 +112,13 @@ def test_stop_nothing(bench):
             and not [c for c in calls if c[0] in ("kill", "rm")],
             err or out,
         )
-    bench.can("events", {"terminals": []})
 
 
 def test_keep_finished(bench):
     """A kept worker is never a failed start, and a stop removes its finished terminal."""
     run = str(bench.run_folder)
     count = bench.logs / "failed-starts.json"
-    bench.can("get", coordinator("claude-code"))
-    bench.can("run", {"address": "t9"})
+    bench.allow_start("t9")
     bench.can("rm")
 
     def closed(address, attempt):
@@ -159,7 +154,6 @@ def test_keep_finished(bench):
         code == 0 and [c[1] for c in calls if c[0] == "rm"] == ["t6"] and out["effects"] == "applied",
         err or out,
     )
-    bench.can("events", {"terminals": []})
 
 
 def test_hc_timeouts(bench):
@@ -169,8 +163,7 @@ def test_hc_timeouts(bench):
     """
     run = str(bench.run_folder)
     fast = {"HERD_HC_SECONDS": "1"}
-    bench.can("get", coordinator("claude-code"))
-    bench.can("run", {"address": "t5"})
+    bench.allow_start()
     bench.can("events", {"terminals": []})
     (bench.logs / "slow.brief.md").write_text(BRIEF)
     bench.pause("run", 60)
@@ -221,7 +214,6 @@ def test_hc_timeouts(bench):
         and seconds < 30,
         out or err,
     )
-    bench.can("events", {"terminals": []})
 
 
 def test_task_list(bench):
@@ -232,8 +224,7 @@ def test_task_list(bench):
     text = "Decided: 10 requests a minute (user)\n- docs: waits for client\n"
     (folder / "logs/run.md").write_text(text)
     (folder / "logs/build.brief.md").write_text("Build it.\n")
-    bench.can("get", coordinator("claude-code"))
-    bench.can("run", {"address": "t5"})
+    bench.allow_start()
     bench.can("events", {"terminals": []})
     code, out, err, _ = bench.herd("start", "--run", str(folder), "--name", "build", "--template", "grok-worker")
     check("a start keeps the task list", code == 0 and (folder / "logs/run.md").read_text() == text, err or out)
@@ -274,7 +265,6 @@ def test_runs(bench):
         rows[gone]["folder_exists"] is False and rows[gone]["ledger"] is False and rows[gone]["live"] == 0,
         rows[gone],
     )
-    bench.can("events", {"terminals": []})
 
 
 def test_idle_folders(bench):
@@ -318,7 +308,6 @@ def test_idle_folders(bench):
         check("an idle folder without a ledger gives no clean step", bare["ledger"] is False and "--run" not in bare["next"], bare)
         check("a linked ledger is not the run's own", not next(r for r in out["runs"] if r["run"] == str(names["herd-bare"].resolve()))["ledger"])
         check("runs with idle folders asks only hc events", calls and all(c[0] == "events" for c in calls), calls)
-    bench.can("events", {"terminals": []})
 
 
 def test_clean(bench):

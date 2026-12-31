@@ -2,7 +2,7 @@
 import { request } from "../../../shared/sessions/search.js";
 
 /** @import { EditorState } from "gpui-base" */
-/** @import { Selection } from "../metrics.js" */
+/** @import { Selection } from "../data/metrics.js" */
 /** @typedef {{at: number, role: string, turn: string, anchor: string, start: number, end: number, total: number, text: string, origin?: string | null}} Message */
 /** @typedef {{offset: number, byte: number, reverse: boolean, binding: string}} Cursor */
 /** @typedef {{at: number, cursor?: Cursor, stale?: boolean, copy?: boolean}} Position */

@@ -1,5 +1,5 @@
 // Text of the session, such as the output of a command, made safe and short for a row.
-import { lastState, withoutCodes } from "../../shared/terminal-text.js";
+import { lastState, withoutCodes } from "../../shared/sessions/terminal-text.js";
 
 const LONG = 400; // more characters of one line are not on screen
 

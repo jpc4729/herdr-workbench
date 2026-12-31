@@ -9,7 +9,7 @@ def instrument(mod):
         wrappers = []
 
         # Some modules pass exec to utility functions. Wrap its import, not its call sites.
-        def imports(match):
+        def imports(match, wrappers=wrappers):
             names = match[1]
             for name in ("exec", "hc", "setShared"):
                 names, count = re.subn(rf"\b{name}\b", f"{name} as _host_{name}", names)
@@ -23,7 +23,7 @@ def instrument(mod):
         if count != len(re.findall(r"\.notify\s*\(", original)):
             raise ValueError(f"unmeasured notify call in {file}")
         if file == mod / "main.js":
-            js, count = re.subn(r"^  render\(\w*\) \{", r'\g<0> _measure("render");', js, flags=re.M)
+            js, count = re.subn(r"^  render\(\w*\) \{", r'\g<0> _measure("render");', js, flags=re.MULTILINE)
             if count != 1:
                 raise ValueError(f"cannot instrument {file}")
             if mod.name in ("changes", "workbench-changes"):

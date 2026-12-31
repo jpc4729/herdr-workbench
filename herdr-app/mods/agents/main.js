@@ -8,30 +8,30 @@
 // that of the order are the ones of Spaces and Sessions, in shared/. Rows are tab
 // stops that pane.go reaches, as the mod is "focusable" (focus.js). The sidebar
 // closes and never folds, so there is no narrow form. This file has the state of
-// the list, its commands and its frame. outline.js says which rows there are, from
-// model.js, folds.js and changes.js, and rows.js draws them.
+// the list, its commands and its frame. view/outline.js says which rows there are, from
+// model.js, state/folds.js and state/changes.js, and view/rows.js draws them.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { agents, checking, layout, nextCommand, props, setAgentOrder, settings, theme, window } from "herdr";
-import { ChangeTimes } from "./changes.js";
-import { Folds } from "./folds.js";
-import { outline } from "./outline.js";
-import { drawLine } from "./rows.js";
-import { ORDER_CAPTION, byCheckout, orderMenu } from "../../shared/sessions/groups.js";
-import { countWords } from "../../shared/sessions/live.js";
-import { followRuns } from "../../shared/sessions/runs.js";
-import { RowFocus } from "../../shared/ui/focus.js";
+import { ChangeTimes } from "./state/changes.js";
+import { Folds } from "./state/folds.js";
+import { outline } from "./view/outline.js";
+import { drawLine } from "./view/rows.js";
+import { ORDER_CAPTION, byCheckout, orderMenu } from "../../shared/sessions/live/groups.js";
+import { countWords } from "../../shared/sessions/live/agents.js";
+import { followRuns } from "../../shared/sessions/live/runs.js";
+import { RowFocus } from "../../shared/ui/lists/focus.js";
 import { TEXT } from "../../shared/ui/look.js";
-import { Menu, PopupMenu } from "../../shared/ui/menu.js";
-import { END, SIDE, WORDS_WIDTH, orderButton, dropMenu } from "../../shared/ui/session-row.js";
-import { stateNote } from "../../shared/ui/state.js";
-import { NOTE_WIDTH, number } from "../../shared/ui/status.js";
-import { SidebarWidth } from "../../shared/window/layout.js";
+import { Menu, PopupMenu } from "../../shared/ui/layout/menu.js";
+import { END, SIDE, WORDS_WIDTH, orderButton, dropMenu } from "../../shared/ui/lists/session-row.js";
+import { stateNote } from "../../shared/ui/layout/state.js";
+import { NOTE_WIDTH, number } from "../../shared/ui/icons/status.js";
+import { SidebarWidth } from "../../shared/window/layout/tree.js";
 import { total } from "../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Line } from "./outline.js" */
-/** @import { Summary } from "../../shared/sessions/live.js" */
+/** @import { Line } from "./view/outline.js" */
+/** @import { Summary } from "../../shared/sessions/live/agents.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 
 // The button of the header centers on the "…" of the rows: 8 px of the list, 2 px of the row and half of the

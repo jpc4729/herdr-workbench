@@ -1,6 +1,7 @@
 // A new session from a live or saved one, which stays as it is, and the ID of a live one.
+import { exceptionMessage } from "../errors.js";
 import { notify, panes, terminals } from "herdr";
-import { copyText } from "../copy.js";
+import { copyText } from "../window/copy.js";
 import { request } from "./search.js";
 import { ICON, chromeIcon } from "../ui/icon.js";
 
@@ -66,7 +67,7 @@ export function chooseSession(cx, address, title, action, open) {
       copyText(cx, "session ID", id);
     } catch (e) {
       const failed = action === "copy-id" ? "Cannot copy the session ID" : "Cannot start from this session";
-      notify({ title: failed, body: e instanceof Error ? e.message : String(e), level: "error" });
+      notify({ title: failed, body: exceptionMessage(e), level: "error" });
     }
   }, { owner: null });
 }

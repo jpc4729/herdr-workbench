@@ -1,10 +1,12 @@
 //! The agents of a session, their runs and the reports of the reviewers.
 
-use crate::support::lsof;
-use crate::{
-    AGENT, Home, ID, INNER, OTHER, activity, agent, append, bash, call, claude_session,
-    codex_session, event, ids, item, lines, notice, result, said, shell, stamp, step, time, turn,
+use crate::fixture::lines;
+use crate::lsof::lsof;
+use crate::support::records::{
+    activity, bash, call, claude_session, codex_session, event, item, notice, result, said, shell,
+    stamp, turn,
 };
+use crate::support::{AGENT, Home, ID, INNER, OTHER, agent, append, ids, step, time};
 use serde_json::{Value, json};
 use std::fs;
 

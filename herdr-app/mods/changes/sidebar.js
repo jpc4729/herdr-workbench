@@ -4,7 +4,7 @@ import { MOD } from "./ask.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { GitRequest } from "../../shared/git/menu.js" */
-/** @import { Branch } from "./branch.js" */
+/** @import { Branch } from "./view/branch.js" */
 /** `above`: the folder of the terminal, if the checkout is only below it, and `cwd` its own path to the checkout. `message`: the text for the dialog. @typedef {{ op?: GitRequest["op"], above?: string, cwd?: string, message?: string }} More */
 
 const RETRY = 250, TRIES = 8;

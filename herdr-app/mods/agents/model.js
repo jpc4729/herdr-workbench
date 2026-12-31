@@ -1,14 +1,14 @@
 // The agents with their sub-agents, the checkout of each one, and what a row says.
 
-import { emptySummary, liveKids, liveTree, rowName, tally, topStatus } from "../../shared/sessions/live.js";
-import { addSpaceRoot, checkoutName, folderLabel, placeOf, sessionName, withoutPlace } from "../../shared/sessions/place.js";
+import { emptySummary, liveKids, liveTree, rowName, tally, topStatus } from "../../shared/sessions/live/agents.js";
+import { addSpaceRoot, checkoutName, folderLabel, placeOf, sessionName, withoutPlace } from "../../shared/sessions/live/place.js";
 import { projects } from "../../shared/paths.js";
 
 /** @import { AgentInfo, PaneInfo, SpaceInfo, Status } from "herdr" */
-/** @import { Helper, Terminal } from "../../shared/sessions/live.js" */
-/** @import { Workers } from "../../shared/sessions/runs.js" */
+/** @import { Helper, Terminal } from "../../shared/sessions/live/agents.js" */
+/** @import { Workers } from "../../shared/sessions/live/runs.js" */
 /** `label` is its full name, and `short` what a row has room for. `names` are what the title of a session need not repeat. @typedef {{ key: string, label: string, short: string, names: (string | null)[] }} Checkout */
-/** @typedef {import("../../shared/sessions/place.js").Space} AgentSpace */
+/** @typedef {import("../../shared/sessions/live/place.js").Space} AgentSpace */
 /** `state` is the most urgent one of the agent and its sub-agents. @typedef {{ agent: AgentInfo, state: Status | null, kids: Helper[] }} Item */
 /** `live` is the terminal's own title. @typedef {{ label: string, live: string }} Name */
 

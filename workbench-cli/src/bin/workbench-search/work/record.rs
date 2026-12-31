@@ -137,7 +137,7 @@ fn skipped(tool: &str, line: &[u8]) -> bool {
                 .is_some_and(|(inner, _)| !CODEX_PAYLOADS.contains(&inner))
 }
 
-pub fn parse(tool: &str, line: &[u8]) -> Option<Value> {
+pub(super) fn parse(tool: &str, line: &[u8]) -> Option<Value> {
     if skipped(tool, line) {
         return None;
     }
@@ -146,7 +146,7 @@ pub fn parse(tool: &str, line: &[u8]) -> Option<Value> {
 
 // The time of a record in ms since the epoch. Both tools write UTC times such
 // as 2026-01-31T09:30:00.123Z.
-pub fn time(record: &Value) -> Option<i64> {
+pub(super) fn time(record: &Value) -> Option<i64> {
     let text = field(record, "timestamp").strip_suffix('Z')?;
     let (date, clock) = text.split_once('T')?;
     let (clock, fraction) = clock.split_once('.').unwrap_or((clock, "0"));
@@ -173,4 +173,22 @@ fn numbers(text: &str, separator: char) -> Option<[i64; 3]> {
         .map(|n| n.parse().ok().filter(|n| (0..=9999).contains(n)))
         .collect::<Option<_>>()?;
     parts.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::time;
+    use serde_json::json;
+    #[test]
+    fn a_time_is_ms_since_the_epoch() {
+        for (text, ms) in [
+            ("1970-01-01T00:00:00.000Z", Some(0)),
+            ("2026-01-02T03:04:00.050Z", Some(1_767_323_040_050)),
+            ("2028-02-29T23:59:59Z", Some(1_835_481_599_000)),
+            ("2026-13-02T03:04:00.000Z", None),
+            ("yesterday", None),
+        ] {
+            assert_eq!(time(&json!({"timestamp":text})), ms, "{text}");
+        }
+    }
 }

@@ -1,14 +1,14 @@
 // The commands of Workbench that the Accounts dialog runs. Workbench isolates login, status and usage probes in each
 // managed home.
 import { appHome, exec } from "herdr";
-import { accounts } from "../../shared/accounts.js";
+import { accounts } from "../../shared/sessions/accounts.js";
 import { errorText } from "../../shared/errors.js";
 import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { loginStatus, statusArgv } from "./login.js";
 import { withStatus } from "./model.js";
 import { removalFacts, waitArgv } from "./removal.js";
 
-/** @import { Account } from "../../shared/accounts.js" */
+/** @import { Account } from "../../shared/sessions/accounts.js" */
 /** @import { Choice } from "./removal.js" */
 
 // Workbench waits up to 22 seconds for its probes, the size of a large folder takes

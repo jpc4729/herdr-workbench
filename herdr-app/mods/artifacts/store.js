@@ -1,10 +1,10 @@
 // What artifact.py saved: which documents there are, and which ones a session has.
 import { unknownNote } from "../../shared/sessions/record.js";
-import { savedSets } from "../../shared/saved-sets.js";
+import { belongsTo, savedSets } from "../../shared/storage/saved-sets.js";
 
 /** @import { Shown } from "../../shared/sessions/session.js" */
-/** @import { State } from "../../shared/ui/state.js" */
-/** @typedef {{ tool: string, profile: string, id: string }} Owner */
+/** @import { State } from "../../shared/ui/layout/state.js" */
+/** @import { Owner } from "../../shared/storage/saved-sets.js" */
 /** `name` is the file that the agent wrote: a new save with it replaces the older one. `text` has all words. `owner` is null if the set cannot be read. @typedef {{ id: string, owner: Owner | null, name: string, title: string, text: string, format: boolean }} Artifact */
 
 const SCHEMA = 1;
@@ -35,8 +35,8 @@ export function artifactsOf({ sets, failed }, { target, work }) {
   if (!work || !sets && !failed) return none("Reading the session…", "", "loading");
   if (work.status !== "ok") return { artifacts: [], why: unknownNote(work) };
   if (failed) return none("Cannot read the saved artifacts", "Check the permissions of their folder.", "failed");
-  const { tool, profile, id } = work.session;
-  const own = sets.filter(({ owner }) => owner && owner.tool === tool && owner.profile === profile && owner.id === id), artifacts = own.filter(({ title }) => title);
+  const own = sets.filter(({ owner }) => belongsTo(owner, work.session));
+  const artifacts = own.filter(({ title }) => title);
   if (artifacts.length) return { artifacts, why: { title: "" } };
   if (own.some(({ format }) => !format)) return none("Cannot read this artifact", "A newer version of Workbench saved it. Install that version to read it.", "failed");
   if (own.length) return none("Cannot read this artifact", "The saved file is damaged. Ask the session to save it again.", "failed");

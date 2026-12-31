@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -eu
+[[ ${CARGO_BUILD_TARGET-unset} == unset && $PWD == */checkout/workbench-cli ]]
+[[ " $* " == *" --locked "* && " $* " == *" --release "* && " $* " == *" --target-dir target "* ]]
+[[ $BUILD != build-fail ]] || exit 1
+release=target/configured/release
+if [[ " $* " == *" --target aarch64-apple-darwin "* ]]; then release=target/aarch64-apple-darwin/release; fi
+mkdir -p "$release"
+echo "$WORKBENCH_VERSION" > "$release/version"
+cat > "$release/workbench" << 'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == --init-root && ! -L $WORKBENCH_ROOT ]]
+mkdir -p "$WORKBENCH_ROOT"
+echo "$WORKBENCH_ROOT"
+SH
+chmod +x "$release/workbench"
+[[ $BUILD != incomplete ]] || exit 0
+echo "$BUILD" > "$release/workbench-render"
+chmod +x "$release/workbench-render"
+[[ $BUILD != missing-search ]] || exit 0
+echo search > "$release/workbench-search"
+[[ $BUILD != nonexec-search ]] || exit 0
+chmod +x "$release/workbench-search"
+if [[ $BUILD == conflict ]]; then echo edited > "$WORKBENCH_ROOT/bin/workbench.jq"; fi

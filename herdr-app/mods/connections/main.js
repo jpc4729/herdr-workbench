@@ -5,27 +5,27 @@ import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, home, nextCommand, settings, theme, window } from "herdr";
 import { tilde } from "../../shared/paths.js";
-import { textButton } from "../../shared/ui/button.js";
-import { Filter } from "../../shared/ui/filter.js";
-import { Lines } from "../../shared/ui/lines.js";
+import { textButton } from "../../shared/ui/controls/button.js";
+import { Filter } from "../../shared/ui/lists/filter.js";
+import { Lines } from "../../shared/ui/lists/lines.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
-import { panelHeader } from "../../shared/ui/panel.js";
-import { stateLine, tryAgain } from "../../shared/ui/state.js";
-import { Opening, panelShown } from "../../shared/window/panels.js";
-import { Changes } from "./changes.js";
-import { Checks } from "./checks.js";
-import { Form } from "./form.js";
+import { panelHeader } from "../../shared/ui/layout/panel.js";
+import { stateLine, tryAgain } from "../../shared/ui/layout/state.js";
+import { Opening, panelShown } from "../../shared/window/layout/panels.js";
+import { Changes } from "./data/changes.js";
+import { Checks } from "./data/checks.js";
+import { Form } from "./view/form.js";
 import { checkAbout, who } from "./model.js";
-import { service } from "./page.js";
-import { openAccounts, picture } from "./parts.js";
-import { Reads, TICK, shownFolder } from "./reads.js";
-import { column, heads, legend, overview } from "./table.js";
+import { service } from "./view/page.js";
+import { openAccounts, picture } from "./view/parts.js";
+import { Reads, TICK, shownFolder } from "./data/reads.js";
+import { column, heads, legend, overview } from "./view/table.js";
 
 /** @import { Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Group } from "./model.js" */
-/** @import { Arrived } from "./reads.js" */
+/** @import { Arrived } from "./data/reads.js" */
 
 const WIDTH = 368; // of the panel, until the first measure
 

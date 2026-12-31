@@ -2,30 +2,31 @@
 // commands only to parts on screen, and a list that does not show draws nothing. So the bar, which always shows,
 // takes the commands and does the background work while the list is hidden. While it shows, the list does both,
 // because its rows show the results.
-import { agents, appHome, home, machines, notify, panes, run, setShared, shared, spaces } from "herdr";
+import { agents, appHome, home, machines, notify, openOverlay, panes, run, setShared, shared, spaces } from "herdr";
 import { build, moves, placeAt, shownPlace, startContext } from "./list/model.js";
-import { idleCommands, idleSessions } from "./list/idle.js";
-import { closing, pickableIn } from "./list/picked.js";
-import { finishCommand } from "./git/finish-run.js";
+import { idleCommands, idleSessions } from "./list/sessions/idle.js";
+import { closing, pickableIn } from "./list/sessions/picked.js";
+import { finishCommand } from "./git/finish/run.js";
 import { GitEngine } from "./git/engine.js";
 import { AUTOFETCH_TICK, autoFetch } from "./git/operations.js";
 import { panelCommand } from "./git/panel-request.js";
-import { LiveAccounts } from "./list/live-accounts.js";
-import { IDS_EVERY, SessionHistory, moveClosed, terminalList } from "./list/sessions.js";
+import { LiveAccounts } from "./list/sessions/live-accounts.js";
+import { IDS_EVERY, SessionHistory, moveClosed, terminalList } from "./list/sessions/sessions.js";
 import { StartData } from "./list/start-data.js";
-import { worktreeCommand } from "./git/worktree-run.js";
+import { worktreeCommand } from "./git/worktree/run.js";
 import { PINNED, helpers } from "../../shared/sessions/close.js";
-import { readyRows } from "../../shared/sessions/live.js";
-import { PANELS, enablePanels, openPanel, openPanels } from "../../shared/window/panels.js";
-import { DIALOG_SIZE, popupSize } from "../../shared/ui/popup.js";
-import { workers } from "../../shared/sessions/runs.js";
+import { readyRows } from "../../shared/sessions/live/agents.js";
+import { PANELS, enablePanels, openPanel, openPanels } from "../../shared/window/layout/panels.js";
+import { DIALOG_SIZE, popupSize } from "../../shared/ui/layout/popup.js";
+import { workers } from "../../shared/sessions/live/runs.js";
 import { startPopup } from "../../shared/window/start.js";
-import { VIEW_NAMES, listShown, openView } from "../../shared/window/views.js";
+import { VIEW_NAMES, listShown, openView } from "../../shared/window/layout/views.js";
 
+/** @import { RowFocus } from "../../shared/ui/lists/focus.js" */
 /** @import { Context } from "gpui-kit" */
 /** @import { OverlaySpec, SpaceInfo } from "herdr" */
 /** @import { Pin, Place, Row } from "./list/model.js" */
-/** @import { View } from "../../shared/window/views.js" */
+/** @import { View } from "../../shared/window/layout/views.js" */
 /** @import { Start } from "./main.js" */
 /** @typedef {"bar" | "list"} PartName */
 /** `gitEnded` runs after a Git operation in the folder. @typedef {{ openStart: (props: Start) => void, showOverlay: (spec: OverlaySpec) => void, gitEnded?: (path: string, cx: Context) => void }} Part */
@@ -264,3 +265,9 @@ class Host {
 
 /** The dialog with each tool's accounts, their usage and limits. @type {OverlaySpec} */
 export const ACCOUNTS = { mod: "workbench-accounts", kind: "dialog", ...DIALOG_SIZE };
+
+/** @param {RowFocus} focus @param {OverlaySpec} spec */
+export function showOverlay(focus, spec) {
+  focus.overlayOpening();
+  openOverlay({ ...spec, ...popupSize(spec.width, spec.height) });
+}

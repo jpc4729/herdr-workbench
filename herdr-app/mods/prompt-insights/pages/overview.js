@@ -1,16 +1,16 @@
 // The Overview: the total and its change, the tokens of each day, what stands out, and the limits.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { change, compact, dayLabel, percent, tokens } from "../usage.js";
-import { chart } from "./chart.js";
+import { change, compact, dayLabel, percent, tokens } from "../data/usage.js";
+import { chart } from "./view/chart.js";
 import { compared, difference, rates, share } from "./compare.js";
-import { limits } from "./limits.js";
+import { limits } from "./view/limits.js";
 import { numbers } from "./numbers.js";
-import { ruled, title } from "./parts.js";
+import { ruled, title } from "./view/parts.js";
 
-/** @import { Place } from "../reports.js" */
-/** @import { Report, Row } from "../usage.js" */
-/** @import { Page } from "./parts.js" */
+/** @import { Place } from "../view/reports.js" */
+/** @import { Report, Row } from "../data/usage.js" */
+/** @import { Page } from "./view/parts.js" */
 /** `place` has the numbers behind it. @typedef {{value: string, text: string, place: Place}} Finding */
 
 const CHART_HEIGHT = 160;

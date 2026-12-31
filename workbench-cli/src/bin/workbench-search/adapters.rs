@@ -4,14 +4,38 @@
 mod agy;
 pub(super) mod grok;
 
-use crate::{Install, SavedSession, history, index, private_file};
+use crate::accounts::Install;
+use crate::history::{self, Report, files::private_file};
 use anyhow::{Result, ensure};
 use rusqlite::Connection;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+
+// A session outside the ordinary Claude and Codex logs.
+pub(super) struct SavedSession {
+    pub(super) tool: &'static str,
+    pub(super) profile: String,
+    pub(super) id: String,
+    pub(super) cwd: String,
+    pub(super) name: String,
+    pub(super) time: i64,
+    pub(super) path: PathBuf,
+    pub(super) resumable: bool,
+    pub(super) prompts: Vec<String>,
+}
+
+impl SavedSession {
+    pub(super) fn key(&self) -> String {
+        format!("{}:{}", self.profile, self.id)
+    }
+
+    pub(super) fn needs_export(&self) -> bool {
+        self.tool == "grok" && self.path.ends_with("meta.json")
+    }
+}
 
 pub(super) type Messages = Vec<(String, String)>;
 
-pub(super) fn unlinked(home: &Path, path: &Path) -> bool {
+fn unlinked(home: &Path, path: &Path) -> bool {
     path.ancestors()
         .take_while(|p| *p != home)
         .all(|p| !p.is_symlink())
@@ -56,11 +80,11 @@ fn block_body(text: &str) -> &str {
         .map_or(text, without_line_ending)
 }
 
-pub(crate) fn sources(
+pub(super) fn sources(
     install: &Install,
     tool: Option<&str>,
     db: Option<&Connection>,
-    report: &mut index::Report,
+    report: &mut Report,
 ) -> Result<Vec<SavedSession>> {
     let mut out = Vec::new();
     // The input cache covers all Grok accounts. Prune only after all of

@@ -1,4 +1,5 @@
 // Reads CPU, RAM and disk, for the bar and the dialog.
+import { exceptionMessage } from "../../shared/errors.js";
 import { exec } from "herdr";
 import { SCRIPT, parse } from "./model.js";
 
@@ -13,6 +14,6 @@ export async function readVitals() {
     const vitals = code === 0 ? parse(stdout) : null;
     return { vitals, error: vitals ? "" : stderr.trim().split("\n")[0] || (code === 0 ? "the numbers are incomplete" : `exit ${code}`) };
   } catch (e) {
-    return { vitals: null, error: e instanceof Error ? e.message : String(e) };
+    return { vitals: null, error: exceptionMessage(e) };
   }
 }

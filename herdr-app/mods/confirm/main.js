@@ -1,20 +1,20 @@
 // Asks before something that can surprise or lose work, e.g. "Pull
 // into main while 1 agent works there?". A clone of Herdr's confirm mod,
 // under the Apache License 2.0 in LICENSE, opened as a dialog with the props of
-// shared/ask.js: see confirmView in model.js. Enter runs the primary button's
+// shared/window/ask.js: see confirmView in model.js. Enter runs the primary button's
 // command, but not while held, and Esc cancels.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
 import { confirmView, confirmKey } from "./model.js";
-import { letterColor } from "../../shared/git/letters.js";
+import { letterColor } from "../../shared/git/checkout/letters.js";
 import { spacesIcon } from "../../shared/paths.js";
-import { buttonRow, textButton } from "../../shared/ui/button.js";
-import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
+import { buttonRow, textButton } from "../../shared/ui/controls/button.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/layout/dialog.js";
 import { icon } from "../../shared/ui/icon.js";
 import { SMALL, font } from "../../shared/ui/look.js";
-import { overlaySize } from "../../shared/ui/popup.js";
+import { overlaySize } from "../../shared/ui/layout/popup.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */

@@ -1,21 +1,21 @@
 // The Git commands of the sidebar, for a row, the palette and the Git panel: what can run in a checkout, the question
 // before it, and the answer. One engine is there for all parts of Spaces, and the copies in other windows share its
-// locks. checkouts.js reads, operations.js writes, finish-run.js commits and worktree-run.js removes a worktree.
+// locks. checkout/checkouts.js reads, operations.js writes, finish/run.js commits and worktree/run.js removes a worktree.
 import { appHome, exec, home, notify, setShared, shared, spaces } from "herdr";
-import { question } from "../../../shared/ask.js";
+import { question } from "../../../shared/window/ask.js";
 import { errorText } from "../../../shared/errors.js";
 import { repoConfig } from "../../../shared/git/config.js";
 import { logPath, repoLabel, tilde } from "../../../shared/paths.js";
 import { ago } from "../../../shared/time.js";
-import { DIALOG_SIZE } from "../../../shared/ui/popup.js";
+import { DIALOG_SIZE } from "../../../shared/ui/layout/popup.js";
 import { placeAt, shownPlace } from "../list/model.js";
 import { cannotTitle, confirmText, gitActions, offWarning } from "./actions.js";
-import { agentsAbove, agentsIn } from "./agents.js";
-import { Checkouts } from "./checkouts.js";
-import { logLine, stashMoved } from "./commands.js";
-import { performFinish } from "./finish-run.js";
-import { GIT_TIMEOUT, failedCommand, factsOf, gitOf, warnToast, writeLog } from "./io.js";
-import { locksOf } from "./locks.js";
+import { agentsAbove, agentsIn } from "./checkout/agents.js";
+import { Checkouts } from "./checkout/checkouts.js";
+import { logLine, stashMoved } from "./checkout/commands.js";
+import { performFinish } from "./finish/run.js";
+import { GIT_TIMEOUT, failedCommand, factsOf, gitOf, warnToast, writeLog } from "./checkout/io.js";
+import { locksOf } from "./checkout/locks.js";
 import { browsePr, copyRepoPath, copyWorktree, openInCode, viewPr } from "./open.js";
 import { fetchRepo, perform, sameTarget } from "./operations.js";
 import { EXPIRED, Questions } from "./questions.js";
@@ -23,9 +23,9 @@ import { EXPIRED, Questions } from "./questions.js";
 /** @import { Context } from "gpui-kit" */
 /** @import { OverlaySpec, SpaceInfo } from "herdr" */
 /** @import { Sidebar } from "../list/model.js" */
-/** @import { Above } from "./agents.js" */
-/** @import { Config, Facts, Git, LogEntry } from "./commands.js" */
-/** @import { FinishRequest } from "./finish.js" */
+/** @import { Above } from "./checkout/agents.js" */
+/** @import { Config, Facts, Git, LogEntry } from "./checkout/commands.js" */
+/** @import { FinishRequest } from "./finish/commit.js" */
 /** @typedef {{ step: string, repo: string, path: string, worktree?: string, branch?: string }} StartProps */
 /** The checkout as the user saw it, so that the action runs only on that one. `command`: the user already said yes. @typedef {Above & { git?: Git, stashSha?: string, command?: string }} Selected */
 

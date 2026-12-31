@@ -5,9 +5,9 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
+from trace import instrument
 
 import herdr_run as app
-from trace import instrument
 
 
 def stage(stack, folder):

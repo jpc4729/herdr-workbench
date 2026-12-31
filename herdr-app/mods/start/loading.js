@@ -1,18 +1,18 @@
 // Start's lists belong to one popup. Only display hints survive a load.
 import { readdir } from "fs/promises";
 import { appHome, exec } from "herdr";
-import { projectAccounts } from "../../shared/accounts.js";
+import { projectAccounts } from "../../shared/sessions/accounts.js";
 import { errorText } from "../../shared/errors.js";
 import { profileList, standalone } from "../../shared/sessions/profiles.js";
 import { managedId, workbenchPath, workbenchRoot } from "../../shared/paths.js";
-import { usesProject } from "./steps.js";
+import { usesProject } from "./view/steps.js";
 import { repos, targetsBranch } from "./model.js";
 import { forkProfiles, otherClaudeProfiles, profiles, withProject } from "./profiles.js";
-import { actionFacts, branchesOf, cleanupFacts, failure, HINT_READS, primaryCheckout, readPrs, worktrees } from "./git.js";
+import { actionFacts, branchesOf, cleanupFacts, failure, HINT_READS, primaryCheckout, readPrs, worktrees } from "./worktree/git.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Lists, Target } from "./model.js" */
-/** @import { Hints } from "./branches.js" */
+/** @import { Hints } from "./worktree/branches.js" */
 /** @typedef {import("./main.js").default} RepoStart */
 /** @typedef {keyof typeof HINT_READS} Source */
 

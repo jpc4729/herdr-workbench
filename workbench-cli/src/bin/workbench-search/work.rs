@@ -6,12 +6,11 @@ mod record;
 mod reply;
 mod shell;
 mod store;
-#[cfg(test)]
-mod tests;
 
+use crate::accounts::Install;
 use crate::cache::{Cache, private_cache};
-use crate::index::{log_folders, walk};
-use crate::{Install, field, targets, uuid};
+use crate::history::files::{log_folders, walk};
+use crate::{field, targets, uuid};
 use anyhow::{Context, Result};
 use log::{Log, Notice, Via};
 use reply::View;
@@ -58,7 +57,7 @@ fn unknown(reason: &str) -> Value {
 // script for its newest finished run in `folder`, which is a checkout or,
 // outside Git, any folder. `here` is false if it has none there: the run is
 // then the newest one elsewhere. `View::command` says what `mixed` and `later` are.
-pub fn request(install: &Install, req: &Value) -> Value {
+pub(super) fn request(install: &Install, req: &Value) -> Value {
     let mut live = req["live"].clone();
     let tool = field(&live, "tool").to_owned();
     if !matches!(tool.as_str(), "claude" | "codex") {

@@ -3,15 +3,15 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { SMALL } from "../../../shared/ui/look.js";
 import { effortName, toolName } from "../../../shared/tools.js";
-import { SAVED_TOOLS, change, compact, dayLabel, input, percent, tokens } from "../usage.js";
-import { WEAK, chart } from "./chart.js";
+import { SAVED_TOOLS, change, compact, dayLabel, input, percent, tokens } from "../data/usage.js";
+import { WEAK, chart } from "./view/chart.js";
 import { compared, difference } from "./compare.js";
 import { numbers } from "./numbers.js";
-import { longList, note, ruled, title } from "./parts.js";
+import { longList, note, ruled, title } from "./view/parts.js";
 
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { Numbers, Report, Row } from "../usage.js" */
-/** @import { Page } from "./parts.js" */
+/** @import { Numbers, Report, Row } from "../data/usage.js" */
+/** @import { Page } from "./view/parts.js" */
 /** @typedef {"project" | "model" | "tool" | "day"} Breakdown */
 
 const CHART_HEIGHT = 80;

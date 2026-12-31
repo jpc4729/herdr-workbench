@@ -1,10 +1,10 @@
 // The menu of a session or a sub-agent, the same in Spaces, Sessions and Agents, and the questions before one closes.
 import { agents, panes, run, spaces, terminals } from "herdr";
-import { askName, shortName } from "../ask.js";
+import { askName, shortName } from "../window/ask.js";
 import { ask, endings, helpers } from "./close.js";
 import { chooseSession, sessionChoices } from "./fork.js";
-import { rowName } from "./live.js";
-import { childTitle, isChild, renameCommand, withoutPlace } from "./place.js";
+import { rowName } from "./live/agents.js";
+import { childTitle, isChild, renameCommand, withoutPlace } from "./live/place.js";
 import { ICON, chromeIcon } from "../ui/icon.js";
 import { spacesIcon } from "../paths.js";
 import { openStart } from "../window/start.js";
@@ -13,8 +13,8 @@ import { total } from "../words.js";
 /** @import { Context } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
 /** @import { ForkProps } from "./fork.js" */
-/** @import { Terminal } from "./live.js" */
-/** @import { Item } from "../ui/menu.js" */
+/** @import { Terminal } from "./live/agents.js" */
+/** @import { Item } from "../ui/layout/menu.js" */
 /**
  * What the list of the row adds. `opening` runs before an overlay opens, so that the list gets the keyboard back after it. `start` opens the popup of a new session.
  * `kids` is for a row that can show its sub-agents.

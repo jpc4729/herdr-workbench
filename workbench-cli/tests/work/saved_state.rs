@@ -1,10 +1,9 @@
 //! The saved state changes no answer, stays private and goes with its transcript.
 
-use crate::support::lsof;
-use crate::{
-    AGENT, Home, ID, OTHER, append, bash, claude_session, ids, item, lines, said, shell, stamp,
-    step,
-};
+use crate::fixture::lines;
+use crate::lsof::lsof;
+use crate::support::records::{bash, claude_session, item, said, shell, stamp};
+use crate::support::{AGENT, Home, ID, OTHER, append, ids, step};
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

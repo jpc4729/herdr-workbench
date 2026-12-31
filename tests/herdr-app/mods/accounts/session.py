@@ -170,7 +170,7 @@ sweep()
             (expired / "transcript.md").touch()
             os.utime(expired, (old, old))
             command = [sys.executable, "-I", "-c", stop, f.script, last]
-            assert subprocess.run(command, env=f.env, timeout=10).returncode == 42
+            assert subprocess.run(command, env=f.env, timeout=10, check=False).returncode == 42
             assert (expired / "account").exists() == (last != "account")
             assert (expired / "transcript.md").exists() == (last == "marker")
             if last == "transcript.md":

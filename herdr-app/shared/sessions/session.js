@@ -2,15 +2,16 @@
 // changes in its checkout. All panels share one result and one running read. A
 // read starts only for a panel on screen, and only if something can have changed.
 // Git runs only if a panel that needs the checkout shows.
+import { exceptionMessage } from "../errors.js";
 import { agents, checking, machines, window } from "herdr";
-import { panelShown } from "../window/panels.js";
+import { panelShown } from "../window/layout/panels.js";
 import { request } from "./search.js";
-import { shownTarget, targetKey } from "./target.js";
-import { readTree } from "../git/checkout-tree.js";
+import { shownTarget, targetKey } from "./live/target.js";
+import { readTree } from "../git/checkout/tree.js";
 
 /** @import { Context, Task } from "gpui-kit" */
 /** @import { Tree, Unknown, Work } from "./record.js" */
-/** @typedef {import("./target.js").Target} Target */
+/** @typedef {import("./live/target.js").Target} Target */
 /** `target` is null with no agent in the terminal, and `work` before the first reply. @typedef {{ version: number, target: Target | null, work: Work | Unknown | null, tree: Tree | null }} Shown */
 
 const TICK = 500;
@@ -50,7 +51,7 @@ async function read({ machine, live, status }, full, started, cx) {
   let work = old, tree = oldTree;
   if (full) {
     try { work = await request(machine, { op: "work", live }); }
-    catch (e) { work = { status: "unknown", reason: e instanceof Error ? e.message : String(e) }; }
+    catch (e) { work = { status: "unknown", reason: exceptionMessage(e) }; }
     if (!current(task)) return;
   }
   // Artifacts can still need the session after Checks has closed.

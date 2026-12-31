@@ -16,14 +16,14 @@ import {
 import { errorText } from "../../shared/errors.js";
 import { logPath, repoLabel, tilde } from "../../shared/paths.js";
 import { ago } from "../../shared/time.js";
-import { linkButton, spacer, textButton } from "../../shared/ui/button.js";
-import { radioRows, toggle } from "../../shared/ui/choice.js";
-import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
+import { linkButton, spacer, textButton } from "../../shared/ui/controls/button.js";
+import { radioRows, toggle } from "../../shared/ui/controls/choice.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/layout/dialog.js";
 import { ICON, chromeIcon, icon, spinner } from "../../shared/ui/icon.js";
 import { SMALL } from "../../shared/ui/look.js";
-import { overlaySize } from "../../shared/ui/popup.js";
-import { stateNote, tryAgain } from "../../shared/ui/state.js";
-import { segments, viewTabs } from "../../shared/ui/tabs.js";
+import { overlaySize } from "../../shared/ui/layout/popup.js";
+import { stateNote, tryAgain } from "../../shared/ui/layout/state.js";
+import { segments, viewTabs } from "../../shared/ui/controls/tabs.js";
 
 /** @import { Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Choices, Field, LogEntry, Setting, TabId } from "./model.js" */

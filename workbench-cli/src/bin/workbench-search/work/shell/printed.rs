@@ -3,14 +3,14 @@
 use serde::{Deserialize, Serialize};
 
 // The limits of what the store keeps until a command ends.
-pub const LINES: usize = 20;
+pub(super) const LINES: usize = 20;
 const LENGTH: usize = 200;
 // The exit code of a command that writes to a pipe that is closed.
 const SIGPIPE: u8 = 141;
 
 // A part of a word that `echo` or `printf` writes.
 #[derive(Clone, Debug)]
-pub enum Piece {
+pub(super) enum Piece {
     Text(String),
     // The exit code of an earlier command, and whether it is 0.
     Status(bool),
@@ -18,16 +18,16 @@ pub enum Piece {
 
 // The text before and after the exit code on a line of the output.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct Line(String, String);
+pub(super) struct Line(String, String);
 
 // The lines that a script writes with its exit codes. Each failure that the
 // shell hides is in one of them.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Proof(pub Vec<Line>);
+pub(in crate::work) struct Proof(pub(super) Vec<Line>);
 
 // The line with an exit code that a command writes, and whether the code is 0.
 // None for each form that shells can write in different ways.
-pub fn line(program: &str, words: &[Vec<Piece>]) -> Option<(Line, bool)> {
+pub(super) fn line(program: &str, words: &[Vec<Piece>]) -> Option<(Line, bool)> {
     let mut written = Written::default();
     if program == "echo" {
         if let Some([Piece::Text(first), ..]) = words.first().map(|word| &word[..])
@@ -109,14 +109,14 @@ impl Written {
 impl Proof {
     // The worst exit code in the whole output of the script, or None if it does
     // not have each line exactly once.
-    pub fn exit(&self, output: &str) -> Option<i64> {
+    pub(in crate::work) fn exit(&self, output: &str) -> Option<i64> {
         let codes = self.0.iter().map(|line| line.code(output));
         codes.collect::<Option<Vec<_>>>()?.into_iter().max()
     }
 }
 
 impl Line {
-    pub fn bare(&self) -> bool {
+    pub(super) fn bare(&self) -> bool {
         self.0.is_empty() && self.1.is_empty()
     }
 

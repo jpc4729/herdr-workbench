@@ -4,16 +4,16 @@ use super::lex::assignment;
 
 // One word of a call after its expansions.
 #[derive(Clone, Debug, Default)]
-pub struct Arg {
-    pub text: String,
+pub(super) struct Arg {
+    pub(super) text: String,
     // Whether `text` is the value. If not, it has the names of variables.
-    pub known: bool,
+    pub(super) known: bool,
     // Whether the shell can make more words, no word or an option of it.
-    pub loose: bool,
+    pub(super) loose: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Kind {
+pub(super) enum Kind {
     // It runs no command.
     Nothing,
     Other,
@@ -23,25 +23,25 @@ pub enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Options {
-    pub errexit: bool,
-    pub pipefail: bool,
+pub(super) struct Options {
+    pub(super) errexit: bool,
+    pub(super) pipefail: bool,
 }
 
 // What the words of a call say about the program that it runs.
 #[derive(Debug)]
-pub struct Call<'a> {
-    pub kind: Kind,
+pub(super) struct Call<'a> {
+    pub(super) kind: Kind,
     // The words from the program on, after wrappers such as `npx`.
-    pub words: &'a [Arg],
+    pub(super) words: &'a [Arg],
     // Whether exit code 0 means that all of its work passed.
-    pub sure: bool,
+    pub(super) sure: bool,
     // The program takes the place of the shell.
-    pub replaces: bool,
+    pub(super) replaces: bool,
     // The folders that it goes to, one from the other. None is not known.
-    pub moves: Vec<Option<String>>,
+    pub(super) moves: Vec<Option<String>>,
     // The files and folders that it works on, which can be in another checkout.
-    pub targets: Vec<Option<String>>,
+    pub(super) targets: Vec<Option<String>>,
 }
 
 const RUNNERS: [&str; 12] = [
@@ -314,7 +314,7 @@ fn own(args: &[Arg]) -> &[Arg] {
 }
 
 // Whether pytest still runs its tests with these options.
-pub fn runs_pytest(options: &str) -> bool {
+pub(super) fn runs_pytest(options: &str) -> bool {
     let words = std::iter::once("pytest").chain(options.split_whitespace());
     let words: Vec<_> = words
         .map(|text| Arg {
@@ -343,7 +343,7 @@ fn has_long(args: &[Arg], names: &[&str]) -> bool {
 }
 
 // Whether one of the joined letters of an option is one of `letters`.
-pub fn has_short(args: &[Arg], letters: &str, valued: &str) -> bool {
+pub(super) fn has_short(args: &[Arg], letters: &str, valued: &str) -> bool {
     args.iter()
         .filter(|arg| !arg.text.starts_with("--"))
         .filter_map(|arg| arg.text.strip_prefix('-'))
@@ -382,7 +382,7 @@ fn script(path: &str) -> bool {
     task(base(path))
 }
 
-pub fn call(words: &[Arg]) -> Call<'_> {
+pub(super) fn call(words: &[Arg]) -> Call<'_> {
     let mut call = Call {
         kind: Kind::Nothing,
         words,

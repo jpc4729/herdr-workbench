@@ -3,10 +3,10 @@
 // program in a shell. Most idle agents can be resumed, so one tab with one
 // closes at once, and only many tabs at once ask about it.
 import { closeOverlay, panes, run, terminals } from "herdr";
-import { agentLine, askFirst, firstLines, shortName } from "../ask.js";
+import { agentLine, askFirst, firstLines, shortName } from "../window/ask.js";
 
 /** @import { PaneInfo } from "herdr" */
-/** @import { Question } from "../ask.js" */
+/** @import { Question } from "../window/ask.js" */
 /** `terminal`: what is busy or idle, to see later if it is still so. @typedef {{ line: string, busy: boolean, terminal: string }} Ending */
 
 // Shared: the ID of each pinned tab to true. The closes of many tabs skip them.

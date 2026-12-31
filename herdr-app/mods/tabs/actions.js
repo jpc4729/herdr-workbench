@@ -1,28 +1,28 @@
 // What the commands of the tab bar do to tabs: close, pin, move, split, go
 // back and reopen. Each command can name its tabs after a colon, as one ID or
 // as a JSON list, and else means the shown tab.
-import { checkoutRoot } from "../../shared/git/facts.js";
+import { checkoutRoot } from "../../shared/git/checkout/facts.js";
 import { layout, notify, openOverlay, panes, run, setShared, settings, shared, spaces, terminals } from "herdr";
-import { copyText } from "../../shared/copy.js";
+import { copyText } from "../../shared/window/copy.js";
 import { errorMessage } from "../../shared/errors.js";
 import { PINNED, ask, closePane, endings } from "../../shared/sessions/close.js";
-import { label, leadOf, tabFiles } from "../../shared/sessions/label.js";
-import { findNode } from "../../shared/window/layout.js";
-import { rowName } from "../../shared/sessions/live.js";
-import { entryKey, tabOf } from "../../shared/window/global-files.js";
-import { baseName, editorOf, globalFiles, isGlobal, keepOpen, keyMachine, keyPath, openFile, setGlobal, showFile } from "../../shared/window/open.js";
-import { openPanels, panelShown, showPanels } from "../../shared/window/panels.js";
-import { FIND_SIZE, popupSize } from "../../shared/ui/popup.js";
-import { reveal } from "../../shared/window/reveal.js";
-import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/window/sidebar.js";
-import { openView } from "../../shared/window/views.js";
+import { label, leadOf, tabFiles } from "../../shared/sessions/live/label.js";
+import { findNode } from "../../shared/window/layout/tree.js";
+import { rowName } from "../../shared/sessions/live/agents.js";
+import { entryKey, tabOf } from "../../shared/window/files/global.js";
+import { baseName, editorOf, globalFiles, isGlobal, keepOpen, keyMachine, keyPath, openFile, setGlobal, showFile } from "../../shared/window/files/open.js";
+import { openPanels, panelShown, showPanels } from "../../shared/window/layout/panels.js";
+import { FIND_SIZE, popupSize } from "../../shared/ui/layout/popup.js";
+import { reveal } from "../../shared/window/files/reveal.js";
+import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/window/layout/sidebar.js";
+import { openView } from "../../shared/window/layout/views.js";
 import { total } from "../../shared/words.js";
 import { fileOf, hasGlobal, inTab, keyOf, pinned, savedFiles, stays } from "./facts.js";
 import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
-/** @import { GlobalFiles } from "./global-files.js" */
+/** @import { GlobalFiles } from "./files/global.js" */
 /** @import { TabHistory } from "./history.js" */
 
 // Shared: what the focus command hid, or null.
@@ -37,7 +37,7 @@ const pins = () => /** @type {Record<string, boolean>} */ (shared(PINNED)) ?? {}
 const losesWork = (id) => Boolean(id) && (pinned(id) || endings(inTab(id)).some((e) => e.busy));
 
 /** The name of a pane in the lists. @param {PaneInfo} pane */
-const nameOf = (pane) => rowName(pane, spaces(), panes(), /** @type {import("../../shared/sessions/live.js").Terminal[]} */ (terminals()));
+const nameOf = (pane) => rowName(pane, spaces(), panes(), /** @type {import("../../shared/sessions/live/agents.js").Terminal[]} */ (terminals()));
 
 /** @param {string} id @returns {{ space: SpaceInfo, tab: TabInfo } | null} */
 function find(id) {

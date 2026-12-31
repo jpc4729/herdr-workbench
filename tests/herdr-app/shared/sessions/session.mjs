@@ -6,9 +6,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fixtureCommit } from "../../support/git.mjs";
 import { fakeHerdr, until } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
-import { agent, at, edited, step, work } from "../../support/session.mjs";
+import { agent, at, edited, step, work } from "../../support/hosts/session.mjs";
 
 const app = {};
 fakeHerdr(app, {
@@ -32,8 +33,7 @@ const cx = {
 };
 /** Let the running read end. */
 async function settle() {
-  for (let i = 0; i < 2000 && store.task && !store.task.is_done(); i++) await new Promise((resolve) => setTimeout(resolve, 2));
-  assert.ok(!store.task || store.task.is_done(), "the read ends");
+  await until(() => !store.task || store.task.is_done(), "the session read ends");
 }
 /** Some seconds pass, with the ticks of all panels. */
 async function pass(seconds) {
@@ -87,7 +87,7 @@ function checkout(files = { "a.js": "1\n", "b.js": "1\n" }) {
     git("init", "-q", "--template=");
     for (const [path, value] of Object.entries(files)) write(path, value, at(-60));
     git("add", "-A");
-    git("commit", "-qm", "first");
+    git(...fixtureCommit, "first");
     made.set(key, `${root} made`);
     cpSync(root, made.get(key), { recursive: true, preserveTimestamps: true });
   }
@@ -237,7 +237,8 @@ test("a slow read of the terminal before does not show", async () => {
   await settle();
   assert.equal(idOf(data), "s");
   wait.resolve();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => reads().length >= 2, "the next session read started");
+  await settle();
   assert.deepEqual([idOf(data), reads().length], ["s", 2]);
 });
 

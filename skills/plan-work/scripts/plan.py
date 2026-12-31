@@ -153,14 +153,20 @@ def head_of(path):
 
 class Plan:
     def __init__(self, path, text):
-        self.path, self.slug = path, path.stem
+        self.path, self.slug, self.source = path, path.stem, text
         self.head, self.sections, self.repeated = {}, {}, []
+        self.parts, self.twice, self.preface = {}, [], []
+        self.read_parts(self.read_sections(text))
+
+    def read_sections(self, text):
+        """Collect the header and sections and return the first line of Parts."""
         name, first = None, 0
         for at, line in enumerate(text.split("\n")):
             title = line.removeprefix("## ").strip() if line.startswith("## ") else None
             if title in NAMES and title not in self.sections:
                 name = title
-                first = at + 1 if name == "Parts" else first
+                if name == "Parts":
+                    first = at + 1
                 self.sections[name] = []
             elif name:
                 if title in NAMES:
@@ -169,8 +175,10 @@ class Plan:
             elif match := re.match(r"(Status|Parent|Checkout|Branch|Base): (.*)", line):
                 # The first one is the header of the file.
                 self.head.setdefault(match[1], match[2].strip())
-        self.parts, part = {}, None
-        self.twice, self.preface = [], []
+        return first
+
+    def read_parts(self, first):
+        part = None
         for at, line in enumerate(self.sections.get("Parts", []), first):
             if match := PART.match(line):
                 part = {"id": match[2], "done": match[1] == "x", "title": match[3].strip(), "at": at, "lines": [line], "fields": {}}
@@ -242,8 +250,8 @@ class Plan:
         if self.text("Parts") and not self.parts:
             found.append("No part has the form `- [ ] P1: title`.")
         # Each round takes away the parts whose needs are met. A circle is what stays.
-        left = {name: set(self.after(part)) & set(self.parts) for name, part in self.parts.items()}
-        while free := [name for name, needs in left.items() if not needs & set(left)]:
+        left = {name: set(self.after(part)) for name, part in self.parts.items()}
+        while free := [name for name, needs in left.items() if needs.isdisjoint(left)]:
             for name in free:
                 del left[name]
         if left:
@@ -321,8 +329,9 @@ def indent(text):
     return "\n  ".join(line for line in text.splitlines() if line.strip())
 
 
-def log(path, text, entry):
-    if "Log" not in Plan(path, text).sections:
+def append_log(plan, entry):
+    text = plan.source
+    if "Log" not in plan.sections:
         text = text.rstrip("\n") + "\n\n## Log\n\n"
     lines = text.rstrip("\n").split("\n")
     start = next(i for i, line in enumerate(lines) if line.startswith("## ") and line[3:].strip() == "Log")
@@ -375,9 +384,9 @@ def section(plan, name, title=None):
 
 def parent_of(plan):
     slug, part = plan.parent
-    if not slug or not file_of(slug).exists():
+    if not slug or not (path := file_of(slug)).exists():
         return None, None
-    epic = read(file_of(slug))
+    epic = read(path)
     return epic, epic.parts.get(part)
 
 
@@ -426,9 +435,12 @@ def result(part):
 
 
 def notes(plan, more=""):
-    entries = re.split(r"\n(?=- )", plan.text("Log")) if plan.text("Log") else []
+    text = plan.text("Log")
+    if not text:
+        return []
+    entries = re.split(r"\n(?=- )", text)
     older = f", {len(entries) - LOG_LINES} older ones are in {plan.path}" if len(entries) > LOG_LINES else ""
-    return [f"## Log{more}{older}", *entries[-LOG_LINES:], ""] if entries else []
+    return [f"## Log{more}{older}", *entries[-LOG_LINES:], ""]
 
 
 def next_step(plan):
@@ -436,16 +448,16 @@ def next_step(plan):
         return ["Next: nothing. This plan is closed."]
     if plan.problems():
         return ["Next: fix the plan file first."]
-    children = {other.parent[1]: other.slug for other in open_plans() if other.parent[0] == plan.slug}
-    ready = plan.ready()
+    related = [other for other in all_plans() if other.parent[0] == plan.slug]
+    children = {other.parent[1]: other.slug for other in related if other.open}
     if children:
         return [f"Next: {part} has its own open plan: `show {slug}`." for part, slug in children.items()]
-    ended = [other for other in all_plans() if other.parent[0] == plan.slug and other.parent[1] in plan.parts and not plan.parts[other.parent[1]]["done"]]
+    ended = [other for other in related if other.parent[1] in plan.parts and not plan.parts[other.parent[1]]["done"]]
     if ended:
         return [f"Next: the plan {other.slug} of {other.parent[1]} is closed. If {other.parent[1]} works, save it with `done {plan.slug} {other.parent[1]}`. Else plan what is left." for other in ended]
     asks = names_of(part for part in plan.parts.values() if USER in plan.waits(part))
     ask = [f"Ask the user what {asks} waits for, if you did not yet. With the answer, take `user` out of `After`."] if asks else []
-    if ready:
+    if ready := plan.ready():
         batch = together(ready)
         extra = f" {names_of(batch)} share no file and can run at the same time." if len(batch) > 1 else ""
         return [f"Next: {names_of(ready)}.{extra}", *ask]
@@ -534,7 +546,7 @@ def finish_part(slug, name):
         part = plan.parts.get(name) or sys.exit(f"{slug} has no part {name}.")
         if part["done"] or plan.waits(part):
             sys.exit(f"Not saved: {one_line(part, plan)[2:]}")
-        lines = path.read_text(encoding="utf-8").split("\n")
+        lines = plan.source.split("\n")
         start = part["at"]
         end = next((i for i in range(start + 1, len(lines)) if PART.match(lines[i]) or lines[i].startswith("## ")), len(lines))
         while not lines[end - 1].strip():
@@ -549,18 +561,16 @@ def note(slug):
     path = file_of(slug)
     entry = stdin("the note")
     with locked(path):
-        read(path)
-        write(path, log(path, path.read_text(encoding="utf-8"), entry))
+        write(path, append_log(read(path), entry))
     print("Kept.")
 
 
 def move(slug):
     path = file_of(slug)
     with locked(path):
-        read(path)
-        text = path.read_text(encoding="utf-8")
+        text = read(path).source
         for key, value in (("Checkout", checkout()), ("Branch", git("branch", "--show-current") or "none")):
-            text = re.sub(rf"^{key}: .*$", lambda _, line=f"{key}: {value}": line, text, count=1, flags=re.M)
+            text = re.sub(rf"^{key}: .*$", lambda _, line=f"{key}: {value}": line, text, count=1, flags=re.MULTILINE)
         write(path, text)
     print("\n".join([f"Moved {slug} here.", *state_now(read(path))]))
 
@@ -573,8 +583,9 @@ def close(slug):
         sys.exit(f"Not closed: {', '.join(children)} is an open plan of this epic.")
     with locked(path):
         text = path.read_text(encoding="utf-8")
-        text = re.sub(r"^Status: .*$", "Status: closed", text, count=1, flags=re.M)
-        write(path, log(path, text, f"Closed with {names_of(left)} open: {reason}" if left else "Closed."))
+        text = re.sub(r"^Status: .*$", "Status: closed", text, count=1, flags=re.MULTILINE)
+        entry = f"Closed with {names_of(left)} open: {reason}" if left else "Closed."
+        write(path, append_log(Plan(path, text), entry))
     epic, part = read(path).parent
     print(f"Closed {slug}." + (f" Next: `done {epic} {part}`, then plan the next milestone with what you learned." if epic else ""))
 
@@ -595,10 +606,8 @@ def main(args):
         print(show(read(file_of(*rest))))
     elif args == ["list"]:
         print("\n".join(listing(open_plans())) or "No open plan in this repo.")
-    elif command == "new" and len(rest) == 1:
-        create(rest[0], "")
-    elif command == "new" and len(rest) == 3 and rest[1] == "--parent":
-        create(rest[0], rest[2])
+    elif command == "new" and (len(rest) == 1 or len(rest) == 3 and rest[1] == "--parent"):
+        create(rest[0], rest[2] if len(rest) == 3 else "")
     elif command == "brief" and len(rest) == 2:
         print(brief(read(file_of(rest[0])), rest[1]))
     elif command == "done" and len(rest) == 2:

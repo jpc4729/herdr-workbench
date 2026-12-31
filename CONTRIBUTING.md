@@ -1,6 +1,6 @@
 # Contributing to Herdr Workbench
 
-Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks](#checks). The mod tests use the `node:module` registration hooks of Node.js 24. Test provider flows with fake commands and a temporary home.
+Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks](#checks). Follow the [code conventions](docs/conventions.md). The mod tests use the `node:module` registration hooks of Node.js 24. Test provider flows with fake commands and a temporary home.
 
 ## Where things are
 
@@ -15,7 +15,7 @@ Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks
 | `roles/`         | The rules of the worker and the reviewer                                                     |
 | `rules/`         | The flow, which each main session loads. Test it for all four tools, and keep it short.      |
 | `skills/`        | The skills for the agents. `AGENTS.md` says when to use them and when to add one. `run-herdr-app` is only for this checkout and is not installed.   |
-| `docs/`          | One page for each part of the window, and the pictures of the README in `images/`            |
+| `docs/`          | Window reference pages, `setup/`, task `guides/` and README pictures in `images/`            |
 | `scripts/`       | `release` prepares a [release](#releases). `mod-performance` measures two isolated Herdr windows on macOS.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
 
@@ -28,9 +28,9 @@ The launcher still handles connections, other tools, worktrees and copies betwee
 - `src/bin/workbench/` is the program behind the launcher: the options, the accounts, the start of a tool and the picker.
 - `src/bin/workbench-search/` reads the saved sessions of all accounts, for search, Insights, Checks and Artifacts.
 - `src/bin/workbench-render/` draws the rows of the picker.
-- `helpers/workbench-*.zsh` are the parts of the picker, except `workbench-shell.zsh`, which is for the `~/.zshrc` of the user. `workbench-data.zsh` loads the others and says what each one does.
-- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` prepares private picture previews for Herdr and stores reports from the `artifact` and `report-checks` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
-- `helpers/workbench-voice.swift` is the program that listens for Voice. `workbench-voice.py` builds it on the Mac of the user. After each change of it, run `WORKBENCH_VOICE_SPEECH=1 tests/run workbench-cli/tests/helpers/workbench-voice` on macOS 27. It uses real speech from a file and no microphone. CI runs on Linux and cannot build it.
+- `helpers/` holds the launcher's direct entry points. `workbench-data.zsh` loads the scripts in `picker/`. `workbench-shell.zsh` is for the user's `~/.zshrc`.
+- `helpers/setup/` builds the agent environment. `helpers/insights/` reads usage, and `helpers/panels/` serves the panels. The app can start the Python helpers with Python 3.9 on macOS. The installer puts every helper in `bin/`. The `artifact` and `report-checks` skills look there for `workbench-sets.py`, so in a checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
+- `helpers/voice/workbench-voice.swift` listens for Voice. `workbench-voice.py` builds it on the user's Mac. After a change to it, run `WORKBENCH_VOICE_SPEECH=1 tests/run workbench-cli/tests/helpers/voice` on macOS 27. It uses real speech from a file and no microphone. CI runs on Linux and cannot build it.
 
 ### `herdr-app/`
 
@@ -54,22 +54,19 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 
 A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. The installer follows the imports from `main.js`, so a new JS file needs no other change. Name a new picture in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
 
-`shared/` has a folder for each subject: `sessions/` for agents, their state, menu and transcripts, `git/` for checkouts, branches and pull requests, `window/` for the layout, panels, tabs and keys, `sharpen/` for the prompts of Sharpen, and `ui/`. A module that belongs to none of them, such as `time.js`, is beside them. The code of `spaces` has the folders `list/`, `git/` and `bar/`.
+The folders in `shared/` group modules by job. Use `sessions/` for accounts, live terminals and history, `git/` for checkouts and pull requests, `window/` for layout and commands, `storage/` for saved sets and notes, and `sharpen/` for prompt sources. In Spaces, `bar/`, `git/` and `list/` share a host.
 
-What the mods draw alike is in `shared/ui/`, so that the window looks like one program. Use it before you draw a control yourself, and extend it if it lacks something that two mods need:
+Use the controls in `shared/ui/` before you draw a new one. Put a control there when two mods need it.
 
-| File                                                      | What it has                                                                                                      |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `look.js`                                                 | Sizes, row heights, the ring of the keyboard, the second text of a selected row, and the font for code and output |
-| `icon.js`                                                 | `ICON`, where one icon has one meaning, and the spinner                                                          |
-| `button.js`, `field.js`, `choice.js`, `tabs.js`           | Buttons, text fields, switches and options, tabs and segments                                                    |
-| `dialog.js`, `panel.js`, `menu.js`, `state.js`            | The frame and title of a dialog, the title and headings of a panel, a menu, and what an empty, loading or failed view says |
-| `filter.js`, `lines.js`, `focus.js`, `viewport.js`        | The filter of a list, a panel whose keys go from line to line, the keyboard on the rows of a list, and only the rows in view |
-| `status.js`, `file-icons.js`, `message.js`, `popup.js`    | The state of an agent, the icon of a file, a text area that sends, and the size of a popup                       |
-| `session-row.js`, `changed-files.js`                      | The row of a session with its menu, and the changed files of a checkout                                          |
-| `dropdown.js`, `footer.js`                                | The menu below a button, and the keys at the bottom of a popup                                                   |
+| Path | What it has |
+| --- | --- |
+| `look.js`, `icon.js` | Sizes, colors, text, focus rings, action icons and the spinner |
+| `controls/` | Buttons, choices, dropdowns, fields, messages and tabs |
+| `layout/` | Dialogs, panels, menus, popups, footers and messages for empty, loading or failed views |
+| `lists/` | Filters, scrolling, focus, visible rows, sessions and changed files |
+| `icons/` | File icons, generated icon data and agent states |
 
-In words, a failure is “Cannot <verb> <object>” with the reason after it, the button after it is “Try again”. `shared/errors.js` writes the reason, `shared/words.js` counts and lists, and `shared/time.js` and `shared/tools.js` dates and the names of tools. `shared/ask.js` asks before a loss, and `shared/copy.js` copies a text and says so.
+Use “Cannot <verb> <object>” with a reason and “Try again” for a failure. `shared/errors.js` gives the reason. `shared/words.js`, `shared/time.js` and `shared/tools.js` format counts, dates and tool names. `shared/window/ask.js` asks before a loss. `shared/window/copy.js` copies text and confirms it.
 
 ## Checks
 
@@ -82,7 +79,7 @@ cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- 
 tests/run
 ```
 
-[Tests](#tests) shows how to run only some of them. On macOS, `tests/run` tests the helpers with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/install/package.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/projects.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them.
+[Tests](#tests) shows how to run only some of them. On macOS, `tests/run` tests the helpers with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes, and the release build from the first command. If `herdr-app` is installed, `tests/install/package.sh` also loads each mod in it. Install `wt` ([Worktrunk](docs/setup/projects.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them.
 
 `python3 -I tests/skills/workbench/hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
 

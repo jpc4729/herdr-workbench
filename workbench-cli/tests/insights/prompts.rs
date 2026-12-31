@@ -1,6 +1,7 @@
 //! The counts, filters, pages and previews of the prompts.
 
-use crate::{run, support};
+use crate::fixture::install;
+use crate::support::run;
 use serde_json::json;
 use std::fs;
 use std::io::Write;
@@ -22,7 +23,7 @@ fn claude(home: &Path, n: usize, cwd: &str, ms: u64, turns: &[(&str, &str)]) {
 
 #[test]
 fn scoped_counts_include_title_only_but_never_live_turns_or_replies() {
-    let temp = support::install();
+    let temp = install(&["grok-default", "claude-default"]);
     let home = temp.path();
     claude(
         home,
@@ -92,7 +93,7 @@ fn scoped_counts_include_title_only_but_never_live_turns_or_replies() {
 
 #[test]
 fn codex_filters_target_the_matching_turn_and_refuse_dirty_coverage() {
-    let temp = support::install();
+    let temp = install(&["codex-default"]);
     let home = temp.path();
     let dir = home.join("accounts/codex-default/.codex/sessions");
     fs::create_dir_all(&dir).unwrap();
@@ -120,7 +121,7 @@ fn codex_filters_target_the_matching_turn_and_refuse_dirty_coverage() {
 
 #[test]
 fn prompt_pages_bind_the_request_and_revision_across_equal_timestamps() {
-    let temp = support::install();
+    let temp = install(&["claude-default"]);
     let home = temp.path();
     for n in 1..=2 {
         claude(home, n, "/app", 1000, &[("user", "Repeat"); 31]);
@@ -161,7 +162,7 @@ fn prompt_pages_bind_the_request_and_revision_across_equal_timestamps() {
 
 #[test]
 fn preview_uses_the_tokenizer_and_utf8_byte_of_a_late_match() {
-    let temp = support::install();
+    let temp = install(&["claude-default"]);
     let home = temp.path();
     let text = format!("{}🐦 bold {}", "x".repeat(65535), "馬".repeat(500));
     claude(home, 1, "/app", 1000, &[("user", &text)]);
@@ -177,7 +178,7 @@ fn preview_uses_the_tokenizer_and_utf8_byte_of_a_late_match() {
 
 #[test]
 fn previews_show_the_specific_search_term_after_repeated_prefixes() {
-    let temp = support::install();
+    let temp = install(&["claude-default"]);
     let home = temp.path();
     let query = "overuse of bold fonts in the release summary";
     let prefix = "Check the instruction in this document. ".repeat(8);
@@ -195,7 +196,7 @@ fn previews_show_the_specific_search_term_after_repeated_prefixes() {
 
 #[test]
 fn byte_cap_counts_json_escapes_and_stops_before_an_oversized_row() {
-    let temp = support::install();
+    let temp = install(&["claude-default"]);
     let home = temp.path();
     let escaped = "\u{1}".repeat(300);
     claude(home, 1, "/app", 2000, &[("user", escaped.as_str()); 40]);

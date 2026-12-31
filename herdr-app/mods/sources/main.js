@@ -5,22 +5,22 @@ import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { appHome, checking, exec, home, nextCommand, terminals, theme, window } from "herdr";
 import { helperPath, tilde, workbenchPath } from "../../shared/paths.js";
-import { shownTerminal } from "../../shared/sessions/last-terminal.js";
-import { Filter } from "../../shared/ui/filter.js";
-import { Lines } from "../../shared/ui/lines.js";
+import { shownTerminal } from "../../shared/sessions/live/last-terminal.js";
+import { Filter } from "../../shared/ui/lists/filter.js";
+import { Lines } from "../../shared/ui/lists/lines.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
-import { panelHeader } from "../../shared/ui/panel.js";
-import { stateLine, tryAgain } from "../../shared/ui/state.js";
-import { viewTabs } from "../../shared/ui/tabs.js";
-import { openFile } from "../../shared/window/open.js";
-import { Opening, panelShown } from "../../shared/window/panels.js";
+import { panelHeader } from "../../shared/ui/layout/panel.js";
+import { stateLine, tryAgain } from "../../shared/ui/layout/state.js";
+import { viewTabs } from "../../shared/ui/controls/tabs.js";
+import { openFile } from "../../shared/window/files/open.js";
+import { Opening, panelShown } from "../../shared/window/layout/panels.js";
 import { POLL, isLoaded, isTool, kindOf, message, ordered, switchArgs, TABS } from "./model.js";
 import { discardCommand, recipePage } from "./recipe-page.js";
 import { Recipe } from "./recipe.js";
 import { INSET, bannerLines, groupLine, itemLine, recipeLine } from "./rows.js";
 
 /** @import { Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Sources } from "./model.js" */
 /** @import { View as Rows } from "./rows.js" */

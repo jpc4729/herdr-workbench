@@ -2,7 +2,7 @@
 import { total } from "../words.js";
 
 /** @import { Action, Conflict } from "./menu.js" */
-/** @import { gitState, publishTarget } from "./state.js" */
+/** @import { gitState, publishTarget } from "./checkout/state.js" */
 /** `conflict` is a merge or a rebase that waits. `publish` is where a branch without an upstream can go. @typedef {ReturnType<typeof gitState> & { conflict?: Conflict | null, publish?: ReturnType<typeof publishTarget> | null }} Tracked */
 
 /** @param {string} tip @param {string} [hint] @returns {Action} */

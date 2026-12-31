@@ -1,7 +1,7 @@
 // What the finder says in place of its rows, and what limits the rows that show.
-import { noMatch } from "../../shared/ui/state.js";
+import { noMatch } from "../../shared/ui/layout/state.js";
 
-/** @import { State } from "../../shared/ui/state.js" */
+/** @import { State } from "../../shared/ui/layout/state.js" */
 /** @import { Found, Query } from "./model.js" */
 /** The last finished text search. @typedef {{ words: string, found: Found[], more: boolean, error: string }} TextSearch */
 /** `problem`: why there are no files. `cut`: how many files the list has, if the folder has more. @typedef {{ query: Query, problem: State | null, loading: boolean, searching: boolean, text: TextSearch | null, cut: number }} Facts */

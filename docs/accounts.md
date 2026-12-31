@@ -35,7 +35,7 @@ Workbench keeps the settings, login and history of each account that you connect
 
 ## Start with your own settings
 
-A new account starts with the defaults of its tool. A Claude Code account also gets a [status line](#the-status-line-of-claude-code). To offer your own settings too, put them in `accounts/<tool>/` of your [profile](profile.md), with the names that they have in the folder of the tool:
+A new account starts with the defaults of its tool. A Claude Code account also gets a [status line](#the-status-line-of-claude-code). To offer your own settings too, put them in `accounts/<tool>/` of your [profile](setup/profile.md), with the names that they have in the folder of the tool:
 
 ```text
 ~/my-workbench/accounts/
@@ -104,13 +104,13 @@ An account can have options that Workbench passes to the tool before its own eac
 ["--permission-mode", "auto"]
 ```
 
-To give each account of a tool the same options, put them in the `options.json` of your [profile](profile.md). An account with its own file uses only that one, so `[]` gives it none.
+To give each account of a tool the same options, put them in the `options.json` of your [profile](setup/profile.md). An account with its own file uses only that one, so `[]` gives it none.
 
 For Codex, your options replace `--ask-for-approval=on-request`. If the file of an account is invalid or other users can access it, no session starts in the account and the error names the file. Workbench workers do not use these options.
 
 ## Use the colors of VS Code
 
-Workbench has the VS Code themes “Dark 2026” and “Light 2026” for the tools that it starts. Without a choice, each tool keeps its own theme. To choose one for all accounts, put a `theme.json` in your [profile](profile.md) and run `"$workbench" --setup`:
+Workbench has the VS Code themes “Dark 2026” and “Light 2026” for the tools that it starts. Without a choice, each tool keeps its own theme. To choose one for all accounts, put a `theme.json` in your [profile](setup/profile.md) and run `"$workbench" --setup`:
 
 ```json
 { "theme": "dark-2026" }

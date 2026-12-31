@@ -1,15 +1,15 @@
 // The parts of the dialog with the top processes: the totals, the headings, a row, and the question before a process ends.
 import { div } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { buttonRow, textButton } from "../../shared/ui/button.js";
+import { buttonRow, textButton } from "../../shared/ui/controls/button.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { BUTTON_ROW, SMALL, faint, focusRing, spoken } from "../../shared/ui/look.js";
-import { stateNote } from "../../shared/ui/state.js";
+import { stateNote } from "../../shared/ui/layout/state.js";
 import { LABELS, details } from "./model.js";
 import { keyOf, memoryText } from "./processes.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Line } from "../../shared/ui/lines.js" */
+/** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Reading } from "./model.js" */
 /** @import { Process, Sort } from "./processes.js" */

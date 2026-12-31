@@ -1,16 +1,16 @@
 // The writes that ask before they run: a conflict that is resolved, a discard, a commit beside an agent, Undo and Amend.
 import { readTextFile } from "herdr";
-import { shortName } from "../../shared/ask.js";
-import { baseName } from "../../shared/window/open.js";
+import { shortName } from "../../shared/window/ask.js";
+import { baseName } from "../../shared/window/files/open.js";
 import { Asked, agentCount, flat } from "./ask.js";
-import { COMMIT } from "./form.js";
-import { amend, commit, discard, markedLines, planDiscard, stagedNow, undo } from "./git.js";
+import { COMMIT } from "./view/form.js";
+import { amend, commit, discard, markedLines, planDiscard, stagedNow, undo } from "./git/commands.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Question } from "../../shared/ask.js" */
-/** @import { Commit } from "./git.js" */
+/** @import { Question } from "../../shared/window/ask.js" */
+/** @import { Commit } from "./git/commands.js" */
 /** @import Changes from "./main.js" */
-/** @import { File } from "./status.js" */
+/** @import { File } from "./git/status.js" */
 
 /** The name of a file in a title. @param {string} path */
 export const quoted = (path) => `“${shortName(flat(baseName(path.replace(/\/$/, ""))))}”`;

@@ -1,17 +1,28 @@
 //! The sessions of Grok: its exports, its project logs, and what stays when an export fails.
 
-use crate::{rows, run, support, write};
+use crate::fixture::{install, write};
+use crate::lsof::lsof;
+use crate::support::{rows, run};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 const ID: &str = "98bb4599-a282-4c3d-9189-b46bf77b1c6e";
 const OTHER: &str = "f591829f-99a3-4a44-88bd-08b0b3d6aec8";
 const CHILD: &str = "6ee574bf-b21a-4380-a7f4-455b32d11bd7";
+
+fn exporter(home: &Path, script: impl AsRef<[u8]>) -> PathBuf {
+    let path = write(home.join("grok"), script);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    path
+}
 
 fn meta(home: &Path, id: &str, mut fields: Value) {
     fields["sessionId"] = json!(id);
@@ -50,13 +61,12 @@ fn prompts(home: &Path) {
 
 #[test]
 fn grok_exports_once_and_keeps_code_headings_inside_their_message() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Grok notes","isArchived":true}));
     prompts(home);
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    let tool = exporter(
+        home,
         format!(
             r#"#!/bin/sh
 [ "$1" = export ] && [ "$2" = {ID} ] && [ "$#" = 2 ] || exit 1
@@ -88,9 +98,7 @@ excluded
 END
 "#
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     run(home, json!({"op":"refresh","stage":"main"}));
     assert!(!home.join("accounts/grok-default/calls").exists());
     assert_eq!(rows(home, "you:birch")[0]["name"], "Grok notes");
@@ -146,7 +154,7 @@ END
 
 #[test]
 fn grok_partial_exports_keep_follow_ups_and_assistant_text() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Questions","isArchived":false}));
     let prompts = ["  First\n", "Second", "\tSecond\n\n"].map(|prompt| {
@@ -156,13 +164,10 @@ fn grok_partial_exports_keep_follow_ups_and_assistant_text() {
         home.join("accounts/grok-default/.grok/sessions/%2Fsrc%2Fa%20b/prompt_history.jsonl"),
         prompts.join("\n"),
     );
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    let tool = exporter(
+        home,
         "#!/bin/sh\necho '## User\nFirst\n## Assistant\nReply'\n",
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     run(home, json!({"op":"refresh"}));
     let key = &rows(home, "ai:reply")[0]["key"];
     let revision = rows(home, "you:second")[0]["sessionRevision"].clone();
@@ -199,6 +204,24 @@ fn grok_partial_exports_keep_follow_ups_and_assistant_text() {
     );
 }
 
+// The last exporter announces its arrival and blocks until the test releases it.
+// Keep both ends open so a failed export cannot strand an open() call.
+fn pipe(home: &Path, name: &str) -> fs::File {
+    let path = home.join("accounts/grok-default").join(name);
+    assert!(
+        Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::File::options()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap()
+}
+
 fn blocked_export(
     home: &Path,
     stage: &str,
@@ -206,13 +229,10 @@ fn blocked_export(
 ) -> Value {
     meta(home, ID, json!({"title":"Before"}));
     prompts(home);
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    let tool = exporter(
+        home,
         "#!/bin/sh\nprintf '## User\\nAsk birch\\n## Assistant\\nOriginal\\n'\n",
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     run(home, json!({"op":"refresh"}));
     let db = home.join(format!(
         "accounts/grok-default/.grok/agent-host/sessions/{ID}/session.sqlite"
@@ -229,7 +249,7 @@ id=$2
 set -- "${GROK_HOME%/*}"/call-*
 if [ "$#" -eq 5 ]; then
     echo ready > "${GROK_HOME%/*}/blocked"
-    while [ ! -f "${GROK_HOME%/*}/release" ]; do /bin/sleep 0.02; done
+    read -r reply < "${GROK_HOME%/*}/release" || exit 1
 fi
 if [ -f "$GROK_HOME/agent-host/sessions/$id/session.sqlite" ]; then
     printf '## User\nAsk birch\n## Assistant\nObsolete\n'
@@ -241,16 +261,25 @@ fi
     .unwrap();
     let cache = Connection::open(home.join("cache/workbench-search/index.sqlite3")).unwrap();
     cache.busy_timeout(Duration::from_millis(100)).unwrap();
+    let blocked = pipe(home, "blocked");
+    let mut release = pipe(home, "release");
     thread::scope(|scope| {
         let refresh = scope.spawn(|| run(home, json!({"op":"refresh","stage":stage})));
-        while !home.join("accounts/grok-default/blocked").exists() {
-            assert!(!refresh.is_finished(), "no export was blocked");
-            thread::sleep(Duration::from_millis(10));
+        let (send, ready) = mpsc::channel();
+        let mut reader = &blocked;
+        scope.spawn(move || {
+            let _ = send.send(reader.read_exact(&mut [0]));
+        });
+        let started = ready.recv_timeout(Duration::from_secs(10));
+        if started.is_err() {
+            // Wake the reader even if the exporter never reached the pipe.
+            (&blocked).write_all(b"x").unwrap();
         }
+        started.unwrap().unwrap();
         // The fifth export has started, but the first batch must still be private.
         let visible = rows(home, "ai:batched");
         let written = during(&cache);
-        fs::write(home.join("accounts/grok-default/release"), "").unwrap();
+        release.write_all(b"go\n").unwrap();
         let result = refresh.join().unwrap();
         assert_eq!(written.unwrap(), 1);
         assert!(visible.is_empty());
@@ -261,7 +290,7 @@ fi
 
 #[test]
 fn blocked_grok_export_leaves_feedback_writable_and_rechecks_the_source() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     let result = blocked_export(home, "exports", |cache| {
         write(
@@ -290,7 +319,7 @@ fn blocked_grok_export_leaves_feedback_writable_and_rechecks_the_source() {
 
 #[test]
 fn blocked_grok_export_cannot_replace_a_newer_index_revision() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     blocked_export(home, "", |cache| {
         cache.execute(
@@ -313,22 +342,20 @@ fn blocked_grok_export_cannot_replace_a_newer_index_revision() {
 
 #[test]
 fn grok_reexports_when_only_the_database_or_wal_changes() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Notes","isArchived":false}));
     let db = home.join(format!(
         "accounts/grok-default/.grok/agent-host/sessions/{ID}/session.sqlite"
     ));
-    let tool = home.join("grok");
-    write(
-        tool.clone(),
+    exporter(
+        home,
         r#"#!/bin/sh
 db="$GROK_HOME/agent-host/sessions/$2/session.sqlite"
 printf '## User\n\nHelp\n\n## Assistant\n\n'
 if [ -f "$db-wal" ]; then /bin/cat "$db-wal"; else /bin/cat "$db"; fi
 "#,
     );
-    fs::set_permissions(tool, fs::Permissions::from_mode(0o700)).unwrap();
     let refresh = || run(home, json!({"op":"refresh"}));
     write(db.clone(), "oak");
     refresh();
@@ -345,7 +372,7 @@ if [ -f "$db-wal" ]; then /bin/cat "$db-wal"; else /bin/cat "$db"; fi
 
 #[test]
 fn grok_caches_empty_exports_until_prompts_or_metadata_change() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(
         home,
@@ -358,17 +385,14 @@ fn grok_caches_empty_exports_until_prompts_or_metadata_change() {
         json!({"title":"Only a title","isArchived":false}),
     );
     prompts(home);
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    let tool = exporter(
+        home,
         r#"#!/bin/sh
 echo call >> "${GROK_HOME%/*}/$2"
 echo "Error: Session '$2' has no conversation content to export" >&2
 exit 1
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let first = run(home, json!({"op":"refresh"}));
     assert_eq!(first["warnings"], json!([]));
     assert_eq!(rows(home, "you:birch")[0]["id"], ID);
@@ -405,7 +429,7 @@ exit 1
 
 #[test]
 fn grok_retains_prompts_when_export_is_missing_or_fails_after_writing() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"In progress","isArchived":false}));
     meta(
@@ -419,13 +443,10 @@ fn grok_retains_prompts_when_export_is_missing_or_fails_after_writing() {
     assert_eq!(rows(home, "metadata")[0]["id"], CHILD);
     assert_eq!(rows(home, "you:orphan")[0]["cwd"], "/src/a b");
     assert!(rows(home, "excluded").is_empty());
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    exporter(
+        home,
         "#!/bin/sh\necho '## Assistant\nexcluded'\necho excluded >&2\nexit 1\n",
-    )
-    .unwrap();
-    fs::set_permissions(tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     meta(home, ID, json!({"title":"Retitled","isArchived":false}));
     let refresh = run(home, json!({"op":"refresh"}));
     assert!(!refresh.to_string().contains("excluded"));
@@ -444,7 +465,7 @@ fn grok_retains_prompts_when_export_is_missing_or_fails_after_writing() {
 
 #[test]
 fn grok_does_not_treat_removed_project_prompts_as_exported_turns() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     prompts(home);
     run(home, json!({"op":"refresh"}));
@@ -464,16 +485,13 @@ fn grok_does_not_treat_removed_project_prompts_as_exported_turns() {
 
 #[test]
 fn grok_keeps_exported_replies_when_a_later_export_fails() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Before","isArchived":false}));
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    let tool = exporter(
+        home,
         "#!/bin/sh\nprintf '## User\\n\\n  ask\\n\\n\\n## Assistant\\n\\n  walrus\\n\\n'\n",
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     run(home, json!({"op":"refresh"}));
     assert_eq!(rows(home, "ai:walrus")[0]["name"], "Before");
     let read = run(
@@ -494,16 +512,13 @@ fn grok_keeps_exported_replies_when_a_later_export_fails() {
 
 #[test]
 fn grok_does_not_export_a_linked_database() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Private","isArchived":false}));
-    let tool = home.join("grok");
-    fs::write(
-        &tool,
+    let tool = exporter(
+        home,
         "#!/bin/sh\necho call > \"${GROK_HOME%/*}/calls\"\necho '## User\nexcluded'\n",
-    )
-    .unwrap();
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     symlink(
         &tool,
         home.join(format!(
@@ -518,7 +533,7 @@ fn grok_does_not_export_a_linked_database() {
 
 #[test]
 fn unreadable_grok_project_does_not_hide_or_freeze_other_projects() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     prompts(home);
     let log = home.join("accounts/grok-default/.grok/sessions/%2Fother/prompt_history.jsonl");
@@ -564,7 +579,7 @@ fn unreadable_grok_project_does_not_hide_or_freeze_other_projects() {
 
 #[test]
 fn a_linked_grok_directory_invalidates_the_whole_account() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Visible","isArchived":false}));
     symlink(home, home.join("accounts/grok-default/.grok/sessions")).unwrap();
@@ -574,13 +589,12 @@ fn a_linked_grok_directory_invalidates_the_whole_account() {
 
 #[test]
 fn matching_grok_ids_keep_exports_and_launchers_separate() {
-    let temp = support::install();
+    let temp = install(&["grok-1", "grok-default"]);
     let root = temp.path();
     let cwd = root.join("projects/example");
     fs::create_dir_all(&cwd).unwrap();
-    let tool = root.join("grok");
-    write(
-        tool.clone(),
+    exporter(
+        root,
         r#"#!/bin/sh
 [ "${GROK_HOME##*/}" = .grok ] || exit 1
 [ "$1" = export ] || exit 1
@@ -588,8 +602,7 @@ account=${GROK_HOME%/*}
 printf '## User\n%s\n' "${account##*/}"
 "#,
     );
-    fs::set_permissions(tool, fs::Permissions::from_mode(0o700)).unwrap();
-    support::lsof(root, &[]);
+    lsof(root, &[]);
     for profile in ["grok-default", "grok-1"] {
         let session = root.join(format!("accounts/{profile}/.grok/agent-host/sessions/{ID}"));
         write(
@@ -628,7 +641,7 @@ printf '## User\n%s\n' "${account##*/}"
 
 #[test]
 fn grok_keeps_no_copy_of_a_deleted_input() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     meta(home, ID, json!({"title":"Sheet","isArchived":false}));
     prompts(home);

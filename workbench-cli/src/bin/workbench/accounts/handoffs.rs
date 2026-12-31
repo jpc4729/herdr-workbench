@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-pub fn folder(root: &Path) -> Result<PathBuf> {
+pub(crate) fn folder(root: &Path) -> Result<PathBuf> {
     paths::state(root, "handoffs")
 }
 
@@ -33,7 +33,7 @@ fn all(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 // They hold a copy of the history of the account, also one that has other accounts too.
-pub fn forget(root: &Path, account: &str) -> Result<()> {
+pub(super) fn forget(root: &Path, account: &str) -> Result<()> {
     for handoff in all(root)? {
         if fs::read_to_string(handoff.join("account"))
             .is_ok_and(|from| from.lines().any(|id| id == account))
@@ -143,7 +143,7 @@ fn expire(path: &Path) -> Result<()> {
 
 // Each start of a session does this. It must not stop the session, and another
 // start can remove the same folder.
-pub fn sweep(root: &Path) {
+pub(super) fn sweep(root: &Path) {
     for handoff in all(root).unwrap_or_default() {
         let _ = expire(&handoff);
     }
@@ -151,9 +151,14 @@ pub fn sweep(root: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{folder, sweep};
     use crate::accounts::private_file;
+    use crate::paths;
+    use anyhow::Result;
+    use std::fs;
     use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+    use std::time::UNIX_EPOCH;
 
     #[test]
     fn sweep_only_removes_private_handoff_copies() -> Result<()> {

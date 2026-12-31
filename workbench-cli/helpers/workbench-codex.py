@@ -1,4 +1,7 @@
-"""Print recent Codex threads as id, cwd, updatedAt and title in tab-separated rows."""
+"""Print recent Codex threads as id, cwd, updatedAt and title in tab-separated rows.
+
+The picker and its limits reader use the same app-server handshake and request IDs.
+"""
 
 import fcntl
 import json
@@ -24,25 +27,32 @@ class DeadlineReached(Exception):
     pass
 
 
-def send(server, message):
-    server.stdin.write(json.dumps(message).encode() + b"\n")
-    server.stdin.flush()
+class AppServer:
+    """One request at a time. The caller owns the process and the deadline."""
 
+    def __init__(self, process):
+        self.process = process
+        self.request_id = 0
+        client = {"name": "workbench", "title": "workbench picker", "version": "1"}
+        self.request("initialize", {"clientInfo": client})
+        self._send({"method": "initialized", "params": {}})
 
-def request(server, request_id, method, params):
-    send(server, {"id": request_id, "method": method, "params": params})
-    for line in server.stdout:
-        message = json.loads(line)
-        if (
-            isinstance(message, dict)
-            and message.get("id") == request_id
-            and "method" not in message
-        ):
+    def _send(self, message):
+        self.process.stdin.write(json.dumps(message).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def request(self, method, params):
+        self.request_id += 1
+        self._send({"id": self.request_id, "method": method, "params": params})
+        for line in self.process.stdout:
+            message = json.loads(line)
+            if not isinstance(message, dict) or message.get("id") != self.request_id or "method" in message:
+                continue
             result = message.get("result")
             if isinstance(result, dict):
                 return result
             break
-    raise ValueError(f"no response for {method}")
+        raise ValueError(f"no response for {method}")
 
 
 def record(thread, checkouts, roots):
@@ -180,15 +190,13 @@ def thread_pages(server):
         # A larger page can exhaust the deadline before any rows arrive.
         "limit": LIMIT,
     }
-    request_id = 1  # initialize
     # Scan logs only if the index is unavailable or runs out of usable threads.
     for options in ({"useStateDbOnly": True}, {}):
         params = filters | options
         cursors = set()
         while True:
-            request_id += 1
             try:
-                page = request(server, request_id, "thread/list", params)
+                page = server.request("thread/list", params)
             except ValueError:
                 break
             data = page.get("data")
@@ -222,14 +230,7 @@ def recent_threads(folders, exact):
         try:
             # Bound the whole exchange, including partial reads and blocked writes.
             signal.setitimer(signal.ITIMER_REAL, 2)
-            client = {
-                "name": "workbench",
-                "title": "workbench picker",
-                "version": "1",
-            }
-            request(server, 1, "initialize", {"clientInfo": client})
-            send(server, {"method": "initialized", "params": {}})
-            for page in thread_pages(server):
+            for page in thread_pages(AppServer(server)):
                 for thread in page:
                     row = record(thread, checkouts, roots)
                     if (

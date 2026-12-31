@@ -4,15 +4,15 @@ import { View, div } from "gpui-kit";
 import { InputState, ScrollHandle, Scrollbar, Textarea, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, closeOverlay, props, run, setShared, theme } from "herdr";
 import { choices, files, review } from "./model.js";
-import { buttonRow, textButton } from "../../shared/ui/button.js";
-import { changedFile, groupRows, groupTitle, rowKey } from "../../shared/ui/changed-files.js";
-import { radioRows } from "../../shared/ui/choice.js";
-import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
-import { fieldFrame, textField } from "../../shared/ui/field.js";
+import { buttonRow, textButton } from "../../shared/ui/controls/button.js";
+import { changedFile, groupRows, groupTitle, rowKey } from "../../shared/ui/lists/changed-files.js";
+import { radioRows } from "../../shared/ui/controls/choice.js";
+import { dialogFrame, dialogTitle } from "../../shared/ui/layout/dialog.js";
+import { fieldFrame, textField } from "../../shared/ui/controls/field.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { PANEL_ROW, SMALL, TEXT } from "../../shared/ui/look.js";
-import { MessageField } from "../../shared/ui/message.js";
-import { overlaySize } from "../../shared/ui/popup.js";
+import { MessageField } from "../../shared/ui/controls/message.js";
+import { overlaySize } from "../../shared/ui/layout/popup.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */

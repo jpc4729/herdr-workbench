@@ -1,9 +1,9 @@
 // Load only the open proofs of the current report, a few at a time and after the frame.
 import { appHome } from "herdr";
 import { dataHome } from "../../shared/paths.js";
-import { preview } from "../../shared/previews.js";
+import { preview } from "../../shared/storage/previews.js";
 import { request } from "../../shared/sessions/search.js";
-import { shownTarget, targetKey } from "../../shared/sessions/target.js";
+import { shownTarget, targetKey } from "../../shared/sessions/live/target.js";
 import { linesOf } from "./text.js";
 
 /** @import { Context } from "gpui-kit" */

@@ -2,13 +2,13 @@
 // it, the pane that has it later, and the repo of the shown folder. This only asks the helpers. It
 // never types into a session, resumes it or forks it.
 import { agents, appHome, checking, exec, panes } from "herdr";
-import { location, shownTerminal } from "../sessions/last-terminal.js";
+import { location, shownTerminal } from "../sessions/live/last-terminal.js";
 import { helperPath, repoLabel } from "../paths.js";
 import { request } from "../sessions/search.js";
-import { shownTarget, targetKey, targetOf } from "../sessions/target.js";
+import { shownTarget, targetKey, targetOf } from "../sessions/live/target.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Target } from "../sessions/target.js" */
+/** @import { Target } from "../sessions/live/target.js" */
 /** @import { Repo, Session } from "./model.js" */
 /** `none`: no agent in the terminal. `new`: no reply yet. `closed`: Sharpen cannot read it, and `reason` says why. `last` is the last prompt of the session, because two sessions can have one name. It is only for the screen. @typedef {{ state: "none" | "looking" | "ready" | "new" | "closed", session: Session | null, reason: string, last: string }} Found */
 /** What the helper says of a session. @typedef {(profile: string, id: string) => Promise<{ readable: boolean, reason: string, last: string }>} Check */

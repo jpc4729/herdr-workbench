@@ -7,47 +7,20 @@ mod cache;
 mod history;
 mod index;
 mod insights;
-mod patterns;
-mod provenance;
 mod query;
 mod targets;
 mod work;
 
-use accounts::{Install, profile_tool};
+use accounts::Install;
 use anyhow::{Context, Result, bail, ensure};
 use cache::database;
 use serde_json::{Value, json};
 use std::env;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::io::Read;
 
 // The most bytes of a request on stdin, as large as arguments can be.
 const REQUEST_LIMIT: u64 = 1024 * 1024;
-
-// A session of any tool that this program can index.
-struct SavedSession {
-    tool: &'static str,
-    profile: String,
-    id: String,
-    cwd: String,
-    name: String,
-    time: i64,
-    path: PathBuf,
-    resumable: bool,
-    prompts: Vec<String>,
-}
-
-impl SavedSession {
-    pub fn key(&self) -> String {
-        format!("{}:{}", self.profile, self.id)
-    }
-
-    pub(crate) fn needs_export(&self) -> bool {
-        self.tool == "grok" && self.path.ends_with("meta.json")
-    }
-}
+const PAGE_BYTES: usize = 64 * 1024;
 
 fn uuid(id: &str) -> bool {
     id.len() == 36
@@ -61,38 +34,9 @@ fn field<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
 
-fn private_file(path: &Path) -> Result<File> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(
-            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
-                .bits()
-                .try_into()?,
-        )
-        .open(path)?;
-    let meta = file.metadata()?;
-    ensure!(
-        meta.is_file()
-            && meta.nlink() == 1
-            && meta.mode() & 0o444 != 0
-            && meta.uid() == rustix::process::getuid().as_raw()
-    );
-    Ok(file)
-}
-
-// The records of a log. A line that is not JSON, such as one still being written, does not count.
-fn json_lines(file: File) -> impl Iterator<Item = Result<Value>> {
-    BufReader::new(file)
-        .split(b'\n')
-        .filter_map(|line| match line {
-            Ok(bytes) => serde_json::from_slice(&bytes).ok().map(Ok),
-            Err(error) => Some(Err(error.into())),
-        })
-}
-
-fn run() -> Result<Value> {
+fn request() -> Result<Value> {
     let mut args = env::args_os().skip(1);
-    let mut req: Value = match args.next() {
+    let req: Value = match args.next() {
         Some(text) => serde_json::from_str(text.to_str().context("encoding")?)?,
         // Other processes can see an argument, so private text comes this way.
         None => {
@@ -105,34 +49,42 @@ fn run() -> Result<Value> {
         }
     };
     ensure!(args.next().is_none() && req.is_object());
+    Ok(req)
+}
+
+fn run() -> Result<Value> {
+    let mut req = request()?;
     let install = Install::load()?;
-    let op = field(&req, "op").to_owned();
-    if op == "work" {
-        return Ok(work::request(&install, &req));
-    }
-    if matches!(op.as_str(), "query" | "identify") {
-        if let Some(items) = req["live"].as_array_mut() {
-            for item in items {
-                if op == "identify" {
-                    targets::verify_active(&install, item);
-                } else {
+    match field(&req, "op") {
+        "work" => return Ok(work::request(&install, &req)),
+        "identify" => {
+            let Value::Array(mut live) = req["live"].take() else {
+                return Ok(json!({"live":[]}));
+            };
+            for item in &mut live {
+                targets::verify_active(&install, item);
+            }
+            return Ok(json!({"live":live}));
+        }
+        "query" => {
+            if let Some(items) = req["live"].as_array_mut() {
+                for item in items {
                     targets::identify(&install, item);
                 }
             }
         }
-        if op == "identify" {
-            return Ok(json!({"live":req["live"].as_array().cloned().unwrap_or_default()}));
-        }
+        _ => {}
     }
-    let mut db = database(&install, &op)?;
+    let op = field(&req, "op");
+    let mut db = database(&install, op)?;
     if op == "refresh" {
         return index::refresh(&install, &mut db, field(&req, "stage"));
     }
     let tx = db.transaction()?;
     if !tx.table_exists(None, "sessions")? {
-        index::schema(&tx)?;
+        index::schema::create(&tx)?;
     }
-    match op.as_str() {
+    match op {
         "insights" => insights::query(&tx, &req),
         "insight-feedback" => {
             let result = insights::query(&tx, &req)?;
@@ -140,7 +92,7 @@ fn run() -> Result<Value> {
             Ok(result)
         }
         "query" => query::search(&tx, &req),
-        "read" => query::read(&tx, &req),
+        "read" => query::reader::read(&tx, &req),
         "validate" => Ok(targets::validate(&install, &tx, field(&req, "key")).unwrap_or_else(|_| {
             json!({"error":"Check the session, its owner and folder. It may already be open."})
         })),

@@ -21,10 +21,9 @@ import time
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from install import CLI, PYTHON, account  # noqa: E402
+from install import CLI, PYTHON, account, install_picker
 
 HELPERS = CLI / "helpers"
-PARTS = ("accounts", "data", "discovery", "keys", "render", "sessions", "usage")
 WORKBENCH = CLI.parent / "bin/workbench"
 RENDERER = CLI / "target/release/workbench-render"
 THREAD = "01234567-89ab-7def-8123-456789abcdef"
@@ -204,8 +203,7 @@ def installed(root):
     """A copy of the launcher with its parts, but without the renderer, which only the two pickers need."""
     copy = root / "scripts/installed"
     copy.mkdir()
-    for name in (*(f"workbench-{part}.zsh" for part in PARTS), "workbench-codex.py", "workbench-agy.py", "workbench-limits.py"):
-        shutil.copy(HELPERS / name, copy / name)
+    install_picker(copy)
     shutil.copy(RENDERER.with_name("workbench"), copy / "workbench")
     return copy / "workbench", copy / "workbench-render"
 
@@ -378,7 +376,8 @@ class Here:
 
 
 def test(main):
-    with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as scratch:
+    # fzf needs room for its socket even when the caller has a long TMPDIR.
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR", "/tmp")) as scratch:
         main(World(Path(scratch).resolve()))
 
 

@@ -5,16 +5,16 @@ import { View, div } from "gpui-kit";
 import { InputState, Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
 import { checking, closeOverlay, props, run, theme } from "herdr";
 import { errorMessage } from "../../shared/errors.js";
-import { location } from "../../shared/sessions/last-terminal.js";
-import { textField } from "../../shared/ui/field.js";
-import { footer } from "../../shared/ui/footer.js";
+import { location } from "../../shared/sessions/live/last-terminal.js";
+import { textField } from "../../shared/ui/controls/field.js";
+import { footer } from "../../shared/ui/layout/footer.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { SMALL, TEXT } from "../../shared/ui/look.js";
-import { FIND_SIZE, overlaySize } from "../../shared/ui/popup.js";
-import { stateNote } from "../../shared/ui/state.js";
-import { entryOf, selectTab } from "../../shared/window/global-files.js";
-import { fileKey, isGlobal, keyPath } from "../../shared/window/open.js";
-import { onMac } from "../../shared/window/reveal.js";
+import { FIND_SIZE, overlaySize } from "../../shared/ui/layout/popup.js";
+import { stateNote } from "../../shared/ui/layout/state.js";
+import { entryOf, selectTab } from "../../shared/window/files/global.js";
+import { fileKey, isGlobal, keyPath } from "../../shared/window/files/open.js";
+import { onMac } from "../../shared/window/files/reveal.js";
 import { formatShortcut } from "../../shared/window/shortcut.js";
 import { best, parse, placeIn } from "./model.js";
 import { NO_FOLDER, emptyState, limitNote } from "./notes.js";
@@ -24,7 +24,7 @@ import { openTabs } from "./tabs.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { State } from "../../shared/ui/state.js" */
+/** @import { State } from "../../shared/ui/layout/state.js" */
 /** @import { Fit } from "./model.js" */
 /** @import { Facts, TextSearch } from "./notes.js" */
 /** @import { List, Place } from "./ripgrep.js" */

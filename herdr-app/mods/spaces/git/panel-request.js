@@ -2,7 +2,7 @@
 // state and runs a command, because a command has no arguments that another mod can check.
 import { setShared, shared } from "herdr";
 import { cannotTitle } from "./actions.js";
-import { gitOf, warnToast } from "./io.js";
+import { gitOf, warnToast } from "./checkout/io.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { GitRequest } from "../../../shared/git/menu.js" */

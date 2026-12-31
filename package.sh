@@ -7,9 +7,12 @@ source "${BASH_SOURCE[0]%/*}/herdr-app/package.sh"
 package_files() {
   local emit=$1 file
   for file in workbench scratch; do "$emit" "bin/$file" "bin/$file"; done
-  for file in workbench-{accounts,data,discovery,keys,render,sessions,shell,usage}.zsh \
-    workbench-{agy,codex,handoff,insights,limits,mcp,recovery,sets,setup,sharpen,sources}.py agent-stats.py workbench-voice.{py,swift} workbench-editor workbench-statusline; do
-    "$emit" "workbench-cli/helpers/$file" "bin/$file"
+  # The launcher and the app look for each helper by name beside the installed command.
+  for file in workbench-{data,shell}.zsh workbench-{agy,codex,handoff,limits,recovery}.py \
+    picker/workbench-{accounts,discovery,keys,render,sessions,usage}.zsh \
+    insights/{agent-stats,workbench-insights}.py panels/workbench-{mcp,sets,sharpen,sources}.py \
+    setup/workbench-{editor,setup.py,statusline} voice/workbench-voice.{py,swift}; do
+    "$emit" "workbench-cli/helpers/$file" "bin/${file##*/}"
   done
   for file in AGENTS.md {artifact,dev-sandbox,plan-work,report-checks,sharpen-prompt,ship-check,triage,verify-app,verify-recipe,workbench}/{SKILL.md,agents/openai.yaml} \
     sharpen-prompt/{references/session.md,scripts/session.py} artifact/scripts/{artifact.css,artifact.py,snapshot.js} report-checks/scripts/checks.py verify-recipe/scripts/recipe.py \

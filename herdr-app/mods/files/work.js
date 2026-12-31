@@ -1,10 +1,10 @@
 // What the row menu does to files on this Mac.
 import { exec, shared } from "herdr";
-import { shortName } from "../../shared/ask.js";
-import { DIRTY, editorOf, fileKey, globalFiles, keyPath, setGlobal } from "../../shared/window/open.js";
-import { folderOf } from "./menu.js";
+import { shortName } from "../../shared/window/ask.js";
+import { DIRTY, editorOf, fileKey, globalFiles, keyPath, setGlobal } from "../../shared/window/files/open.js";
+import { folderOf } from "./view/menu.js";
 
-/** @import { File } from "./menu.js" */
+/** @import { File } from "./view/menu.js" */
 /** @typedef {"file" | "folder" | "rename"} Kind */
 
 /** @param {string} root @param {string} path */

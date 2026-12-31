@@ -16,7 +16,6 @@ from herd_bench import (
     BRIEF,
     DEFAULT,
     check,
-    coordinator,
     exited,
     herd_module,
     herd_options,
@@ -485,8 +484,7 @@ def test_history_commands(bench):
     bench.report("done").write_text("Done: it works.\n")
     done = terminal("t5", "done", run, status={"app": "claude-code", "state": "done"})
     old = exited(bench, "t6", "again", "claude", session="56565656-80cd-469f-b8b1-8b2f455c8582")
-    bench.can("get", coordinator("claude-code"))
-    bench.can("run", {"address": "t9"})
+    bench.allow_start("t9")
     bench.can("send", {"started": True, "turn": 2})
     bench.can("label", {**done, "labels": {**done["labels"], "keep": "1"}})
     bench.can("wait", {"reason": "timeout", "children": []})

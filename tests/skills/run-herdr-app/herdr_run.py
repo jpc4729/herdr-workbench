@@ -1,4 +1,3 @@
-#!/usr/bin/env -S python3 -I
 """Check that herdr_run.py stops only the processes of its own run. It starts no app and no core."""
 
 import importlib.util

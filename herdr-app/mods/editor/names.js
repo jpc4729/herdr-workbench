@@ -1,7 +1,7 @@
 // The name of the editor's pane, which says which file it shows, and the name that a note gives its tab.
 import { panes, run, setShared, shared, spaces } from "herdr";
-import { NEW_NOTE } from "../../shared/notes.js";
-import { EDITOR, TITLES, baseName, isKey } from "../../shared/window/open.js";
+import { NEW_NOTE } from "../../shared/storage/notes.js";
+import { EDITOR, TITLES, baseName, isKey } from "../../shared/window/files/open.js";
 
 const editors = () => panes().filter((p) => p.mod === EDITOR);
 

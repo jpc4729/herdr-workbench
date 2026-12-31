@@ -3,12 +3,11 @@
 mod accounts;
 mod cli;
 mod launch;
-mod logos;
 mod paths;
 mod picker;
 
 use accounts::Accounts;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use cli::Mode;
 use std::env;
 use std::ffi::OsStr;
@@ -48,18 +47,7 @@ impl Workbench {
             .env("WORKBENCH_CONFIGS", &self.accounts.configs)
             .env_remove("WORKBENCH_PROJECT_ACCOUNTS")
             .env_remove("WORKBENCH_LOGO_RGB");
-        if let Some(images) = logos::IMAGES.as_ref() {
-            cmd.env("WORKBENCH_LOGOS", "kitty")
-                .env("WORKBENCH_LOGO_RGB", &images.rgb);
-        } else if logos::automatic()
-            && let Some(home) = env::var_os("HOME")
-            && PathBuf::from(home)
-                .join("Library/Fonts/HerdrTools.ttf")
-                .is_file()
-        {
-            // The user can install this font from assets/, for logos in a terminal with no images.
-            cmd.env("WORKBENCH_LOGOS", "font");
-        }
+        picker::logos::configure(&mut cmd);
         if env_set("WORKBENCH_CD_FILE") {
             cmd.env("WORKBENCH_SHELL", "1");
         } else {
@@ -75,33 +63,6 @@ fn env_set(name: &str) -> bool {
 
 fn exec(cmd: &mut Command) -> Result<ExitCode> {
     Err(cmd.exec()).with_context(|| format!("cannot run {}", cmd.get_program().to_string_lossy()))
-}
-
-// The row of workbench --here for the saved session target, from the lines of
-// workbench --list sessions: kind, target, tool, profile, age, folder and title.
-// The folder of the line keeps the logical path of the shell.
-fn saved(sessions: &[u8], target: &str, chosen: &str, tool: &str) -> Option<picker::Selection> {
-    sessions.split(|b| *b == b'\n').find_map(|line| {
-        let fields: Vec<_> = std::str::from_utf8(line).ok()?.split('\t').collect();
-        let [kind, found, _, owner, _, folder, _] = fields[..] else {
-            return None;
-        };
-        // Claude can transfer a session. Other providers require its owner.
-        let account = if tool == "claude" {
-            kind == "r"
-        } else {
-            owner == chosen
-        };
-        (found == target && account).then(|| picker::Selection {
-            key: String::new(),
-            kind: kind.to_owned(),
-            target: found.to_owned(),
-            folder: folder.to_owned(),
-            owner: owner.to_owned(),
-            pick: chosen.to_owned(),
-            fixed: true,
-        })
-    })
 }
 
 impl Workbench {
@@ -123,48 +84,41 @@ impl Workbench {
     }
 
     fn run(&self, mode: Mode) -> Result<ExitCode> {
-        let (layout, info, query, chosen) = match mode {
+        match mode {
             Mode::Version | Mode::Root | Mode::InitRoot | Mode::Imports | Mode::Import(_) => {
                 unreachable!("run() answers these before the accounts load")
             }
-            Mode::Connect(tool, name) => {
-                return self.accounts.connect(&self.dir, &tool, name.as_deref());
-            }
+            Mode::Connect(tool, name) => self.accounts.connect(&self.dir, &tool, name.as_deref()),
             Mode::Link(id) => {
                 let home = env::var_os("HOME").context("HOME is unset")?;
-                return self.accounts.link(&self.dir, Path::new(&home), &id);
+                self.accounts.link(&self.dir, Path::new(&home), &id)
             }
-            Mode::Relogin(id) => return self.accounts.relogin(&self.dir, &id),
-            Mode::NotReady => return self.accounts.list_not_ready(&self.dir),
-            Mode::Removal(id) => return self.accounts.show_removal(&self.dir, &id),
-            Mode::Remove(id, history) => return self.accounts.remove(&self.dir, &id, history),
+            Mode::Relogin(id) => self.accounts.relogin(&self.dir, &id),
+            Mode::NotReady => self.accounts.list_not_ready(&self.dir),
+            Mode::Removal(id) => self.accounts.show_removal(&self.dir, &id),
+            Mode::Remove(id, history) => self.accounts.remove(&self.dir, &id, history),
             Mode::Accounts { refresh } => {
                 let mut cmd = self.data("accounts");
                 if refresh {
                     cmd.arg("--refresh");
                 }
-                return exec(&mut cmd);
+                exec(&mut cmd)
             }
-            Mode::Helper(id, args) => {
-                return self
-                    .accounts
-                    .get(&id)?
-                    .helper(&self.dir, &self.accounts.root, &args);
-            }
-            Mode::Pin(action, key) => return exec(self.data(&action).arg(key)),
-            Mode::Project => return self.accounts.list_project(),
-            Mode::FolderAccounts(folders) => return self.accounts.list_folders(&folders),
-            Mode::ProjectAccount(id) => return self.accounts.choose_for_project(&id),
-            Mode::ClearProject(tool) => return self.accounts.clear_project(&tool),
-            Mode::Profiles => return exec(&mut self.data("profiles")),
-            Mode::Repos => return exec(&mut self.data("repos")),
-            Mode::Pins => return exec(&mut self.data("pins")),
-            Mode::Sessions(folders) => return exec(self.data("sessions").args(folders)),
+            Mode::Helper(id, args) => self.accounts.get(&id)?.helper(&self.dir, &args),
+            Mode::Pin(action, key) => exec(self.data(&action).arg(key)),
+            Mode::Project => self.accounts.list_project(),
+            Mode::FolderAccounts(folders) => self.accounts.list_folders(&folders),
+            Mode::ProjectAccount(id) => self.accounts.choose_for_project(&id),
+            Mode::ClearProject(tool) => self.accounts.clear_project(&tool),
+            Mode::Profiles => exec(&mut self.data("profiles")),
+            Mode::Repos => exec(&mut self.data("repos")),
+            Mode::Pins => exec(&mut self.data("pins")),
+            Mode::Sessions(folders) => exec(self.data("sessions").args(folders)),
             // The Python of macOS cannot read TOML, and Sources needs it.
             Mode::Toml(path) => {
                 let table: toml::Table = std::fs::read_to_string(path)?.parse()?;
                 println!("{}", serde_json::to_string(&table)?);
-                return Ok(ExitCode::SUCCESS);
+                Ok(ExitCode::SUCCESS)
             }
             Mode::RecoveryAccounts => {
                 // Recovery must see the same safe, ready homes as the picker
@@ -174,53 +128,26 @@ impl Workbench {
                 for (id, config) in accounts.ids.lines().zip(accounts.configs.lines()) {
                     println!("{id}\t{config}");
                 }
-                return Ok(ExitCode::SUCCESS);
+                Ok(ExitCode::SUCCESS)
             }
-            Mode::Start(id) => return exec(&mut self.accounts.get(&id)?.launch()?),
-            Mode::Fork(fork) => return self.fork(&fork),
-            Mode::Combine(sources, to) => return self.combine(&sources, &to),
-            Mode::Handoff(key, id) => return self.handoff(&key, &id),
+            Mode::Start(id) => exec(&mut self.accounts.get(&id)?.launch()?),
+            Mode::Fork(fork) => self.fork(&fork),
+            Mode::Combine(sources, to) => self.combine(&sources, &to),
+            Mode::Handoff(key, id) => self.handoff(&key, &id),
             Mode::Session(target, chosen) => {
                 let tool = self.accounts.get(&chosen)?.tool;
                 let sessions = self.data("sessions").stderr(Stdio::inherit()).output()?;
                 if !sessions.status.success() {
                     return Ok(ExitCode::FAILURE);
                 }
-                let row = saved(&sessions.stdout, &target, &chosen, tool)
+                let row = picker::saved(&sessions.stdout, &target, &chosen, tool)
                     .with_context(|| format!("{target} is not a saved session of this folder"))?;
-                return self.open(row, Some(&chosen));
+                self.open(row, Some(&chosen))
             }
-            Mode::Here(chosen) => ("here".to_owned(), String::new(), String::new(), chosen),
-            Mode::Browse(query, chosen)
-                if query.is_empty() && !has_checkout(&self.accounts.projects, 3) =>
-            {
-                ("here".to_owned(), String::new(), query, chosen)
-            }
-            Mode::Browse(query, chosen) => {
-                let (layout, info) = picker::layout()?;
-                (layout, info, query, chosen)
-            }
-        };
-        ensure!(
-            !self.accounts.ids.is_empty(),
-            "connect an account with workbench --connect claude, codex, agy or grok"
-        );
-        let Some(row) = picker::pick(self, &layout, &query, &info, chosen.as_deref())? else {
-            return Ok(ExitCode::FAILURE);
-        };
-        self.open(row, chosen.as_deref())
+            Mode::Here(chosen) => self.pick(None, chosen.as_deref()),
+            Mode::Browse(query, chosen) => self.pick(Some(&query), chosen.as_deref()),
+        }
     }
-}
-
-fn has_checkout(root: &Path, depth: u8) -> bool {
-    !root.is_symlink()
-        && root.read_dir().is_ok_and(|entries| {
-            entries.flatten().any(|entry| {
-                !entry.file_name().as_encoded_bytes().starts_with(b".")
-                    && entry.file_type().is_ok_and(|kind| kind.is_dir())
-                    && (depth == 1 || has_checkout(&entry.path(), depth - 1))
-            })
-        })
 }
 
 fn run() -> Result<ExitCode> {
@@ -305,43 +232,4 @@ fn main() -> ExitCode {
         report(&err);
         ExitCode::FAILURE
     })
-}
-
-#[test]
-fn session_finds_only_the_entire_target_with_its_owner_and_folder() {
-    let sessions =
-        b"r\t/h/.claude/projects/-w/abc.jsonl\tclaude\tclaude-default\t5m\t/w/link\tTidy\n\
-        x\t0194\tcodex\tcodex-1\t1h\t/w/link\tAudit\n";
-    let row = saved(
-        sessions,
-        "/h/.claude/projects/-w/abc.jsonl",
-        "claude-team",
-        "claude",
-    )
-    .unwrap();
-    assert_eq!(
-        (row.key.as_str(), row.kind.as_str(), row.owner.as_str()),
-        ("", "r", "claude-default")
-    );
-    assert_eq!(
-        (row.folder.as_str(), row.pick.as_str()),
-        ("/w/link", "claude-team")
-    );
-    assert!(row.fixed);
-    for absent in ["019", "abc", "codex", "", "0194\tcodex", "0194"] {
-        assert!(saved(sessions, absent, "claude-team", "claude").is_none());
-    }
-}
-
-#[test]
-fn session_of_both_codex_accounts_goes_to_the_chosen_one() {
-    let sessions = b"x\t0194\tcodex\tcodex-default\t1h\t/w\tAudit\n\
-        x\t0194\tcodex\tcodex-1\t2h\t/w\tAudit\n";
-    for owner in ["codex-default", "codex-1"] {
-        assert_eq!(
-            saved(sessions, "0194", owner, "codex").unwrap().owner,
-            owner
-        );
-    }
-    assert!(saved(sessions, "0194", "codex-2", "codex").is_none());
 }

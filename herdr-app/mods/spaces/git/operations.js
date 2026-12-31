@@ -2,14 +2,14 @@
 // engine checked the checkout and asked before it calls them.
 import { appHome, notify, shared, window } from "herdr";
 import { repoLabel } from "../../../shared/paths.js";
-import { gitError } from "../../../shared/git/state.js";
+import { gitError } from "../../../shared/git/checkout/state.js";
 import { doneToast } from "./actions.js";
-import { GIT_READS, autoFetchDue, fetchArgs, gitArgv, opArgs } from "./commands.js";
-import { NET_TIMEOUT, checkStash, commitsIn, failedCommand, gitOf, headOf, runGit } from "./io.js";
-import { checkNew, follow, headsArgs, publishArgs } from "./publish.js";
+import { GIT_READS, autoFetchDue, fetchArgs, gitArgv, opArgs } from "./checkout/commands.js";
+import { NET_TIMEOUT, checkStash, commitsIn, failedCommand, gitOf, headOf, runGit } from "./checkout/io.js";
+import { checkNew, follow, headsArgs, publishArgs } from "./finish/publish.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Config, Facts, Git } from "./commands.js" */
+/** @import { Config, Facts, Git } from "./checkout/commands.js" */
 /** @import { GitEngine } from "./engine.js" */
 
 /** How often the sidebar looks for a repo whose auto-fetch is due. */

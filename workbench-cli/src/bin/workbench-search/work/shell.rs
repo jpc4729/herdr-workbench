@@ -2,50 +2,51 @@
 
 mod lex;
 mod parse;
-mod printed;
+pub(super) mod printed;
 mod program;
-mod run;
+pub(super) mod run;
+#[cfg(test)]
+mod tests;
 
 use lex::{Token, Word, lex};
-pub use printed::Proof;
+use printed::Proof;
 use program::{Arg, Kind, call};
-use run::follow;
-pub use run::{Errexit, Place};
+use run::{Errexit, Place, follow};
 use serde::{Deserialize, Serialize};
 
 // What the text of a shell command says about the work it does.
 #[derive(Default)]
-pub struct Reading {
-    pub test: bool,
+pub(super) struct Reading {
+    pub(super) test: bool,
     // Exit code 0 does not prove that each command that matters ran and passed.
-    pub masked: bool,
+    pub(super) masked: bool,
     // How the output can still tell the result, if it is masked.
-    pub proof: Option<Proof>,
+    pub(super) proof: Option<Proof>,
     // None if the text does not tell where they ran.
-    pub place: Option<Place>,
-    pub herd_calls: Vec<HerdCall>,
+    pub(super) place: Option<Place>,
+    pub(super) herd_calls: Vec<HerdCall>,
 }
 
 // One call of the Workbench skill's herd.py.
 #[derive(Clone, Deserialize, Serialize)]
-pub struct HerdCall {
-    pub action: String,
-    pub run: String,
-    pub name: String,
-    pub template: String,
+pub(super) struct HerdCall {
+    pub(super) action: String,
+    pub(super) run: String,
+    pub(super) name: String,
+    pub(super) template: String,
 }
 
 // The reader follows only the forms of the shell that it understands. For each
 // other form the result is hidden and the folder is not known.
-pub fn read(script: &str, cwd: &str, home: &str, errexit: Errexit) -> Reading {
-    let tokens = lex(script).tokens;
+pub(super) fn read(script: &str, cwd: &str, home: &str, errexit: Errexit) -> Reading {
+    let parsed = lex(script);
     let mut calls = Vec::new();
-    split(&tokens, &mut calls);
-    let mut outcome = follow(script, cwd, home, errexit);
+    split(&parsed.tokens, &mut calls);
+    let mut outcome = follow(&parsed, cwd, home, errexit);
     Reading {
         test: outcome
             .as_ref()
-            .map_or_else(|| has_test(&tokens), |outcome| outcome.test),
+            .map_or_else(|| has_test_call(&calls), |outcome| outcome.test),
         masked: outcome.as_ref().is_none_or(|outcome| outcome.masked),
         proof: outcome.as_mut().and_then(|outcome| outcome.proof.take()),
         place: outcome.and_then(|outcome| outcome.place),
@@ -58,6 +59,7 @@ fn split(tokens: &[Token], calls: &mut Vec<Vec<Arg>>) {
     let mut words = Vec::new();
     for token in tokens {
         match token {
+            Token::Op(_) if words.is_empty() => {}
             Token::Op(_) => calls.push(std::mem::take(&mut words)),
             Token::Redirect(word) => inner(word, calls),
             Token::Word(word) => {
@@ -69,8 +71,9 @@ fn split(tokens: &[Token], calls: &mut Vec<Vec<Arg>>) {
             }
         }
     }
-    calls.push(words);
-    calls.retain(|words| !words.is_empty());
+    if !words.is_empty() {
+        calls.push(words);
+    }
 }
 
 fn inner(word: &Word, calls: &mut Vec<Vec<Arg>>) {
@@ -83,6 +86,10 @@ fn inner(word: &Word, calls: &mut Vec<Vec<Arg>>) {
 fn has_test(tokens: &[Token]) -> bool {
     let mut calls = Vec::new();
     split(tokens, &mut calls);
+    has_test_call(&calls)
+}
+
+fn has_test_call(calls: &[Vec<Arg>]) -> bool {
     calls.iter().any(|words| {
         let call = call(words);
         match call.kind {

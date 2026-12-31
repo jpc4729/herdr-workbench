@@ -2,12 +2,12 @@
 // But each program of this user can write in that folder, so `readReport` checks all of it once, and the rest
 // of the mod can trust it.
 import { unknownNote } from "../../shared/sessions/record.js";
-import { savedSets } from "../../shared/saved-sets.js";
+import { belongsTo, savedSets } from "../../shared/storage/saved-sets.js";
 import { visible } from "./text.js";
 
 /** @import { Shown } from "../../shared/sessions/session.js" */
-/** @import { State } from "../../shared/ui/state.js" */
-/** @typedef {{ tool: string, profile: string, id: string }} Owner */
+/** @import { State } from "../../shared/ui/layout/state.js" */
+/** @import { Owner } from "../../shared/storage/saved-sets.js" */
 /** `image` is a name in the folder of the report, or null if the file is gone. @typedef {{ image: string | null, width: number, height: number, at: number }} Picture */
 /** `folder` is null if the record does not tell where it ran, and `here` says if that is in the checkout of the report. @typedef {{ text: string, step: string, at: number, end: number | null, folder: string | null, here: boolean, exit: number }} Command */
 /** @typedef {{ name: string, at: number, ready: boolean, reason: string, report: string }} Review */
@@ -143,8 +143,7 @@ export function currentOf({ sets, failed }, { target, work }, folder) {
   if (!work || !sets && !failed) return none("Loading the checks…", "", "loading");
   if (work.status !== "ok") return { current: null, why: unknownNote(work), again: work.reason !== "tool" };
   if (failed) return none("Cannot read the saved checks", `Check the permissions of the folder ${folder}.`, "failed");
-  const { tool, profile, id } = work.session;
-  const own = sets.find(({ owner }) => owner && owner.tool === tool && owner.profile === profile && owner.id === id);
+  const own = sets.find(({ owner }) => belongsTo(owner, work.session));
   if (!own) return none("No checks yet", `The agent saves them when it finishes work that is not trivial. To get them now, ${ASK}`);
   if (own.report) return { current: { id: own.id, at: own.at, report: own.report } };
   if (!own.known) return none("Cannot read these checks", "A newer version of Workbench saved them. Install that version to read them.", "failed");

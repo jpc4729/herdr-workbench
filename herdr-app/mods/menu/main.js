@@ -2,18 +2,18 @@
 // worktree. From Herdr 0.1.21's new-menu mod, under the Apache License 2.0 in LICENSE.
 import { View, image } from "gpui-kit";
 import { appHome, exec, knownAgents, panes, run, setShared, shared, spaces } from "herdr";
-import { accounts, projectAccounts } from "../../shared/accounts.js";
-import { shownTerminal } from "../../shared/sessions/last-terminal.js";
+import { accounts, projectAccounts } from "../../shared/sessions/accounts.js";
+import { shownTerminal } from "../../shared/sessions/live/last-terminal.js";
 import { managedId, srcRepo, workbenchPath } from "../../shared/paths.js";
 import { TOOLS, accountName } from "../../shared/tools.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { MARK } from "../../shared/ui/look.js";
-import { PopupMenu } from "../../shared/ui/menu.js";
+import { PopupMenu } from "../../shared/ui/layout/menu.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
-/** @import { Account } from "../../shared/accounts.js" */
-/** @import { Group, Item } from "../../shared/ui/menu.js" */
+/** @import { Account } from "../../shared/sessions/accounts.js" */
+/** @import { Group, Item } from "../../shared/ui/layout/menu.js" */
 /** @typedef {Awaited<ReturnType<typeof knownAgents>>[number]} Agent */
 /** What starts an agent: its command, and an account with whether the project uses it. `folder` is where its project was read. @typedef {{ agent: Agent, id: string, name: string, argv: string[], about?: string, project?: boolean, out?: boolean, folder?: string }} Choice */
 

@@ -1,7 +1,10 @@
 //! Use the tool folders that the user already has: copy their history with `--import`, or
 //! use one in place with `--use`.
 
-use super::{Account, Accounts, LINKED, PENDING, READY, TOOLS, Template, parse, private_file};
+use super::{
+    Account, Accounts, LINKED, PENDING, READY, TOOLS, parse_profile, private_file,
+    template::Template,
+};
 use crate::{cli, paths};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{CWD, Mode, OFlags, RenameFlags, open, renameat_with};
@@ -30,7 +33,7 @@ fn personal_id(name: &str, path: &Path) -> Option<String> {
         tool = "agy";
     }
     let id = format!("{tool}-{suffix}");
-    parse(&id)?;
+    parse_profile(&id)?;
     Some(id)
 }
 
@@ -81,7 +84,7 @@ fn candidates(home: &Path, root: &Path) -> Result<BTreeMap<String, PathBuf>> {
             let Ok(id) = entry.file_name().into_string() else {
                 continue;
             };
-            if let Some((index, _, _)) = parse(&id)
+            if let Some((index, _, _)) = parse_profile(&id)
                 && !existing.contains(std::ffi::OsStr::new(&id))
                 && entry.file_type()?.is_dir()
             {
@@ -93,7 +96,7 @@ fn candidates(home: &Path, root: &Path) -> Result<BTreeMap<String, PathBuf>> {
     Ok(sources)
 }
 
-pub fn list(home: &Path, root: &Path) -> Result<ExitCode> {
+pub(crate) fn list(home: &Path, root: &Path) -> Result<ExitCode> {
     for id in candidates(home, root)?.keys() {
         println!("{id}");
     }
@@ -103,7 +106,7 @@ pub fn list(home: &Path, root: &Path) -> Result<ExitCode> {
 // The account ID and the tool of a listed source, such as codex-1 or .codex-1/codex-1.
 fn account_of(source: &str) -> Result<(&str, &'static str)> {
     let id = source.split_once('/').map_or(source, |(_, id)| id);
-    let (index, _, _) = parse(id).context("invalid account ID")?;
+    let (index, _, _) = parse_profile(id).context("invalid account ID")?;
     Ok((id, TOOLS[index]))
 }
 
@@ -124,7 +127,7 @@ fn publish(staging: &TempDir, home: &Path) -> Result<()> {
     )?)
 }
 
-pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
+pub(crate) fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
     let from = candidates(home, root)?
         .remove(source)
         .context("unknown or already imported profile")?;
@@ -162,7 +165,7 @@ pub fn import(home: &Path, root: &Path, source: &str) -> Result<ExitCode> {
 
 impl Accounts {
     // Uses an existing folder of the user, such as ~/.claude, where it is.
-    pub fn link(&self, dir: &Path, home: &Path, source: &str) -> Result<ExitCode> {
+    pub(crate) fn link(&self, dir: &Path, home: &Path, source: &str) -> Result<ExitCode> {
         let config = candidates(home, &self.root)?
             .remove(source)
             .context("unknown profile, or one that Workbench already has")?;

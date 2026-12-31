@@ -1,4 +1,3 @@
-#!/usr/bin/env -S python3 -I
 """Run a separate Herdr app and core with the mods and Workbench layout of this checkout.
 
   start   starts one and prints its RUN folder. It loads the files once: after an edit, start again.
@@ -32,6 +31,7 @@ RUNS = Path.home() / ".cache/herdr-workbench"
 SESSION = "run"
 CALL_SECONDS = 30
 START_SECONDS = 30
+LAYOUT_SECONDS = 5
 STILL_SECONDS = 8
 STOP_SECONDS = 10
 CTL_KERN, KERN_PROCARGS2 = 1, 49
@@ -192,6 +192,14 @@ def prepare(run, mods, light, size, no_cli=False):
         (home / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
 
 
+def wait_for_app(run, seconds, failure, *args):
+    deadline = time.monotonic() + seconds
+    while call(run, "herdr-app", *args, check=False).returncode:
+        if time.monotonic() > deadline:
+            raise Failed(failure)
+        time.sleep(0.25)
+
+
 def start(mods, light, size, no_cli=False):
     for mod in mods:
         if not (SOURCE / "mods" / mod.name).is_dir() or not (mod / "mod.json").is_file():
@@ -203,19 +211,11 @@ def start(mods, light, size, no_cli=False):
         prepare(run, mods, light, size, no_cli)
         # -g keeps the focus where it is.
         call(run, "open", "-n", "-g", "-a", APP)
-        deadline = time.monotonic() + START_SECONDS
-        while call(run, "herdr-app", "status", check=False).returncode:
-            if time.monotonic() > deadline:
-                raise Failed("the app did not start")
-            time.sleep(0.25)
+        wait_for_app(run, START_SECONDS, "the app did not start", "status")
         layouts = Path(environment(run)["HERDR_APP_HOME"]) / "layouts"
         built = call(run, "jq", "-se", "-f", SOURCE / "layouts/workbench.jq", layouts / "main.json")
         (layouts / "workbench.json").write_text(built.stdout, encoding="utf-8")
-        deadline = time.monotonic() + 5
-        while call(run, "herdr-app", "do", "layout.switch", '{"name":"workbench"}', check=False).returncode:
-            if time.monotonic() > deadline:
-                raise Failed("could not open the Workbench layout")
-            time.sleep(0.25)
+        wait_for_app(run, LAYOUT_SECONDS, "could not open the Workbench layout", "do", "layout.switch", '{"name":"workbench"}')
         call(run, "herdr-app", "do", "space.new", "--name", "work", "--folder", str(run / "work"))
     except BaseException:
         stop(run)

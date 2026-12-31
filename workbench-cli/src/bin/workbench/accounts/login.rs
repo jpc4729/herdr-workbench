@@ -1,8 +1,8 @@
 //! Sign in to an account, and check who is signed in.
 
 use super::{
-    Account, Accounts, PENDING, READY, REMOVED, REMOVING, TOOLS, Template, private_file,
-    remove_marker, valid_name,
+    Account, Accounts, PENDING, READY, REMOVED, REMOVING, TOOLS, private_file, remove_marker,
+    template::Template, valid_name,
 };
 use crate::{cli, paths, wait_for_enter};
 use anyhow::{Context, Result, bail, ensure};
@@ -23,7 +23,7 @@ pub(super) fn agy_email(value: &str) -> bool {
 }
 
 impl Accounts {
-    pub fn relogin(&self, dir: &Path, id: &str) -> Result<ExitCode> {
+    pub(crate) fn relogin(&self, dir: &Path, id: &str) -> Result<ExitCode> {
         let account = self.validated(id)?;
         let _login = account.lock_login()?;
         let pending = account.home.join(PENDING);
@@ -79,7 +79,7 @@ impl Accounts {
             })
     }
 
-    pub fn connect(&self, dir: &Path, tool: &str, name: Option<&str>) -> Result<ExitCode> {
+    pub(crate) fn connect(&self, dir: &Path, tool: &str, name: Option<&str>) -> Result<ExitCode> {
         let tool = TOOLS
             .into_iter()
             .find(|name| *name == tool)
@@ -336,7 +336,7 @@ impl Account {
         self.agy_status()?.context("agy is not signed in")
     }
 
-    pub fn verify_identity(&self) -> Result<()> {
+    pub(crate) fn verify_identity(&self) -> Result<()> {
         if self.tool == "agy" {
             self.check_identity(&self.agy_identity()?)?;
         }

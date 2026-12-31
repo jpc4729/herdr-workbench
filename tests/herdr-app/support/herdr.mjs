@@ -1,6 +1,7 @@
 // A fake Herdr for the tests of the mods. Call `fakeHerdr` first, then import the mod.
 import { execFile } from "node:child_process";
 import { registerHooks } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
 
 // All that the mods import from Herdr. A new import needs its name here.
 const HERDR = "agents appHome checking closeOverlay exec focused hc home keys knownAgents layout layoutOptions machines nextCommand notify openOverlay panes pickFiles placement props readTextFile run setAgentOrder setShared settings shared spaces terminals theme updates watchFolder window writeTextFile".split(" ");
@@ -43,11 +44,11 @@ export const texts = (node) => typeof node === "string" ? [node] : (node?.kids ?
 export const text = (node) => texts(node).filter(Boolean).join(" ");
 
 /** Wait until `done` gives something true. */
-export async function until(done, what = "It took too long") {
+export async function until(done, what = "It took too long", wait = () => delay(2)) {
   const end = performance.now() + 20_000;
   while (!done()) {
     if (performance.now() > end) throw Error(what);
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await wait();
   }
 }
 

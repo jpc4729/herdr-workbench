@@ -2,14 +2,14 @@
 import { notify, run, setShared, shared } from "herdr";
 import { freshProfiles } from "./model.js";
 import { pinData } from "./start-data.js";
-import { copyText } from "../../../shared/copy.js";
+import { copyText } from "../../../shared/window/copy.js";
 import { errorText } from "../../../shared/errors.js";
 import { folderFilter } from "../../../shared/sessions/search.js";
 import { startPopup } from "../../../shared/window/start.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Place } from "./model.js" */
-/** @import { View } from "./rows.js" */
+/** @import { View } from "./view/rows.js" */
 
 // A session opens in a new space, so the tab bar shows only the new one; it shows under the row that its folder gives,
 // whatever its space. The popup comes from this computer, so on another one `workbench --here` asks for the account or the

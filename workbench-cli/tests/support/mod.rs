@@ -1,8 +1,6 @@
-//! What the Rust tests share: a private install with accounts, a request to
-//! workbench-search in it, and a fake lsof.
+//! A private install with only the accounts used by this test.
 
 use serde_json::Value;
-use std::borrow::Borrow;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -15,11 +13,11 @@ fn record(path: &Path, value: &str) {
 }
 
 // The root of an install with some accounts. HOME can be the same folder.
-pub fn install() -> TempDir {
-    install_with_prefix("workbench")
+pub fn install(profiles: &[&str]) -> TempDir {
+    install_with_prefix("workbench", profiles)
 }
 
-pub fn install_with_prefix(prefix: &str) -> TempDir {
+pub fn install_with_prefix(prefix: &str, profiles: &[&str]) -> TempDir {
     let temp = tempfile::Builder::new()
         .prefix(prefix)
         .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
@@ -45,17 +43,7 @@ pub fn install_with_prefix(prefix: &str) -> TempDir {
     ] {
         directory(&root.join(folder));
     }
-    for profile in [
-        "claude-default",
-        "claude-team1",
-        "claude-regular",
-        "codex-default",
-        "codex-regular",
-        "codex-team",
-        "agy-default",
-        "grok-default",
-        "grok-1",
-    ] {
+    for &profile in profiles {
         let home = root.join("accounts").join(profile);
         let tool = profile.split_once('-').unwrap().0;
         let name = if tool == "agy" { "gemini" } else { tool };
@@ -83,46 +71,21 @@ pub fn install_with_prefix(prefix: &str) -> TempDir {
     temp
 }
 
-pub fn command(home: &Path, request: impl Borrow<Value>) -> Command {
+pub fn command(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_workbench-search"));
     cmd.env_clear()
         .env("WORKBENCH_ROOT", home)
         .env("HOME", home)
-        .env("PATH", home)
-        .arg(request.borrow().to_string());
+        .env("PATH", home);
     cmd
 }
 
-// The answer, which can be an error of the request.
-pub fn run(home: &Path, request: impl Borrow<Value>) -> Value {
-    let out = command(home, request).output().unwrap();
-    assert!(out.status.success() && out.stderr.is_empty());
-    assert!(
-        out.stdout.len() < 8 * 1024 * 1024,
-        "Herdr would truncate the reply"
-    );
-    serde_json::from_slice(&out.stdout).unwrap()
+pub fn lines<'a>(records: impl IntoIterator<Item = &'a Value>) -> String {
+    records.into_iter().map(|row| format!("{row}\n")).collect()
 }
 
-// `lsof` on the PATH of `run` says that process 72 has these files open.
-pub fn lsof(home: &Path, paths: &[PathBuf]) {
-    let stub = home.join("lsof");
-    fs::write(
-        &stub,
-        r#"#!/bin/sh
-[ "$1" = -t ] || [ "$2" = -t ] && exit 1
-[ "$*" = "-nP -a -p 72 -Fn" ] || exit 2
-/bin/cat "$WORKBENCH_ROOT/open"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(stub, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(
-        home.join("open"),
-        paths
-            .iter()
-            .map(|p| format!("n{}\n", p.display()))
-            .collect::<String>(),
-    )
-    .unwrap();
+pub fn write(path: PathBuf, text: impl AsRef<[u8]>) -> PathBuf {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
 }

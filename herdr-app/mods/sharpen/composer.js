@@ -1,5 +1,5 @@
 // The new prompt: its text, which each space keeps for itself, the earlier prompts that ↑ and ↓ bring back, and what the next Enter reads.
-import { location } from "../../shared/sessions/last-terminal.js";
+import { location } from "../../shared/sessions/live/last-terminal.js";
 import { RepoSource, SessionSource, checkSession, readsOf } from "../../shared/sharpen/source.js";
 
 /** @import { Context } from "gpui-kit" */

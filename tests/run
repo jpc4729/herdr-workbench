@@ -20,7 +20,12 @@ rust=false
 while IFS= read -r file; do
   for word in "${@:-/}"; do
     if [[ $file == *"$word"* ]]; then
-      files+=("$file")
+      # Install and package tests do the most work per line. Start them before the large suites.
+      if [[ $file == tests/install/* ]] && ((${#files[@]})); then
+        files=("$file" "${files[@]}")
+      else
+        files+=("$file")
+      fi
       if [[ $file == *.rs || $file == */src ]]; then rust=true; fi
       break
     fi

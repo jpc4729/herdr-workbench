@@ -2,7 +2,7 @@
 // no UI and no herdr import, so that node can test it. Times are in seconds.
 import { accountName, toolName } from "../../shared/tools.js";
 
-/** @import { Account, Status } from "../../shared/accounts.js" */
+/** @import { Account, Status } from "../../shared/sessions/accounts.js" */
 /**
  * @typedef {{tool: string, id?: string, name?: string, connect?: true, status?: Status}} LoginTarget
  * @typedef {ReturnType<typeof loginStatus>} LoginStatus

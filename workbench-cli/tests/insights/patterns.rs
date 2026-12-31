@@ -1,6 +1,7 @@
 //! Repeated instructions, the rules that they suggest, and the feedback of the user.
 
-use crate::{run, support};
+use crate::fixture::{self, install};
+use crate::support::{refresh, run};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -22,16 +23,7 @@ fn session(home: &Path, n: usize, parent: Option<usize>, prompts: &[&str]) -> Pa
         }}));
     }
     let folder = home.join("accounts/codex-default/.codex/sessions");
-    fs::create_dir_all(&folder).unwrap();
-    let file = folder.join(format!("{n}.jsonl"));
-    let lines = records.iter().map(|v| format!("{v}\n")).collect::<String>();
-    fs::write(&file, lines).unwrap();
-    file
-}
-
-fn refresh(home: &Path) {
-    let result = run(home, json!({"op":"refresh"}));
-    assert!(result["error"].is_null(), "{result}");
+    fixture::write(folder.join(format!("{n}.jsonl")), fixture::lines(&records))
 }
 
 fn index(home: &Path) -> Connection {
@@ -44,7 +36,7 @@ fn patterns(home: &Path) -> Value {
 
 #[test]
 fn distinct_sessions_set_visibility_and_each_matching_prompt_has_one_verified_link() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     let repeated = "No bold text. No bold text.";
     let upper = "NO   BOLD text";
@@ -97,7 +89,7 @@ fn distinct_sessions_set_visibility_and_each_matching_prompt_has_one_verified_li
 
 #[test]
 fn inherited_legacy_and_uncertain_turns_are_evidence_only() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     let text = ["No bold text"];
     session(home, 1, None, &text);
@@ -135,7 +127,7 @@ fn inherited_legacy_and_uncertain_turns_are_evidence_only() {
 
 #[test]
 fn filters_cannot_hide_withdrawals() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     let question = "How much weight is bold?";
     for n in 1..=3 {
@@ -162,7 +154,7 @@ fn filters_cannot_hide_withdrawals() {
 
 #[test]
 fn pattern_views_work_before_refresh_on_an_older_index() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     for n in 1..=3 {
         session(
@@ -185,7 +177,7 @@ fn pattern_views_work_before_refresh_on_an_older_index() {
 
 #[test]
 fn filtered_examples_keep_late_original_quotes_and_uncertain_order_blocks_rules() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     let prefix = format!("Marker {}. Please ", "🐦".repeat(300));
     let text = format!("{prefix}NO\tBold\ntext.");
@@ -225,7 +217,7 @@ fn filtered_examples_keep_late_original_quotes_and_uncertain_order_blocks_rules(
 
 #[test]
 fn appending_an_unrelated_grok_session_preserves_project_feedback() {
-    let tmp = support::install();
+    let tmp = install(&["grok-default"]);
     let home = tmp.path();
     let log = home.join("accounts/grok-default/.grok/sessions/%2Frepo/prompt_history.jsonl");
     fs::create_dir_all(log.parent().unwrap()).unwrap();
@@ -260,7 +252,7 @@ fn appending_an_unrelated_grok_session_preserves_project_feedback() {
 
 #[test]
 fn stale_sources_hide_recommendations_without_losing_saved_feedback() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     for n in 1..=3 {
         session(home, n, None, &["No bold text"]);
@@ -304,7 +296,7 @@ fn stale_sources_hide_recommendations_without_losing_saved_feedback() {
 
 #[test]
 fn a_removed_account_hides_its_feedback_until_it_is_back_or_its_files_are_gone() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     for n in 1..=3 {
         session(home, n, None, &["No bold text"]);
@@ -387,7 +379,7 @@ fn a_removed_account_hides_its_feedback_until_it_is_back_or_its_files_are_gone()
 
 #[test]
 fn feedback_needs_a_current_eligible_rule_and_is_purged_on_source_deletion() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     let first = session(home, 1, None, &["No bold text"]);
     let before = fs::read(&first).unwrap();
@@ -433,7 +425,7 @@ fn feedback_needs_a_current_eligible_rule_and_is_purged_on_source_deletion() {
 
 #[test]
 fn pattern_pages_sort_by_independent_then_key() {
-    let tmp = support::install();
+    let tmp = install(&["codex-default"]);
     let home = tmp.path();
     let texts: Vec<_> = (0..32)
         .map(|n| format!("What happened to sample {n}?"))

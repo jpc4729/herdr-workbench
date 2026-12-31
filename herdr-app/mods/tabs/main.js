@@ -1,43 +1,43 @@
 // The row of tabs above the sheet: every open tab, files and terminals together. From Herdr 0.1.21's sheet-tabs mod, under the
 // Apache License 2.0 in LICENSE. Its SVGs stay in sheet-tabs.
 //
-// facts.js knows what a tab has and says, and tab.js draws it. strip.js has the row that scrolls and hidden.js the tabs that
-// it has no room for. global-files.js keeps the list of the files that show in all spaces. pointer.js has the clicks, drags and the wheel, and sizes.js the widths. actions.js closes, pins and
-// moves tabs, keys.js sets keys, menu.js has the menus and history.js knows which tabs were shown. room.js keeps the sheet
+// facts.js knows what a tab has and says, and view/tab.js draws it. view/strip.js has the row that scrolls and view/hidden.js the tabs that
+// it has no room for. files/global.js keeps the list of the files that show in all spaces. view/pointer.js has the clicks, drags and the wheel, and view/sizes.js the widths. actions.js closes, pins and
+// moves tabs, keys.js sets keys, view/menu.js has the menus and history.js knows which tabs were shown. view/room.js keeps the sheet
 // wide enough. The panel button at the end is of workbench-notes.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, layout, openOverlay, panes, props, run, spaces, theme, window as appWindow } from "herdr";
-import { selectTab } from "../../shared/window/global-files.js";
-import { replacedTabs } from "../../shared/window/open.js";
-import { findNode } from "../../shared/window/layout.js";
-import { PanelMemory, enablePanels } from "../../shared/window/panels.js";
-import { SIDEBAR, closeRail, toggleSidebar } from "../../shared/window/sidebar.js";
-import { iconButton } from "../../shared/ui/button.js";
-import { RowFocus, giveKeyboardBack } from "../../shared/ui/focus.js";
+import { selectTab } from "../../shared/window/files/global.js";
+import { replacedTabs } from "../../shared/window/files/open.js";
+import { findNode } from "../../shared/window/layout/tree.js";
+import { PanelMemory, enablePanels } from "../../shared/window/layout/panels.js";
+import { SIDEBAR, closeRail, toggleSidebar } from "../../shared/window/layout/sidebar.js";
+import { iconButton } from "../../shared/ui/controls/button.js";
+import { RowFocus, giveKeyboardBack } from "../../shared/ui/lists/focus.js";
 import { ICON, chromeIcon } from "../../shared/ui/icon.js";
-import { PopupMenu, menuHeight, menuSize } from "../../shared/ui/menu.js";
-import { NEW_MENU_SIZE, popupSize } from "../../shared/ui/popup.js";
-import { BUTTON, captionSizes } from "../../shared/window/tabs.js";
+import { PopupMenu, menuHeight, menuSize } from "../../shared/ui/layout/menu.js";
+import { NEW_MENU_SIZE, popupSize } from "../../shared/ui/layout/popup.js";
+import { BUTTON, captionSizes } from "../../shared/window/layout/tabs.js";
 import { TabActions } from "./actions.js";
 import { openerNames, rowFacts, whatOf } from "./facts.js";
-import { fileCommands } from "./files.js";
-import { GlobalFiles } from "./global-files.js";
-import { HiddenMenu, countButton } from "./hidden.js";
+import { fileCommands } from "./files/commands.js";
+import { GlobalFiles } from "./files/global.js";
+import { HiddenMenu, countButton } from "./view/hidden.js";
 import { TabHistory } from "./history.js";
-import { openItems, tabItems } from "./menu.js";
-import { TabPointer } from "./pointer.js";
-import { Room } from "./room.js";
-import { COUNT, TAB_HEIGHT, belowRow, rowSizes } from "./sizes.js";
-import { Strip, fade } from "./strip.js";
-import { drawTab, sheetColor } from "./tab.js";
+import { openItems, tabItems } from "./view/menu.js";
+import { TabPointer } from "./view/pointer.js";
+import { Room } from "./view/room.js";
+import { COUNT, TAB_HEIGHT, belowRow, rowSizes } from "./view/sizes.js";
+import { Strip, fade } from "./view/strip.js";
+import { drawTab, sheetColor } from "./view/tab.js";
 
 /** @import { AsyncContext, Context, Element } from "gpui-kit" */
 /** @import { SpaceInfo } from "herdr" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { Facts } from "./facts.js" */
-/** @import { RowSizes } from "./sizes.js" */
-/** @import { End } from "./strip.js" */
+/** @import { RowSizes } from "./view/sizes.js" */
+/** @import { End } from "./view/strip.js" */
 
 const GLYPH = 15;
 
@@ -194,7 +194,7 @@ export default class Tabs extends View {
     const tabs = space ? rowFacts(space, (key) => this.globals.leaving.has(key)) : [];
     this.follow(space, tabs, cx);
     const sizes = this.sizes = rowSizes({ width: this.width, tabs: tabs.length, edge: props()?.workbench ? 0 : 12 });
-    /** @type {import("./tab.js").Row} */
+    /** @type {import("./view/tab.js").Row} */
     const row = {
       t, sizes, sheet: sheetColor(tabs[strip.at]), pointer, focus,
       openMenu: (id, at) => this.openMenu(id, at), select: selectTab,

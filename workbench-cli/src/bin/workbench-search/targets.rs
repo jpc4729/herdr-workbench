@@ -1,6 +1,8 @@
 //! Which saved session a terminal shows now, and whether a saved session is safe to resume.
 
-use crate::{Install, adapters, field, index, private_file, query, uuid};
+use crate::accounts::Install;
+use crate::history::{Report, files::private_file};
+use crate::{adapters, field, query, uuid};
 use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -10,7 +12,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-pub fn small(path: &Path) -> Option<Value> {
+pub(super) fn small(path: &Path) -> Option<Value> {
     let file = private_file(path).ok()?;
     if file.metadata().ok()?.len() > 16384 {
         return None;
@@ -90,7 +92,7 @@ fn snapshot(install: &Install, live: &Value) -> Option<(String, String)> {
     Some((profile, current))
 }
 
-pub fn identify(install: &Install, live: &mut Value) {
+pub(super) fn identify(install: &Install, live: &mut Value) {
     let result = match field(live, "tool") {
         "claude" => claude_pid(install, live),
         "codex" | "agy" => snapshot(install, live),
@@ -175,7 +177,7 @@ fn foreground(install: &Install, live: &Value) -> Option<(String, String)> {
 
 // A process can switch conversations without changing PID or launch arguments.
 // Recheck its open files on an explicit action, never on each search keystroke.
-pub fn verify_active(install: &Install, live: &mut Value) {
+pub(super) fn verify_active(install: &Install, live: &mut Value) {
     if !live.is_object() {
         return;
     }
@@ -262,7 +264,7 @@ fn owner(root: &Path, row: &query::Session, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn validate(install: &Install, db: &Connection, key: &str) -> Result<Value> {
+pub(super) fn validate(install: &Install, db: &Connection, key: &str) -> Result<Value> {
     let sql = format!("{} WHERE key=?", query::SELECT_SESSIONS);
     let (row, path) = db.query_row(&sql, [key], |r| {
         Ok((query::session(r)?, r.get::<_, String>("path")?))
@@ -298,7 +300,7 @@ pub fn validate(install: &Install, db: &Connection, key: &str) -> Result<Value> 
             }
         }
     } else {
-        let source = adapters::sources(install, Some(tool), None, &mut index::Report::default())?
+        let source = adapters::sources(install, Some(tool), None, &mut Report::default())?
             .into_iter()
             .find(|s| s.profile == row.profile && s.id == row.id && s.cwd == row.cwd && s.resumable)
             .context("source")?;

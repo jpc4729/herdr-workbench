@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { notify, setShared, shared, window as appWindow } from "herdr";
 import { errorMessage } from "../../../shared/errors.js";
-import { shownPlace } from "../place.js";
+import { shownPlace } from "../view/place.js";
 import { drawStickies, rowsIn } from "./draw.js";
 import { Resize } from "./resize.js";
 import { ROWS, Stickies } from "./stickies.js";

@@ -1,13 +1,13 @@
 // The open prompt or session: which message shows, the step to the whole session and back, and the copy of a prompt.
 import { InputState } from "gpui-base";
 import { machines } from "herdr";
-import { readerState } from "../ui.js";
+import { readerState } from "../view/ui.js";
 import { InvalidRead, read, sameTurn, verifiedPage } from "./read.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { EditorState } from "gpui-base" */
-/** @import { Selection } from "../metrics.js" */
-/** @import { UI } from "../ui.js" */
+/** @import { Selection } from "../data/metrics.js" */
+/** @import { UI } from "../view/ui.js" */
 /** @import { Cursor, Message, Page, Position } from "./read.js" */
 
 // A UTF-8 turn can take twice its byte count in JS before the native clipboard copy.

@@ -1,7 +1,7 @@
 // The way of a result out of the panel: to the clipboard, or into the input box of a terminal, where only the user presses Enter.
 import { focused, notify, run } from "herdr";
-import { copyText } from "../../shared/copy.js";
-import { shownTerminal } from "../../shared/sessions/last-terminal.js";
+import { copyText } from "../../shared/window/copy.js";
+import { shownTerminal } from "../../shared/sessions/live/last-terminal.js";
 import { paneOf } from "../../shared/sharpen/source.js";
 
 /** @import { Context } from "gpui-kit" */

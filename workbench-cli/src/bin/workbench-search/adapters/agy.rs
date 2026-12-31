@@ -1,8 +1,12 @@
 //! The saved sessions of Antigravity (agy): its database of summaries, and a log for each one.
 
-use super::{Messages, block_body, decode, regular, unlinked};
+use super::{Messages, SavedSession, block_body, decode, regular, unlinked};
 use crate::accounts::Account;
-use crate::{SavedSession, field, history, index, json_lines, private_file, uuid};
+use crate::history::{
+    self, Report,
+    files::{json_lines, private_file},
+};
+use crate::{field, uuid};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
@@ -30,7 +34,7 @@ pub(super) fn sessions(
     account: &Account,
     setup: &Path,
     out: &mut Vec<SavedSession>,
-    report: &mut index::Report,
+    report: &mut Report,
 ) -> Result<()> {
     let home = &account.home;
     let profile = &account.profile;

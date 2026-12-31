@@ -11,9 +11,9 @@ import tempfile
 import time
 from pathlib import Path
 
-CLI = Path(__file__).resolve().parents[2]
-sys.path.append(str(CLI / "tests/support"))
-from install import PYTHON, starts  # noqa: E402
+sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
+from install import CLI, PYTHON, starts
+from wait import gone, until
 
 SCRIPT = CLI / "helpers/workbench-limits.py"
 COMMAND = [*PYTHON, SCRIPT]
@@ -77,8 +77,7 @@ def fake(provider):
     with (Path.home() / "calls").open("a") as log:
         print(provider, os.getpid(), file=log)
     if mode == "gate":
-        while not (Path.home() / "release").exists():
-            time.sleep(0.01)
+        until((Path.home() / "release").exists, "the provider is released")
     if mode == "hang":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         print("{", end="", flush=True)
@@ -147,11 +146,7 @@ def bucket(name, window, fraction, reset=None):
 
 
 def stopped(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return
-    raise AssertionError(f"provider {pid} still runs")
+    assert gone(pid), f"provider {pid} still runs"
 
 
 def main(home):
@@ -323,19 +318,16 @@ def main(home):
             },
         )
 
-    def follower():
+    def follower(action="refresh"):
         return sp.Popen(
-            [*PYTHON, __file__, "wait", "refresh", "agy"],
+            [*PYTHON, __file__, "wait", action, "agy"],
             env={**env, "MODE": "ok", "DATA": json.dumps(agy)},
             stdout=sp.PIPE,
         )
 
     def wait_for_provider():
-        for _ in range(200):
-            if calls.exists() and calls.read_text():
-                return int(calls.read_text().split()[-1])
-            time.sleep(0.01)
-        raise AssertionError("provider did not start")
+        words = until(lambda: calls.exists() and calls.read_text().split(), "the provider starts")
+        return int(words[-1])
 
     # Each picker reads the cache when its own helper exits.
     calls.unlink()
@@ -462,8 +454,8 @@ def main(home):
     calls.unlink()
     with start_agy("gate") as job:
         wait_for_provider()
-        with sp.Popen([*COMMAND, "clear", "agy"], env=env) as login_job:
-            time.sleep(0.3)
+        with follower("clear") as login_job:
+            assert login_job.stdout.readline() == b"waiting\n"
             (home / "release").touch()
             assert login_job.wait(timeout=20) == job.wait(timeout=20) == 0
     assert all(row[2:] == [""] * 9 for row in accounts("agy"))
@@ -491,8 +483,8 @@ def main(home):
 
 
 def report_wait(event, args):
-    # Cancel the writer only after the second picker encounters its lock.
-    if event == "fcntl.flock" and args[1] == fcntl.LOCK_SH:
+    # A second picker or login is ready to wait for the writer.
+    if event == "fcntl.flock" and args[1] in (fcntl.LOCK_SH, fcntl.LOCK_EX):
         print("waiting", flush=True)
 
 

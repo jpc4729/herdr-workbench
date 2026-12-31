@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { all, find, text } from "../../support/herdr.mjs";
-import { COLORS, EDGE, active, app, block, click, cx, fields, nextTask, render, settle, storage, values } from "../../support/notes.mjs";
+import { COLORS, EDGE, active, app, block, click, cx, fields, nextTask, render, settle, storage, values } from "./support/host.mjs";
 
 const { CLEAR } = await import("../../../../herdr-app/shared/ui/look.js");
 

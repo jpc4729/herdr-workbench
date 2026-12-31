@@ -9,9 +9,11 @@ import shutil
 import signal
 import stat
 import subprocess as sp
+import tempfile
 import time
+from pathlib import Path
 
-from install import CLI, install, program, python3
+from install import CLI, install, install_picker, program, python3
 
 ACCOUNTS = ("claude-default", "claude-team", "codex-default", "codex-team", "agy-default", "grok-default")
 IDS = {tool: f"{n}" * 8 + "-0000-4000-8000-000000000001" for tool, n in (("claude", "a"), ("codex", "b"), ("agy", "c"), ("grok", "d"))}
@@ -40,8 +42,17 @@ if run:
     row["stdin"] = sys.stdin.read()
 with (home / "log").open("a") as log:
     log.write(json.dumps(row) + "\n")
+def pause():
+    marker = home / "paused"
+    marker.touch()
+    deadline = time.monotonic() + 15
+    while marker.exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
 if args[:1] == ["sessions"]:
-    time.sleep(plan.get("slow", 0))
+    if plan.get("pause_delete"):
+        pause()
     (home / "deleted").touch()
 elif args[:1] == ["export"]:
     print(plan["export"])
@@ -59,12 +70,11 @@ elif args == ["acp"]:
 elif run:
     if plan.get("hang"):
         if plan["hang"] == "stubborn":
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            signal.signal(signal.SIGTERM, lambda *_: (home / "stopping").touch())
         (home / "ready").write_text(str(os.getpid()))
         time.sleep(60)
-    if plan.get("late"):
-        (home / "ready").write_text(str(os.getpid()))
-        time.sleep(plan["late"])
+    if plan.get("pause_answer"):
+        pause()
     sys.stdout.write(plan["out"])
     sys.exit(plan.get("code", 0))
 '''
@@ -76,10 +86,9 @@ class World:
     def __init__(self, home):
         self.home, self.bin = home, install(home, *ACCOUNTS)
         python3(self.bin)
-        for helper in (CLI / "helpers").iterdir():
-            # Without workbench-setup.py, a session starts with no setup folder.
-            if helper.is_file() and helper.name != "workbench-setup.py":
-                shutil.copy(helper, self.bin)
+        install_picker(self.bin)
+        for name in ("workbench-handoff.py", "panels/workbench-sharpen.py", "insights/agent-stats.py"):
+            shutil.copy(CLI / "helpers" / name, self.bin)
         for tool in IDS:
             program(self.bin / tool, FAKE)
         self.scripts = home / "skills/sharpen-prompt/scripts"
@@ -130,7 +139,7 @@ class World:
         return self.home / "accounts" / account
 
     def plan(self, **what):
-        for name in ("log", "ready", "deleted"):
+        for name in ("log", "ready", "deleted", "stopping", "paused"):
             (self.home / name).unlink(missing_ok=True)
         (self.home / "plan").write_text(json.dumps({"copy": COPY, "export": self.export, **what}))
 
@@ -167,34 +176,42 @@ class World:
         return folder, files
 
     def terminal(self, until, keys, source="claude-default", args=None, then=()):
-        then = list(then)
+        steps = [(until, keys), *then]
         args = args or ["--summary", IDS[source.partition("-")[0]], "--from", source, "--account", "codex-default"]
         pid, fd = pty.fork()
         if not pid:
             os.chdir(self.work)
             os.execve(self.bin / "workbench", ["workbench", "--here", *args], self.env)
-        shown, sent, end = b"", False, time.monotonic() + 30
-        while time.monotonic() < end:
-            if select.select([fd], [], [], 0.05)[0]:
-                try:
-                    data = os.read(fd, 4096)
-                except OSError:
-                    break
-                if not data:
-                    break
-                shown += data
-            if not sent and until(shown):
-                sent = True
-                if not keys:  # the window closes
-                    os.close(fd)
-                    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), ""
-                for place, key in enumerate(keys):
-                    time.sleep(0.3 if place else 0)
-                    os.write(fd, bytes([key]))
-                if then:
-                    (until, keys), sent = then.pop(0), False
-        else:
-            os.kill(pid, signal.SIGKILL)
-            raise AssertionError(shown)
-        os.close(fd)
-        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), shown.decode()
+        shown, end = b"", time.monotonic() + 30
+        paused = self.home / "paused"
+        try:
+            while time.monotonic() < end:
+                if select.select([fd], [], [], 0.05)[0]:
+                    try:
+                        data = os.read(fd, 4096)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    shown += data
+                if steps and steps[0][0](shown):
+                    _, keys = steps.pop(0)
+                    if not keys:  # the window closes
+                        break
+                    release = paused.exists()
+                    os.write(fd, keys)
+                    if release:
+                        paused.unlink()
+            else:
+                os.kill(pid, signal.SIGKILL)
+                raise AssertionError(shown)
+        finally:
+            os.close(fd)
+            _, status = os.waitpid(pid, 0)
+        assert not steps, shown
+        return os.waitstatus_to_exitcode(status), shown.decode()
+
+
+def test(main):
+    with tempfile.TemporaryDirectory() as temp:
+        main(World(Path(temp).resolve() / "install"))

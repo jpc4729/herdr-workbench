@@ -1,7 +1,7 @@
 // The open tabs that the finder lists: what each one is called, where it is and which file it shows.
 import { panes, spaces } from "herdr";
-import { label, leadOf, shortFolder, tabFiles, tabNotes, viewIcon } from "../../shared/sessions/label.js";
-import { EDITOR, isKey, keyMachine, keyPath, keyPlace } from "../../shared/window/open.js";
+import { label, leadOf, shortFolder, tabFiles, tabNotes, viewIcon } from "../../shared/sessions/live/label.js";
+import { EDITOR, isKey, keyMachine, keyPath, keyPlace } from "../../shared/window/files/open.js";
 
 /** @import { PaneInfo, Program, Status, TabInfo } from "herdr" */
 /** @import { Place } from "./ripgrep.js" */

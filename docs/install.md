@@ -11,7 +11,7 @@ xcode-select --install
 brew install jq ripgrep fzf
 ```
 
-For worktree actions, install [Worktrunk](projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Artifacts and Checks use WebKit and `sips` of macOS to prepare pages and pictures. Voice needs macOS 27 and its developer tools.
+For worktree actions, install [Worktrunk](setup/projects.md#create-a-worktree). For GitHub pull requests and remote branch checks, sign in to `gh`. Session recovery uses `hc` and `lsof`. Insights uses `zstd` to read compressed history. Artifacts and Checks use WebKit and `sips` of macOS to prepare pages and pictures. Voice needs macOS 27 and its developer tools.
 
 Clone this repository anywhere. The preview lists the files relative to the future root. It skips builds, dependency checks and installation.
 
@@ -36,7 +36,7 @@ workbench="$HOME/Library/Application Support/herdr-workbench/bin/workbench"
 "$workbench" --desktop
 ```
 
-These pages call the installed folder `<root>`. `"$workbench" --root` prints it. If you set `XDG_DATA_HOME`, the installer uses its `herdr-workbench` subfolder. To choose another location, prefix the install command with `WORKBENCH_ROOT="/absolute/path/to/a/new/folder"`. Keep the same setting for updates. Use a dedicated folder. The [storage note](storage.md) explains the defaults and credential stores.
+These pages call the installed folder `<root>`. `"$workbench" --root` prints it. If you set `XDG_DATA_HOME`, the installer uses its `herdr-workbench` subfolder. To choose another location, prefix the install command with `WORKBENCH_ROOT="/absolute/path/to/a/new/folder"`. Keep the same setting for updates. Use a dedicated folder. The [storage note](setup/storage.md) explains the defaults and credential stores.
 
 Spaces and the picker list the checkouts in `<root>/projects/<owner>/<repo>/<folder>`. If you keep yours in another folder with the same three levels, name it once with `./install.sh --projects ~/code`. Workbench reads that folder and does not move it. It creates a worktree there only when you ask for one.
 

@@ -1,35 +1,58 @@
 //! The messages in a session log of Claude Code or Codex, and what they show about the session.
 //! The adapters turn the sessions of Antigravity and Grok into the same `Part`.
 
+pub(super) mod files;
+
 use crate::{field, uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+#[derive(Default)]
+pub(super) struct Report {
+    pub(super) warnings: Vec<String>,
+    pub(super) grok_offline: bool,
+    pub(super) replaced: HashSet<String>,
+    // The start of each source name that this run could not list. Their indexed
+    // sessions stay, because a failed read does not prove that a file is gone.
+    unread: Vec<String>,
+}
+
+impl Report {
+    pub(super) fn unread(&mut self, source: String, warning: String) {
+        self.unread.push(source);
+        self.warnings.push(warning);
+    }
+
+    pub(super) fn unavailable(&self, source: &str) -> bool {
+        self.unread.iter().any(|p| source.starts_with(p))
+    }
+}
+
 #[derive(Default, Deserialize, Serialize)]
-pub struct Part {
-    pub id: String,
-    pub cwd: String,
-    pub name: String,
-    pub fallback: String,
-    pub skip: bool,
-    pub turns: Vec<Turn>,
+pub(super) struct Part {
+    pub(super) id: String,
+    pub(super) cwd: String,
+    pub(super) name: String,
+    pub(super) fallback: String,
+    pub(super) skip: bool,
+    pub(super) turns: Vec<Turn>,
     // An old part does not say whether it was copied from another session.
     #[serde(default)]
-    pub lineage: Lineage,
+    pub(super) lineage: Lineage,
     #[serde(default)]
-    pub ordered: Option<bool>,
+    pub(super) ordered: Option<bool>,
     // Keep the boundary between a Grok export and later project-log prompts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exported_turns: Option<usize>,
+    pub(super) exported_turns: Option<usize>,
     // A session_index.jsonl maps many thread ids to user-assigned names.
-    pub names: BTreeMap<String, String>,
+    pub(super) names: BTreeMap<String, String>,
 }
 
 #[derive(Default, Deserialize, Eq, PartialEq, Serialize)]
-pub enum Lineage {
+pub(super) enum Lineage {
     #[default]
     Unknown,
     Root,
@@ -37,10 +60,10 @@ pub enum Lineage {
 }
 
 #[derive(Deserialize, Serialize)]
-pub struct Turn {
-    pub role: String,
-    pub text: String,
-    pub id: String,
+pub(super) struct Turn {
+    pub(super) role: String,
+    pub(super) text: String,
+    pub(super) id: String,
     fallback: bool,
     #[serde(default)]
     queued: bool,
@@ -58,7 +81,7 @@ fn digest(text: &str) -> u64 {
 impl Turn {
     // Keep only the start of a long text. The turn still equals others with the
     // same whole text.
-    pub fn shorten(&mut self, limit: usize) {
+    pub(super) fn shorten(&mut self, limit: usize) {
         let text = self.text.trim();
         if self.whole.is_none()
             && let Some((end, _)) = text.char_indices().nth(limit)
@@ -68,7 +91,7 @@ impl Turn {
         }
     }
 
-    pub fn shortened(&self) -> bool {
+    pub(super) fn shortened(&self) -> bool {
         self.whole.is_some()
     }
 
@@ -79,7 +102,7 @@ impl Turn {
 }
 
 // Match the first message that task_line in the Workbench skill's herd.py writes.
-pub fn worker(text: &str) -> bool {
+pub(super) fn worker(text: &str) -> bool {
     text.lines().any(|line| {
         line.starts_with("Brief: ")
             && line.contains(". Report: ")
@@ -88,7 +111,7 @@ pub fn worker(text: &str) -> bool {
     })
 }
 
-pub fn injected(text: &str) -> bool {
+pub(super) fn injected(text: &str) -> bool {
     [
         "# AGENTS.md instructions",
         "<environment_context",
@@ -192,7 +215,7 @@ pub(super) fn continuation(text: &str) -> bool {
 }
 
 impl Part {
-    pub fn fresh() -> Self {
+    pub(super) fn fresh() -> Self {
         Self {
             lineage: Lineage::Root,
             ordered: Some(true),
@@ -200,7 +223,7 @@ impl Part {
         }
     }
 
-    pub fn push(&mut self, role: &str, text: String, id: &str) {
+    pub(super) fn push(&mut self, role: &str, text: String, id: &str) {
         let body = text.trim();
         if body.is_empty() || role == "user" && injected(body) {
             return;
@@ -220,7 +243,7 @@ impl Part {
         });
     }
 
-    pub fn claude(&mut self, record: &Value) {
+    pub(super) fn claude(&mut self, record: &Value) {
         if record["isSidechain"] == true
             || record["isMeta"] == true
             || record["isCompactSummary"] == true
@@ -271,7 +294,7 @@ impl Part {
         }
     }
 
-    pub fn codex(&mut self, record: &Value) {
+    pub(super) fn codex(&mut self, record: &Value) {
         let p = &record["payload"];
         match (field(record, "type"), field(p, "type")) {
             // A fork copies the records of its parent, so only the first one names this file.
@@ -331,12 +354,12 @@ impl Part {
         }
     }
 
-    pub fn messages(&self) -> impl Iterator<Item = &Turn> {
+    pub(super) fn messages(&self) -> impl Iterator<Item = &Turn> {
         self.numbered().map(|(_, turn)| turn)
     }
 
     // The messages, each with its place in `turns`.
-    pub fn numbered(&self) -> impl Iterator<Item = (usize, &Turn)> {
+    pub(super) fn numbered(&self) -> impl Iterator<Item = (usize, &Turn)> {
         // Codex can upgrade mid-rollout. User response items precede the
         // corresponding event, assistant items follow it, and ids can differ.
         self.turns.iter().enumerate().filter_map(|(i, turn)| {

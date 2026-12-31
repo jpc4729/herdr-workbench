@@ -3,22 +3,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drawsAsHerdr, find, text, until } from "../../support/herdr.mjs";
-import { COLORS, app, block, cx, railButtons } from "../../support/notes.mjs";
+import { COLORS, app, block, cx, railButtons } from "./support/host.mjs";
 
 const { default: Sharpen } = await import("../../../../herdr-app/mods/sharpen/main.js");
 drawsAsHerdr(Sharpen);
 
 /** A rail beside a terminal with a session, and a fake Sharpen helper. `states` are what a run says, one after the other.
- * Each command and each sleep takes real time, so a run that does not wait for an answer does not get it. */
+ * Commands return on the next event loop turn. */
 function typed(tool = "claude", { program = {}, pane = {}, states = [{ state: "done" }], broken = {}, repo = true } = {}) {
   const live = { profile: "claude-default", id: "aaaaaaaa-0000-4000-8000-000000000001" }, name = { claude: "Claude Code", grok: "Grok" }[tool] ?? tool;
   Object.assign(app, {
     pane: { ...app.pane, terminal: "t1", title: "Orders", name: null, status: "idle", program: { key: tool, name, shell: false, agent: true, ...program }, ...pane },
     terminals: [{ address: "t1", foreground: { pid: 77 } }], calls: [], files: {}, live, repo, readable: true, hold: null,
-    sleep: () => new Promise((resolve) => setTimeout(resolve, 1)),
+    sleep: () => new Promise(setImmediate),
     write: async (path, value, expected) => { assert.equal(expected, null); app.files[path] = JSON.parse(value); },
     exec: async (cmd, args) => {
-      await new Promise((resolve) => setTimeout(resolve, 3));
+      await new Promise(setImmediate);
       if (cmd === "git") return app.repo ? { code: 0, stdout: "/src/shop/main\n/src/shop/.git\n", stderr: "" } : { code: 128, stdout: "", stderr: "" };
       if (cmd.endsWith("/workbench-search")) return { code: 0, stdout: JSON.stringify({ live: [{ terminal: "t1", ...app.live }] }), stderr: "" };
       const action = args[2];
@@ -36,7 +36,7 @@ function typed(tool = "claude", { program = {}, pane = {}, states = [{ state: "d
   return { rail, draw, card, hover, press: () => find(draw(), "quick-sharpen").$on_click({}, cx) };
 }
 async function looked(card) {
-  for (let i = 0; i < 100 && /Looking/.test(card()); i++) await new Promise((resolve) => setTimeout(resolve, 2));
+  await until(() => !/Looking/.test(card()), "the Sharpen card finished loading");
 }
 
 /** The Sharpen panel beside `typed`. Its helper lists the files of the runs, with the text that it took. */

@@ -1,11 +1,11 @@
 // What a checkout opens in another program, and what it copies.
 import { exec, notify } from "herdr";
-import { copyText } from "../../../shared/copy.js";
+import { copyText } from "../../../shared/window/copy.js";
 import { errorText } from "../../../shared/errors.js";
-import { prTarget } from "../../../shared/git/prs.js";
-import { gitError } from "../../../shared/git/state.js";
-import { MAIN_WORKTREE_ARGS, mainWorktree } from "./commands.js";
-import { GH_TIMEOUT, GIT_TIMEOUT, absolute, gitOf, runGit, warnToast, worktreeRoot } from "./io.js";
+import { prTarget } from "../../../shared/git/pull/list.js";
+import { gitError } from "../../../shared/git/checkout/state.js";
+import { MAIN_WORKTREE_ARGS, mainWorktree } from "./checkout/commands.js";
+import { GH_TIMEOUT, GIT_TIMEOUT, absolute, gitOf, runGit, warnToast, worktreeRoot } from "./checkout/io.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { GitEngine } from "./engine.js" */

@@ -1,10 +1,9 @@
 //! Which records of a transcript are steps of the session.
 
-use crate::support::lsof;
-use crate::{
-    AGENT, Home, ID, INNER, OTHER, bash, claude_session, codex_session, ids, lines, said, shell,
-    stamp, step, time,
-};
+use crate::fixture::lines;
+use crate::lsof::lsof;
+use crate::support::records::{bash, claude_session, codex_session, said, shell, stamp};
+use crate::support::{AGENT, Home, ID, INNER, OTHER, ids, step, time};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

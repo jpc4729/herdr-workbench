@@ -1,13 +1,13 @@
 //! Which records of a Claude Code or Codex log are messages.
 
-use crate::targets::{OLD, rollout};
-use crate::{Home, ID, SECOND, append, run, support};
+use crate::fixture::install;
+use crate::support::{Home, ID, SECOND, append, rollout, run};
 use serde_json::json;
 use std::fs;
 
 #[test]
 fn codex_profiles_split_archive_titles_and_no_automated_records() {
-    let home = Home::new();
+    let home = Home::new(&["codex-default", "codex-regular"]);
     let meta = json!({"type":"session_meta","payload":{"cwd":home.root(),"id":ID,"source":"cli"}});
     let user = json!({"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"m1","content":[{"type":"text","text":"orange slice"}]}}});
     let first = home.write(&format!("accounts/codex-default/.codex/sessions/2026/01/01/rollout-a-{ID}.jsonl"), &[
@@ -62,7 +62,7 @@ fn codex_profiles_split_archive_titles_and_no_automated_records() {
 
 #[test]
 fn queued_and_mirrored_events_are_one_message_but_repeated_prompts_remain() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default"]);
     let path = home.claude("claude-default", ID, "Chat");
     for row in [
         json!({"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"repeat me"}}),
@@ -77,7 +77,7 @@ fn queued_and_mirrored_events_are_one_message_but_repeated_prompts_remain() {
 
 #[test]
 fn a_worker_brief_excludes_the_entire_split_session() {
-    let home = Home::new();
+    let home = Home::new(&["codex-default"]);
     for (name, text) in [
         (
             "a",
@@ -99,7 +99,7 @@ fn a_worker_brief_excludes_the_entire_split_session() {
 
 #[test]
 fn slash_commands_keep_their_arguments_and_injected_rules_are_no_prompt() {
-    let home = Home::new();
+    let home = Home::new(&["claude-default", "codex-default"]);
     let user = |text: &str| json!({"type":"user","cwd":home.root(),"message":{"content":text}});
     home.write(&format!("accounts/claude-default/.claude/projects/test/{ID}.jsonl"), &[
         user("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
@@ -120,14 +120,14 @@ fn slash_commands_keep_their_arguments_and_injected_rules_are_no_prompt() {
 
 #[test]
 fn retain_legacy_messages_alongside_new_events_without_mirrors_or_injections() {
-    let temp = support::install();
+    let temp = install(&["codex-default"]);
     let home = temp.path();
     let user = |text: &str| json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":text}]}});
     let reply = |text: &str| json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}});
     rollout(
         home,
         "codex-default",
-        OLD,
+        ID,
         &[
             user("# AGENTS.md instructions for excluded"),
             user("original prompt"),

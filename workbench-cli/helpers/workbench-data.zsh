@@ -16,7 +16,10 @@ _workbench_private_file() {
   (( $#files == 1 ))
 }
 
-source "${${(%):-%N}:a:h}/workbench-discovery.zsh" || return 1
+# package.sh installs the picker parts beside this entry point.
+typeset _workbench_parts="${${(%):-%N}:a:h}"
+if [[ $_workbench_parts == */workbench-cli/helpers ]]; then _workbench_parts+=/picker; fi
+source "$_workbench_parts/workbench-discovery.zsh" || return 1
 if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
   [[ $WORKBENCH_ROOT == /* && $WORKBENCH_ROOT != *[[:cntrl:]]* ]] || exit 1
   case $1 in
@@ -38,11 +41,10 @@ typeset -gA _workbench_config _workbench_owner
   done
 }
 
-source "${${(%):-%N}:a:h}/workbench-sessions.zsh" || return 1
-source "${${(%):-%N}:a:h}/workbench-accounts.zsh" || return 1
-source "${${(%):-%N}:a:h}/workbench-usage.zsh" || return 1
-source "${${(%):-%N}:a:h}/workbench-render.zsh" || return 1
-source "${${(%):-%N}:a:h}/workbench-keys.zsh" || return 1
+for _workbench_part in sessions accounts usage render keys; do
+  source "$_workbench_parts/workbench-$_workbench_part.zsh" || return 1
+done
+unset _workbench_parts _workbench_part
 
 # Build the feed and callbacks consumed by the Rust picker. The same shell
 # probes also serve the Herdr popup, where there is no terminal or fzf.

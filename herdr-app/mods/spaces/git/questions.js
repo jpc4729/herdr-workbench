@@ -1,8 +1,8 @@
 // The questions that the sidebar asked, and the actions of its notices. Each one has a command that runs once, and only for a while.
-import { warnToast } from "./io.js";
+import { warnToast } from "./checkout/io.js";
 
-/** @import { Git } from "./commands.js" */
-/** @import { Receipt, Review } from "./finish-run.js" */
+/** @import { Git } from "./checkout/commands.js" */
+/** @import { Receipt, Review } from "./finish/run.js" */
 /** @import { StartProps } from "./engine.js" */
 /** What a yes runs, on the checkout as it was at the question. @typedef {{ op: string, path: string, git: Git, stashSha: string }} Request */
 /** @template T @typedef {T & { command: string, expires: number }} Asked */

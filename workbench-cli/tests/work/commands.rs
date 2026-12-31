@@ -1,9 +1,9 @@
 //! The result, the folder and the tests of a shell command.
 
-use crate::support::lsof;
-use crate::{
-    Home, ID, append, bash, call, ids, lines, notice, refused, result, said, shell, step, time,
-};
+use crate::fixture::lines;
+use crate::lsof::lsof;
+use crate::support::records::{bash, call, notice, refused, result, said, shell};
+use crate::support::{Home, ID, append, ids, step, time};
 use serde_json::{Value, json};
 use std::fs;
 

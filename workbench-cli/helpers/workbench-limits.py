@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import signal
 import stat
 import subprocess as sp
@@ -41,28 +42,6 @@ def window(used, reset):
     return round(used), reset
 
 
-def request(server, number, method, params):
-    message = {"method": method, "params": params}
-    if number:
-        message["id"] = number
-    server.stdin.write(json.dumps(message).encode() + b"\n")
-    server.stdin.flush()
-    if not number:
-        return
-    for line in server.stdout:
-        reply = json.loads(line)
-        if (
-            isinstance(reply, dict)
-            and reply.get("id") == number
-            and "method" not in reply
-        ):
-            result = reply.get("result")
-            if isinstance(result, dict):
-                return result
-            break
-    raise ValueError("missing response")
-
-
 def text(value):
     """A printable string with a value, else None."""
     if not isinstance(value, str):
@@ -78,19 +57,14 @@ def last_read(read):
         return None
 
 
-def codex_usage(server):
-    client = {"name": "workbench", "title": "workbench picker", "version": "1"}
-    request(server, 1, "initialize", {"clientInfo": client})
-    request(server, None, "initialized", {})
-    data = request(
-        server, 2, "account/rateLimits/read", {"excludeResetCreditDetails": True}
-    )
+def codex_usage(process):
+    # Other providers and cached reads need no Codex client.
+    codex = runpy.run_path(str(Path(__file__).with_name("workbench-codex.py")))
+    server = codex["AppServer"](process)
+    data = server.request("account/rateLimits/read", {"excludeResetCreditDetails": True})
     rows = codex_limits(data)
-    return rows, last_read(
-        lambda: codex_account(
-            request(server, 3, "account/read", {"refreshToken": False})
-        )
-    )
+    account = last_read(lambda: codex_account(server.request("account/read", {"refreshToken": False})))
+    return rows, account
 
 
 def codex_account(data):

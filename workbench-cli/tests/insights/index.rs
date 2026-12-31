@@ -1,6 +1,7 @@
 //! Which session each prompt comes from, and what a refresh does to these facts.
 
-use crate::{run, support};
+use crate::fixture::{self, install};
+use crate::support::{refresh, run};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::fs;
@@ -12,17 +13,8 @@ const ROOT: &str = "01942906-c44c-7501-90cb-a471bc665c89";
 
 const FORK: &str = "01942906-c44c-7501-90cb-a471bc665c90";
 
-fn refresh(home: &Path) -> Value {
-    let response = run(home, json!({"op":"refresh"}));
-    assert!(response["error"].is_null(), "{response}");
-    response
-}
-
 fn write(path: PathBuf, records: &[Value]) -> PathBuf {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let lines = records.iter().map(|v| format!("{v}\n")).collect::<String>();
-    fs::write(&path, lines).unwrap();
-    path
+    fixture::write(path, fixture::lines(records))
 }
 
 fn db(home: &Path) -> Connection {
@@ -56,7 +48,7 @@ fn prompt(id: &str) -> Value {
 
 #[test]
 fn splits_that_disagree_on_the_order_have_unknown_order() {
-    let dir = support::install();
+    let dir = install(&["codex-default"]);
     let home = dir.path();
     let sessions = home.join("accounts/codex-default/.codex/sessions");
     write(
@@ -85,7 +77,7 @@ fn splits_that_disagree_on_the_order_have_unknown_order() {
 
 #[test]
 fn split_membership_repeated_text_and_fork_lineage() {
-    let dir = support::install();
+    let dir = install(&["codex-default"]);
     let home = dir.path();
     let sessions = home.join("accounts/codex-default/.codex/sessions");
     let parent = format!("codex-default:{ROOT}");
@@ -148,7 +140,7 @@ fn split_membership_repeated_text_and_fork_lineage() {
 
 #[test]
 fn refresh_rechecks_a_stale_log_even_when_size_and_mtime_match() {
-    let dir = support::install();
+    let dir = install(&["claude-default"]);
     let home = dir.path();
     let log = write(
         home.join(format!(
@@ -180,7 +172,7 @@ fn refresh_rechecks_a_stale_log_even_when_size_and_mtime_match() {
 
 #[test]
 fn codex_title_change_preserves_unrelated_revisions_and_feedback() {
-    let dir = support::install();
+    let dir = install(&["codex-default"]);
     let home = dir.path();
     for id in [ROOT, FORK] {
         write(
@@ -219,7 +211,7 @@ fn codex_title_change_preserves_unrelated_revisions_and_feedback() {
 
 #[test]
 fn unread_directory_keeps_stale_rows_until_recovery_or_confirmed_deletion() {
-    let dir = support::install();
+    let dir = install(&["codex-default"]);
     let home = dir.path();
     let sessions = home.join("accounts/codex-default/.codex/sessions");
     write(sessions.join("file.jsonl"), &[meta(ROOT), prompt("")]);
@@ -245,7 +237,7 @@ fn unread_directory_keeps_stale_rows_until_recovery_or_confirmed_deletion() {
 
 #[test]
 fn version_one_backfill_failure_legacy_writes_and_recovery() {
-    let dir = support::install();
+    let dir = install(&["codex-default"]);
     let home = dir.path();
     let source = write(
         home.join("accounts/codex-default/.codex/sessions/fork.jsonl"),
@@ -312,7 +304,7 @@ fn version_one_backfill_failure_legacy_writes_and_recovery() {
 
 #[test]
 fn mixed_grok_export_has_unknown_order() {
-    let dir = support::install();
+    let dir = install(&["grok-default"]);
     let home = dir.path();
     let metadata = home.join(format!(
         "accounts/grok-default/.grok/agent-host/sessions/{ROOT}/meta.json"
@@ -382,7 +374,7 @@ fn mixed_grok_export_has_unknown_order() {
 
 #[test]
 fn fork_resolution_follows_moved_and_deleted_parents() {
-    let dir = support::install();
+    let dir = install(&["codex-default"]);
     let home = dir.path();
     let sessions = home.join("accounts/codex-default/.codex/sessions");
     let other = "01942906-c44c-7501-90cb-a471bc665c91";

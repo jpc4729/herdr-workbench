@@ -1,4 +1,3 @@
-#!/usr/bin/env -S python3 -I
 """Test the session reader of the sharpen-prompt skill on fake transcripts.
 
 Runs its command line under a fake HOME, so it reads no real session.
@@ -12,10 +11,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+sys.path.append(str(Path(__file__).resolve().parents[3] / "workbench-cli/tests/support"))
+from install import CLI, install
+
+REPO = CLI.parent
 SCRIPT = "skills/sharpen-prompt/scripts/session.py"
-sys.path.append(str(ROOT / "workbench-cli/tests/support"))
-from install import install  # noqa: E402
 
 MAIN = "aaaaaaaa-0000-4000-8000-000000000001"
 REWOUND = "cccccccc-0000-4000-8000-000000000001"
@@ -378,9 +378,9 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         home = Path(folder).resolve() / "Private Workbench"
         bin_dir = install(home, "claude-default", "claude-work", "claude-1", "codex-default")
-        shutil.copy(ROOT / "workbench-cli/helpers/agent-stats.py", bin_dir)
+        shutil.copy(REPO / "workbench-cli/helpers/insights/agent-stats.py", bin_dir)
         (home / SCRIPT).parent.mkdir(parents=True)
-        shutil.copy(ROOT / "skills/sharpen-prompt/scripts/session.py", home / SCRIPT)
+        shutil.copy(REPO / SCRIPT, home / SCRIPT)
         build(home)
         write(home, "claude-1", "outside-pending", [user("pending")], 5_200)
         (home / "accounts/claude-1/.pending").touch()

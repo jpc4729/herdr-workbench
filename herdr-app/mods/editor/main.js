@@ -1,25 +1,25 @@
-// Edits one file in its own tab. The view: what shows, the keys, the commands and the pane. The file is in file.js.
+// Edits one file in its own tab. The view: what shows, the keys, the commands and the pane. The file is in document/file.js.
 // Unsaved edits are also a draft in localStorage, which outlives the tab.
 // A note in the app's notes folder saves by itself, and other files do if the person chose it.
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, nextCommand, props, setShared, shared, theme, window as appWindow } from "herdr";
 import { TEXT } from "../../shared/ui/look.js";
-import { AUTOSAVE, GOTO, RENDERED, SAVE_ALL, isMoving, keptForMove, saveAll } from "../../shared/window/open.js";
-import { BUSY_DELAY } from "./auto-save.js";
-import { OpenFile } from "./file.js";
-import { GoToLine } from "./go-to-line.js";
+import { AUTOSAVE, GOTO, RENDERED, SAVE_ALL, isMoving, keptForMove, saveAll } from "../../shared/window/files/open.js";
+import { BUSY_DELAY } from "./document/auto-save.js";
+import { OpenFile } from "./document/file.js";
+import { GoToLine } from "./view/go-to-line.js";
 import { TabTitle, keepPaneName, shownPane, takesCommands } from "./names.js";
-import { noticeList, noticesOf } from "./notices.js";
-import { editorBar, failurePage, floatingButton, markdownPage, textPage } from "./pages.js";
-import { offsetOf } from "./text.js";
+import { noticeList, noticesOf } from "./view/notices.js";
+import { editorBar, failurePage, floatingButton, markdownPage, textPage } from "./view/pages.js";
+import { offsetOf } from "./document/text.js";
 
 /** @import { AsyncContext, Context, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { State } from "../../shared/ui/state.js" */
-/** @import { Goto } from "../../shared/window/open.js" */
-/** @import { Action } from "./notices.js" */
-/** @import { Page } from "./pages.js" */
+/** @import { State } from "../../shared/ui/layout/state.js" */
+/** @import { Goto } from "../../shared/window/files/open.js" */
+/** @import { Action } from "./view/notices.js" */
+/** @import { Page } from "./view/pages.js" */
 
 const POLL = 2000;
 const REMOTE_POLL = 15_000; // each poll sends the whole file

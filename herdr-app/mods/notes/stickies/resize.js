@@ -4,9 +4,9 @@ import { div } from "gpui-kit";
 import { Button } from "gpui-base";
 import { layout, placement, setShared, settings, shared } from "herdr";
 import { focusRing } from "../../../shared/ui/look.js";
-import { findNode } from "../../../shared/window/layout.js";
-import { barWidth } from "../../../shared/window/sidebar.js";
-import { shownWidth } from "../place.js";
+import { findNode } from "../../../shared/window/layout/tree.js";
+import { barWidth } from "../../../shared/window/layout/sidebar.js";
+import { shownWidth } from "../view/place.js";
 
 /** @import { Context, Element, MouseButtonEvent, MouseMoveEvent, Point } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */

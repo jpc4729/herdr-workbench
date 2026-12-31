@@ -1,7 +1,7 @@
 //! Builds the answer about a session, within the size that Herdr accepts.
 
 use super::log::{Run, State, Step, Text, Via, Work, is_zero, script};
-use super::shell::Place;
+use super::shell::run::Place;
 use super::store::{Key, Store};
 use super::{Session, Transcript, output};
 use crate::field;
@@ -76,7 +76,7 @@ struct Item<'a> {
     prompt: Option<Step>,
 }
 
-pub struct View<'a> {
+pub(super) struct View<'a> {
     store: &'a Store<'a>,
     tool: &'a str,
     id: &'a str,
@@ -88,7 +88,7 @@ pub struct View<'a> {
 }
 
 impl<'a> View<'a> {
-    pub fn new(
+    pub(super) fn new(
         store: &'a Store,
         tool: &'a str,
         profile: &str,
@@ -150,7 +150,7 @@ impl<'a> View<'a> {
     }
 
     // What the session did, with its newest steps.
-    pub fn live(&self) -> Result<Value> {
+    pub(super) fn live(&self) -> Result<Value> {
         let mut edits = Vec::new();
         for item in self.items.iter().filter(|item| item.key.edit) {
             edits.push(self.entry(item)?.step);
@@ -173,7 +173,7 @@ impl<'a> View<'a> {
     }
 
     // One step with its output. The end of a long output says the most.
-    pub fn output(&self, id: &str) -> Result<Option<Value>> {
+    pub(super) fn output(&self, id: &str) -> Result<Option<Value>> {
         let Some(item) = self.place(id).map(|i| &self.items[i]) else {
             return Ok(None);
         };
@@ -201,7 +201,7 @@ impl<'a> View<'a> {
     // The newest finished run of a command in one checkout, else elsewhere.
     // `later` is the state of a newer run with no result. `mixed`: it
     // passed last in one folder of the checkout and failed last in another one.
-    pub fn command(&self, text: &str, folder: &str) -> Result<Value> {
+    pub(super) fn command(&self, text: &str, folder: &str) -> Result<Value> {
         let hash = Some(script(text));
         let mut found: Option<(Entry, bool)> = None;
         let mut results = HashMap::new();

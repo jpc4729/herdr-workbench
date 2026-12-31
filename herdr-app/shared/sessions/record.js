@@ -1,6 +1,6 @@
 // What the session reader says of a session, and the small rules for it that the panels share.
 
-/** @import { State } from "../ui/state.js" */
+/** @import { State } from "../ui/layout/state.js" */
 /** @typedef {{ id: string, start: number, end: number | null, state: "done" | "running" | "stopped", report?: string }} Run */
 /** `recorded`: its own steps are in the record. @typedef {{ id: string, type: string, name: string, model: string, recorded: boolean, runs: Run[] }} Agent */
 /** `agent` is "" for the main session. @typedef {{ id: string, agent: string, at: number, end: number | null, state: Run["state"] }} Recorded */

@@ -2,26 +2,25 @@
 import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, run, setShared, settings, shared } from "herdr";
-import { insightsOpened } from "../../shared/insights.js";
+import { insightsOpened } from "../../shared/window/insights.js";
 import { ago } from "../../shared/time.js";
-import { spacer } from "../../shared/ui/button.js";
+import { spacer } from "../../shared/ui/controls/button.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { SMALL, TEXT } from "../../shared/ui/look.js";
 import { total } from "../../shared/words.js";
 import { Filters, hostName } from "./history/filters.js";
 import { incomplete } from "./history/gaps.js";
 import { History, isList } from "./history/history.js";
-import { historyBars, historyBody } from "./history/page.js";
-import { Insights } from "./metrics.js";
-import { Picker } from "./picker.js";
-import { Reports } from "./reports.js";
-import { UI } from "./ui.js";
-import { Limits, SAVED_TOOLS, SessionLinks, Usage } from "./usage.js";
+import { historyBars, historyBody } from "./history/view/page.js";
+import { Insights } from "./data/metrics.js";
+import { Picker } from "./view/picker.js";
+import { Reports } from "./view/reports.js";
+import { UI } from "./view/ui.js";
+import { Limits, SAVED_TOOLS, SessionLinks, Usage } from "./data/usage.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { Hit } from "../../shared/sessions/search.js" */
-/** @import { Bar, Frame } from "./history/page.js" */
-/** @import { Selection } from "./metrics.js" */
+/** @import { Frame } from "./history/view/page.js" */
 /** What openInsights shares. Only an opening from a search has a caller. @typedef {{ caller?: string, hit?: Omit<Hit, "excerpt">, restore?: Record<string, unknown> }} Opening */
 /** @typedef {keyof typeof PLACES} Place */
 

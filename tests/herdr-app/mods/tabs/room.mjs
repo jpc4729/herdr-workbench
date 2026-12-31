@@ -10,7 +10,7 @@ fakeHerdr(app, { run: (name, { id, px }) => {
   else node[id].hidden = name === "layout.hide";
 } });
 globalThis.window = { viewport_size: () => ({ width: app.width, height: 900 }) };
-const { Room } = await import("../../../../herdr-app/mods/tabs/room.js");
+const { Room } = await import("../../../../herdr-app/mods/tabs/view/room.js");
 
 const cx = { timer: { after(_ms, fn) { app.timer = fn; } } };
 const EDGES = 2 * 44 + 1; // the bar, the rail and the line beside the panel
