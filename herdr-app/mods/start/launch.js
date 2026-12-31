@@ -1,14 +1,19 @@
 // What the popup starts when the user has chosen all of it: a session or a terminal in a new space on this computer,
 // where the lists come from. Each closes the popup, and only the first one counts.
+import { exists } from "fs/promises";
 import { appHome, exec, notify, openOverlay, run } from "herdr";
 import { errorText } from "../../shared/errors.js";
-import { workbenchPath } from "../../shared/paths.js";
+import { claudeCommand } from "../../shared/sessions/profiles.js";
+import { managedId, workbenchPath } from "../../shared/paths.js";
 import { DIALOG_SIZE, popupSize } from "../../shared/ui/popup.js";
 import { folderFilter } from "../../shared/sessions/search.js";
 import { openStart } from "../../shared/window/start.js";
 import { newWorktreeArgs } from "./branches.js";
 import { dropStale, openPr, repoDir } from "./git.js";
 import { targetsBranch } from "./model.js";
+import { projectOf } from "./loading.js";
+import { usesProject } from "./steps.js";
+import { withProject } from "./profiles.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Session } from "./actions.js" */
@@ -61,21 +66,54 @@ function sessionArgs({ step, session }, id) {
 }
 
 /** @param {RepoStart} view @param {Profile} profile @param {Context} cx */
-export function startIn(view, { id }, cx) {
-  const { target } = view;
-  if (targetsBranch(target)) return startWorktree(view, id, cx);
-  start(view, target.folder, [workbenchPath(appHome()), "--here", ...sessionArgs(view, id)]);
-}
-
-/** @param {RepoStart} view @param {string} id @param {Context} cx */
-function startWorktree(view, id, cx) {
-  const target = /** @type {import("./model.js").BranchTarget} */ (view.target), folder = target.primary;
-  const argv = newWorktreeArgs(target, id, repoDir(view.repo.key), workbenchPath(appHome()));
-  if (!target.gone) return start(view, folder, argv);
+export function startIn(view, { id, project }, cx, implicit = false) {
   if (!view.firstAct()) return;
-  // The stale record must be gone before wt switch runs, even if the popup closes.
-  outlive(cx, dropStale(folder, target.branch), `Cannot open ${target.branch}`, () => run("space.new", { folder, machine: "", argv }));
-  view.dismiss();
+  const { target, step } = view;
+  const worktree = targetsBranch(target), direct = !worktree && step === "profiles" && managedId("claude", id);
+  const current = () => !view.closed && view.target === target && view.step === step;
+  // A cached row may outlive the launcher. Herdr drops the task when the popup closes.
+  cx.spawn(async () => {
+    try {
+      const command = workbenchPath(appHome()), folder = worktree ? target.primary : target.folder;
+      const canLaunch = async () => {
+        if (!await exists(command)) throw Error("This action needs the Workbench launcher.");
+        return current();
+      };
+      if (worktree && !await canLaunch()) return;
+      if (worktree) await workbench(["--account-helper", id, "check-start"], folder);
+      if (!current()) return;
+      // A project can change its account, or that account can change billing teams, while the list is open.
+      if (usesProject(step) && (implicit || project)) {
+        const source = step === "continue" ? view.session.profile : undefined;
+        const fresh = await projectOf(folder, direct ? undefined : false, source);
+        if (!current()) return;
+        if (project ? !fresh.ready.includes(id) : fresh.ready.length || fresh.problem) {
+          const list = withProject(view.lists[step], fresh);
+          list.problem ??= "The project account changed.";
+          view.lists[step] = list;
+          view.updateChoices();
+          view.at = -1;
+          cx.notify();
+          return;
+        }
+      }
+      let argv;
+      if (worktree) {
+        argv = newWorktreeArgs(target, id, repoDir(view.repo.key), command);
+        if (target.gone) await dropStale(folder, target.branch, canLaunch);
+      } else {
+        argv = direct ? await claudeCommand(id) : [command, "--here", ...sessionArgs(view, id)];
+      }
+      if (direct ? !current() : !await canLaunch()) return;
+      view.dismiss();
+      run("space.new", { folder, machine: "", argv });
+    } catch (error) {
+      const title = worktree ? `Cannot open ${target.branch}` : direct ? "Cannot start Claude" : "Cannot start the session";
+      if (current()) notify({ title, body: errorText(error), level: "error" });
+    } finally {
+      if (!view.closed) view.acted = false;
+    }
+  });
 }
 
 /** Runs gh with `args` in `cwd`, which opens the browser. `failed` is the title if it cannot. @param {RepoStart} view @param {string[]} args @param {string} failed @param {string} cwd @param {Context} cx */

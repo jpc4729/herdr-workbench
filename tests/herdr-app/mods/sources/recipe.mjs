@@ -335,3 +335,18 @@ test("the keys and the filter find the row, and Enter on its button opens the ed
   view.filter.input.type("nowhere", cx);
   assert.match(text(find(view, "sources-list")), /^Nothing here has “nowhere”\.$/);
 });
+
+test("drawing does not scan storage, and the next read finds edits from another window", async () => {
+  const root = folder(), view = await open(root);
+  for (let i = 0; i < 100; i++) kept.set("other-" + i, "{}");
+  const key = localStorage.key;
+  let reads = 0;
+  localStorage.key = (i) => { reads++; return key(i); };
+  try {
+    for (let i = 0; i < 10; i++) row(view);
+    assert.equal(reads, 0);
+    kept.set(fileOf(root) + "#other", JSON.stringify({ text: "test", base: null }));
+    await pass(view);
+    assert.match(row(view), /last edits are not saved/);
+  } finally { localStorage.key = key; }
+});

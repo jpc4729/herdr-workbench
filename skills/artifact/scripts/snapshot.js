@@ -98,7 +98,9 @@ function page(file, folder, name, width, tile, given) {
   view.loadFileURLAllowingReadAccessToURL(url, $.NSURL.fileURLWithPathIsDirectory(folder, true));
   wait(() => view.loading ? null : true, "load");
   ask(view, PREPARE(look));
-  const height = ask(view, HEIGHT);
+  // At 1x on Retina, WebKit truncates the last half-point of an odd-height snapshot.
+  const content = ask(view, HEIGHT);
+  const height = scale === 1 ? 2 * Math.ceil(content / 2) : content;
   if (!height) throw Error("the page is empty");
   view.setFrame($.NSMakeRect(0, 0, width, height));
   // A Retina display makes more pixels for each point than another one, so the first picture tells how many.

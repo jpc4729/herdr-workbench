@@ -34,6 +34,14 @@ function firstSort(vitals) {
   return warns.includes("ram") && !warns.includes("cpu") ? "memory" : "cpu";
 }
 
+/** @param {Process} a @param {Process} b */
+const sameProcess = (a, b) => a.pid === b.pid && a.start === b.start && a.uid === b.uid && a.comm === b.comm
+  && a.block === b.block && a.cpu === b.cpu && a.memory === b.memory;
+
+/** @param {Reading | null} a @param {Reading | null} b */
+const sameTotals = (a, b) => a === b || (a && b && a.cpu === b.cpu && a.cores === b.cores
+  && a.ram.used === b.ram.used && a.ram.total === b.ram.total && a.disk.free === b.disk.free && a.disk.total === b.disk.total);
+
 export class ProcessDialog {
   /** @param {Context} cx */
   constructor(cx) {
@@ -52,7 +60,7 @@ export class ProcessDialog {
     this.sort = null;
     /** The process that the question is about. @type {Process | null} */
     this.asking = null;
-    this.askedAt = 0;
+    this.askedAt = this.drawnAt = 0;
     /** When a process was asked to close. @type {Map<string, number>} */
     this.ended = new Map();
     this.reading = this.sending = this.closed = false;
@@ -87,11 +95,14 @@ export class ProcessDialog {
       const [all, vitals] = await Promise.all([this.list(), readVitals()]);
       this.reading = false;
       if (this.closed) return;
+      const changed = this.failed !== !all || this.vitals.error !== vitals.error || !sameTotals(this.vitals.vitals, vitals.vitals);
       this.vitals = vitals;
       this.sort ??= vitals.vitals ? firstSort(vitals.vitals) : "cpu"; // it never changes by itself
       this.failed = !all;
-      if (all) this.keep(all);
-      cx.notify();
+      const updated = all && this.keep(all);
+      // "Ending…" can turn into "Force end…" even if ps returned the same list.
+      const due = [...this.ended.values()].some((at) => this.drawnAt < at + PATIENCE && Date.now() >= at + PATIENCE);
+      if ((changed || updated || due) && window()?.visible !== false) cx.notify();
     });
   }
 
@@ -100,11 +111,23 @@ export class ProcessDialog {
     const now = new Set(all.map(keyOf));
     for (const key of this.ended.keys()) if (!now.has(key)) this.ended.delete(key);
     // The rows keep their places while the question is about one of them.
-    if (this.asking && now.has(keyOf(this.asking))) return;
-    this.all = all;
-    if (!this.asking) return;
-    this.said = `${this.asking.name} has already ended.`;
-    this.asking = null;
+    if (this.asking && now.has(keyOf(this.asking))) return false;
+    const next = sorted(all, this.sort);
+    if (this.all?.length === next.length && next.every((process, i) => sameProcess(process, this.all[i]))) return false;
+    this.all = next;
+    if (this.asking) {
+      this.said = `${this.asking.name} has already ended.`;
+      this.asking = null;
+    }
+    return true;
+  }
+
+  /** @param {Sort} sort @param {Context} cx */
+  order(sort, cx) {
+    if (this.sort === sort) return;
+    this.sort = sort;
+    if (this.all) this.all = sorted(this.all, sort);
+    cx.notify();
   }
 
   /** Whether a process did not close when asked, so that only force can end it. @param {Process} process */
@@ -187,16 +210,17 @@ export class ProcessDialog {
   /** @param {Theme} t @returns {Line[]} */
   rows(t) {
     if (!this.all) return [unread(this.failed, t)];
-    const found = this.all.filter(({ name, pid, comm }) => this.filter.matches(name, `${pid}`, comm));
+    const found = this.filter.query() ? this.all.filter(({ name, pid, comm }) => this.filter.matches(name, `${pid}`, comm)) : this.all;
     if (!found.length) return [note(this.filter.nothing(), t)];
     const asked = this.asking && keyOf(this.asking);
-    const rows = sorted(found, this.sort ?? "cpu").slice(0, MOST).map((process) => row(process, this.state(process), asked, (cx) => this.ask(process, cx), t));
+    const rows = found.slice(0, MOST).map((process) => row(process, this.state(process), asked, (cx) => this.ask(process, cx), t));
     return found.length > MOST ? [...rows, note(`And ${found.length - MOST} more. Use the filter to find one.`, t)] : rows;
   }
 
   /** @param {Context} cx */
   render(cx) {
     const t = /** @type {Theme} */ (theme()), { width, height } = overlaySize(this.opened), { all, asking, sort } = this;
+    this.drawnAt = Date.now();
     const focused = !asking && !checking() && (this.filter.typing || this.handle.is_focused());
     const old = this.failed && all ? "Cannot read the processes, so this list is old. Trying again…" : "", said = this.said || old;
     return dialogFrame("processes", t, { tight: width < 390 }).max_w(width).max_h(height).overflow_hidden()
@@ -205,7 +229,7 @@ export class ProcessDialog {
       .when(height >= SHORT, (el) => el.child(totals(this.vitals, t)))
       .when(this.filter.open, (el) => el.child(this.filter.field(t, "dialog")))
       .child(v_flex().flex_1().min_h(0).gap(4)
-        .child(heading(sort ?? "cpu", (sort, cx) => { this.sort = sort; cx.notify(); }, t))
+        .child(heading(sort ?? "cpu", (sort, cx) => this.order(sort, cx), t))
         // The color of a row covers the space beside its text.
         .child(v_flex().flex_1().min_h(0).mx(-SIDE).child(this.lines.draw("processes-list", this.rows(t), focused, cx))))
       .when(Boolean(said), (el) => el.child(message(said, !this.said, t)))

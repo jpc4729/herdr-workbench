@@ -22,7 +22,7 @@ package_app() {
     filled/{notes,open-artifacts,open-insights,panel-changes,panel-checks,panel-connections,panel-sharpen,panel-sources,talk,toggle-stickies}.svg
   package_mod "$emit" voice mic.svg
   package_mod "$emit" agents LICENSE
-  package_mod "$emit" accounts
+  package_mod "$emit" accounts session.py
   package_mod "$emit" vitals
   package_mod "$emit" prompt-insights chart.svg
   package_mod "$emit" menu LICENSE

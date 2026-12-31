@@ -25,16 +25,19 @@ export class CommitForm {
   constructor(panel) {
     this.panel = panel;
     this.message = "";
+    /** Only until Git identifies the next checkout. @type {{ checkout: string, message: string } | null} */
+    this.pending = null;
     /** The field has the keyboard. */
     this.typing = false;
     /** The earlier message in the field. @type {{ list: string[], at: number, text: string } | null} */
     this.recalled = null;
-    /** The message that the Commit dialog got from the field, and since when. @type {{ message: string, at: number } | null} */
+    /** The message that the Commit dialog got from the field, and since when. @type {{ checkout: string, message: string, at: number } | null} */
     this.handed = null;
     this.field = new MessageField({
       placeholder: "Commit message", rows: [1, 8],
       changed: (cx) => {
         const hadMessage = Boolean(this.message.trim()), recalls = this.recalls();
+        if (this.message !== this.input.value()) this.pending = null; // typing during a lookup wins, even if the user clears it
         this.message = this.input.value();
         if (hadMessage !== Boolean(this.message.trim()) || recalls !== this.recalls()) cx.notify();
       },
@@ -62,18 +65,39 @@ export class CommitForm {
     this.recalled = null;
   }
 
+  /** Hide the draft until Git identifies the next checkout, even for a subfolder. */
+  leave() {
+    const checkout = this.panel.checkout();
+    // A second folder change can arrive before the first lookup ends.
+    if (checkout) this.pending = this.message ? { checkout, message: this.message } : null;
+    this.clear();
+  }
+
+  enter() {
+    const checkout = this.panel.checkout();
+    if (this.pending?.checkout === checkout && !this.message) this.set(this.pending.message);
+    this.pending = null;
+    if (this.handed?.checkout !== checkout) this.handed = null;
+  }
+
+  /** A commit can finish in another folder or after the user started a new draft. @param {string} checkout @param {string} message */
+  committed(checkout, message) {
+    if (this.panel.checkout() === checkout && this.message.trim() === message.trim()) this.clear();
+    if (this.pending?.checkout === checkout && this.pending.message.trim() === message.trim()) this.pending = null;
+  }
+
   /** The dialog gets the message of the field. Without one it gets nothing. */
   hand() {
-    const { message } = this;
+    const { message } = this, checkout = this.panel.checkout();
     if (!message.trim()) return {};
-    if (this.handed?.message !== message) this.handed = { message, at: Date.now() };
+    if (this.handed?.message !== message || this.handed.checkout !== checkout) this.handed = { checkout, message, at: Date.now() };
     return { message };
   }
 
   /** The dialog committed with the message of the field. The sidebar gives the time of the request that opened it. */
   dropCommitted() {
     if (!this.handed || !(Number(shared(`${MOD}.committed`)) >= this.handed.at)) return;
-    if (this.message === this.handed.message) this.clear();
+    this.committed(this.handed.checkout, this.handed.message);
     this.handed = null;
   }
 

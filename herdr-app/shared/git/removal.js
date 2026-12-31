@@ -30,24 +30,79 @@ export async function inAny(runGit, path, commit, refs) {
   return false;
 }
 
-// A missing checkout can still own submodule repositories. Its administrative
-// directory can have a different name, so match the recorded .git path.
+// A missing checkout can be a moved checkout. Never run "worktree remove"
+// here: if it returns, Git can delete the restored folder and ignored files.
+// Keep its administrative record next to worktrees, at the same depth so that
+// its relative commondir still works. Only Start retires a checked record.
+const RECORD = `import os, stat, subprocess, sys, tempfile
+from contextlib import ExitStack
+from pathlib import Path
+
+root, checkout = map(Path, sys.argv[1:3])
+branch = sys.argv[3] if len(sys.argv) == 4 else None
+
+def check(entry):
+    if "modules" in os.listdir(entry):
+        sys.exit(2)
+    if subprocess.run(["git", "--git-dir", entry, "diff-index", "--cached", "--quiet", "HEAD", "--"]).returncode:
+        sys.exit(3)
+    try:
+        checkout.lstat()
+    except FileNotFoundError:
+        return
+    sys.exit(4)
+
+def retire(entry):
+    with ExitStack() as locks:
+        fd = os.open(entry, os.O_DIRECTORY | os.O_NOFOLLOW)
+        locks.callback(os.close, fd)
+        for name in ("index.lock", "HEAD.lock"):
+            os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=fd))
+            locks.callback(os.unlink, name, dir_fd=fd)
+        if "locked" in os.listdir(fd) or (entry / "HEAD").read_text().rstrip("\\n") != "ref: refs/heads/" + branch:
+            sys.exit(4)
+        check(entry)
+        saved = root.parent / "workbench-recovery"
+        saved.mkdir(mode=0o700, exist_ok=True)
+        info = saved.lstat()
+        if info.st_uid != os.geteuid() or info.st_mode != stat.S_IFDIR | 0o700:
+            sys.exit(4)
+        dest = tempfile.mkdtemp(prefix=entry.name + ".", dir=saved)
+        try:
+            os.rename(entry, dest)
+        except OSError:
+            os.rmdir(dest)
+            raise
+
+if not stat.S_ISDIR(root.lstat().st_mode):
+    sys.exit(1)
+for entry in root.iterdir():
+    if not stat.S_ISDIR(entry.lstat().st_mode):
+        continue
+    target = (entry / "gitdir").read_text().removesuffix("\\n")
+    if os.path.abspath(entry / target) == str(checkout / ".git"):
+        if branch:
+            retire(entry)
+        else:
+            check(entry)
+        sys.exit(0)
+sys.exit(1)`;
+
 /** @param {string} primary @param {string} path */
 export async function checkStaleWorktree(primary, path) {
   const root = await exec("git", ["-C", primary, "rev-parse", "--path-format=absolute", "--git-path", "worktrees"]);
   if (root.code !== 0) throw new Error("Cannot locate the worktree records");
-  const result = await exec("python3", ["-IS", "-c", `import os, sys
-from pathlib import Path
-root, checkout = map(Path, sys.argv[1:])
-for entry in root.iterdir():
-    target = (entry / "gitdir").read_text().removesuffix("\\n")
-    if os.path.abspath(entry / target) == str(checkout / ".git"):
-        if "modules" in os.listdir(entry):
-            sys.exit(2)
-        sys.exit(0)
-sys.exit(1)`, root.stdout.replace(/\n$/, ""), path]);
-  if (result.code === 2) throw new Error("The missing worktree retains submodule history. Recover it before removing the worktree.");
-  if (result.code !== 0) throw new Error("Cannot check the missing worktree for submodules");
+  const args = ["-IS", "-c", RECORD, root.stdout.replace(/\n$/, ""), path];
+  /** @param {string} [branch] */
+  async function inspect(branch) {
+    const result = await exec("python3", branch ? [...args, branch] : args);
+    if (result.code === 2) throw new Error("The missing worktree retains submodule history. Recover it before removing the worktree.");
+    if (result.code === 3) throw new Error("Cannot rule out staged changes. Recover the missing worktree before removing it.");
+    if (result.code === 4) throw new Error("The worktree changed. Check the branch again.");
+    if (result.code !== 0) throw new Error("Cannot check the missing worktree. Check its records and locks.");
+  }
+  await inspect();
+  return { retire: inspect };
 }
 
 // Git config -z gives "key\nvalue" records. A module's name can contain

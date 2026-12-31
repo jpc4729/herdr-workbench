@@ -54,6 +54,35 @@ function menuShown() {
   return drawn;
 }
 
+test("finding a file does not build every unvisited worktree", () => {
+  const places = Array.from({ length: 1000 }, (_, i) => place("/checkout-" + i));
+  reset(places[0].path);
+  app.shared["workbench-spaces.projects"] = [project("one", ...places)];
+  const { projects } = open().view;
+  projects.sync();
+  assert.equal(projects.find("/checkout-999/file", null).place.path, "/checkout-999");
+  assert.equal(projects.trees.size, 2);
+});
+
+test("a recently revisited checkout keeps its tree as new checkouts arrive", async () => {
+  const places = Array.from({ length: 10 }, (_, i) => place("/checkout-" + i));
+  reset(places[0].path);
+  app.shared["workbench-spaces.projects"] = [project("one", ...places)];
+  const ui = open(), projects = ui.view.projects;
+  const visit = (i) => {
+    app.panes[0].cwd = places[i].path;
+    focus(app.panes[0]);
+    projects.sync();
+    return projects.here();
+  };
+  const first = visit(0);
+  for (let i = 1; i <= 8; i++) visit(i);
+  assert.equal(visit(0), first);
+  visit(9);
+  assert.equal(projects.trees.size, 9);
+  assert.ok(visit(0) === first, "the least recently used checkout should go first");
+});
+
 test("each project has one row with its branch and changes, and only that of the terminal is open", async () => {
   const [a, b] = [repository("d/x", "same"), repository("same", "z")];
   writeFileSync(join(b, "z"), "changed");
@@ -176,6 +205,7 @@ test("a hidden view and an inactive window read nothing", () => onClock(app, cx,
     [() => { app.active = false; }, () => { app.active = true; }],
   ]) {
     away();
+    app.change(["/a/file"]);
     app.calls = [];
     await pass(130000);
     assert.deepEqual(app.calls, []);

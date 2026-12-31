@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { onClock } from "../../support/clock.mjs";
 import {
   home, root, appDir, bin, main, space, run, app, storage, SessionHistory, context, withStandIn, feat, claudeIn,
   codexIn, closedRec,
@@ -284,6 +285,118 @@ await test("a status change cannot move a verified Codex ID to another account, 
       assert.deepEqual(JSON.parse(storage.get("workbench-spaces.closed") ?? "[]"), [], withdrawn ? "withdrawn" : "pending");
     });
   }
+});
+
+await test("agent reports across frames share one save while each Claude ID stays current", async () => {
+  const calls = [];
+  let id = "first";
+  await withRecovery(async (cmd, args) => {
+    calls.push([cmd, ...args.slice(4)]);
+    const t1 = { tool: "claude", id, profile: "claude-default", pid: 100, created_ms: 200, folder: feat };
+    const stdout = cmd === "zsh" ? `t1\tclaude\t${root}/accounts/claude-default/.claude\t${id}\t${feat}\tclaude-default\n`
+      : JSON.stringify({ verified: { t1 } });
+    return { code: 0, stdout };
+  }, ({ cx, raw }) => onClock({}, cx, async (pass) => {
+    const panel = new SessionHistory("one"), items = run([claudeIn("Fix", feat, "t1"), codexIn("Check", feat, "t2")]);
+    raw.push(...["t1", "t2"].map((address) => ({ address, state: "live", keep: true })));
+    const draw = () => panel.followClosed(items, cx, raw, raw.map(({ address }) => ({ address, since: Date.now() })));
+    draw();
+    await pass(3000);
+    assert.equal(panel.tracked.get("t1").id, "first");
+    calls.length = 0;
+    for (let i = 0; i < 20; i++) {
+      id = `change-${i}`;
+      draw();
+      await pass(100);
+      assert.equal(panel.tracked.get("t1").id, id);
+    }
+    await pass(3000);
+    assert.deepEqual(calls.filter(([cmd]) => cmd === "python3"), [["python3", "t1:claude", "t2:codex"]]);
+    assert.equal(calls.length, 21, "one PID lookup for each new identity, with a single snapshot");
+    assert.equal(panel.tracked.get("t1").id, "change-19");
+  }));
+});
+
+await test("status changes during one Claude lookup share a single follow-up before the recovery save", async () => {
+  const held = Promise.withResolvers(), reads = [];
+  let id = "first";
+  await withRecovery(async (cmd) => {
+    if (cmd !== "zsh") return { code: 0, stdout: '{"verified":{}}' };
+    const seen = id;
+    reads.push(seen);
+    if (seen === "first") await held.promise;
+    return { code: 0, stdout: `t1\tclaude\t${root}/accounts/claude-default/.claude\t${seen}\t${feat}\tclaude-default\n` };
+  }, ({ cx, raw }) => onClock({}, cx, async (pass) => {
+    const panel = new SessionHistory("one"), items = run([claudeIn("Fix", feat, "t1")]);
+    raw.push({ address: "t1", state: "live", keep: true });
+    for (id of ["first", "middle", "last"]) {
+      panel.followClosed(items, cx, raw, [{ address: "t1", since: Date.now() }]);
+      await pass(100);
+    }
+    assert.deepEqual(reads, ["first"]);
+    held.resolve();
+    await pass(100);
+    assert.deepEqual(reads, ["first", "last"]);
+    assert.equal(panel.tracked.get("t1").id, "last");
+  }));
+});
+
+for (const [delay, changes] of [[100, ["after"]], [200, ["middle", "after"]]]) await test(`a Claude closing ${delay} ms after a change keeps its latest ID`, async () => {
+  storage.clear();
+  let id = "before";
+  const config = `${root}/accounts/claude-default/.claude`;
+  await withRecovery(async (cmd) => {
+    const stdout = cmd === "zsh" ? `t1\tclaude\t${config}\t${id}\t${feat}\tclaude-default\n`
+      : cmd === bin ? `r\t${config}/projects/x/after.jsonl\tclaude\tclaude-default\t0m\t${feat}\tFix` : '{"verified":{}}';
+    return { code: 0, stdout };
+  }, ({ cx, raw }) => onClock({}, cx, async (pass) => {
+    const panel = new SessionHistory("one"), items = run([claudeIn("Fix", feat, "t1")]);
+    raw.push({ address: "t1", state: "live", keep: true });
+    panel.followClosed(items, cx, raw);
+    await pass(3000);
+    for (id of changes) {
+      panel.followClosed(items, cx, raw, [{ address: "t1", since: Date.now() }]);
+      await pass(delay);
+    }
+    raw.pop();
+    panel.followClosed([], cx, raw);
+    await pass(30_000);
+    assert.deepEqual(JSON.parse(storage.get("workbench-spaces.closed") ?? "[]").map((s) => s.id), ["after"]);
+  }));
+});
+
+await test("new terminals, closes and a forced probe go ahead of queued status changes", async () => {
+  const calls = [];
+  await withRecovery(async (cmd, args) => {
+    calls.push(args.slice(4));
+    return { code: 0, stdout: '{"verified":{}}' };
+  }, ({ cx, raw }) => onClock({}, cx, async (pass) => {
+    const panel = new SessionHistory("one");
+    const draw = () => panel.followClosed(run(raw.map(({ address }) => codexIn(address, feat, address))), cx, raw,
+      [{ address: "t1", since: Date.now() }]);
+    raw.push({ address: "t1", state: "live", keep: true, created_ms: 10 });
+    draw();
+    await pass(100);
+    raw.push({ address: "t2", state: "live", keep: true, created_ms: Date.now() });
+    draw();
+    await pass(200);
+    assert.deepEqual(calls.splice(0), [["t1:codex"], ["t1:codex", "t2:codex"]], "even a brief session gets a live probe");
+    raw.pop();
+    draw();
+    await pass(100);
+    assert.deepEqual(calls.splice(0), [["t1:codex", "t2:none"]]);
+    raw.push({ address: "t3", state: "live", keep: true, created_ms: Date.now() });
+    draw();
+    await pass(3000);
+    calls.length = 0;
+    draw();
+    await pass(100);
+    panel.resolveIds(cx, true, raw);
+    await pass(100);
+    assert.deepEqual(calls, [["t1:codex", "t3:codex"]], "a pending report is not a failed save");
+    await pass(3000);
+    assert.equal(calls.length, 1, "the force consumed the pending batch");
+  }));
 });
 
 await test("a snapshot cannot name a replacement with the same address and tool", async () => {

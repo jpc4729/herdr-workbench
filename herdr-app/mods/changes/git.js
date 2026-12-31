@@ -2,8 +2,9 @@
 // way to run a program there, so that the tests use real repositories. A path
 // from Git can have any character, and it can be a folder that hides other
 // files. So the index commands here take exact paths, and never a pattern.
-import { HOOKS_TIMEOUT, commitError, isMade } from "../../shared/git/commit-error.js";
+import { commitError, isMade } from "../../shared/git/commit-error.js";
 import { gitError } from "../../shared/git/state.js";
+import { HERE, STALE, copyIndex } from "./commit-index.js";
 import { EDGE } from "./diff.js";
 import { bodyOf, changePatch, headOf, withoutChange } from "./patch.js";
 
@@ -24,7 +25,7 @@ const DIFF = ["-U3", "--full-index", "--no-ext-diff", "--no-textconv", "--no-col
 const TIMEOUT = 60_000;
 const PATCH_LIMIT = 40_000; // characters: Linux takes 128 KiB in one argument
 const CHANGED = "The file changed since you chose this. Nothing was discarded.", MOVED = "The file changed since you chose this, so nothing happened. Look at the diff again.";
-const WHOLE = "Use the row of the file in Git.", STALE = 9; // an exit code
+const WHOLE = "Use the row of the file in Git.";
 const NOT_TEXT = `This file has a part that is not UTF-8 text. ${WHOLE}`;
 export const FIRST = "This is the first commit, so there is none to go back to. Amend it instead.";
 const NOT_LAST = "The last commit changed. Look at the history again.";
@@ -32,7 +33,7 @@ const NESTED = "This folder is a Git repository of its own. Open it in a termina
 
 /** @param {At} at @param {string[]} args @param {number[]} [allowed] exit codes that are an answer too */
 async function git({ exec, root, on }, args, allowed = []) {
-  const r = await exec("git", args, { cwd: root, on, timeout: TIMEOUT });
+  const r = await exec("git", [HERE, ...args], { cwd: root, on, timeout: TIMEOUT });
   if (r.code !== 0 && !allowed.includes(r.code)) throw Error(gitError(r, args.find((arg) => /^[a-z][a-z-]+$/.test(arg))));
   return r.stdout;
 }
@@ -40,15 +41,29 @@ async function git({ exec, root, on }, args, allowed = []) {
 /** The end of what a hook and Git printed. */
 export class CommitError extends Error {}
 
-/** Runs `git commit`. For Amend, an empty message keeps the old one. @param {At} at @param {string} message @param {{ amend?: boolean }} [more] */
-async function runCommit(at, message, { amend = false } = {}) {
-  const { exec, root, on } = at, before = await objectOf(at, "HEAD");
+/** The raw staged diff is empty for Commit all, null for inconsistent Git reads.
+ * @typedef {{ branch: import("./branch.js").Branch | null, staged: string | null, changed(): boolean }} Review */
+
+/** The checkout can disappear and the parent can have the same branch and commit, even no commit. @param {At} at */
+async function checkoutHead(at) {
+  const out = await git(at, [...READ, "rev-parse", "--show-toplevel", "--verify", "--quiet", "HEAD^{commit}"], [1]);
+  const prefix = at.root + "\n";
+  if (!out.startsWith(prefix)) throw Error("The checkout changed. Look at the changes again.");
+  return out.slice(prefix.length).trim();
+}
+
+/** @param {At} at */
+const indexTree = async (at) => (await git(at, ["write-tree"])).trim();
+
+/** For Amend, an empty message keeps the old one. @param {At} at @param {Awaited<ReturnType<typeof copyIndex>>} index @param {string} before @param {string} message @param {boolean} amend */
+async function runCommit(at, index, before, message, amend) {
   const args = ["commit", ...(amend ? ["--amend"] : []), ...(message ? ["-m", withSubject(message)] : ["--no-edit"])];
-  const r = await exec("git", args, { cwd: root, on, timeout: HOOKS_TIMEOUT }).catch(async (e) => {
+  const r = await index.run(args).catch(async (e) => {
     // Too long, also for a hook that runs after the commit. Then the commit is there.
     if (!await objectOf(at, "HEAD").then((now) => isMade((args) => git(at, [...READ, ...args]), now, before, message, amend)).catch(() => false)) throw e;
     return { code: 0, stdout: "", stderr: "" };
   });
+  if (r.code === STALE) throw Error("The checkout changed. Look at the changes again.");
   if (r.code !== 0) throw new CommitError(commitError(r));
 }
 
@@ -205,8 +220,8 @@ export async function toggleChange(at, row, seen, number) {
   // Herdr gives a program no input, so a shell does. Git looks for the lines
   // also at other places, so the index must have the file of this diff.
   const script = `patch=$1 object=$2 path=$3; shift 3
-[ "$(git --literal-pathspecs ls-files -s -- "$path" | cut -d " " -f 2)" = "$object" ] || exit ${STALE}
-printf %s "$patch" | git "$@"`;
+[ "$(git ${HERE} --literal-pathspecs ls-files -s -- "$path" | cut -d " " -f 2)" = "$object" ] || exit ${STALE}
+printf %s "$patch" | git ${HERE} "$@"`;
   const args = ["-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--whitespace=nowarn", ...(back ? ["-R"] : []), "-"];
   const r = await at.exec("sh", ["-c", script, "changes", patch, back ? next : old, row.path, ...args], { cwd: at.root, on: at.on, timeout: TIMEOUT });
   if (r.code !== 0) throw Error(r.code === STALE ? MOVED : gitError(r, "apply"));
@@ -234,34 +249,61 @@ export async function discardChange(at, row, seen, number) {
 /** The message for Git, which ends a subject only at an empty line. @param {string} message */
 const withSubject = (message) => message.replace(/^([^\n]*)\n(?=[^\n]*\S)/, "$1\n\n");
 
-/** @param {At} at @param {string} message @param {Group} what */
-export async function commit(at, message, what) {
-  if (what === "staged") return runCommit(at, message);
-  // The panel shows staged files a moment later, or not at all. They mean that the user chose what goes in.
-  if (await stagedNow(at)) {
-    await checkConflicts(at); // a conflict looks staged too
-    throw Error("Some files are staged by now. Look at the list again.");
+/** Recheck the snapshot shown before the question, even when no watch fired.
+ * @param {At} at @param {Review | undefined} review @param {string} head */
+async function checkBranch(at, review, head) {
+  const branch = review?.branch;
+  if (review && !branch) throw Error("Git cannot check the branch. Look at the changes again.");
+  const ref = (await git(at, [...READ, "symbolic-ref", "-q", "HEAD"], [1])).trim();
+  if (branch && (ref !== (branch.branch ? "refs/heads/" + branch.branch : "") || head !== (branch.commit ?? ""))) {
+    throw Error("The branch changed. Look at the changes again.");
   }
-  // The files of git add --intent-to-add, a mark that stageAll replaces.
-  const marked = (await git(at, [...READ, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z"])).split("\0").filter(Boolean);
-  await stageAll(at);
+  return ref;
+}
+
+/** @param {At} at @param {string} message @param {{all?: boolean, review?: Review, amend?: string, staged?: string}} options */
+async function commitIndex(at, message, { all, review, amend, staged = review?.staged }) {
+  const head = await checkoutHead(at), ref = await checkBranch(at, review, head);
+  if (amend && amend !== head) throw Error(NOT_LAST);
+  if (review?.changed()) throw Error("The checkout changed. Look at the changes again.");
+  const index = await copyIndex(at, ref, head);
+  let keep = false;
   try {
-    await runCommit(at, message);
-  } catch (e) {
-    // Nothing was staged before. Else the next commit would take these versions, and not the repaired files.
-    try {
-      await unstageAll(at);
-    } catch {
-      // Such as after the time limit, if a hook still holds the index.
-      if (e instanceof Error) e.message += "\nThe files are still staged. Unstage them before you commit again.";
-      throw e;
+    const selected = await stagedNow(index.at);
+    if (all && selected) {
+      await checkConflicts(index.at);
+      throw Error("Some files are staged by now. Look at the list again.");
     }
-    if (marked.length) await git(at, ["--literal-pathspecs", "add", "-f", "-N", "--", ...marked]).catch(() => {});
-    throw e;
+    if (!all && (review && !amend && !staged || staged !== undefined && selected !== staged)) throw Error("The staged changes are not the same any more. Look at them again.");
+    const base = await indexTree(index.at);
+    if (all) await stageAll(index.at);
+    const prepared = all ? await indexTree(index.at) : base;
+    let failure;
+    try {
+      await runCommit(at, index, head, message, Boolean(amend));
+    } catch (e) {
+      failure = e instanceof Error ? e : Error(String(e));
+    }
+    try {
+      // A failed Commit all must return only the hook's changes. In every
+      // other case the full index can replace the original if it is unchanged.
+      await index.apply(failure ? "failed" : amend ? "amend" : "made", failure ? prepared : base, !failure || !all);
+    } catch {
+      keep = true;
+      const note = `Git could not combine the staged changes. The separate index is in ${index.dir}/index.`;
+      if (!failure) return `The commit was made. ${note}`;
+      failure.message += "\n" + note;
+    }
+    if (failure) throw failure;
+  } finally {
+    if (!keep) await index.close();
   }
 }
 
-const STOPPED = `cd -- "$(git rev-parse --git-dir)" || exit
+/** @param {At} at @param {string} message @param {Group} what @param {Review} [review] */
+export const commit = (at, message, what, review) => commitIndex(at, message, { all: what !== "staged", review });
+
+const STOPPED = `cd -- "$(git ${HERE} rev-parse --git-dir)" || exit
 if [ -e MERGE_HEAD ]; then printf merge; elif [ -e rebase-merge/head-name ] || [ -e rebase-apply/rebasing ]; then printf rebase; fi`;
 /** The merge or the rebase that waits here, or null. @param {At} at @returns {Promise<Conflict["op"] | null>} */
 export async function stoppedIn({ exec, root, on }) {
@@ -322,7 +364,7 @@ export async function history(at, count) {
 async function checkLast(at, id) {
   const { exec, root, on } = at;
   const marks = `for mark in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
-  if [ -e "$(git rev-parse --git-path "$mark")" ]; then printf %s "$mark"; exit 0; fi
+  if [ -e "$(git ${HERE} rev-parse --git-path "$mark")" ]; then printf %s "$mark"; exit 0; fi
 done`;
   const mark = (await exec("sh", ["-c", marks], { cwd: root, on })).stdout;
   if (mark) throw Error(`Finish the current Git operation first (${mark}).`);
@@ -347,11 +389,11 @@ export async function undo(at, id) {
 /** The staged changes as text, to see if they changed. @param {At} at */
 export const stagedNow = (at) => git(at, [...READ, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"]);
 
-/** Puts the staged changes, and a new message if there is one, in the last commit. @param {At} at @param {string} id @param {string} message @param {string} staged from stagedNow */
-export async function amend(at, id, message, staged) {
+/** Puts the staged changes, and a new message if there is one, in the last commit.
+ * @param {At} at @param {string} id @param {string} message @param {string} staged from stagedNow @param {Omit<Review, "staged">} [review] */
+export async function amend(at, id, message, staged, review) {
   await checkLast(at, id);
-  if (await stagedNow(at) !== staged) throw Error("The staged changes are not the same any more. Look at them again.");
-  await runCommit(at, message, { amend: true });
+  return commitIndex(at, message, { amend: id, staged, review: review && { ...review, staged } });
 }
 
 /** The arguments for the added and removed lines of a group. @param {Group} group */
@@ -360,11 +402,12 @@ export const countArgs = (group) => [...READ, "diff", ...(group === "staged" ? [
 /** Whether the index has this path. @param {At} at @param {string} path */
 export const isTracked = async (at, path) => (await git(at, [...READ, "--literal-pathspecs", "ls-files", "-z", "--", path])).split("\0").includes(path);
 
-/** The diff of one row that is not a new file. @param {At} at @param {Row & { status: string }} row */
-export function fileDiff(at, { group, path, status }) {
+/** The diff of one row that is not a new file. @param {At} at @param {Row & { status: string }} row @param {boolean} [raw] */
+export function fileDiff(at, { group, path, status }, raw = false) {
   // For a conflict, a plain diff has two columns of marks. Compare with the last commit.
   const from = group === "staged" ? ["--cached"] : status === "!" ? ["HEAD"] : [];
-  return git(at, [...READ, "--literal-pathspecs", "diff", ...from, "--no-renames", ...DIFF, "--", path]);
+  const identity = raw ? ["--raw", "-z", "--no-abbrev", "--ignore-submodules=none", "--patch"] : [];
+  return git(at, [...READ, "--literal-pathspecs", "diff", ...from, "--no-renames", ...identity, ...DIFF, "--", path]);
 }
 
 /** The diff of a commit, for a merge with its first parent. @param {At} at @param {string} id */

@@ -2,7 +2,7 @@
 // and its config. reads.js has the queue, and engine.js the commands.
 import { checking, shared, watchFolder, window } from "herdr";
 import { CONFIG_ARGS, repoConfig } from "../../../shared/git/config.js";
-import { duePrs, openPr, prTarget, refreshPrs } from "../../../shared/git/prs.js";
+import { DISCOVER, duePrs, openPr, prTarget, refreshPrs } from "../../../shared/git/prs.js";
 import { panelShown } from "../../../shared/window/panels.js";
 import { configDue, failureAfterRead, fsmonitorOnly } from "./commands.js";
 import { gitOf, runGit, settled } from "./io.js";
@@ -28,7 +28,7 @@ export class Checkouts {
   });
   /** By GitHub repo: its open pull requests, as last read. @type {PrCache} */
   prs = new Map();
-  /** By the common Git folder: the watch that waits. @type {Map<string, FolderWatch>} */
+  /** By checkout or common Git folder: the watch that waits. @type {Map<string, FolderWatch>} */
   watching = new Map();
   /** By the common Git folder: the last fetch. @type {Map<string, { started?: number, ended?: number, error: string, okAt: number }>} */
   fetched = new Map();
@@ -78,7 +78,8 @@ export class Checkouts {
     this.refreshTimer = null;
     if (this.reads.closed || checking()) return;
     const repos = new Set([...this.git.values()].filter(Boolean).map((g) => g.common));
-    for (const [common, pending] of this.watching) if (!repos.has(common)) {
+    for (const scan of this.reads.scans.values()) if (scan.common) repos.add(scan.common);
+    for (const [common, pending] of this.watching) if (!repos.has(common) && !this.shown.has(common)) {
       this.watching.delete(common);
       pending.cancel();
     }
@@ -87,7 +88,11 @@ export class Checkouts {
     if (!visible) return;
     // A busy queue may never empty. Publish completed rows on the next tick.
     this.reads.flush(cx);
-    const reads = this.reads.due(this.shown, active), prs = duePrs(this.prs, this.git, active);
+    const reads = this.reads.due(this.shown, active);
+    if (active && !this.active) for (const list of this.prs.values()) list.dirty = true;
+    this.active = active;
+    for (const path of reads) this.markPr(path);
+    const prs = duePrs(this.prs, this.git, active);
     if (!reads.length && !this.reads.waiting() && !prs.length && !this.configChanged()) return;
     // A hidden list keeps its timers but no longer renders fresh paths.
     // layout() copies the whole tree, so ask only before work would start.
@@ -95,6 +100,12 @@ export class Checkouts {
     this.reads.queue(reads, "scan", cx); // Also resume pending reads when visible again.
     refreshPrs(this.prs, this.git, prs, cx);
     this.followConfigChange(cx);
+  }
+
+  /** @param {string} path */
+  markPr(path) {
+    const list = this.prs.get(this.git.get(path)?.prTarget?.repo);
+    if (list) list.dirty = true;
   }
 
   configChanged() {
@@ -146,11 +157,18 @@ export class Checkouts {
       if (this.git.get(path)) await this.configOf(path);
       return;
     }
+    const previous = this.git.get(path);
+    if (kind === "files" && previous) {
+      const dirty = await readStatus(path, scan, previous.dirty, false);
+      if (this.reads.scans.get(path) === scan) previous.dirty = dirty;
+      return;
+    }
+    this.watch(path, cx, true);
     const at = Date.now();
     /** @type {Git} */
     let git;
     try {
-      const [state, dirty] = await settled([gitOf(path), readStatus(path, scan, this.git.get(path)?.dirty, kind === "explicit")]);
+      const [state, dirty] = await settled([gitOf(path, kind === "scan" ? scan.after : undefined), readStatus(path, scan, this.git.get(path)?.dirty, kind === "explicit")]);
       git = state && { ...state, dirty };
     } catch {
       // git could not start, as in a deleted folder.
@@ -163,25 +181,34 @@ export class Checkouts {
     }
     // Publish the refs and their configured remote together. A render between
     // those reads must not drop the repo's PR list and start another gh.
+    const linked = git && git.gitDir !== git.common && scan.common !== git.common;
+    scan.common = git?.common;
     if (git) {
-      const [target] = await Promise.all([prTarget(git, path), this.configOf(path, at)]);
+      this.watch(git.common, cx);
+      if (linked && this.watching.has(git.common)) this.reads.watch([path], cx);
+      const [target] = await Promise.all([prTarget(git, path, { on: null, fresh: true }), this.configOf(path, at)]);
       git.prTarget = target;
       if (this.reads.scans.get(path) !== scan) return;
     }
     this.git.set(path, git);
+    this.markPr(path);
     const failed = failureAfterRead(this.failed.get(path), git, at);
     if (failed) this.failed.set(path, failed);
     else this.failed.delete(path);
-    if (git) this.watch(git.common, cx);
-    else scan.next = Infinity; // Only Git's definite "not a repo" stops polling.
+    if (git) {
+      if (git.dirty !== null && !git.publish?.failed && this.configKnown.has(path) && this.watching.has(path) && this.watching.has(git.common)) {
+        const retryRemote = !git.prTarget && (git.pushTarget || git.publish?.remote);
+        scan.next = scan.statusAfter || (retryRemote ? at + DISCOVER : Infinity);
+      }
+    } else scan.next = Infinity; // Only Git's definite "not a repo" stops polling.
   }
 
   // Fetches, commits and branch switches in any checkout of a repo change its
   // git folder, so a change there reads its checkouts again. As in the shipped
   // spaces mod, a watch that fails is dropped: the next read starts it again.
   // The cookies that the sidebar's own git status writes there change nothing.
-  /** @param {string} common @param {Context} cx */
-  watch(common, cx) {
+  /** @param {string} common @param {Context} cx @param {boolean} [files] */
+  watch(common, cx, files = false) {
     if (this.watching.has(common)) return;
     const pending = watchFolder(common);
     this.watching.set(common, pending);
@@ -191,23 +218,27 @@ export class Checkouts {
         for (;;) {
           const changed = await current;
           if (this.watching.get(common) !== current) return;
+          if (!changed.length) break;
           if (!fsmonitorOnly(changed)) {
-            const paths = this.checkoutsOf(common);
+            const paths = files ? [common] : this.checkoutsOf(common);
             if (!paths.length) break;
-            this.reads.watch(paths, cx);
+            const plain = files && changed.every(p => p !== common && !p.includes("/.git/") && !p.endsWith("/.git"));
+            this.reads.watch(paths, cx, plain);
           }
           current = watchFolder(common);
           this.watching.set(common, current);
         }
       } catch {}
-      if (this.watching.get(common) === current) this.watching.delete(common);
+      if (this.watching.get(common) !== current) return;
+      this.watching.delete(common);
+      for (const path of files ? [common] : this.checkoutsOf(common)) this.reads.retry(path);
     });
   }
 
   // The shown local places in the repo with the git folder `common`.
   /** @param {string} common */
   checkoutsOf(common) {
-    return [...this.git].filter(([, g]) => g?.common === common).map(([path]) => path);
+    return [...this.reads.scans].filter(([path, scan]) => (scan.common ?? this.git.get(path)?.common) === common).map(([path]) => path);
   }
 
   // An operation can finish before the first scan publishes its repo.
@@ -231,7 +262,11 @@ export class Checkouts {
     const config = await entry.pending;
     if (this.config.get(path) !== entry) return config ?? repoConfig("");
     if (config) this.configKnown.set(path, config);
-    else this.config.delete(path);
+    else {
+      this.config.delete(path);
+      this.configKnown.delete(path);
+      this.reads.retry(path);
+    }
     return config ?? repoConfig("");
   }
 }

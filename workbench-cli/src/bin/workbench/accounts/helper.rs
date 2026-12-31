@@ -1,6 +1,7 @@
 //! `workbench --account-helper <account> <action>`: what the other parts of Workbench run
 //! with the login of one account. The actions and who calls them:
 //!
+//! - `check-start` checks launch prerequisites before Start changes a worktree.
 //! - `recover ID` resumes a session: workbench-recovery.py, workbench-search and
 //!   herdr-app/shared/sessions/search.js.
 //! - `export ID` prints a Grok session: workbench-search and workbench-handoff.py.
@@ -37,6 +38,10 @@ pub(super) const CLAUDE_USAGE: [&str; 12] = [
     "--mcp-config",
     r#"{"mcpServers":{}}"#,
 ];
+
+pub(super) fn checks_start(args: &[String]) -> bool {
+    args == ["check-start"]
+}
 
 impl Account {
     // A request to workbench-limits.py for this account.
@@ -151,6 +156,10 @@ impl Account {
                         .arg(dir.join(format!("workbench-{}.py", self.tool)))
                         .args(paths),
                 )
+            }
+            _ if checks_start(args) => {
+                self.prepare_launch(Session::Check)?;
+                Ok(ExitCode::SUCCESS)
             }
             // For herd.py, before it opens the session of a worker again.
             Some((action, [])) if action == "ready" => {

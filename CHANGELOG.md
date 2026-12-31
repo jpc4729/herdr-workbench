@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- When you ask for Workbench workers, the agent starts them without another question.
+- Spaces waits for the [project account](docs/accounts.md#choose-the-account-of-a-project) before accepting a click or Enter. It checks the choice again before starting a session or copying one to another account.
+- The Git panel checks the checkout and staged changes again before committing. If the selection changed, it keeps your message so you can review the files and try again.
+- Checks and Artifacts load fewer files at once. A broken picture no longer prevents you from opening another proof.
+
 - A file can stay in the row of tabs while you go from one space to another. Right-click its tab and choose “Show in all spaces”. A click brings it to the space where you are, with your unsaved edits. See [how to keep a file in all spaces](docs/tabs.md#keep-a-file-in-all-spaces).
 - Check several sessions in Spaces or Sessions to close them, copy their IDs or start one new session that reads and summarizes all of them. Point at a row to see its checkbox, or press `Space` on it. See [how to select several sessions](docs/sessions.md#select-several-sessions).
 - The window looks like VS Code: the new themes `dark-2026` and `light-2026`, lower rows, text of 13 px for names and 12 px for details, small corners, quieter headers, and a gray path above an open file in place of the bold name. If you raised the zoom to read the text, `Cmd 0` sets it back. A new install uses the themes. In a window that you already have, choose one in Settings > Look. See [the look of VS Code](docs/files.md#the-look-of-vs-code).
@@ -78,6 +83,7 @@
 - The Workbench skill checks the result of a worker before it accepts the report or starts a task that depends on it. It keeps your decisions and the open tasks in a file, asks you what only you can decide, and tells you the outcome and proof of each task. A new reference shows an example brief and the common kinds of run. Agents can only suggest the skill.
 - A Workbench worker waits for a long check when its brief asks for it, and starts its report with the result.
 - In Spaces and Agents, the row of a Workbench worker says if its report is not checked, if it needs an answer, waits for its own job or gave no report. A worker that exited keeps a row. Point at a row for the time in its state, its report and the paths that it owns.
+- You can change the size of Stickies: drag a free side or the corner, or use the arrow keys on the corner. Double-click brings the automatic size back. See [Stickies](docs/notes.md#stickies).
 
 ## 0.1.0
 

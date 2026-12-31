@@ -16,10 +16,12 @@ Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks
 | `rules/`         | The flow, which each main session loads. Test it for all four tools, and keep it short.      |
 | `skills/`        | The skills for the agents. `AGENTS.md` says when to use them and when to add one. `run-herdr-app` is only for this checkout and is not installed.   |
 | `docs/`          | One page for each part of the window, and the pictures of the README in `images/`            |
-| `scripts/`       | `release`, which prepares a [release](#releases). It is not installed.                       |
+| `scripts/`       | `release` prepares a [release](#releases). `mod-performance` measures two isolated Herdr windows on macOS.                       |
 | `tests/`         | The tests of everything but `workbench-cli/`, in folders with the same names                 |
 
-A session starts like this. `bin/workbench` runs the program `workbench`, or the window with `--desktop`. In the window, the mods call the same launcher. The program finds the account, adds what `workbench-setup.py` built from `rules/`, `skills/`, `roles/` and the profile of the user, and starts the tool.
+`bin/workbench` runs the launcher or opens Herdr with `--desktop`. In the window, the Accounts mod runs `session.py` for a local Claude Code start in an existing folder and for a validated local Claude resume. It uses the existing account and the setup built by `workbench-setup.py`. With no launcher, it can list ready Claude accounts and their locally cached usage. It never reads usage from a linked home.
+
+The launcher still handles connections, other tools, worktrees and copies between accounts. Before Start changes a worktree it calls `--account-helper ID check-start` to check the account and setup without creating directories, replacing plugin links or starting a session. Search still uses `workbench-search` to validate the transcript and check for a running session.
 
 ### `workbench-cli/`
 
@@ -27,7 +29,7 @@ A session starts like this. `bin/workbench` runs the program `workbench`, or the
 - `src/bin/workbench-search/` reads the saved sessions of all accounts, for search, Insights, Checks and Artifacts.
 - `src/bin/workbench-render/` draws the rows of the picker.
 - `helpers/workbench-*.zsh` are the parts of the picker, except `workbench-shell.zsh`, which is for the `~/.zshrc` of the user. `workbench-data.zsh` loads the others and says what each one does.
-- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` is for the scripts of the `artifact` and `report-checks` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
+- `helpers/*.py` each do one job for a program or a panel, such as `workbench-mcp.py` for Connections. The first lines of a file say which. The app can start them with the Python 3.9 of macOS. `workbench-sets.py` prepares private picture previews for Herdr and stores reports from the `artifact` and `report-checks` skills. They find it only in an installed `bin/`, so in the checkout they print “Nothing saved”. Test them with `tests/run tests/skills`.
 - `helpers/workbench-voice.swift` is the program that listens for Voice. `workbench-voice.py` builds it on the Mac of the user. After each change of it, run `WORKBENCH_VOICE_SPEECH=1 tests/run workbench-cli/tests/helpers/workbench-voice` on macOS 27. It uses real speech from a file and no microphone. CI runs on Linux and cannot build it.
 
 ### `herdr-app/`

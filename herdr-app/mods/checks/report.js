@@ -115,7 +115,11 @@ export function readReport(id, json, names) {
     const data = object(JSON.parse(json));
     saved.owner = ownerOf(data.session);
     saved.known = !Number.isSafeInteger(data.schema) || Number(data.schema) <= SCHEMA;
-    if (data.schema === SCHEMA) saved.report = reportOf(data, names);
+    if (data.schema === SCHEMA) {
+      const report = reportOf(data, names);
+      must(report.groups.reduce((count, group) => count + group.checks.length, 0) <= 40);
+      saved.report = report;
+    }
   } catch {}
   return saved;
 }

@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 // The Git panel, first with a fake Git and a clock of its own, then in real repositories.
 import assert from "node:assert/strict";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { app, Changes, changes, cx, focus, openPanel, repo, reset, staged } from "../../support/changes.mjs";
+import { app, Changes, changes, cx, env, focus, openPanel, repo, reset, staged } from "../../support/changes.mjs";
 import { keepChanging, onClock, panel, pauses, refreshes } from "../../support/clock.mjs";
 import { all, find, texts, until } from "../../support/herdr.mjs";
 
 const { READ, history, stage } = await import("../../../../herdr-app/mods/changes/git.js");
+const privateDir = (cwd) => cwd + "/.git/index.workbench.abcdef";
+const fakeIndex = (args, cwd) => args[1]?.includes("mktemp -d") ? privateDir(cwd) : "";
 
 test("the panel keeps its repository and message beside a file's tab, and commits in the exact checkout", async () => {
   let commands = [];
   const exec = async (command, args, { cwd }) => {
     commands.push([cwd, ...args]);
-    return { code: 0, stdout: args.includes("--show-toplevel") ? `${cwd}\n` : args.includes("status") ? " M a\0" : "", stderr: "" };
+    return { code: 0, stdout: args.includes("symbolic-ref") ? "refs/heads/main" : args.includes("--show-toplevel") ? `${cwd}\n` : args.includes("status") ? " M a\0" : fakeIndex(args, cwd), stderr: "" };
   };
   const { view, settle } = await openPanel({ root: "/worktree", exec });
   const refresh = async () => { view.refresh(cx); await settle(); };
@@ -35,7 +37,17 @@ test("the panel keeps its repository and message beside a file's tab, and commit
     commands = [];
     view.commit(cx);
     await settle();
-    assert.deepEqual(commands.map((args) => args.filter((arg) => !READ.includes(arg))).slice(0, 7), [[folder, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"], [folder, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z"], [folder, "ls-files", "--unmerged", "-z"], [folder, "ls-files", "--others", "--exclude-standard", "-z"], [folder, "add.ignoreErrors=false", "add", "-A"], [folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], [folder, "commit", "-m", "keep the exact checkout"]]);
+    const dir = privateDir(folder), here = [folder, "--git-dir=.git"], copy = [folder, "GIT_INDEX_FILE=" + dir + "/index", "git", "--git-dir=.git"];
+    const head = [...here, "rev-parse", "--show-toplevel", "--verify", "--quiet", "HEAD^{commit}"], branch = [...here, "symbolic-ref", "-q", "HEAD"];
+    const tree = [...copy, "write-tree"];
+    const calls = commands.map(([cwd, ...args]) => [cwd, ...args[0] === "-c" ? args.slice(3) : args.filter((arg) => !READ.includes(arg))]);
+    assert.deepEqual(calls.slice(0, 12), [
+      head, branch, [folder], [...copy, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"], tree,
+      [...copy, "ls-files", "--unmerged", "-z"], [...copy, "ls-files", "--others", "--exclude-standard", "-z"],
+      [...copy, "add.ignoreErrors=false", "add", "-A"], tree,
+      [folder, dir, "refs/heads/main", "", folder, "commit", "-m", "keep the exact checkout"],
+      [folder, dir, "refs/heads/main", "", folder, "made", "", "yes"], [folder, dir],
+    ]);
   }
 });
 
@@ -53,11 +65,11 @@ async function startOnClock(pass) {
   globalThis[Symbol.for("herdr.repoStatus.v2")].clear();
   app.panes[0].cwd = "/w";
   focus(app.panes[0]);
-  const git = { status: " M a\0", "--numstat": "1\t1\ta\0", "--no-ext-diff": "@@ -1 +1 @@\n-old\n+new\n" };
+  const git = { "symbolic-ref": "refs/heads/main", status: " M a\0", "--numstat": "1\t1\ta\0", "--no-ext-diff": "@@ -1 +1 @@\n-old\n+new\n" };
   reset({ git, took: { status: 100, diff: 100 }, exec: async (command, args, { cwd }) => {
     const time = app.took[args.find((arg) => arg in app.took)];
     if (time) await app.wait(time);
-    return { code: 0, stdout: app.git[args.find((arg) => arg in app.git)] ?? (args.includes("--show-toplevel") ? `${cwd}\n` : ""), stderr: "" };
+    return { code: 0, stdout: app.git[args.find((arg) => arg in app.git)] ?? (args.includes("--show-toplevel") ? `${cwd}\n` : fakeIndex(args, cwd)), stderr: "" };
   } });
   const view = new Changes();
   view.init({}, cx);
@@ -73,6 +85,21 @@ async function redraws(view, fn) {
   return app.redraws;
 }
 
+for (const command of ["remote", "config"]) test("the branch retries a failed git " + command + " without a file event", onTime(async (pass) => {
+  const { view } = await startOnClock(pass), run = app.exec;
+  let reads = 0;
+  app.exec = async (name, args, options) => {
+    if (args[READ.length] === command && !args.includes("get-url") && ++reads === 1) return { code: 128, stdout: "", stderr: "busy" };
+    return run(name, args, options);
+  };
+  view.refresh(cx, true);
+  await pass(1000);
+  assert.equal(view.branch, null);
+  await pass(60000);
+  assert.equal(view.branch?.branch, "main");
+  assert.equal(reads, 2);
+}));
+
 test("a repository that always changes refreshes 2 s after the last refresh ended", onTime(async (pass) => {
   const { runs } = await startOnClock(pass);
   app.reads = 0;
@@ -84,12 +111,16 @@ test("a repository that always changes refreshes 2 s after the last refresh ende
   assert.equal(app.reads, runs.length, "one look at the layout for each refresh");
 }));
 
-test("the poll is due before a long refresh ends", onTime(async (pass) => {
-  const { runs } = await startOnClock(pass);
-  app.took.diff = 12000;
-  await pass(90000);
-  assert.ok(runs.length > 2);
-  assert.ok(pauses(runs).every((ms) => ms >= 2000 && ms <= 2500), String(pauses(runs)));
+test("a failed watch falls back to polling even for a long refresh", onTime(async (pass) => {
+  const { watchFolder } = globalThis.fakeHerdr;
+  globalThis.fakeHerdr.watchFolder = () => Object.assign(Promise.reject(Error("watch limit")), { cancel() {} });
+  try {
+    const { runs } = await startOnClock(pass);
+    app.took.diff = 12000;
+    await pass(90000);
+    assert.ok(runs.length > 2);
+    assert.ok(pauses(runs).every((ms) => ms >= 2000 && ms <= 2500), String(pauses(runs)));
+  } finally { globalThis.fakeHerdr.watchFolder = watchFolder; }
 }));
 
 test("a commit, a return to the window and a visit do not wait", onTime(async (pass) => {
@@ -104,7 +135,8 @@ test("a commit, a return to the window and a visit do not wait", onTime(async (p
   let before = await justRefreshed();
   view.form.message = "fix: now";
   view.commit(cx);
-  await pass(250); // with the 100 ms of each diff, for staged files and for the intent to add
+  await pass(250);
+  assert.equal(view.note, null);
   assert.equal(runs.length, before + 1, "the commit");
   before = await justRefreshed();
   app.active = false;
@@ -148,7 +180,7 @@ test("a layout without the nodes shows the panel", onTime(async (pass) => {
 test("a refresh redraws only for what it changes in the panel", onTime(async (pass) => {
   const { view, runs } = await startOnClock(pass);
   assert.equal(await redraws(view, () => pass(60000)), 0, "idle polls");
-  assert.ok(runs.length > 3);
+  assert.equal(runs.length, 0, "a healthy watch needs no polls");
   const names = Array.from({ length: 1000 }, (_, i) => `?? f${i}\0`).join("");
   const steps = [
     ["a count", { "--numstat": "2\t1\ta\0" }, "+2"],
@@ -172,13 +204,16 @@ test("a refresh redraws only for what it changes in the panel", onTime(async (pa
   }
   // Without files, the panel shows why.
   app.git.status = "";
+  app.change(["/w/a"]);
   await pass(15000);
   const { exec } = app;
   app.exec = async (...args) => args[1].includes("--show-toplevel") ? { code: 128, stdout: "", stderr: "" } : exec(...args);
+  app.change(["/w/.git"]);
   assert.equal(await redraws(view, () => pass(11000)), 1, "an error");
   assert.ok(texts(view.render(cx)).includes("Not a Git repository"));
   assert.equal(await redraws(view, () => pass(20000)), 0, "the same error");
   app.exec = async (...args) => args[1].includes("--show-toplevel") ? { code: 255, stdout: "", stderr: "Connection closed" } : exec(...args);
+  app.change(["/w"]);
   await pass(11000);
   assert.ok(texts(view.render(cx)).some((text) => text.includes("Connection closed")), "no answer does not mean no repository");
 }));
@@ -194,7 +229,8 @@ test("after a failed status the old list stays and says so, and nothing is commi
   const get = (id) => find(view.render(cx), id), retry = () => get("changes-retry");
   view.form.input.type("fix: a", cx);
   assert.deepEqual([get("commit").$disabled, get("changes-failed")], [false, undefined]);
-  assert.equal(await redraws(view, () => pass(11000)), 1, "the failure");
+  app.change(["/w/.git/index"]);
+  assert.equal(await redraws(view, () => pass(3000)), 1, "the failure");
   assert.deepEqual(get("changes-files").$keys, ["#changes", "changes:a"]);
   assert.deepEqual([texts(get("changes-failed")), get("changes-failed").$tooltip], [["Cannot read the changes", "fatal: index file corrupt\nThis list can be out of date.", "Try again"], "fatal: index file corrupt"]);
   assert.deepEqual([get("commit").$disabled, get("commit").$tooltip], [true, "Git cannot read the changes. Try again before you commit."]);
@@ -216,6 +252,7 @@ test("after a failed status the old list stays and says so, and nothing is commi
   assert.equal(app.keyboard, "list", "the button is gone, so the list gets its keyboard");
   // A press of the pointer leaves the keyboard in the terminal.
   broken = true;
+  app.change(["/w/.git/index"]);
   await pass(11000);
   view.retry.focus();
   app.runs.length = 0;
@@ -227,6 +264,7 @@ test("after a failed status the old list stays and says so, and nothing is commi
   await pass(1000);
   // A press that ended outside the button does not count for a later key.
   broken = true;
+  app.change(["/w/.git/index"]);
   await pass(11000);
   app.runs.length = 0;
   retry().$on_mouse_down.left({}, cx);
@@ -240,6 +278,7 @@ test("after a failed status the old list stays and says so, and nothing is commi
   view.commit(cx);
   const { command } = app.overlays.at(-1).props;
   broken = true;
+  app.change(["/w/.git/index"]);
   await pass(11000);
   view.command(command.name.replace("workbench-changes.", ""), cx);
   await pass(1000);
@@ -263,6 +302,7 @@ test("the end of a load that was drawn midway redraws, also when it finds nothin
   // The count of a new file comes with the list, so one that finds the same draws nothing.
   view.form.input.type("", cx);
   app.git.status = "?? a\0";
+  app.change(["/w/a"]);
   const { exec } = app;
   app.exec = async (...args) => args[0] === "sh" ? app.wait(500).then(() => ({ code: 0, stdout: "./a:2\n", stderr: "" })) : exec(...args);
   await pass(15000);
@@ -426,6 +466,8 @@ test("the panel in a real repository, by keyboard and with the buttons of a row"
   const message = () => find(view.render(cx), "commit-message");
   write("a", "x\n");
   git("commit", "-qam", "second\n\nbody");
+  view.refresh(cx, true);
+  await settle();
   assert.deepEqual(app.bound.map(({ keystroke, context }) => [keystroke, context]), [["up", "WorkbenchCommit > Input"], ["down", "WorkbenchCommit > Input"]]);
   const arrow = (name) => view.form.recall(name === "up" ? 1 : -1, cx);
   arrow("up");
@@ -592,6 +634,326 @@ test("Cmd+Enter puts a line break in place of the selected text. The text from b
   assert.deepEqual(sent, ["fix: typo in parser", "fix: all", "one\ntwo", "end"]);
 });
 
+test("the staged selection includes paths beyond the first thousand rows", async () => {
+  const { at, git, write } = repo();
+  for (let i = 0; i < 1001; i++) write("file" + i, "x");
+  git("add", "-A");
+  const { view, type, settle } = await openPanel(at);
+  type("bulk");
+  assert.equal(view.totals.staged, 1001);
+  view.commit(cx);
+  await settle();
+  assert.equal(git("log", "-1", "--format=%s").trim(), "bulk", view.note);
+});
+
+for (const during of ["branch verification", "a pending refresh", "a pending preview", "a pending redraw", "the first draw"]) test("a commit stops if the index changes during " + during, async () => {
+  const { at, git, write } = repo();
+  write("selected", "yes");
+  git("add", "selected");
+  const { view, type, settle } = await openPanel(at);
+  type("selected");
+  if (during === "branch verification") {
+    at.before = (args) => {
+      if (!args.includes("symbolic-ref")) return;
+      at.before = null;
+      write("unwanted", "extra");
+      git("add", "unwanted");
+    };
+    view.commit(cx);
+  } else {
+    if (during !== "the first draw") view.render(cx);
+    git("reset", "--quiet", "--", ".");
+    write("unwanted", "extra");
+    const preview = Promise.withResolvers();
+    if (during === "a pending preview") app.read = async path => path.endsWith("/selected") ? preview.promise : "";
+    view.refresh(cx, true);
+    if (during === "a pending preview") await until(() => view.group() === "changes", "new selection");
+    if (during === "a pending redraw") await settle();
+    if (during !== "the first draw") assert.equal(view.drawn.files[0].group, "staged");
+    if (during === "a pending redraw") view.commit(cx);
+    else view.commitWhenLoaded(cx);
+    preview.resolve("yes");
+  }
+  await settle();
+  await until(() => view.note || !view.form.message, "the commit decision");
+  assert.equal(git("log", "-1", "--format=%s").trim(), "first");
+  assert.equal(view.form.message, "selected");
+  assert.match(view.note, /again/);
+});
+
+test("Cmd+Enter during a redraw commits only the version in the preview", async () => {
+  const { at, git, write } = repo();
+  write("a", "A\n");
+  git("add", "a");
+  const { view, type, settle } = await openPanel(at);
+  type("my draft");
+  view.render(cx);
+  assert.ok(view.preview.lines.includes("+A"));
+  write("a", "B\n");
+  git("add", "a");
+  const hold = Promise.withResolvers(), started = Promise.withResolvers();
+  app.exec = async (command, args, options) => {
+    if (args.includes("--cached") && args.includes("--no-ext-diff")) {
+      started.resolve();
+      await hold.promise;
+    }
+    return at.exec(command, args, options);
+  };
+  view.refresh(cx, true);
+  await started.promise;
+  view.render(cx);
+  assert.ok(view.preview.lines.includes("+A"));
+  view.form.input.emit("submit", cx, { secondary: true });
+  hold.resolve();
+  await until(() => view.note || !view.form.message, "the commit decision");
+  await settle();
+  assert.deepEqual([git("log", "-1", "--format=%s").trim(), view.form.message], ["first", "my draft"]);
+  assert.match(view.note, /again/);
+  view.render(cx);
+  assert.ok(view.preview.lines.includes("+B"));
+  view.form.input.emit("submit", cx, { secondary: true });
+  await settle();
+  assert.deepEqual([git("show", "HEAD:a"), view.form.message], ["B\n", ""]);
+});
+
+test("a staged preview that saw a different blob cannot authorize a commit after the index changed back", async () => {
+  const { at, git, write } = repo();
+  const select = (letter) => { write("a", letter + "\n"); git("add", "a"); };
+  select("A");
+  const { watchFolder } = globalThis.fakeHerdr;
+  globalThis.fakeHerdr.watchFolder = () => Object.assign(Promise.reject(Error("watch limit")), { cancel() {} });
+  try {
+    const { view, type, settle } = await openPanel(at);
+    assert.equal(view.context.watch, null);
+    type("my draft");
+    app.exec = async (command, args, options) => {
+      if (!args.includes("--cached") || !args.includes("--no-ext-diff")) return at.exec(command, args, options);
+      select("B");
+      try { return await at.exec(command, args, options); }
+      finally { select("A"); app.exec = at.exec; }
+    };
+    view.refresh(cx, true);
+    await settle();
+    view.render(cx);
+    assert.ok(view.preview.lines.includes("+B"));
+    assert.equal(git("show", ":a"), "A\n");
+    view.form.input.emit("submit", cx, { secondary: true });
+    await settle();
+    assert.deepEqual([git("log", "-1", "--format=%s").trim(), view.form.message], ["first", "my draft"]);
+    assert.match(view.note, /again/);
+    view.render(cx);
+    assert.ok(view.preview.lines.includes("+A"));
+    view.form.input.emit("submit", cx, { secondary: true });
+    await settle();
+    assert.equal(git("show", "HEAD:a"), "A\n");
+  } finally { globalThis.fakeHerdr.watchFolder = watchFolder; }
+});
+
+for (const during of ["the nested repository check", "the last branch check", "the commit command"]) test("Commit all refuses another process's staged copy during " + during, async () => {
+  const { root, at, git, write } = repo();
+  write("a", "mine");
+  const { view, type, settle } = await openPanel(at);
+  type("my draft");
+  view.render(cx);
+  let added = false;
+  if (during === "the last branch check") {
+    // The last check and git commit run in the same shell.
+    write(".git/bin/git", `#!/bin/sh
+set -e
+PATH=\${PATH#*:}
+if [ "$2" = symbolic-ref ]; then
+  printf %s 'only copy' > other
+  git add other
+  rm other
+fi
+exec git "$@"
+`);
+    chmodSync(join(root, ".git/bin/git"), 0o755);
+    app.exec = (command, args, options) => added && args.includes("commit")
+      ? at.exec("env", [`PATH=${root}/.git/bin:${env.PATH}`, command, ...args], options)
+      : at.exec(command, args, options);
+  }
+  at.before = (args) => {
+    if (args.includes("add") && args.includes("-A")) added = true;
+    if (during === "the nested repository check" ? !args.includes("--others") : during !== "the commit command" || !added || !args.includes("commit")) return;
+    at.before = null;
+    write("other", "only copy");
+    git("add", "other");
+    rmSync(join(root, "other"));
+  };
+  view.commit(cx);
+  await settle();
+  assert.equal(existsSync(join(root, "other")), false);
+  assert.deepEqual([git("log", "-1", "--format=%s").trim(), view.form.message], ["first", "my draft"]);
+  assert.equal(git("diff", "--cached", "--name-only"), "other\n");
+  assert.equal(git("show", ":other"), "only copy");
+  assert.match(view.note, /again/);
+});
+
+test("a draft follows the checkout into a subfolder and stays out of other checkouts", async () => {
+  const { at, root, git, write } = repo(), other = repo();
+  write("a", "mine");
+  other.write("a", "theirs");
+  const { view, type, settle, get } = await openPanel(at);
+  const field = () => view.form.input.value();
+  const visit = async (cwd) => {
+    app.panes[0].cwd = app.focused.cwd = cwd;
+    view.render(cx);
+    assert.equal(field(), "", "no old draft while Git finds the root");
+    await settle();
+    view.render(cx);
+  };
+  type("my draft\n\nbody");
+  await visit(join(root, "dir"));
+  assert.equal(field(), "my draft\n\nbody");
+  get("commit").$on_click({}, cx);
+  await settle();
+  assert.equal(git("log", "-1", "--format=%B").trim(), "my draft\n\nbody");
+  assert.equal(field(), "");
+  await visit(root);
+  assert.equal(field(), "");
+  type("unfinished");
+  await visit(other.root);
+  assert.equal(field(), "");
+  view.form.input.emit("submit", cx, { secondary: true });
+  await settle();
+  assert.equal(other.git("log", "-1", "--format=%s"), "first\n");
+  type("the other draft");
+  await visit(root);
+  assert.equal(field(), "", "no history of drafts from earlier checkouts");
+});
+
+test("a pending draft survives a quick folder switch and failed lookup, and yields to new input", async () => {
+  const { at, root, write } = repo(), hold = Promise.withResolvers(), started = Promise.withResolvers();
+  write("other/sub", "text");
+  const { view, type, settle } = await openPanel(at);
+  const go = (cwd) => { app.panes[0].cwd = app.focused.cwd = cwd; view.render(cx); };
+  type("keep the draft");
+  app.exec = async (command, args, options) => {
+    if (args.includes("--show-toplevel")) {
+      if (options.cwd === join(root, "dir")) { started.resolve(); await hold.promise; }
+      else return { code: 2, stdout: "", stderr: "connection closed" };
+    }
+    return at.exec(command, args, options);
+  };
+  go(join(root, "dir"));
+  await started.promise;
+  go(join(root, "other"));
+  await settle();
+  assert.ok(view.error);
+  assert.equal(view.form.input.value(), "");
+  hold.resolve();
+  app.exec = at.exec;
+  view.refresh(cx, true);
+  await settle();
+  assert.equal(view.form.input.value(), "keep the draft");
+  go(root);
+  type("already typing");
+  await settle();
+  assert.equal(view.form.input.value(), "already typing");
+  go(join(root, "dir"));
+  type("replace it");
+  type("");
+  await settle();
+  assert.equal(view.form.input.value(), "", "a deliberate clear during the read wins too");
+});
+
+test("a commit that finishes while away clears only its checkout's saved draft", async () => {
+  const { root, at, git, write } = repo(), other = repo(), hold = Promise.withResolvers(), started = Promise.withResolvers();
+  write("a", "mine");
+  const { view, type, settle, get } = await openPanel(at);
+  app.exec = async (command, args, options) => {
+    if (args.includes("commit")) {
+      started.resolve();
+      await hold.promise;
+    }
+    return at.exec(command, args, options);
+  };
+  type("same text");
+  get("commit").$on_click({}, cx);
+  await started.promise;
+  app.panes[0].cwd = app.focused.cwd = other.root;
+  view.render(cx);
+  await settle();
+  assert.equal(view.form.input.value(), "");
+  type("same text");
+  hold.resolve();
+  await until(() => !view.writes.running.size, "the commit finishes");
+  await settle();
+  assert.equal(git("log", "-1", "--format=%s").trim(), "same text");
+  assert.equal(view.form.input.value(), "same text");
+  app.panes[0].cwd = app.focused.cwd = join(root, "dir");
+  view.render(cx);
+  await settle();
+  assert.equal(view.form.input.value(), "");
+});
+
+for (const away of [true, false]) test("a successful commit keeps its recovery path after a visit to " + (away ? "another checkout" : "another subfolder"), async () => {
+  const { root, at, git, write } = repo(), other = repo(), hold = Promise.withResolvers(), started = Promise.withResolvers();
+  write("a", "mine");
+  write(".git/hooks/pre-commit", `#!/bin/sh
+set -e
+echo hook > extra
+git add extra
+unset GIT_INDEX_FILE
+echo independent > extra
+git add extra
+rm extra
+`);
+  chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+  const { view, type, settle, get } = await openPanel(at);
+  app.exec = async (command, args, options) => {
+    if (args.includes("commit")) {
+      started.resolve();
+      await hold.promise;
+    }
+    return at.exec(command, args, options);
+  };
+  const visit = async (cwd) => {
+    app.panes[0].cwd = app.focused.cwd = cwd;
+    view.render(cx);
+    await until(() => !view.loading, "new folder");
+  };
+  type("mine");
+  get("commit").$on_click({}, cx);
+  await started.promise;
+  await visit(away ? other.root : join(root, "dir"));
+  hold.resolve();
+  await until(() => !view.writes.running.size, "the commit finishes");
+  await settle();
+  assert.equal(git("show", "HEAD:extra"), "hook\n");
+  assert.equal(git("show", ":extra"), "independent\n");
+  if (away) {
+    assert.equal(view.note, null);
+    await visit(root);
+    await settle();
+  }
+  assert.equal(view.form.input.value(), "");
+  assert.match(view.note, /The commit was made/);
+  assert.ok(existsSync(view.note.match(/separate index is in (.*)\.$/)[1]));
+});
+
+test("losing a nested repository cannot stage or commit in its parent with the same unborn branch", async () => {
+  const { root, at, git, write } = repo({ empty: true });
+  write("parent", "private");
+  write("nested/a", "mine");
+  git("-C", "nested", "init", "-qb", "main", "--template=");
+  const nested = join(root, "nested");
+  const { view, type, settle } = await openPanel({ ...at, root: nested });
+  type("my draft");
+  view.render(cx);
+  assert.equal(view.root, nested);
+  renameSync(join(nested, ".git"), join(root, ".git", "saved"));
+  view.commit(cx);
+  await settle();
+  assert.deepEqual([git("rev-list", "--all"), git("ls-files"), view.form.input.value()], ["", "", ""]);
+  assert.match(view.note, /Cannot commit/);
+  renameSync(join(root, ".git", "saved"), join(nested, ".git"));
+  view.refresh(cx, true);
+  await settle();
+  assert.deepEqual([view.root, view.form.input.value()], [nested, "my draft"]);
+});
+
 test("a staged file shows, also after a thousand others", async () => {
   const { root, git, write, at } = repo();
   for (let i = 0; i < 1001; i++) writeFileSync(join(root, `n${String(i).padStart(4, "0")}`), "");
@@ -633,6 +995,7 @@ test("quick presses wait for each other, in order. Other actions do not wait", a
   // They wait for a commit too. One that fails does not stop the others, and its error stays.
   write(".git/hooks/pre-commit", "#!/bin/sh\necho Passed\necho bad >&2\nexit 1\n");
   chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+  view.render(cx); // The button now shows the three staged files.
   view.commit(cx);
   assert.equal(view.doing, "commit changes");
   view.toggleStaged(view.files.find((f) => f.path === "m"), cx);
@@ -697,7 +1060,7 @@ test("a slow commit holds only its own checkout, also when the user comes back t
   await visit(other.root);
   await visit(root);
   view.toggleStaged({ group: "changes", path: "a", status: "M", key: "changes:a" }, cx);
-  assert.equal(git("diff", "--cached", "--name-only").trim(), "a", "from the commit that runs");
+  assert.equal(git("diff", "--cached", "--name-only"), "", "the commit that runs has its own index and the stage request still waits");
   end();
   await settle();
   assert.deepEqual([view.note, status()], ["Cannot commit changes\nbad", ["M  a"]]);
@@ -783,6 +1146,21 @@ test("a commit or an amend that fails while the user is away says so at the next
   await visit(other.root);
   await visit(root);
   assert.deepEqual([shown(), git("log", "-1", "--format=%s").trim()], [[null, ""], "better"]);
+});
+
+test("Amend stays on the branch shown when its question opened", async () => {
+  const { git, at } = repo();
+  git("branch", "other");
+  const { view, type, settle } = await openPanel(at), [last] = (await history(at, 1)).commits;
+  type("better");
+  view.questions.amend(last, cx);
+  await until(() => app.overlays.length, "a question");
+  git("symbolic-ref", "HEAD", "refs/heads/other");
+  view.command(app.overlays[0].props.command.name.replace("workbench-changes.", ""), cx);
+  await settle();
+  assert.equal(git("log", "--all", "--format=%s"), "first\n");
+  assert.match(view.note, /branch changed/);
+  assert.equal(view.form.input.value(), "better");
 });
 
 test("a merge that keeps all of this side has no change, and needs its commit", async () => {

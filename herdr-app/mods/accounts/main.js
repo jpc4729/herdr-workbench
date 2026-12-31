@@ -35,6 +35,9 @@ export default class Accounts extends View {
   /** The dialog has no room for the usage beside the names, or for its introduction. */
   narrow = false;
   short = false;
+  /** The accounts whose tools are checking their login. @type {Set<string>} */
+  activeChecks = new Set();
+  nextCheck = 0;
 
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
@@ -119,6 +122,9 @@ export default class Accounts extends View {
       this.failed = null;
       this.placeCursor();
     } catch (e) {
+      // The old list can still include a removed account, even during a retry.
+      this.list = null;
+      this.placeCursor();
       this.failed = lastLine(e);
     }
     cx.notify();
@@ -158,15 +164,32 @@ export default class Accounts extends View {
   // a login started here, whether it is logged in, once each.
   /** @param {Context} cx */
   checkLogins(cx) {
+    this.nextCheck = 0;
+    this.continueChecks(cx);
+  }
+
+  /** Limit simultaneous tool processes, also when another refresh ends. @param {Context} cx */
+  continueChecks(cx) {
     // A tool that starts now would have the account open during a removal.
     if (!this.list || this.removal.step || this.removal.running.size) return;
-    const now = Date.now() / 1000;
-    for (const a of this.list) {
+    const now = Date.now() / 1000, list = this.list;
+    while (this.activeChecks.size < 4 && this.nextCheck < list.length) {
+      const a = list[this.nextCheck++];
       const key = keyOf(a), mine = key === this.connectingKey, previous = this.logins.get(key);
       if (a.status || a.state === "out" || a.state === "unreadable") continue;
       if (previous && (mine || previous.tried === a.tried)) continue;
       if (!mine && this.refreshState(a, now) !== "failed") continue;
-      cx.spawn((cx) => this.checkLogin(a, cx));
+      if (this.activeChecks.has(key)) continue;
+      this.activeChecks.add(key);
+      cx.spawn(async (cx) => {
+        try { await this.checkLogin(a, cx); }
+        finally {
+          this.activeChecks.delete(key);
+          // A refresh can replace the list while this account is still busy.
+          if (this.list !== list) this.nextCheck = 0;
+          this.continueChecks(cx);
+        }
+      });
     }
   }
 
@@ -300,6 +323,7 @@ export default class Accounts extends View {
     this.moveTo(this.removal.step ? keyOf(this.removal.step.a) : this.naming.from());
     this.naming.close();
     this.removal.close();
+    this.checkLogins(cx);
     this.focus();
     cx.notify();
   }

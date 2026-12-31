@@ -742,3 +742,86 @@ test("the wait for a removal ends when its lock is free, or no removal ever ran"
     for (const child of children) child.kill();
   }
 });
+
+test("a burst of failed refreshes checks each login once, at most four at a time", async () => {
+  const list = Array.from({ length: 20 }, (_, i) => ({ tool: "claude", id: "claude-" + i, tried: 1, saved: null }));
+  const dialog = Object.assign(new Accounts(), {
+    list, removal: { running: new Set() }, logins: new Map(), refreshed: new Set(), placeCursor() {},
+    refreshError: { keys: new Set(list.map(keyOf)), reason: "offline" },
+  });
+  const tasks = [], seen = [];
+  let active = 0, peak = 0;
+  const cx = { spawn(fn) { tasks.push(fn(cx)); }, notify() {} };
+  app.exec = async (_, args) => {
+    seen.push(args[1]);
+    peak = Math.max(peak, ++active);
+    await new Promise(setImmediate);
+    active--;
+    return { code: 1 };
+  };
+  dialog.checkLogins(cx);
+  dialog.checkLogins(cx);
+  for (const task of tasks) await task;
+  assert.equal(peak, 4);
+  assert.deepEqual(seen, list.map(keyOf));
+});
+
+for (const action of ["Back", "background removal", "a failed reload"]) test("queued logins after " + action, async () => {
+  const removing = action !== "Back", failed = action === "a failed reload";
+  const ready = Array.from({ length: 6 }, (_, i) => plain("claude-" + (i + 1)));
+  const finish = Promise.withResolvers(), status = Promise.withResolvers();
+  const d = await dialog({ ready, remove: () => finish.promise });
+  const seen = [], exec = app.exec;
+  app.exec = (cmd, args) => {
+    if (args[0] !== "--account-helper") return exec(cmd, args);
+    seen.push(args[1]);
+    return status.promise;
+  };
+  const ids = d.view.list.map(keyOf);
+  d.view.refreshError = { keys: new Set(ids), reason: "offline" };
+  d.view.checkLogins(d.cx);
+  d.view.openRemove(d.view.list.at(-1), d.cx);
+  status.resolve({ code: 0 });
+  await settle();
+  assert.deepEqual(seen, ids.slice(0, 4));
+  if (removing) await d.key("enter");
+  await d.key("escape");
+  if (removing) {
+    assert.equal(seen.length, 4);
+    d.ready = failed ? null : ready.slice(0, -1);
+    finish.resolve({ code: 0, stdout: "" });
+    await settle();
+    if (failed) {
+      assert.ok(d.view.failed);
+      assert.deepEqual(seen, ids.slice(0, 4));
+      d.ready = ready.slice(0, -1);
+      const read = Promise.withResolvers(), dispatch = app.exec;
+      app.exec = async (cmd, args) => {
+        if (args[0] === "--list") await read.promise;
+        return dispatch(cmd, args);
+      };
+      await d.click("try-again");
+      d.view.checkLogins(d.cx);
+      assert.deepEqual(seen, ids.slice(0, 4));
+      assert.match(d.text(), /Loading accounts/);
+      read.resolve();
+      await settle();
+    }
+  }
+  assert.deepEqual(seen, removing ? ids.slice(0, -1) : ids);
+});
+
+test("a second failed refresh waits until the same account's status check ends", async () => {
+  const d = await dialog({ ready: [plain("claude-default")] });
+  const status = Promise.withResolvers();
+  let calls = 0;
+  app.exec = () => ++calls === 1 ? status.promise : { code: 0 };
+  d.view.refreshError = { keys: new Set(["claude-default"]), reason: "offline" };
+  d.view.checkLogins(d.cx);
+  d.view.list = [{ ...d.view.list[0], tried: 2 }];
+  d.view.checkLogins(d.cx);
+  assert.equal(calls, 1);
+  status.resolve({ code: 3 });
+  await settle();
+  assert.deepEqual([calls, d.view.loginOf(d.view.list[0])], [2, "ok"]);
+});

@@ -1,14 +1,16 @@
 // Schedule sidebar reads only. Operation checks never wait behind this queue.
 import { window } from "herdr";
+import { trackedChanges } from "../../../shared/git/refresh.js";
+import { panelShown } from "../../../shared/window/panels.js";
 import { dirtyOf } from "./io.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @typedef {"scan" | "explicit" | "config"} ReadKind */
-/** @typedef {{next: number, statusAfter: number}} Scan */
+/** @typedef {"scan" | "explicit" | "config" | "files"} ReadKind */
+/** @typedef {{next: number, statusAfter: number, after?: number, common?: string}} Scan */
 
 const BACKGROUND = 2; // Each checkout starts up to three commands together.
 const AT_ONCE = 6; // Leave room for explicit reads after operations.
-const FALLBACK = 60_000; // Recheck refs even if the folder watch missed a change.
+const FALLBACK = 60_000; // Only while a watch or a Git read has failed.
 const WATCH_DELAY = 200;
 const SLOW_STATUS = 1_000;
 const STATUS_BACKOFF = 120_000;
@@ -22,9 +24,11 @@ export async function readStatus(path, scan, previous, explicit) {
     scan.next = Math.min(scan.next, scan.statusAfter);
     return previous;
   }
-  const dirty = await dirtyOf(path).catch(/** @returns {null} */ () => null);
+  const known = explicit ? null : trackedChanges(path, scan.after);
+  const dirty = known ?? await dirtyOf(path).catch(/** @returns {null} */ () => null);
   const end = Date.now();
   scan.statusAfter = end - start >= SLOW_STATUS ? end + STATUS_BACKOFF : 0;
+  if (dirty === null) scan.next = Math.min(scan.next, end + FALLBACK);
   return dirty;
 }
 
@@ -38,8 +42,8 @@ export class GitReads {
     this.pending = new Map();
     /** @type {Set<string>} */
     this.active = new Set();
-    /** @type {Set<string>} */
-    this.changed = new Set();
+    /** @type {Map<string, ReadKind>} */
+    this.changed = new Map();
     this.redraw = false;
     this.closed = false;
   }
@@ -60,6 +64,12 @@ export class GitReads {
       this.pending.delete(path);
       this.changed.delete(path);
     }
+  }
+
+  /** A failed watch or read may need a retry even while the checkout is quiet. @param {string} path */
+  retry(path) {
+    const scan = this.scans.get(path);
+    if (scan) scan.next = Math.min(scan.next, Date.now() + FALLBACK);
   }
 
   // The shown paths to queue now. One already pending a full read is not due.
@@ -84,7 +94,7 @@ export class GitReads {
   /** @param {string} path @param {ReadKind} kind @param {boolean} visible */
   startable(path, kind, visible) {
     if (this.active.has(path) || this.active.size >= AT_ONCE) return false;
-    return kind === "explicit" || (visible && this.active.size < BACKGROUND);
+    return kind === "explicit" || (visible && this.active.size < BACKGROUND && (window()?.active !== false || this.scans.get(path)?.next === 0));
   }
 
   /** @param {Context} cx */
@@ -96,16 +106,29 @@ export class GitReads {
 
   // One short window combines changes across watches. A full read that
   // starts in the meantime consumes that path's changes as well.
-  /** @param {string[]} paths @param {Context} cx */
-  watch(paths, cx) {
+  /** @param {string[]} paths @param {Context} cx @param {boolean} [files] */
+  watch(paths, cx, files = false) {
     const waiting = this.changed.size;
-    for (const path of paths) this.changed.add(path);
-    if (waiting) return;
+    for (const path of paths) {
+      const scan = this.scans.get(path);
+      if (!scan) continue;
+      scan.after = Date.now() + 1;
+      if (!files || !this.changed.has(path)) this.changed.set(path, files ? "files" : "scan");
+    }
+    if (waiting || !this.changed.size) return;
     cx.spawn(async (cx) => {
       await cx.sleep(WATCH_DELAY);
-      this.queue([...this.changed], "scan", cx);
+      for (const [path, kind] of this.changed) this.enqueue(path, kind);
       this.changed.clear();
+      if (window()?.visible && panelShown("spaces")) this.start(cx);
     });
+  }
+
+  /** @param {string} path @param {ReadKind} kind */
+  enqueue(path, kind) {
+    const pending = this.pending.get(path);
+    if (!pending || kind === "explicit") this.pending.set(path, kind);
+    else if (pending !== kind && pending !== "explicit") this.pending.set(path, "scan");
   }
 
   /** @param {string[]} paths @param {ReadKind} kind @param {Context} cx */
@@ -116,8 +139,7 @@ export class GitReads {
     if (kind === "explicit") this.pending = new Map();
     for (const path of paths) {
       if (!this.scans.has(path)) this.scans.set(path, { next: 0, statusAfter: 0 });
-      const pending = this.pending.get(path);
-      if (!pending || pending === "config") this.pending.set(path, kind);
+      this.enqueue(path, kind);
     }
     if (waiting !== this.pending) for (const [path, reason] of waiting) {
       if (!this.pending.has(path)) this.pending.set(path, reason);
@@ -130,19 +152,20 @@ export class GitReads {
   /** @param {Context} cx */
   start(cx) {
     if (!this.pending.size) return;
-    const visible = window()?.visible;
+    const visible = window()?.visible && panelShown("spaces");
     for (const [path, kind] of this.pending) {
       if (!this.startable(path, kind, visible)) continue;
       this.active.add(path);
       cx.spawn(async (cx) => {
         try {
-          const kind = this.pending.get(path);
+          let kind = this.pending.get(path);
           if (!kind || (kind !== "explicit" && !window()?.visible)) return;
           this.pending.delete(path);
           const scan = this.scans.get(path);
           if (kind !== "config") {
+            if (kind === "files" && this.changed.get(path) === "scan") kind = "scan";
             this.changed.delete(path);
-            scan.next = Date.now() + FALLBACK;
+            if (kind !== "files") scan.next = Date.now() + FALLBACK;
           }
           const changed = await this.read(path, scan, kind, cx);
           if (changed && this.scans.get(path) === scan) this.redraw = true;

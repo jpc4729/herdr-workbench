@@ -124,7 +124,7 @@ beforeEach(() => {
     },
     pane: { pane: "p", terminal: "t", tab: "a", focused: true, cwd: "/repo/main/src", branch: "main" }, others: [], space: "s1", machine: null, terminals: [],
     tabs: [{ id: "a", name: "zsh", active: true }], viewport: { width: 1720, height: 690 }, zoom: 1, dark: true, active: true, tools: { id: "repo-tools", size: { px: 208 } },
-    sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "changes", children: ["changes", "sharpen"].map((id) => ({ id })) }] },
+    placement: null, sidebar: { id: "sidebar", size: { px: 363 } }, panel: { id: "panel", hidden: true, children: [{ id: "panel-body", active: "changes", children: ["changes", "sharpen"].map((id) => ({ id })) }] },
     runs: [], notices: [], shared: {}, timers: new Set(), checking: false, keyboard: null, revealed: null, openOverlay: null, sleep: null,
     readError: false, writeError: false, flush: null, writes: [], redraws: 0, stackReads: 0,
   });

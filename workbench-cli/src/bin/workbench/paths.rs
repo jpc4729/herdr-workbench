@@ -1,6 +1,7 @@
 //! Where Workbench keeps its files, and the checks that a folder is private and safe to use.
 
 use anyhow::{Context, Result, ensure};
+use rustix::fs::{Access, access};
 use rustix::process::geteuid;
 use std::io::ErrorKind;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -190,6 +191,24 @@ pub fn private_dir(path: &Path) -> Result<fs::Metadata> {
         path.display()
     );
     Ok(info)
+}
+
+// A launch check must not create any part of the destination.
+pub fn writable_parent(path: &Path) -> Result<&Path> {
+    let mut parent = path;
+    while !directory_exists(parent)? {
+        parent = parent.parent().context("no parent directory")?;
+    }
+    access(parent, Access::WRITE_OK | Access::EXEC_OK)
+        .with_context(|| format!("cannot write in {}", parent.display()))?;
+    Ok(parent)
+}
+
+pub fn check_private_output(path: &Path) -> Result<()> {
+    if writable_parent(path)? == path {
+        private_dir(path)?;
+    }
+    Ok(())
 }
 
 pub fn create(path: &Path) -> Result<()> {

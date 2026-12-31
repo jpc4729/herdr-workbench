@@ -2,12 +2,15 @@
 // within its head repo. Pin both gh commands to that repo, even with GH_REPO
 // or a different default repo in a fork, and skip heads from other forks.
 import { exec } from "herdr";
+import { remoteHint } from "./facts.js";
 import { githubRemote } from "./github.js";
 
 /** @typedef {{repo: string, head: string}} Target */
-/** @typedef {Map<string, {next: number, open: Map<string, number> | null}>} PrCache */
+/** @typedef {Map<string, {next: number, dirty?: boolean, open: Map<string, number> | null}>} PrCache */
 
 export const REFRESH = 60_000;
+// A PR can open on GitHub without a local event.
+export const DISCOVER = 5 * REFRESH;
 const AT_ONCE = 3;
 export const TIMEOUT = 15_000;
 
@@ -16,10 +19,11 @@ export const TIMEOUT = 15_000;
 /** @type {WeakMap<PrCache, Set<string>>} */
 const inFlight = new WeakMap();
 
-/** @param {ReturnType<typeof import("./state.js").gitState>} git @param {string} cwd @param {typeof exec} [run] @returns {Promise<Target | null>} */
-export async function prTarget(git, cwd, run = exec) {
+/** @param {ReturnType<typeof import("./state.js").gitState>} git @param {string} cwd @param {{on: string | null, fresh?: boolean}} [display] @returns {Promise<Target | null>} */
+export async function prTarget(git, cwd, display) {
   if (!git?.branch || git.gone || (git.upstream && !git.pushTarget)) return null;
-  const repo = await githubRemote(run, cwd, git.pushTarget?.remote ?? "origin");
+  const remote = git.pushTarget?.remote ?? "origin";
+  const repo = display ? await remoteHint(cwd, remote, display.on, display.fresh) : await githubRemote(exec, cwd, remote);
   const head = git.pushTarget?.remoteRef.slice("refs/heads/".length) ?? git.branch;
   return repo ? { repo, head } : null;
 }
@@ -52,8 +56,10 @@ export function duePrs(cache, git, visible) {
   for (const repo of cache.keys()) if (!shown.has(repo)) cache.delete(repo);
   if (!visible) return [];
   const now = Date.now(), pending = inFlight.get(cache);
-  return [...shown].filter(([repo]) => !pending?.has(repo) && !(cache.get(repo)?.next > now))
-    .slice(0, AT_ONCE - (pending?.size ?? 0));
+  return [...shown].filter(([repo]) => {
+    const read = cache.get(repo);
+    return !pending?.has(repo) && (!read || (read.next <= now && (read.dirty || !read.open || read.open.size || now >= read.next + DISCOVER - REFRESH)));
+  }).slice(0, AT_ONCE - (pending?.size ?? 0));
 }
 
 // One list per GitHub repo across all shown worktrees. Late reads write

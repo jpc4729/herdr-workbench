@@ -1,9 +1,10 @@
 // Shared process and file operations for Git, worktrees and submodules.
 import { exec, notify, readTextFile, writeTextFile } from "herdr";
 import { errorText } from "../../../shared/errors.js";
-import { followed, followedArgs, gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
+import { branchState } from "../../../shared/git/facts.js";
+import { followed, followedArgs, gitError, gitState, publishTarget } from "../../../shared/git/state.js";
 import {
-  appendLog, CONFLICT_ARGS, GIT_DIRS_ARGS, GIT_READS, gitArgv, gitDirs, incomingArgs, newestStash, STASH_ARGS,
+  appendLog, CONFLICT_ARGS, GIT_DIRS_ARGS, gitArgv, gitDirs, incomingArgs, newestStash, STASH_ARGS,
   stashMoved, STATUS_ARGS,
 } from "./commands.js";
 import { withWarningIcon } from "../toasts.js";
@@ -40,25 +41,21 @@ export async function settled(runs) {
 // undefined when git did not answer. Rejects when git cannot start, as in a
 // deleted folder. `publish` is where a branch without an upstream can go. It runs no git status: with core.fsmonitor, a status writes
 // a cookie in the watched git folder.
-/** @param {string} path */
-export async function gitOf(path) {
-  const [read, head] = await settled([runGit(path, GIT_DIRS_ARGS), runGit(path, GIT_READS.head)]);
+/** @param {string} path @param {number} [after] only for a background scan */
+export async function gitOf(path, after) {
+  const [read, state] = await settled([runGit(path, GIT_DIRS_ARGS), branchState(path, null, args => runGit(path, args), after)]);
   // Only git's own "no" is remembered as no repo.
   if (read.code !== 0) return /not a git repository/i.test(read.stderr) ? null : undefined;
   const dirs = gitDirs(read.stdout);
-  // symbolic-ref exits 1 on a detached HEAD.
-  if (!dirs || head.code > 1) return undefined;
-  const ref = head.stdout.trim();
-  const track = ref ? await runGit(path, trackArgs(ref)) : null;
-  if (track && track.code !== 0) return undefined;
-  const conflict = await conflictIn(path, dirs.gitDir), state = gitState(ref, track?.stdout ?? "");
-  return { ...state, ...dirs, conflict, publish: ref && !state.upstream ? await publishOf(path, state) : null };
+  if (!dirs || !state) return undefined;
+  const conflict = await conflictIn(path, dirs.gitDir);
+  return { ...state, ...dirs, conflict, publish: state.branch && !state.upstream ? await publishOf(path, state) : null };
 }
 
 /** @param {string} path @param {ReturnType<typeof gitState>} state @returns {Promise<Publish>} */
 async function publishOf(path, { branch, commit }) {
   const [r, own] = await settled([runGit(path, ["remote"]), runGit(path, followedArgs(branch))]);
-  return r.code === 0 && own.code <= 1 && own.code >= 0 ? publishTarget({ branch, commit, remotes: r.stdout.split("\n").filter(Boolean), follows: followed(own.stdout) }) : { remote: null, known: false, block: "Git cannot read the remotes." };
+  return r.code === 0 && own.code <= 1 && own.code >= 0 ? publishTarget({ branch, commit, remotes: r.stdout.split("\n").filter(Boolean), follows: followed(own.stdout) }) : { remote: null, known: false, block: "Git cannot read the remotes.", failed: true };
 }
 
 // Whether the tracked files of the checkout `path` changed. The status read

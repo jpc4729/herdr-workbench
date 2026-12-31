@@ -16,11 +16,14 @@ import { within } from "./work.js";
 /** A project with the checkout that shows. @typedef {Project & { place: Place, tree: ProjectTree }} Shown */
 /** A checkout with a path in it. `root`: how its folder starts the path. @typedef {{ project: string, place: Place, tree: ProjectTree, root: string }} Found */
 
+const RECENT = 8; // closed checkouts whose expanded folders survive a return
 const SCANS = 2, UNSEEN = 2000; // the closed projects that Git reads at a time, and the wait before the next look at a hidden view
 const REPOS_EVERY = 60000; // how often it looks for new and deleted repos
 
 /** @param {{ path: string, on: string | null }} place */
 const placeKey = ({ path, on }) => JSON.stringify([on, path]);
+/** @param {string} project @param {{ path: string, on: string | null }} place */
+const treeKey = (project, place) => JSON.stringify([project, place.on, place.path]);
 /** @param {Place} place */
 export const branchOf = ({ branch, label }) => branch || label || "";
 /** The repos of `workbench --list repos` as projects. Two with the same name also say their owner. @param {string} tsv @returns {Project[]} */
@@ -63,9 +66,17 @@ export class Projects {
 
   /** @param {string} project @param {{ path: string, on: string | null }} place */
   treeOf(project, place) {
-    const key = JSON.stringify([project, placeKey(place)]), tree = this.trees.get(key) ?? new ProjectTree(this.host, project, place.path, place.on);
+    const key = treeKey(project, place), tree = this.trees.get(key) ?? new ProjectTree(this.host, project, place.path, place.on);
     this.trees.set(key, tree);
     return tree;
+  }
+
+  /** Keep the expanded folders of the last few trees for Back. @param {ProjectTree} tree */
+  putAway(tree) {
+    tree.stop();
+    const key = treeKey(tree.project, tree);
+    this.trees.delete(key);
+    this.trees.set(key, tree);
   }
 
   /** Follows Spaces and the focused terminal: the projects, their checkouts and the one that opens by itself. It reads nothing. */
@@ -94,11 +105,21 @@ export class Projects {
       before.delete(key);
       if (old && old !== tree) {
         if (old.open) tree.start();
-        old.stop();
+        this.putAway(old);
       }
       return { ...project, place, tree };
     });
-    for (const tree of before.values()) tree.stop();
+    for (const [key, tree] of before) {
+      this.putAway(tree);
+      this.chosen.delete(key);
+    }
+    if (this.trees.size > this.list.length + RECENT) {
+      const current = new Set(this.list.map(({ tree }) => tree));
+      for (const [key, tree] of this.trees) {
+        if (!current.has(tree)) this.trees.delete(key);
+        if (this.trees.size <= current.size + RECENT) break;
+      }
+    }
     this.arrive(here?.key ?? "");
   }
 
@@ -218,13 +239,13 @@ export class Projects {
 
   /** The checkout with this path, also one that does not show. @param {string} path @param {string | null} on @returns {Found | null} */
   find(path, on) {
-    /** @type {Found | null} */
+    /** @type {Omit<Found, "tree"> | null} */
     let best = null;
     for (const { key, places } of this.list) for (const place of places) if (place.on === on) {
-      const tree = this.treeOf(key, place);
-      for (const root of [place.path, tree.real]) if (within(root, path) && !(best?.root.length >= root.length)) best = { project: key, place, tree, root };
+      const tree = this.trees.get(treeKey(key, place));
+      for (const root of [place.path, tree?.real]) if (root && within(root, path) && !(best?.root.length >= root.length)) best = { project: key, place, root };
     }
-    return best;
+    return best && { ...best, tree: this.treeOf(best.project, best.place) };
   }
 
   /** The name of the project that has a file on this computer, or "". @param {string} path */

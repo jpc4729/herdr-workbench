@@ -41,6 +41,7 @@ pub struct Accounts {
     pub ids: String,
     // The tool folder of each account in `ids`, in the same order.
     pub configs: String,
+    checking_start: bool,
 }
 
 // `home` has what Workbench keeps for an account. The tool's own folder is in
@@ -106,17 +107,22 @@ fn parse(id: &str) -> Option<(usize, u64, &str)> {
 
 impl Accounts {
     pub fn load(root: PathBuf, mode: &cli::Mode) -> Result<Self> {
-        paths::initialize(&root)?;
+        let checking_start =
+            matches!(mode, cli::Mode::Helper(_, args) if helper::checks_start(args));
+        if !checking_start {
+            paths::initialize(&root)?;
+        }
         paths::directory_exists(&root.join("herdr-app"))?;
-        paths::create(&root.join("tmp"))?;
         let folder = root.join("accounts");
         let accounts = Self {
+            checking_start,
             projects: paths::projects(&root)?,
             root,
             bin: env::current_exe()?,
             ids: String::new(),
             configs: String::new(),
         };
+        accounts.prepare_tmp(&accounts.root)?;
         if !paths::directory_exists(&folder)? {
             return Ok(accounts);
         }
@@ -192,6 +198,15 @@ impl Accounts {
         })
     }
 
+    fn prepare_tmp(&self, home: &Path) -> Result<()> {
+        let tmp = home.join("tmp");
+        if self.checking_start {
+            paths::check_private_output(&tmp)
+        } else {
+            paths::create(&tmp)
+        }
+    }
+
     fn validated(&self, id: &str) -> Result<Account> {
         let (index, number, suffix) = parse(id).context("invalid account ID")?;
         let tool = TOOLS[index];
@@ -215,7 +230,7 @@ impl Accounts {
             account.home.canonicalize()?.file_name() == Some(id.as_ref()),
             "account name does not match {id}"
         );
-        paths::create(&account.home.join("tmp"))?;
+        self.prepare_tmp(&account.home)?;
         Ok(account)
     }
 

@@ -1,7 +1,8 @@
 // The pictures of an artifact. Herdr cannot show HTML, so artifact.py lets WebKit of macOS draw the page
 // for the width of the pane and the look of the terminal. It also makes a clip of a video, which Herdr can play.
 import { appHome, exec, settings } from "herdr";
-import { workbenchRoot } from "../../shared/paths.js";
+import { picturePath } from "../../shared/previews.js";
+import { dataHome, workbenchRoot } from "../../shared/paths.js";
 
 /** @import { Color } from "gpui-kit" */
 /** A place in the page that a click can open: a link, or the name of a file of the set. @typedef {{ kind: "link" | "image" | "video", x: number, y: number, width: number, height: number, to: string, label: string }} Spot */
@@ -32,7 +33,7 @@ export const draw = (id, width, look) => artifact(DRAW, "draw", id, String(width
 export const clipOf = async (id, video) => (await artifact(CLIP, "clip", id, video)).clip;
 
 /** @param {string} id @param {string} file */
-export const fileOf = (id, file) => `data/artifacts/${id}/${file}`;
+export const fileOf = (id, file) => picturePath("artifacts", id, file);
 
 /** @param {string[]} args of `open` */
 async function open(...args) {
@@ -43,7 +44,7 @@ async function open(...args) {
 /** Open a link in the browser, or a file of the set in its app. @param {string} id @param {Spot} spot */
 export async function openSpot(id, { kind, to }) {
   if (kind === "link" ? !to.startsWith("https://") : !/^\d+\.(png|jpg|webp|gif|mp4|mov)$/.test(to)) throw Error("This link is not valid.");
-  await open(kind === "link" ? to : `${appHome()}/${fileOf(id, to)}`);
+  await open(kind === "link" ? to : `${dataHome(appHome())}/data/artifacts/${id}/${to}`);
 }
 
 // The default browser. `open` alone starts what macOS chooses for a file, and each program of this user can write in the folder of a set.
@@ -52,5 +53,5 @@ const BROWSER = 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.URLForAppl
 /** The page itself, to search in it or to print it. @param {string} id */
 export async function openInBrowser(id) {
   const { stdout } = await exec("/usr/bin/osascript", ["-l", "JavaScript", "-e", BROWSER]);
-  await open("-a", stdout.trim() || "Safari", `${appHome()}/${fileOf(id, "index.html")}`);
+  await open("-a", stdout.trim() || "Safari", `${dataHome(appHome())}/data/artifacts/${id}/index.html`);
 }

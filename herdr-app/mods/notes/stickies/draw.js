@@ -6,11 +6,12 @@ import { iconButton, linkButton, textButton } from "../../../shared/ui/button.js
 import { ICON } from "../../../shared/ui/icon.js";
 import { CLEAR, GAP, TEXT } from "../../../shared/ui/look.js";
 import { stateNote, tryAgain } from "../../../shared/ui/state.js";
+import { ROWS } from "./stickies.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { Card, Stickies } from "./stickies.js" */
-/** `over` is the card under the pointer, and `hide` closes the stack. @typedef {{ width: number, height: number, over: Card | null, point: (card: Card | null, cx: Context) => void, hide: () => void }} Shown */
+/** `fixed`: the height does not follow the cards. `over` is the card under the pointer, and `hide` closes the stack. @typedef {{ width: number, height: number, fixed: boolean, over: Card | null, point: (card: Card | null, cx: Context) => void, hide: () => void }} Shown */
 
 /** The paper of each color, on a dark window and on a light one. @type {{ dark: Color, light: Color }[]} */
 const PAPER = [
@@ -19,7 +20,11 @@ const PAPER = [
 ];
 const HEAD = 24, LINE = 20, UNDO = 36; // in px, as BUTTON
 const BUTTON = 24;
+const AROUND = 21; // above and below the text of a card, in px
 const FAINT = 0.7; // of the ink, for what an empty card says
+
+/** How many lines of one card fit in a stack of this height. @param {number} height */
+export const rowsIn = (height) => Math.max(ROWS, Math.floor((height - HEAD - GAP - AROUND) / LINE));
 
 /** The button that deletes it. It shows on the card under the pointer or with the keyboard, and Tab always reaches it. @param {Stickies} stack @param {Card} card @param {boolean} shows @param {Theme} t */
 const removeButton = (stack, card, shows, t) => iconButton({ id: `remove-${card.item.id}`, icon: ICON.remove, about: "Delete sticky", size: BUTTON, glyph: 14, inRow: true, press: (cx) => stack.remove(card, cx) }, t)
@@ -43,8 +48,8 @@ function drawCard(stack, card, { over, point }, t) {
 
 /** @param {Stickies} stack @param {Shown} shown @param {Theme} t */
 export function drawStickies(stack, shown, t) {
-  const { width, height, hide } = shown, { error } = stack, cards = error ? [] : stack.shown(), undo = !error && stack.deleted.length > 0;
-  return v_flex().id("stickies").role("group").accessibility_label("Stickies").w(width).max_h(height).px(6).gap(GAP).overflow_hidden().text_size(TEXT).text_color(t.foreground)
+  const { width, height, fixed, hide } = shown, { error } = stack, cards = error ? [] : stack.shown(), undo = !error && stack.deleted.length > 0;
+  return v_flex().id("stickies").role("group").accessibility_label("Stickies").w(width).max_h(height).when(fixed, (el) => el.h(height)).px(6).gap(GAP).overflow_hidden().text_size(TEXT).text_color(t.foreground)
     .child(h_flex().flex_none().h(HEAD).pl(6).gap(2).items_center()
       .child(div().flex_1().font_semibold().child("Stickies"))
       .when(!error, (el) => el.child(iconButton({ id: "add-sticky", icon: ICON.add, about: "New sticky", size: BUTTON, glyph: 14, inRow: true, press: (cx) => stack.add(cx) }, t)))

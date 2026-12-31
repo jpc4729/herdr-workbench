@@ -312,10 +312,43 @@ def main(tmp):
     # A link that a removed install left is replaced.
     link.unlink()
     link.symlink_to(tmp / "gone/setup/codex")
+    preflight = ("--account-helper", "codex-default", "check-start")
+    for target in (tmp / "gone/setup/codex", None, root / "setup/codex"):
+        link.unlink(missing_ok=True)
+        if target:
+            link.symlink_to(target)
+        link.parent.chmod(0o500)
+        try:
+            if not os.access(link.parent, os.W_OK):
+                run(*preflight, error=target != root / "setup/codex")
+                assert (link.resolve() if link.is_symlink() else None) == target
+        finally:
+            link.parent.chmod(0o700)
+    link.unlink()
+    link.symlink_to(tmp / "gone/setup/codex")
+    started = root / "state/workbench/started"
+    started.chmod(0o755)
+    assert "0700" in run(*preflight, error=True)
+    started.chmod(0o700)
+    saved = started.rename(tmp / "started")
+    started.parent.chmod(0o500)
+    try:
+        if not os.access(started.parent, os.W_OK):
+            run(*preflight, error=True)
+            assert not started.exists()
+    finally:
+        started.parent.chmod(0o700)
+        saved.rename(started)
+    records = set(started.iterdir())
+    run(*preflight)
+    assert set(started.iterdir()) == records
+    assert link.resolve() == tmp / "gone/setup/codex"
     start("codex")
     assert link.resolve() == root / "setup/codex"
     link.unlink()
     link.symlink_to(home)
+    assert "link to another place" in run(*preflight, error=True)
+    assert link.resolve() == home
     assert "link to another place" in run("--here", "--start", "codex-default", error=True)
     link.unlink()
     link.mkdir()

@@ -118,7 +118,7 @@ export class DiffTab {
   }
 
   close() {
-    this.context?.watch?.pending?.cancel();
+    this.context?.watch?.cancel();
     this.context = null;
   }
 
@@ -164,6 +164,7 @@ export class DiffTab {
       } catch (e) { said = { kind: "failed", title: "Cannot show this diff", text: errorMessage(e) }; }
       if (this.context !== context) return;
       this.loading = false;
+      context.retry = said?.kind === "failed";
       if (context.dirtyAt <= started) context.dirtyAt = 0;
       context.watchAt = context.pollAt = Date.now();
       context.pollAt += 10000;

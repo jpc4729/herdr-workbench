@@ -1,6 +1,7 @@
 // Each view owns a search. The helper joins live and saved sessions on one
 // machine. Only machine-qualified hits cross between the sidebar and popup.
 import { agents, appHome, checking, exec, machines, panes, run, shared, spaces, terminals } from "herdr";
+import { claudeCommand } from "./profiles.js";
 import { managedId, projects, workbenchPath } from "../paths.js";
 import { childTitle, clean, givenName, isChild, sessionName } from "./place.js";
 import { projectList } from "../window/views.js";
@@ -194,9 +195,10 @@ async function action(hit) {
   }
   const { row, argv } = await request(machine, { op: "validate", key: hit.sourceKey });
   if (!sameSession(hit, row) || row.key !== hit.sourceKey || row.cwd !== hit.cwd || row.terminal
-    || !validResume(hit, argv)
-    || candidates().map(processKey).join() !== live.map(processKey).join()) throw changed();
-  return () => run("space.new", { machine, folder: hit.cwd, argv });
+    || !validResume(hit, argv)) throw changed();
+  const command = !machine && tool === "claude" ? await claudeCommand(hit.profile, hit.id) : null;
+  if (candidates().map(processKey).join() !== live.map(processKey).join()) throw changed();
+  return () => run("space.new", { machine, folder: hit.cwd, argv: command ?? argv });
 }
 
 /** @param {string} a @param {string} b */

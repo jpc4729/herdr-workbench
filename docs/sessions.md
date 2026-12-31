@@ -86,7 +86,7 @@ While the sidebar is closed, the bar also has the logo and the state of each ses
 
 At the bottom are CPU, RAM and the free disk space, [Accounts](accounts.md), the computer of the shown space, and Settings.
 
-CPU, RAM and disk update every 15 seconds while the window is visible. Click them, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
+CPU, RAM and disk update when you return to the window, change terminals or point at the bar. A reading stays current for 15 seconds, or for 3 when you point at it. Click them, or choose “Processes: Show or end…” in the palette, to see the top processes and end one. “End process” asks first. It is not there for the processes of Herdr and of other users, or for the one that keeps you signed in.
 
 ## Read the sidebar
 

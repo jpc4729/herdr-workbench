@@ -40,12 +40,14 @@ The rate cannot be higher than the report allows: 9 if something is missing, 7 i
 - It works only for Claude Code and Codex sessions on this computer.
 - A report has up to 40 checks and 12 missing ones. A picture needs macOS, because its `sips` converts it, and is at most 1,600 px on its longest side.
 - The yellow line knows the edits that the record of the session names, and files that changed during a command that names them. A command that changes files without their names, such as a formatter, does not count.
-- The output comes from the transcript of the session when you open a check. If the transcript is gone, the panel says so. The transcript has no output of a background command.
+- The output comes from the transcript of the session when you open a check. If the panel cannot find the output, close the check and open it again to retry. The transcript has no output of a background command.
 - A new save starts the yellow line again. The script then tells the agent which proofs are older than the last change of a file.
 
 ## Saved data and privacy
 
 Each report is a folder in `<root>/herdr-app/data/checks/`, outside Git. It holds the text, the commands, the reports of the reviewers and the pictures as plain files, with the paths, branch, commit and session ID. It has no output of commands. Only your account can read it, and nothing leaves your computer.
+
+When the app is in `~/.config/herdr-app`, it keeps private display copies in `~/.config/herdr-app/workbench-previews/`. Herdr prepares each picture when its proof opens. If the picture does not appear, close the proof and open it again to retry. “Open” still opens the original. The next save or picture load removes copies with no original and those unused for 90 days. You can also move this cache to the Trash with Herdr closed.
 
 A new save replaces the earlier one of the session. Each save also removes reports that are older than 90 days, and the oldest ones over 200 reports or 500 MB. To remove one sooner, move its folder to the Trash. An earlier version kept claims in `<root>/herdr-app/data/session-visuals/`. Nothing uses them now, so you can move that folder to the Trash.
 

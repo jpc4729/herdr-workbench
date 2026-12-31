@@ -21,7 +21,8 @@ function drawRow(view, sizes, id, i, t) {
     upstreams: lists.checkouts?.upstreams, wt: hints.wt, prs: hints.prs,
   };
   // Enter waits for the list, so a row that was there before it has no highlight, unless the user moved to it.
-  const line = listRow(id, r, { selected: i === view.at && (view.moved || !view.loading()), hovered }, context, t);
+  const disabled = Boolean(r.profile && view.readingProject);
+  const line = listRow(id, r, { selected: i === view.at && (view.moved || !view.loading()), hovered, disabled }, context, t);
   /** @param {(cx: Context) => void} toggle */
   const press = (toggle) => /** @param {Context} cx */ (cx) => {
     if (view.rows[i] !== r) return;
@@ -31,6 +32,7 @@ function drawRow(view, sizes, id, i, t) {
   };
   if (r.repo) return line.child(pinButton(r.repo, { hovered, pending: view.pendingPins.has(r.repo.key), press: press((cx) => togglePin(view, r.repo, cx)) }, t));
   if (!r.profile || view.step !== "profiles") return line;
+  if (disabled) return line.child(div().w(sizes.button).flex_none());
   return line.child(projectButton(r.profile, { hovered, pending: view.savingProject === r.profile.id, press: press((cx) => toggleProject(view, r.profile, cx)) }, t));
 }
 
@@ -62,7 +64,12 @@ function reveal(view, at, shown) {
 
 /** @param {RepoStart} view @param {Sizes} sizes @param {number} height @param {Theme} t @returns {Element} */
 export function drawList(view, sizes, height, t) {
-  const { rows, step, branchList } = view, note = noteOf(view, t), label = [view.title(), explained(view)].filter(Boolean).join(". ");
+  const { rows, step, branchList } = view, label = [view.title(), explained(view)].filter(Boolean).join(". ");
+  // A project warning can arrive after the accounts. Keep it visible below
+  // the list so the row under the pointer stays put.
+  const message = noteOf(view, t), warning = step === "profiles" && view.projectProblem() ? message : null;
+  const note = warning ? null : message;
+  const warningHeight = warning ? Math.max(0, Math.min(80, height / 2)) : 0; // up to four lines and padding
   if (step === "checkouts" && rows.length && !rows[0].action) {
     branchList.arrange(rows, height, Boolean(note));
     const { positions, pinned } = branchList.layout;
@@ -79,6 +86,7 @@ export function drawList(view, sizes, height, t) {
   const lines = [...note ? [note] : [], ...rows.slice(0, last).map((_r, i) => group(view, sizes, i, t))];
   return v_flex().flex_1().min_h(0)
     .when(lines.length > 0, (el) => el.child(v_flex().min_h(0).role("list_box").accessibility_label(label)
-      .child(scrollList("rs-list", height - (pinned ? actionsHeight(actions) : 0), view.scroll, lines))))
+      .child(scrollList("rs-list", height - warningHeight - (pinned ? actionsHeight(actions) : 0), view.scroll, lines))))
+    .when(Boolean(warning), (el) => el.child(div().id("rs-warning").flex_none().max_h(warningHeight).overflow_y_scroll().child(warning)))
     .when(pinned, (el) => el.child(pinnedActions(rows.slice(last).map((_r, i) => plainRow(view, sizes, last + i, t)), t)));
 }

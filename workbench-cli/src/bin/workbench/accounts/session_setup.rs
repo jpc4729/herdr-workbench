@@ -68,6 +68,7 @@ struct Rules {
 #[derive(PartialEq)]
 pub enum Session {
     Main,
+    Check, // Validate a main launch without publishing links or recording a start.
     Worker,
 }
 
@@ -84,12 +85,16 @@ impl Account {
 
     // Codex loads a plugin only from its own home. The link has no effect in a
     // session that Workbench did not start, because nothing turns the plugin on.
-    fn link_plugin(&self, target: &Path) -> Result<()> {
+    fn link_plugin(&self, target: &Path, session: &Session) -> Result<()> {
         let link = self.plugin_link();
         match fs::read_link(&link) {
             Ok(found) if found == target => return Ok(()),
             // An install that is gone left it.
-            Ok(found) if found.is_absolute() && !found.exists() => fs::remove_file(&link)?,
+            Ok(found) if found.is_absolute() && !found.exists() => {
+                if *session != Session::Check {
+                    fs::remove_file(&link)?;
+                }
+            }
             Ok(_) => anyhow::bail!(
                 "{} is a link to another place, such as a second Workbench. Move it away to load the Workbench skills",
                 link.display()
@@ -101,6 +106,10 @@ impl Account {
             ),
         }
         let folder = link.parent().context("no plugin folder")?;
+        if *session == Session::Check {
+            paths::writable_parent(folder)?;
+            return Ok(());
+        }
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -192,11 +201,13 @@ impl Account {
             );
         }
         if self.tool == "codex" {
-            self.link_plugin(&folder.join("codex"))?;
+            self.link_plugin(&folder.join("codex"), session)?;
         }
-        self.link_themes(&start.themes);
+        if *session != Session::Check {
+            self.link_themes(&start.themes);
+        }
         cmd.args(&start.args).envs(&start.env);
-        if *session == Session::Main {
+        if *session != Session::Worker {
             cmd.args(&start.rules.args).envs(&start.rules.env);
             if !start.rules.text.is_empty() {
                 let rules = self.joined_rules(&start.rules.text)?;
@@ -223,6 +234,9 @@ impl Account {
     // account a session has, and if it loaded this setup or an older one.
     fn record_start(&self, session: &Session) -> Result<()> {
         let folder = self.root().join("state/workbench/started");
+        if *session == Session::Check {
+            return paths::check_private_output(&folder);
+        }
         paths::create(&folder)?;
         let role = if *session == Session::Main {
             "main"

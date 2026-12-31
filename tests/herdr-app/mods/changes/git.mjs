@@ -2,7 +2,7 @@
 // What the Git panel does in Git, in real repositories.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { changes, disk, drop, env, repo, staged } from "../../support/changes.mjs";
@@ -13,6 +13,19 @@ const { bodyOf } = await import("../../../../herdr-app/mods/changes/patch.js");
 const { splitStatus } = await import("../../../../herdr-app/shared/git/letters.js");
 
 const take = async (at, row, number, discards = false) => (discards ? discardChange : toggleChange)({ ...at, ...disk }, row, bodyOf(await fileDiff(at, row)), number);
+
+// Keep the wrapper process alive. Also exercise the fallback on Git versions
+// that do have configurable hooks.
+function wrapGit({ root, at, write }, old) {
+  write(".git/old/git", `#!/bin/sh
+${old ? 'case " $* " in *" hook list "*) exit 129 ;; esac' : ""}
+PATH=\${PATH#*:} git "$@"
+exit $?
+`);
+  chmodSync(join(root, ".git/old/git"), 0o755);
+  const execute = at.exec;
+  at.exec = (command, args, options) => execute("env", [`PATH=${root}/.git/old:${env.PATH}`, command, ...args], options);
+}
 
 // Each test has its own repository, so they can wait for Git at the same time.
 describe("Changes in Git", { concurrency: 8 }, () => {
@@ -512,6 +525,276 @@ describe("Changes in Git", { concurrency: 8 }, () => {
     await assert.rejects(amend(other, last, "", await stagedNow(at)), /too long/);
   });
 
+  for (const fails of [false, true]) test("Commit all cannot take an independent staging immediately after add, even if a hook " + (fails ? "fails" : "passes"), async () => {
+    const { root, at, git, write } = repo(), { exec } = at;
+    write("a", "mine");
+    if (fails) {
+      write(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n");
+      chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+    }
+    let staged = false;
+    at.exec = async (command, args, options) => {
+      const result = await exec(command, args, options);
+      if (!staged && args.includes("add") && args.includes("-A")) {
+        write("other", "only copy");
+        git("add", "other");
+        rmSync(join(root, "other"));
+        staged = true;
+      }
+      return result;
+    };
+    await assert.rejects(commit(at, "mine", "changes"));
+    assert.ok(staged);
+    assert.equal(git("show", ":other"), "only copy");
+    assert.equal(git("diff", "--cached", "--name-only"), "other\n");
+    assert.equal(git("log", "-1", "--format=%s").trim(), "first");
+  });
+
+  test("a failed Commit all preserves independently staged content, even on a path it staged", async () => {
+    const { root, at, git, write } = repo();
+    write("a", "mine");
+    at.before = (args) => {
+      if (!args.includes("commit")) return;
+      at.before = null;
+      for (const path of ["a", "other"]) {
+        write(path, "only copy");
+        git("add", path);
+        rmSync(join(root, path));
+      }
+      throw Error("commit failed");
+    };
+    await assert.rejects(commit(at, "mine", "changes"), /commit failed/);
+    assert.equal(git("show", ":a"), "only copy");
+    assert.equal(git("show", ":other"), "only copy");
+  });
+
+  for (const fails of [false, true]) test("staging in a hook and in another process both survive a commit that " + (fails ? "fails" : "succeeds"), async () => {
+    const { root, at, write, git } = repo();
+    write("a", "mine");
+    write(".git/hooks/pre-commit", `#!/bin/sh
+set -e
+test "$(git show :a)" = mine
+echo hook > hook
+git add hook
+rm hook
+unset GIT_INDEX_FILE
+echo independent > other
+git add other
+rm other
+exit ${fails ? 1 : 0}
+`);
+    chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+    const result = commit(at, "mine", "changes");
+    if (fails) await assert.rejects(result, CommitError);
+    else assert.equal(await result, undefined);
+    assert.equal(git("show", ":other"), "independent\n");
+    assert.equal(git("show", ":hook"), "hook\n");
+    assert.equal(git("diff", "--cached", "--name-only"), fails ? "hook\nother\n" : "other\n");
+    assert.equal(git("show", "HEAD:a"), fails ? "one\ntwo\nthree\n" : "mine");
+    assert.equal(git("ls-tree", "--name-only", "HEAD", "--", "other"), "");
+    assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), []);
+  });
+
+  test("a branch switch or an index lock just before the commit stops it without removing anyone's lock", async () => {
+    for (const lock of [true, false]) {
+      const { root, at, git, write, read } = repo();
+      write("a", "mine");
+      git("branch", "other");
+      at.before = (args) => {
+        if (!args.includes("commit")) return;
+        at.before = null;
+        if (lock) write(".git/index.lock", "busy");
+        else git("symbolic-ref", "HEAD", "refs/heads/other");
+      };
+      await assert.rejects(commit(at, "mine", "changes"), /changed/);
+      assert.equal(git("log", "--all", "--format=%s"), "first\n");
+      assert.equal(git("diff", "--cached", "--name-only"), "");
+      if (lock) assert.equal(read(".git/index.lock"), "busy");
+      assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), lock ? ["index.lock"] : []);
+    }
+  });
+
+  for (const mode of ["", " through a wrapper", " on older Git"]) test("a hook that moves HEAD to another branch at the same tip cannot redirect the commit" + mode, async () => {
+    const fixture = repo(), { root, at, write, git } = fixture;
+    if (mode) wrapGit(fixture, mode === " on older Git");
+    git("branch", "other");
+    write("a", "mine");
+    write(".git/hooks/pre-commit", "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/other\n");
+    chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+    await assert.rejects(commit(at, "mine", "changes"), /changed/);
+    assert.equal(git("symbolic-ref", "HEAD"), "refs/heads/other\n");
+    assert.equal(git("log", "--all", "--format=%s"), "first\n");
+    assert.equal(git("diff", "--cached", "--name-only"), "");
+    assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), []);
+  });
+
+  for (const old of [false, true]) test("the user's transaction hook can veto a commit, and hooks can update other refs" + (old ? " on older Git" : ""), async () => {
+    const fixture = repo(), { root, at, write, read, git } = fixture;
+    if (old) wrapGit(fixture, true);
+    git("config", "core.hooksPath", ".git/my hooks");
+    const hook = (name, body) => {
+      write(".git/my hooks/" + name, "#!/bin/sh\nset -e\n" + body + "\n");
+      chmodSync(join(root, ".git/my hooks/" + name), 0o755);
+    };
+    hook("pre-commit", `test "$(git config core.hooksPath)" = ".git/my hooks"
+git update-ref refs/test/before HEAD`);
+    hook("post-commit", "git update-ref refs/test/after HEAD");
+    hook("reference-transaction", `if [ "$1" = prepared ]; then
+  while read -r old new ref; do
+    echo "$ref" >> .git/seen
+    if [ "$ref" = refs/heads/main ] && [ -e .git/veto ]; then echo "veto" >&2; exit 1; fi
+  done
+fi`);
+    write("a", "mine");
+    write(".git/veto", "stop");
+    await assert.rejects(commit(at, "mine", "changes"), /veto/);
+    assert.equal(git("log", "--format=%s"), "first\n");
+    rmSync(join(root, ".git/veto"));
+    await commit(at, "mine", "changes");
+    assert.equal(git("rev-parse", "refs/test/before"), git("rev-parse", "HEAD^"));
+    assert.equal(git("rev-parse", "refs/test/after"), git("rev-parse", "HEAD"));
+    assert.equal(read(".git/seen").split("\n").filter(line => line === "refs/heads/main").length, 2);
+    assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), []);
+  });
+
+  test("Amend carries Git notes to the new commit", async () => {
+    const { at, git } = repo();
+    git("config", "notes.rewriteRef", "refs/notes/commits");
+    git("config", "notes.rewrite.amend", "true");
+    git("notes", "add", "-m", "keep", "HEAD");
+    await amend(at, git("rev-parse", "HEAD").trim(), "better", "");
+    assert.equal(git("notes", "show", "HEAD"), "keep\n");
+    assert.equal(git("log", "-1", "--format=%s"), "better\n");
+  });
+
+  test("a post-commit hook can leave intent to add without changing the tree", async () => {
+    const { root, at, write, git, status } = repo();
+    write("a", "mine");
+    git("add", "a");
+    write(".git/hooks/post-commit", "#!/bin/sh\necho next > next\ngit add -N next\n");
+    chmodSync(join(root, ".git/hooks/post-commit"), 0o755);
+    await commit(at, "mine", "staged");
+    assert.deepEqual(status(), [" A next"]);
+  });
+
+  test("a failed staged commit keeps intent to add from its hook", async () => {
+    const { root, at, write, git, status } = repo();
+    write("a", "mine");
+    git("add", "a");
+    write(".git/hooks/pre-commit", "#!/bin/sh\necho next > next\ngit add -N next\nexit 1\n");
+    chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+    await assert.rejects(commit(at, "mine", "staged"), CommitError);
+    assert.deepEqual(status(), [" A next", "M  a"]);
+  });
+
+  for (const action of ["refresh", "stage", "fail", "fail all"]) test("the recovery index keeps intent to add after a hook and a live index change: " + action, async () => {
+    const { root, at, write, git } = repo(), fails = action.startsWith("fail"), all = action === "fail all";
+    write("a", "mine");
+    if (!all) git("add", "a");
+    const hook = ".git/hooks/" + (fails ? "pre-commit" : "post-commit");
+    write(hook, `#!/bin/sh
+set -e
+echo next > next
+git add -N next
+${all ? "echo also > also; git add also" : ""}
+unset GIT_INDEX_FILE
+${action === "refresh" ? "touch -t 200101010000 dir/b; git status --porcelain" : "echo other > other; git add other; rm other"}
+exit ${fails ? 1 : 0}
+`);
+    chmodSync(join(root, hook), 0o755);
+    const result = commit(at, "mine", all ? "changes" : "staged");
+    let note;
+    if (fails) await assert.rejects(result, error => { note = error.message; return error instanceof CommitError; });
+    else note = await result;
+    assert.equal(git("show", "HEAD:a"), fails ? "one\ntwo\nthree\n" : "mine");
+    if (action !== "refresh") assert.equal(git("show", ":other"), "other\n");
+    if (all) assert.equal(git("diff", "--cached", "--name-only"), "other\n");
+    assert.match(note, /separate index is in/);
+    const saved = { ...env, GIT_INDEX_FILE: note.match(/separate index is in (.*)\.$/)[1] };
+    assert.equal(execFileSync("git", ["status", "--porcelain", "--", "next"], { cwd: root, env: saved, encoding: "utf8" }), " A next\n");
+    assert.equal(existsSync(join(root, ".git/index.lock")), false);
+  });
+
+  test("a conflicting hook and live edit keep both staged copies for recovery", async () => {
+    const { root, at, write, git } = repo();
+    write("a", "mine");
+    write(".git/hooks/pre-commit", `#!/bin/sh
+set -e
+echo hook > extra
+git add extra
+unset GIT_INDEX_FILE
+echo independent > extra
+git add extra
+rm extra
+exit 1
+`);
+    chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+    await assert.rejects(commit(at, "mine", "changes"), (error) => {
+      const [copy] = readdirSync(join(root, ".git")).filter(name => name.startsWith("index.workbench."));
+      assert.ok(copy && error.message.includes(copy));
+      const saved = { ...env, GIT_INDEX_FILE: join(root, ".git", copy, "index") };
+      assert.equal(execFileSync("git", ["show", ":extra"], { cwd: root, env: saved, encoding: "utf8" }), "hook\n");
+      return true;
+    });
+    assert.equal(git("show", ":extra"), "independent\n");
+    assert.equal(git("diff", "--cached", "--name-only"), "extra\n");
+    assert.equal(existsSync(join(root, ".git/index.lock")), false);
+  });
+
+  test("a late edit cannot get into Commit staged or Amend", async () => {
+    for (const edit of [false, true]) {
+      const { root, at, write, git } = repo();
+      write("a", "mine");
+      git("add", "a");
+      const before = git("rev-parse", "HEAD").trim(), selection = await stagedNow(at);
+      at.before = (args) => {
+        if (!args.includes("commit")) return;
+        at.before = null;
+        write("a", "only copy");
+        git("add", "a");
+        rmSync(join(root, "a"));
+      };
+      await assert.rejects(edit ? amend(at, before, "amended", selection) : commit(at, "mine", "staged"), /changed/);
+      assert.equal(git("rev-parse", "HEAD").trim(), before);
+      assert.equal(git("show", ":a"), "only copy");
+      assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), []);
+    }
+  });
+
+  test("the final root check preserves a trailing newline and catches a redirected worktree", async () => {
+    const { root, at, write, git } = repo(), folder = join(root, "checkout\n");
+    write("checkout\n/a", "selected");
+    git("-C", folder, "init", "-qb", "main", "--template=");
+    await commit({ ...at, root: folder }, "selected", "changes");
+    assert.equal(git("-C", folder, "show", "HEAD:a"), "selected");
+    write("checkout\n/a", "changed");
+    at.before = (args) => {
+      if (args.includes("commit")) git("-C", folder, "config", "core.worktree", join(root, "dir"));
+    };
+    await assert.rejects(commit({ ...at, root: folder }, "wrong root", "changes"), /changed/);
+    assert.equal(git("-C", folder, "show", "HEAD:a"), "selected");
+  });
+
+  test("a linked checkout stages, unstages and commits its own index, including part of a file", async () => {
+    const { root, at, git, write } = repo(), linked = root + " linked";
+    git("worktree", "add", "-qb", "linked", linked);
+    const there = { ...at, root: linked }, run = (...args) => git("-C", linked, ...args);
+    write("a", "main copy");
+    git("add", "a");
+    writeFileSync(join(linked, "a"), "selected");
+    await stageAll(there);
+    await unstageAll(there);
+    assert.equal(run("diff", "--cached", "--name-only"), "");
+    await stage(there, changes("a"));
+    writeFileSync(join(linked, "a"), "later");
+    await commit(there, "selected", "staged");
+    assert.deepEqual([run("show", "HEAD:a"), run("status", "--porcelain")], ["selected", " M a\n"]);
+    await commit(there, "rest", "changes");
+    assert.deepEqual([run("show", "HEAD:a"), run("status", "--porcelain")], ["later", ""]);
+    assert.deepEqual([git("show", ":a"), git("log", "--format=%s")], ["main copy", "first\n"]);
+    assert.deepEqual(readdirSync(run("rev-parse", "--absolute-git-dir").trim()).filter(name => name.startsWith("index.")), []);
+  });
+
   test("“Commit all” that fails leaves nothing staged, so that the next one takes the repaired files", async () => {
     for (const empty of [false, true]) {
       const { root, git, write, status, at } = repo({ empty }), { exec } = at;
@@ -535,9 +818,10 @@ describe("Changes in Git", { concurrency: 8 }, () => {
         write(".git/index.lock", "");
         throw Error("git timed out after 600s");
       };
-      await assert.rejects(commit(at, "late", "changes"), { message: "git timed out after 600s\nThe files are still staged. Unstage them before you commit again." });
+      await assert.rejects(commit(at, "late", "changes"), { message: "git timed out after 600s" });
+      assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), ["index.lock"]);
       rmSync(join(root, ".git/index.lock"));
-      assert.deepEqual(status(), ["M  a"]);
+      assert.deepEqual(status(), [" M a"]);
     }
   });
 
@@ -615,4 +899,13 @@ describe("Changes in Git", { concurrency: 8 }, () => {
     assert.deepEqual(sql.slice(2, 4).map((row) => [row.kind, row.text, row.number]), [["-", "-- drop", 1], ["-", "keep", 2]]);
     assert.ok(sql.some((row) => row.kind === "+" && row.text === "++ add"));
   });
+});
+
+test("Unstage all cannot follow a missing checkout into its parent", async () => {
+  const { root, at, git, write } = repo();
+  write("nested/a", "only copy");
+  git("add", "nested/a");
+  rmSync(join(root, "nested/a"));
+  await assert.rejects(unstageAll({ ...at, root: join(root, "nested") }));
+  assert.equal(git("show", ":nested/a"), "only copy");
 });

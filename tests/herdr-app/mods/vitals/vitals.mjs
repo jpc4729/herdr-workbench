@@ -126,29 +126,34 @@ const { default: Vitals } = await import("../../../../herdr-app/mods/vitals/main
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 describe("the vitals in the bar", () => {
-  let redraws, reads, poll, row, result, view;
+  let redraws, reads, row, result, view, now, tree;
+  const clock = Date.now;
+  const draw = () => { tree = view.render(cx); row = find(tree, "workbench-vitals"); };
   const cx = {
-    notify() { redraws++; row = find(view.render(), "workbench-vitals"); }, spawn(fn) { fn(cx); },
-    timer: { every(ms, fn) { assert.equal(ms, 15_000); poll = fn; } },
+    notify() { redraws++; draw(); }, spawn(fn) { fn(cx); }, sleep: async () => {},
   };
   /** Reads the sample with other numbers, and gives how many redraws that made. */
   async function read({ cpu = "142.3", free = "480781124", code = 0, stderr = "" } = {}) {
     result = { code, stderr, stdout: SAMPLE.replace("142.3", cpu).replace("480781124", free) };
     const before = redraws;
-    poll(cx);
+    now += 15_000;
+    tree.$on_window_mouse_up.left({}, cx);
     await settled();
     return redraws - before;
   }
   const shown = () => row.kids.filter(({ kids }) => kids.length).map(text), warns = () => row.kids[0].$text_color === "blocked";
   beforeEach(async () => {
+    now = clock();
+    Date.now = () => now;
     [redraws, reads] = [0, 0];
-    Object.assign(app, { visible: true, overlays: [], exec: async (_command, _args, { timeout }) => { assert.equal(timeout, 5000); reads++; return result; } });
+    Object.assign(app, { visible: true, active: true, focused: null, agents: [], overlays: [], exec: async (_command, _args, { timeout }) => { assert.equal(timeout, 5000); reads++; return result; } });
     result = { code: 0, stdout: SAMPLE, stderr: "" };
     view = new Vitals();
     view.init({}, cx);
-    row = find(view.render(), "workbench-vitals");
+    draw();
     await settled();
   });
+  afterEach(() => { view.close(); Date.now = clock; });
 
   test("only a reading that looks different draws them again", async () => {
     assert.deepEqual([redraws, shown()], [1, ["CPU 30%", "RAM 83%", "Disk 492G"]], "the first data shows");
@@ -162,6 +167,7 @@ describe("the vitals in the bar", () => {
     assert.match(row.$tooltip, /^CPU 30\.1%/, "a pointer that enters gets the last read's numbers");
     row.$on_hover(true, cx);
     assert.equal(redraws, 2);
+    row.$on_hover(false, cx);
     assert.equal(await read({ cpu: "850.3" }), 1);
     assert.deepEqual([shown()[0], warns()], ["CPU 89%", false]);
     // 89.6% and 90.1% both show as 90%: only the color differs.
@@ -171,19 +177,76 @@ describe("the vitals in the bar", () => {
     assert.deepEqual([shown()[0], warns()], ["CPU 90%", true]);
   });
 
-  test("an error shows once, and the data after it shows again", async () => {
+  test("a failed read marks the last reading until fresh numbers arrive", async () => {
     assert.equal(await read({ code: 1, stderr: "no df" }), 1);
-    assert.deepEqual(shown(), ["CPU –", "RAM –", "Disk –"], "a part that failed keeps its name");
-    assert.equal(row.$tooltip, "Cannot read CPU, RAM and disk: no df. Tries again every 15 s.\nClick to see the top processes");
+    assert.deepEqual(shown(), ["CPU 30%", "RAM 83%", "Disk 492G"]);
+    assert.match(row.$tooltip, /Cannot read CPU, RAM and disk: no df.*\nLast reading\nCPU 30\.0%/);
+    assert.equal(row.$accessibility_label, row.$tooltip);
     assert.equal(await read({ code: 1, stderr: "no df" }), 0);
     assert.equal(await read({ code: 1, stderr: "no ps" }), 1);
     assert.equal(await read(), 1);
+    assert.doesNotMatch(row.$tooltip, /Cannot read/);
   });
 
-  test("a hidden window reads nothing", async () => {
-    [app.visible, reads] = [false, 0];
-    await read();
-    assert.equal(reads, 0);
+  test("an initial error keeps all three labels and a hover retries", async () => {
+    view.close();
+    result = { code: 1, stderr: "no ps" };
+    view = new Vitals();
+    view.init({}, cx);
+    await settled();
+    assert.deepEqual(shown(), ["CPU –", "RAM –", "Disk –"]);
+    assert.match(row.$tooltip, /no ps/);
+    result = { code: 0, stdout: SAMPLE };
+    row.$on_hover(true, cx);
+    await settled();
+    assert.deepEqual(shown(), ["CPU 30%", "RAM 83%", "Disk 492G"]);
+  });
+
+  test("only activity refreshes old numbers and no change requests another draw", async () => {
+    for (let i = 0; i < 60; ++i) {
+      now += 1000;
+      draw();
+      await settled();
+    }
+    assert.deepEqual([reads, redraws], [1, 1]);
+    app.focused = { terminal: "t1" };
+    draw();
+    await settled();
+    assert.deepEqual([reads, redraws], [2, 1]);
+    now += 20_000;
+    app.agents = [{ address: "t1", since: now }];
+    draw();
+    await settled();
+    assert.deepEqual([reads, redraws], [3, 1]);
+    now += 20_000;
+    draw();
+    await settled();
+    assert.equal(reads, 3, "the same agent report is not activity");
+    result.stdout = SAMPLE.replace("142.3", "143.3");
+    row.$on_hover(true, cx);
+    row.$on_hover(true, cx);
+    await settled();
+    assert.deepEqual([reads, redraws], [4, 2], "one read of the exact numbers while hovered");
+    assert.match(row.$tooltip, /^CPU 30\.1%/);
+  });
+
+  test("a hidden window reads nothing and catches up once when shown", async () => {
+    app.visible = false;
+    draw();
+    await read({ cpu: "850.3" });
+    assert.equal(reads, 1);
+    app.visible = true;
+    draw();
+    draw();
+    await settled();
+    assert.deepEqual([reads, redraws, shown()[0]], [2, 2, "CPU 89%"]);
+    app.active = false;
+    draw();
+    now += 60_000;
+    app.active = true;
+    draw();
+    await settled();
+    assert.deepEqual([reads, redraws], [3, 2]);
   });
 
   test("a click and the command of the palette open the same dialog", () => {
@@ -196,9 +259,9 @@ describe("the vitals in the bar", () => {
 
 describe("the processes", () => {
   const clock = Date.now;
-  let now, lines, tick, answer, signals, view, listCode, vitals;
+  let now, lines, tick, answer, signals, view, listCode, vitals, redraws;
   const cx = {
-    notify() {}, stop_propagation() {}, spawn: (fn) => { fn(cx); }, sleep: async () => {}, focus_handle: () => focusHandle(app),
+    notify() { redraws++; }, stop_propagation() {}, spawn: (fn) => { fn(cx); }, sleep: async () => {}, focus_handle: () => focusHandle(app),
     timer: { every(ms, fn) { assert.equal(ms, 3000); tick = fn; }, after: () => ({ cancel() {} }) },
   };
   const draw = () => view.render(cx), get = (id) => find(draw(), id), words = (id) => text(get(id));
@@ -209,7 +272,7 @@ describe("the processes", () => {
   beforeEach(async () => {
     now = clock();
     Date.now = () => now;
-    [lines, answer, signals, listCode, vitals] = [PS, 0, [], 0, SAMPLE];
+    [lines, answer, signals, listCode, vitals, redraws] = [PS, 0, [], 0, SAMPLE, 0];
     Object.assign(app, {
       visible: true, props: { overlay: "o" }, closed: [], keyboard: null,
       exec: async (command, args) => {
@@ -224,6 +287,19 @@ describe("the processes", () => {
   });
   const opened = async () => { view = new Vitals(); view.init({}, cx); await settled(); };
   afterEach(() => { view.close(); Date.now = clock; });
+
+  test("a changed list or total redraws the dialog once, even when the process count stays the same", async () => {
+    await again();
+    assert.equal(redraws, 1, "only the first reading");
+    vitals = SAMPLE.replace("142.3", "143.3");
+    await again();
+    assert.equal(redraws, 2);
+    lines = PS.map((line) => line.startsWith("51 ") ? ps(51, 1, "node", { cpu: "800.0" }) : line);
+    await again();
+    assert.equal(rows()[0], "process-51");
+    await again();
+    assert.equal(redraws, 3);
+  });
 
   test("the largest use of the CPU or memory comes first, and a process that Herdr needs has no button", async () => {
     assert.deepEqual(rows().slice(0, 2), ["process-50", "process-51"]);
@@ -254,8 +330,10 @@ describe("the processes", () => {
     assert.ok(!get("end-50") && words("process-50").includes("Ending…"));
     await key("enter");
     assert.equal(get("processes-question"), undefined, "no second question while it ends");
+    const before = redraws;
     now += 5000;
     await again();
+    assert.equal(redraws, before + 1, "the button changes even if the process list did not");
     assert.match(words("end-50"), /Force end…/);
     await click("end-50");
     assert.match(words("processes-question"), /Force end Slow Tool.*cannot save/);

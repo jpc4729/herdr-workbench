@@ -2,7 +2,7 @@
 // What the popup reads from Git, Worktrunk and GitHub, most of it in a scratch repo.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import { actionHints, worktreeFacts } from "../../../../herdr-app/mods/start/bra
 import { worktreeRequestError } from "../../../../herdr-app/mods/spaces/git/worktree.js";
 import { app, command, open, popupTest, reset, root } from "./support/host.mjs";
 
-const { HINT_READS, actionFacts, branchesOf, cleanupFacts } = await import("../../../../herdr-app/mods/start/git.js");
+const { HINT_READS, actionFacts, branchesOf, cleanupFacts, dropStale } = await import("../../../../herdr-app/mods/start/git.js");
 
 await popupTest("the PR preview asks for the head repository and ignores a fork's merge", async () => {
   let fields, target;
@@ -214,10 +214,20 @@ await withRepo("opening a branch whose worktree folder is gone drops only that b
     await ui.settle();
     return ui;
   };
-  const ui = await accounts();
+  const ui = await accounts(), exec = app.exec;
+  let closed;
+  app.exec = async (cmd, args, options) => {
+    const result = await exec(cmd, args, options);
+    if (cmd === "python3" && args.at(-1) === "feat/gone") closed = ui.view.closed;
+    return result;
+  };
   ui.choose("Claude Code · work");
   await ui.settle();
+  assert.equal(closed, false, "closing the popup cancels the task that opens the worktree");
   assert.doesNotMatch(git(a, "worktree", "list", "--porcelain"), /gone\nHEAD/);
+  const saved = join(a, ".git/workbench-recovery"), [id] = readdirSync(saved);
+  assert.equal(git(a, "--git-dir", join(saved, id), "symbolic-ref", "HEAD").trim(), "refs/heads/feat/gone");
+  assert.ok(!readdirSync(join(saved, id)).some(name => name.endsWith(".lock")));
   assert.match(git(a, "worktree", "list", "--porcelain"), /branch refs\/heads\/feat\/moved\nprunable/, "the moved worktree keeps its record");
   assert.deepEqual(app.runs.map(([name, args]) => [name, args.folder, args.argv.slice(3, 6)]), [["space.new", a, ["wt", "switch", "feat/gone"]]]);
 });
@@ -231,4 +241,93 @@ await withRepo("a stale entry that cannot be dropped opens nothing, and a notice
   ui.choose("Claude Code · work");
   await ui.settle();
   assert.deepEqual([app.runs, app.notices.map((n) => [n.title, n.level])], [[], [["Cannot open feat/gone", "error"]]]);
+});
+
+await withRepo("Escape during the stale check preserves the worktree record", async (repo) => {
+  goneWorktrees(repo);
+  const ui = await branches(repo), exec = app.exec;
+  ui.choose("feat/gone");
+  await ui.settle();
+  let canceled = false;
+  app.exec = async (cmd, args, options) => {
+    const result = await exec(cmd, args, options);
+    if (cmd === "git" && args.includes("--git-path")) {
+      ui.key("escape");
+      canceled = true;
+    }
+    return result;
+  };
+  ui.choose("Claude Code · work");
+  await ui.settle();
+  assert.ok(canceled);
+  assert.deepEqual(app.runs, []);
+  assert.match(repo.git(repo.a, "worktree", "list", "--porcelain"), /branch refs\/heads\/feat\/gone\nprunable/);
+});
+
+await withRepo("a moved checkout keeps its staged changes even if the old path is stale", async (repo) => {
+  const { dir, a, git } = repo, work = join(dir, "moved");
+  git(a, "worktree", "add", "-q", "-b", "feat/moved", work);
+  writeFileSync(join(work, "f"), "staged\n");
+  git(work, "add", "f");
+  renameSync(work, work + "-away");
+  const ui = await branches(repo);
+  ui.choose("feat/moved");
+  await ui.settle();
+  ui.choose("Claude Code · work");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.match(app.notices[0].body, /staged/);
+  assert.equal(git(work + "-away", "show", ":f"), "staged\n");
+});
+
+await withRepo("a worktree restored during the stale check keeps its ignored files", async (repo) => {
+  const { dir, a, git } = repo, work = join(dir, "restored");
+  git(a, "worktree", "add", "-q", "-b", "feat/restored", work);
+  writeFileSync(join(work, ".gitignore"), "ignored\n");
+  git(work, "add", ".gitignore");
+  git(work, "commit", "-qm", "ignore local file");
+  writeFileSync(join(work, "ignored"), "keep");
+  renameSync(work, work + "-away");
+  const ui = await branches(repo), exec = app.exec;
+  ui.choose("feat/restored");
+  await ui.settle();
+  let restored = false;
+  app.exec = async (cmd, args, options) => {
+    const result = await exec(cmd, args, options);
+    if (cmd === "python3" && args.includes(work) && !restored) {
+      renameSync(work + "-away", work);
+      restored = true;
+    }
+    return result;
+  };
+  ui.choose("Claude Code · work");
+  await ui.settle();
+  assert.ok(restored);
+  assert.equal(readFileSync(join(work, "ignored"), "utf8"), "keep");
+  assert.deepEqual(app.runs, []);
+});
+
+for (const during of ["restore", "stage", "lock"]) await withRepo("a last-moment " + during + " keeps the linked worktree record", async ({ dir, a, git }) => {
+  const work = join(dir, "during"), moved = work + "-moved";
+  git(a, "worktree", "add", "-q", "-b", "feat/late", work);
+  const entry = git(work, "rev-parse", "--absolute-git-dir").trim();
+  writeFileSync(join(a, ".git/info/exclude"), "ignored\n");
+  writeFileSync(join(work, "ignored"), "keep");
+  renameSync(work, moved);
+  const ready = async () => {
+    if (during === "restore") renameSync(moved, work);
+    if (during === "stage") {
+      writeFileSync(join(moved, "f"), "only copy");
+      git(moved, "add", "f");
+      rmSync(join(moved, "f"));
+    }
+    if (during === "lock") writeFileSync(join(entry, "index.lock"), "busy");
+    return true;
+  };
+  const result = await dropStale(a, "feat/late", ready).catch(error => error);
+  if (during === "restore") assert.equal(readFileSync(join(work, "ignored"), "utf8"), "keep");
+  if (during === "stage") assert.equal(git(moved, "show", ":f"), "only copy");
+  if (during === "lock") assert.equal(readFileSync(join(entry, "index.lock"), "utf8"), "busy");
+  assert.match(readFileSync(join(entry, "HEAD"), "utf8"), /feat\/late/);
+  assert.ok(result instanceof Error);
 });

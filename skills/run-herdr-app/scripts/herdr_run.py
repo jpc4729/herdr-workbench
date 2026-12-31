@@ -151,11 +151,11 @@ stage_file() {
     mkdir -p "${dest%/*}"
     if [[ $src == *.js ]]; then package_js "$src" > "$dest"; else cp "$src" "$dest"; fi
 }
-package_files stage_file
+"$1" stage_file
 """
 
 
-def prepare(run, mods, light, size):
+def prepare(run, mods, light, size, no_cli=False):
     home = Path(environment(run)["HERDR_APP_HOME"])
     for folder in ("state", "run", "config", "data", "cache", "work", "tmp"):
         (run / folder).mkdir(mode=0o700)
@@ -163,7 +163,7 @@ def prepare(run, mods, light, size):
     (home / "layouts").mkdir(mode=0o700, parents=True)
     (root / ".workbench-root").touch(mode=0o600)
     (root / "bin").mkdir(mode=0o700)
-    for name, binary in (("workbench-core", "workbench"), ("workbench-search", "workbench-search"), ("workbench-render", "workbench-render")):
+    for name, binary in () if no_cli else (("workbench-core", "workbench"), ("workbench-search", "workbench-search"), ("workbench-render", "workbench-render")):
         shutil.copy(REPO / "workbench-cli/target/release" / binary, root / "bin" / name)
     # Resolve overrides before packaging. One changed module can have many consumers.
     with tempfile.TemporaryDirectory(dir=run) as temp:
@@ -176,7 +176,8 @@ def prepare(run, mods, light, size):
         shutil.copy(REPO / "LICENSE", source)
         for name in ("package.sh", "bin", "workbench-cli", "skills", "roles", "rules", "herdr-core"):
             (source / name).symlink_to(REPO / name)
-        subprocess.run(["bash", "-c", STAGE], cwd=source, env=environment(run), check=True, timeout=CALL_SECONDS)
+        package = "package_app" if no_cli else "package_files"
+        subprocess.run(["bash", "-c", STAGE, "preview", package], cwd=source, env=environment(run), check=True, timeout=120)
     settings = json.loads((ASSETS / "settings.json").read_text(encoding="utf-8"))
     settings["updates"] = "off"
     settings["appearance"] = "light" if light else "dark"
@@ -191,7 +192,7 @@ def prepare(run, mods, light, size):
         (home / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
 
 
-def start(mods, light, size):
+def start(mods, light, size, no_cli=False):
     for mod in mods:
         if not (SOURCE / "mods" / mod.name).is_dir() or not (mod / "mod.json").is_file():
             raise Failed(f"{mod}: give a mod folder with the name of the mod in {SOURCE / 'mods'} that it replaces")
@@ -199,7 +200,7 @@ def start(mods, light, size):
     run = Path(tempfile.mkdtemp(dir=RUNS.resolve(), prefix="run-"))
     (run / ".preview").touch(mode=0o600)
     try:
-        prepare(run, mods, light, size)
+        prepare(run, mods, light, size, no_cli)
         # -g keeps the focus where it is.
         call(run, "open", "-n", "-g", "-a", APP)
         deadline = time.monotonic() + START_SECONDS
@@ -267,6 +268,7 @@ def main():
     one.add_argument("--mod", type=lambda text: Path(text).resolve(), action="append", default=[], metavar="DIR",
                      help="use this copy in place of the checkout's mod with the same folder name (repeatable). "
                           "shared modules are packaged after the replacement")
+    one.add_argument("--no-cli", action="store_true", help="stage only the layout, themes and mods, without the launcher or Rust programs")
     one.add_argument("--light", action="store_true", help="light appearance (default: dark)")
     one.add_argument("--size", type=window_size, default=[1400.0, 900.0], metavar="WxH", help="default: 1400x900")
     for name in ("shot", "exec", "stop"):
@@ -281,7 +283,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         if args.command == "start":
-            start(args.mod, args.light, args.size)
+            start(args.mod, args.light, args.size, args.no_cli)
         elif args.command == "shot":
             shot(args.run, args.file)
         elif args.command == "stop":

@@ -1,15 +1,14 @@
 // Reads the pull request of a checkout. All panels share one answer for each
 // branch, and GitHub gets no more reads than from the sidebar.
 import { exec } from "herdr";
-import { gitState, trackArgs } from "./state.js";
 import { FIELDS, NONE, READING, failedPull, openPull } from "./pr.js";
-import { REFRESH, TIMEOUT, prTarget } from "./prs.js";
+import { DISCOVER, REFRESH, TIMEOUT, prTarget } from "./prs.js";
 
 /** @import { Context, Task } from "gpui-kit" */
 /** @import { Pull } from "./pr.js" */
 /** @import { Target } from "./prs.js" */
-/** `ref` is the full name of its branch, and `on` its machine, or null for this one. @typedef {{ root: string, ref: string, on: string | null }} Checkout */
-/** `next`: when a new read is due. @typedef {{ next: number, pull: Pull, ended: boolean, task: Task | null }} Read */
+/** `ref` is the full name of its branch, and `on` its machine, or null for this one. @typedef {{ root: string, ref: string, on: string | null, git: ReturnType<typeof import("./state.js").gitState> & { hasRemote: boolean }, at: number }} Checkout */
+/** `next`: when a new read is due. @typedef {{ at: number, next: number, pull: Pull, remote?: boolean, ended: boolean, task: Task | null }} Read */
 
 const PULLS = "30"; // forks can have many branches with the same name
 const SOON = 5000; // GitHub needs a moment to show a push
@@ -34,24 +33,20 @@ export function pullOf(checkout) {
 export function pullDue(checkout) {
   const read = reads.get(checkoutKey(checkout));
   // The panel that started a read can close, which ends it with no answer.
-  return !read || Date.now() >= read.next || !read.ended && Boolean(read.task?.is_done());
+  if (!read || !read.ended && read.task?.is_done()) return true;
+  return Date.now() >= read.next && (read.pull.state !== "none" || checkout.at > read.at || (read.remote && Date.now() >= read.next + DISCOVER - REFRESH));
 }
 
 /** The branch on GitHub, or null. A new branch that follows `origin/main` is not `main`, so a branch with another name there has no pull request here. Git runs on the machine of the checkout. @param {Checkout} checkout @returns {Promise<Target | null>} */
-async function targetOf({ root, ref, on }) {
-  /** @type {typeof exec} */
-  const run = (command, args, options) => exec(command, args, { ...options, on });
-  try {
-    const { code, stdout } = await run("git", trackArgs(ref), { cwd: root });
-    if (code !== 0) return null;
-    const git = gitState(ref, stdout), target = await prTarget(git, root, run);
-    return target?.head === git.branch ? target : null;
-  } catch { return null; }
+async function targetOf({ root, on, git }) {
+  const target = await prTarget(git, root, { on });
+  return target?.head === git.branch ? target : null;
 }
 
-/** `gh` runs on this computer, where the user is signed in. @param {Checkout} checkout @returns {Promise<Pull>} */
-async function ask(checkout) {
+/** `gh` runs on this computer, where the user is signed in. @param {Checkout} checkout @param {Read} read @returns {Promise<Pull>} */
+async function ask(checkout, read) {
   const target = await targetOf(checkout);
+  read.remote = Boolean(target || checkout.git.pushTarget || checkout.git.hasRemote);
   if (!target) return NONE;
   try {
     const { code, stdout, stderr } = await exec("gh", ["pr", "list", "--state", "open", "--head", target.head, "--json", FIELDS,
@@ -64,11 +59,11 @@ async function ask(checkout) {
 export function refreshPull(checkout, cx) {
   if (!pullDue(checkout)) return;
   /** @type {Read} */
-  const read = { next: Date.now() + REFRESH, pull: pullOf(checkout), ended: false, task: null };
+  const read = { at: checkout.at, next: Date.now() + REFRESH, pull: pullOf(checkout), ended: false, task: null };
   for (const [key, old] of reads) if (isOld(old)) reads.delete(key);
   reads.set(checkoutKey(checkout), read);
   read.task = cx.spawn(async () => {
-    const pull = await ask(checkout);
+    const pull = await ask(checkout, read);
     // The same answer stays the same object, so that a panel can compare it.
     if (JSON.stringify(pull) !== JSON.stringify(read.pull)) read.pull = pull;
     read.ended = true;
@@ -78,5 +73,5 @@ export function refreshPull(checkout, cx) {
 /** After a push, the answer is old. @param {Checkout} checkout */
 export function refreshSoon(checkout) {
   const read = reads.get(checkoutKey(checkout));
-  if (read) read.next = Math.min(read.next, Date.now() + SOON);
+  if (read) { read.at = -1; read.next = Math.min(read.next, Date.now() + SOON); }
 }

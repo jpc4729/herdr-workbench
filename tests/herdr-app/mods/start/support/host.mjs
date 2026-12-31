@@ -1,10 +1,14 @@
 // The start popup in a fake Herdr, with the keys and clicks of a user, for its tests.
+import { scratch } from "../../../support/scratch.mjs";
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { all, drawsAsHerdr, fakeHerdr, find, focusHandle, realExec, text } from "../../../support/herdr.mjs";
 
-export const root = "/Volumes/Test Disk/Private Workbench";
+export const root = `${scratch}/Private Workbench`;
 export const command = `${root}/bin/workbench`;
+mkdirSync(`${root}/bin`, { recursive: true });
+writeFileSync(command, "");
 
 /** What Herdr has and what the popup did. `reset` starts again. */
 export const app = {};

@@ -1,0 +1,90 @@
+#!/usr/bin/env -S python3 -IB
+"""Compare plain Herdr with this checkout on macOS. Requires the run-herdr-app prerequisites.
+
+Allow both windows to stay visible in the background. After warm-up, six terminals
+rest for 60 seconds, then print once per second and change a file every five
+seconds for nine minutes. Each layout has a separate throwaway home and Core.
+"""
+
+import argparse
+import ctypes
+import os
+import signal
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "skills/run-herdr-app/scripts"), str(ROOT / "tests/herdr-app/support/performance")]
+from herdr_run import Failed
+from report import report
+from windows import open_window, sessions, stage, status
+
+
+def sample(pid):
+    # macOS rusage_info_v0. CPU times use Mach ticks, footprint is in bytes.
+    lib = ctypes.CDLL(None, use_errno=True)
+    scale = (ctypes.c_uint32 * 2)()
+    usage = (ctypes.c_uint64 * 12)()
+    if lib.mach_timebase_info(scale) or lib.proc_pid_rusage(pid, 0, ctypes.byref(usage)):
+        raise OSError(ctypes.get_errno(), f"cannot sample Herdr {pid}")
+    return (usage[2] + usage[3]) * scale[0] / scale[1] / 1e9, usage[9] / 2**20
+
+
+def benchmark(runs, idle, active):
+    pids = []
+    for run in runs:
+        pid = open_window(run, run == runs[0])
+        sessions(run, active)
+        print(status(run)["layout"], pid, "six test terminals ready", flush=True)
+        pids.append(pid)
+    time.sleep(10)  # Exclude startup and wait for the first Git panel sample.
+    for run in runs:
+        status(run)
+        if " window " not in (run / "events").read_text():
+            raise Failed(f"{run.name}: no Git panel samples")
+
+    print("Cumulative CPU and physical footprint, plain then Workbench", flush=True)
+    start = time.monotonic()
+    first = time.time()
+    samples = {}
+    for tick in range(idle + active + 1):
+        time.sleep(max(0, start + tick - time.monotonic()))
+        samples[tick] = [sample(pid) for pid in pids]
+        if tick % 10 == 0:
+            print(f"{tick:3}s", *[f"CPU {cpu:.3f}s, {mem:.2f} MiB" for cpu, mem in samples[tick]], flush=True)
+        if tick == idle and active:
+            for run in runs:
+                (run / "start").write_text(str(first + idle + .25))
+                (run / "start").rename(run / "go")
+    for run in runs:
+        status(run)
+        if active and len(list(run.glob("done-*"))) != 6:
+            raise Failed("incomplete test terminals")
+    return report(runs, first * 1000, samples, idle, active)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--short", action="store_true", help="20 seconds idle, 20 seconds active")
+    mode.add_argument("--idle", action="store_true", help="fail on any Workbench program, redraw request or render in 60 idle seconds")
+    parser.add_argument("--runs", type=Path, help="use this private temporary folder with a short path")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("requires macOS")
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    with ExitStack() as stack:
+        runs = stage(stack, args.runs)
+        if args.short:
+            return benchmark(runs, 20, 20)
+        return benchmark(runs, 60, 0 if args.idle else 540)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (Failed, OSError) as error:
+        sys.exit(str(error))

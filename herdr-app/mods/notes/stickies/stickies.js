@@ -10,6 +10,9 @@ import { COLOR_COUNT, readStack } from "./stack.js";
 /** @typedef {{ change: Change, written: boolean, error: string }} Pending */
 /** `order` holds the ids of the stack before the deletion. @typedef {{ item: Sticky, order: string[] }} Deleted */
 
+/** The most lines that a card shows before its text scrolls, until the user makes the stack higher. */
+export const ROWS = 8;
+
 export class Card {
   recovered = false;
   /** It has the keyboard. */
@@ -26,7 +29,7 @@ export class Card {
 
   createInput() {
     const input = this.input = TextareaState.new({ value: this.item.text });
-    input.set_auto_grow(1, 8);
+    input.set_auto_grow(1, this.stack.rows);
     input.on("change", (_e, cx) => {
       if (input !== this.input) return;
       if (!this.editable()) {
@@ -60,6 +63,7 @@ export class Card {
 }
 
 export class Stickies {
+  rows = ROWS;
   open = false;
   error = "";
   /** @type {Stack | null} */
@@ -72,6 +76,13 @@ export class Stickies {
   pending = new Map();
   /** The last one comes back first. @type {Deleted[]} */
   deleted = [];
+
+  /** @param {number} rows */
+  setRows(rows) {
+    if (rows === this.rows) return;
+    this.rows = rows;
+    for (const card of this.cards) card.input.set_auto_grow(1, rows);
+  }
 
   hide() {
     this.open = false;

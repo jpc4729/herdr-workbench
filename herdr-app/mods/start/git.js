@@ -3,6 +3,7 @@
 import { exec, appHome } from "herdr";
 import { errorText } from "../../shared/errors.js";
 import { projects } from "../../shared/paths.js";
+import { remoteHint } from "../../shared/git/facts.js";
 import { githubRemote } from "../../shared/git/github.js";
 import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules, commitOf, defaultBranch, inAny } from "../../shared/git/removal.js";
 import {
@@ -84,7 +85,7 @@ const BRANCH_REF_FORMAT = "--format=%(refname)%09%(symref)%09%(upstream)%09%(ups
 /** @type {{[K in keyof HintMaps]: (primary: string) => Promise<HintMaps[K] | null>}} */
 export const HINT_READS = {
   wt: (primary) => quietly(exec("wt", ["-C", primary, "list", "--format=json", "--branches"], { timeout: HINT_TIMEOUT }), worktreeFacts),
-  prs: async (primary) => readPrs(primary, await githubRemote(exec, primary, "origin")),
+  prs: async (primary) => readPrs(primary, await remoteHint(primary, "origin")),
   prune: (primary) => quietly(prunePreview(primary), pruneCandidates),
 };
 
@@ -218,12 +219,13 @@ export async function cleanupFacts(repoPath, trees = worktrees(repoPath)) {
 
 // wt switch cannot reopen a branch with a stale worktree. Drop only that
 // branch's records, leaving moved worktrees available for git worktree repair.
-/** @param {string} primary @param {string} branch */
-export async function dropStale(primary, branch) {
+/** @param {string} primary @param {string} branch @param {() => Promise<boolean>} canLaunch */
+export async function dropStale(primary, branch, canLaunch) {
   const list = await git(primary, "worktree", "list", "--porcelain");
   for (const path of stalePaths(list, branch)) {
-    await checkStaleWorktree(primary, path);
-    await git(primary, "worktree", "remove", "--", path);
+    const record = await checkStaleWorktree(primary, path);
+    if (!await canLaunch()) return;
+    await record.retire(branch);
   }
 }
 

@@ -20,13 +20,15 @@ export class Preview {
     this.lines = [];
     /** Why there are no lines. */
     this.note = "";
+    this.mismatch = false;
     this.rows = diffRows([]);
     this.size = measure([]);
   }
 
-  /** The same `rows` mean the same diff, so they stay if nothing changed. @param {string[]} [lines] @param {{ note?: string, conflict?: boolean }} [more] */
-  set(lines = [], { note = "", conflict = false } = {}) {
+  /** The same `rows` mean the same diff, so they stay if nothing changed. @param {string[]} [lines] @param {{ note?: string, conflict?: boolean, mismatch?: boolean }} [more] */
+  set(lines = [], { note = "", conflict = false, mismatch = false } = {}) {
     this.note = note;
+    this.mismatch = mismatch;
     if (lines.length === this.lines.length && lines.every((line, i) => line === this.lines[i])) return;
     this.lines = lines;
     this.rows = conflict ? withMarks(diffRows(lines)) : diffRows(lines);
@@ -36,8 +38,8 @@ export class Preview {
   /** @param {At} at @param {File} file @param {() => boolean} current whether the user still looks at this file */
   async load(at, file, current) {
     try {
-      const { lines, note } = await readFile(at, file, LIMIT);
-      if (current()) this.set(cutLines(lines, LIMIT), { note, conflict: file.status === "!" });
+      const { lines, note, mismatch } = await readFile(at, file, LIMIT);
+      if (current()) this.set(cutLines(lines, LIMIT), { note, mismatch, conflict: file.status === "!" });
     } catch (e) {
       if (current()) this.set([], { note: `Cannot show this diff. ${errorMessage(e)}` });
     }

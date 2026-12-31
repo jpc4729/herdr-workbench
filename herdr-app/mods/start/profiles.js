@@ -57,6 +57,8 @@ export function withProject(list, { ready, problem }) {
   const rows = list.rows.map((r) => ({ ...r, project: ready.includes(r.id) }));
   // The sort is stable: the first one wins a tie.
   const [first] = rows.filter((r) => r.project).sort((a, b) => (used(a) < used(b) ? -1 : used(a) > used(b) ? 1 : 0));
+  // The sidebar snapshot can predate the project's account. Never default to a different one.
+  if (!first && ready.length) problem ??= "The project account is missing from this list.";
   return { rows, picked: first ? rows.indexOf(first) : list.picked, problem };
 }
 

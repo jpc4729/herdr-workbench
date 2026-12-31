@@ -165,6 +165,33 @@ def main(w):
             assert "inherited" not in child.values()
             assert "HERD_WORKER" not in child and "WORKBENCH_HERD_CONFIG" not in child
 
+    # Worktree preparation asks the same launcher to validate without starting anything.
+    check = ("--account-helper", "claude-default", "check-start")
+    profile = accounts / "claude-default"
+    before = calls(profile)
+    receipt.parent.mkdir(mode=0o700, exist_ok=True)
+    receipt.touch(mode=0o600)
+    receipt.write_text("herdr-workbench v1\n")
+    marker = base / ".workbench-root"
+    marker.unlink()
+    folders = (base / "tmp", profile / "tmp")
+    for folder in folders:
+        folder.rmdir()
+    run(*check)
+    assert not marker.exists() and not any(folder.exists() for folder in folders)
+    for folder in folders:
+        folder.symlink_to(home)
+        run(*check, error=True)
+        folder.unlink()
+    run("--init-root")
+    receipt.unlink()
+    options = profile / "options.json"
+    options.touch(mode=0o600)
+    options.write_text("[false]")
+    run(*check, error=True)
+    options.unlink()
+    assert calls(profile) == before
+
     (base / "config").symlink_to(home)
     run("--account-helper", "claude-default", "herd", "task", error=True)
     (base / "config").unlink()

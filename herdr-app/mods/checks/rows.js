@@ -15,7 +15,7 @@ import { changedText, proofOf, summaryOf } from "./words.js";
 /** @import { Output } from "./outputs.js" */
 /** @import { Check, Command, Current, Missing } from "./report.js" */
 /** What the lines need of the panel. `width` is the one of the panel in px, and `outputOf` reads what a command printed.
- * @typedef {{ current: Current, width: number, isOpen: (check: Check) => boolean, fold: (check: Check, open: boolean, cx: Context) => void, outputOf: (command: Command) => Output | null }} View */
+ * @typedef {{ current: Current, width: number, ready: (name: string) => boolean, isOpen: (check: Check) => boolean, fold: (check: Check, open: boolean, cx: Context) => void, outputOf: (command: Command) => Output | null }} View */
 
 const ARROW = 12, STEP = 6; // px of the chevron, and to what follows it
 const INSET = PAD + ARROW + STEP; // of the mark, and of the proof below it
@@ -42,7 +42,7 @@ function checkLine(view, check, t) {
         .child(div().id(`${id}-proof`).flex_none().text_size(SMALL).text_color(faint(chosen === id, t)).tooltip(proof.about).child(proof.word)))
       .when(open, (el) => el.child(v_flex().id(`proof-${id}`).role("group").accessibility_label(`Proof of “${text}”`).pl(INSET).pr(PAD).pt(6).pb(10).gap(4).items_start().line_height(LINE)
         .when(Boolean(note), (el) => el.child(div().text_color(t.foreground).child(note)))
-        .when(Boolean(picture), (el) => el.child(pictureProof({ ...check, picture }, report, Math.max(120, view.width - INSET - PAD - 2), chosen === pictureStop, t)))
+        .when(Boolean(picture), (el) => el.child(pictureProof({ ...check, picture }, report, Math.max(120, view.width - INSET - PAD - 2), chosen === pictureStop, t, view.ready(picture.image))))
         .children(command ? commandProof(command, checkout, view.outputOf(command), t) : review ? reviewProof(review, t) : []))),
   };
 }

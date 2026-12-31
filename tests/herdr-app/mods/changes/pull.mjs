@@ -27,7 +27,7 @@ function panelOn() {
 }
 /** `git` changes what Git knows. */
 async function open(pass, { git = {}, ...more } = {}) {
-  for (const key of ["herdr.repoStatus.v2", "workbench.pulls.v1"]) globalThis[Symbol.for(key)].clear();
+  for (const key of ["herdr.repoStatus.v2", "workbench.pulls.v1", "workbench.git.facts"]) globalThis[Symbol.for(key)].clear();
   visit("/w");
   reset({
     git: { ref: "refs/heads/feat/x", upstream: "origin/feat/x", track: "", commit: COMMIT, remoteRef: "refs/heads/feat/x", url: "git@github.com:kit/aspen.git", ...git },
@@ -39,7 +39,7 @@ async function open(pass, { git = {}, ...more } = {}) {
         return app.gh();
       }
       const { ref, upstream, track, commit, remoteRef, url } = app.git, has = (word) => args.includes(word);
-      const stdout = has("--show-toplevel") ? `${options.cwd}\n` : has("symbolic-ref") ? ref : has("get-url") ? `${url}\n`
+      const stdout = has("--verify") ? commit : has("--show-toplevel") ? `${options.cwd}\n` : has("symbolic-ref") ? ref : has("get-url") ? `${url}\n`
         : has("for-each-ref") ? [upstream, track, upstream && "origin", upstream && remoteRef, commit].join("\t") : "";
       return { code: has("symbolic-ref") && !ref || has("get-url") && !url ? 1 : 0, stdout, stderr: "" };
     }, ...more,
@@ -117,7 +117,7 @@ test("a text of GitHub is one line with no control characters", () => {
 
 test("a pull request on another commit says so", onTime(async (pass) => {
   const { get } = await open(pass);
-  const line = async (git) => { Object.assign(app.git, git); await pass(11000); return text(get("changes-pull-commit")); };
+  const line = async (git) => { Object.assign(app.git, git); app.change(["/w/.git/HEAD"]); await pass(11000); return text(get("changes-pull-commit")); };
   assert.equal(get("changes-pull-commit"), undefined);
   assert.equal(await line({ commit: OTHER, track: "ahead 1" }), "The pull request does not have your last commit yet.");
   assert.equal(await line({ track: "behind 2" }), "The pull request is on another commit than this checkout.");
@@ -215,6 +215,7 @@ test("a read that ended with its panel does not hold the next panel", onTime(asy
 test("a push from the panel reads GitHub again soon, and once", onTime(async (pass) => {
   const { get, words, view } = await open(pass);
   Object.assign(app.git, { commit: OTHER, track: "ahead 1" });
+  app.change(["/w/.git/HEAD"]);
   await pass(11000);
   assert.match(words(), /does not have your last commit yet/);
   get("changes-push").$on_click({}, cx);

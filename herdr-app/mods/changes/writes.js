@@ -1,4 +1,4 @@
-// The writes of the panel: one at a time in each checkout, and why the last one failed there.
+// One write at a time in each checkout, with its errors and recovery instructions.
 import { errorMessage } from "../../shared/errors.js";
 import { CommitError } from "./git.js";
 
@@ -8,7 +8,7 @@ import { CommitError } from "./git.js";
 /** @import { Visit } from "./main.js" */
 /** `what` follows “Cannot”. `message` is the one in the field, which comes back in a later visit if this fails. @typedef {{ what: string, run: (at: At, context: Visit) => Promise<unknown>, message: string, at: At, context: Visit }} Step */
 /** `what` runs now. @typedef {{ what: string, waiting: Step[] }} Running */
-/** @typedef {{ note: string, message: string, context: Visit }} Failure */
+/** @typedef {{ note: string, message: string, context: Visit }} Notice */
 
 /** The first line says what failed. The output of a command is on lines of its own. @param {string} what @param {unknown} error */
 export function failureNote(what, error) {
@@ -19,8 +19,8 @@ export function failureNote(what, error) {
 export class Writes {
   /** By checkout. @type {Map<string, Running>} */
   running = new Map();
-  /** By checkout, until the user acts there. @type {Map<string, Failure>} */
-  failures = new Map();
+  /** By checkout, until the user acts there. @type {Map<string, Notice>} */
+  notices = new Map();
 
   /** @param {Changes} panel */
   constructor(panel) {
@@ -48,7 +48,7 @@ export class Writes {
 
   /** @param {Running} now @param {string} checkout @param {AsyncContext} cx */
   async work(now, checkout, cx) {
-    const { panel, failures } = this;
+    const { panel, notices } = this;
     while (now.waiting.length) {
       const { what, run, message, at, context } = now.waiting.shift();
       now.what = what;
@@ -56,23 +56,26 @@ export class Writes {
         while (panel.loading && panel.context === context) await cx.sleep(25);
         if (panel.current(context)) await run(at, context);
       } catch (e) {
-        const note = failureNote(what, e);
-        if (panel.current(context)) panel.showNote(note);
-        failures.set(checkout, { note, message: message || failures.get(checkout)?.message, context });
+        this.remember(checkout, context, failureNote(what, e), message || notices.get(checkout)?.message);
       }
     }
     this.running.delete(checkout);
-    // A new visit can be at its first look, which can be older than this write.
-    while (panel.loading) await cx.sleep(25);
     panel.refresh(cx, true);
     cx.notify();
   }
 
-  /** The failure from an earlier visit, once in each visit. @returns {Failure | null} */
-  earlier() {
-    const { panel } = this, failure = this.failures.get(panel.checkout());
-    if (!failure || failure.context === panel.context) return null;
-    failure.context = panel.context;
-    return failure;
+  /** A successful commit can leave a separate index to recover, but no draft to restore.
+   * @param {string} checkout @param {Visit} context @param {string} note @param {string} [message] */
+  remember(checkout, context, note, message = "") {
+    if (this.panel.current(context) && this.panel.checkout() === checkout) this.panel.showNote(note);
+    this.notices.set(checkout, { note, message, context });
+  }
+
+  /** A notice from an earlier visit, once in each checkout. @param {boolean} entering @returns {Notice | null} */
+  earlier(entering) {
+    const { panel } = this, notice = this.notices.get(panel.checkout());
+    if (!notice || !entering && notice.context === panel.context) return null;
+    notice.context = panel.context;
+    return notice;
   }
 }

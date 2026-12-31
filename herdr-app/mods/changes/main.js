@@ -21,7 +21,7 @@ import { PopupMenu, menuSize } from "../../shared/ui/menu.js";
 import { baseName } from "../../shared/window/open.js";
 import { MOD, agentsIn, flat } from "./ask.js";
 import { DiffTab, openDiff } from "./diff-tab.js";
-import { CommitForm, FIELD_KEYS } from "./form.js";
+import { COMMIT, CommitForm, FIELD_KEYS } from "./form.js";
 import { stage, stageAll, unstage, unstageAll } from "./git.js";
 import { HEADER, History, MORE, commitStop } from "./history.js";
 import { FileList } from "./list.js";
@@ -47,7 +47,7 @@ import { Writes, failureNote } from "./writes.js";
 /** @import { Changed, File } from "./status.js" */
 /** @import { Step } from "./writes.js" */
 /** `above` is the folder of the terminal, if the user opened a repository below it. @typedef {{ cwd: string | null, on: string | null, above?: string, name?: string }} Location */
-/** One stay in a folder. `taken`: the rows that go to the other group. @typedef {import("../../shared/git/refresh.js").Visit & { key: string, taken: Set<string>, lastStatus?: number }} Visit */
+/** One stay in a folder. `taken`: the rows that go to the other group. @typedef {import("../../shared/git/refresh.js").Visit & { key: string, taken: Set<string>, lastStatus?: number, filesOnly?: boolean, staged?: string | null, reload?: boolean }} Visit */
 /** What the panel draws of the data that a refresh can change. @typedef {ReturnType<Changes["look"]>} Look */
 
 
@@ -111,6 +111,7 @@ export default class Changes extends View {
   }
 
   close() {
+    this.context?.watch?.cancel();
     this.diff?.close();
     this.actions?.release();
   }
@@ -119,6 +120,7 @@ export default class Changes extends View {
 
   /** Forgets what the panel knows of a checkout. */
   leaveCheckout() {
+    this.form?.leave();
     this.root = null;
     /** @type {File[]} */
     this.files = [];
@@ -258,14 +260,16 @@ export default class Changes extends View {
 
   /** The checkout whose pull request shows, or null. */
   pullCheckout() {
-    return this.root && this.branch?.branch && this.current(this.context) ? { root: this.root, ref: `refs/heads/${this.branch.branch}`, on: this.on } : null;
+    return this.root && this.branch?.branch && this.current(this.context) ? { root: this.root, ref: `refs/heads/${this.branch.branch}`, on: this.on, git: this.branch, at: this.context.lastStatus } : null;
   }
 
   /** Another panel can have read it, so compare the answer too. @param {Context} cx */
   followPull(cx) {
     const checkout = this.pullCheckout();
     this.pull.follow(checkout, cx);
-    if (this.pull.shown(checkout) === this.drawn.pull) return;
+    const shown = this.pull.shown(checkout);
+    if (shown === (this.drawn.pull ?? null) && !this.pull.losesKeyboard(checkout)) return;
+    if (!this.pull.visible()) return;
     this.keepKeyboard();
     cx.notify();
   }
@@ -279,11 +283,9 @@ export default class Changes extends View {
   refresh(cx, force = false) {
     const { cwd, on, above } = this.location(), next = this.key(), visiting = next !== this.context?.key;
     if (visiting) {
-      this.context?.watch?.pending?.cancel();
+      this.context?.watch?.cancel();
       this.context = { key: next, on, dirtyAt: 0, taken: new Set() };
       this.leaveCheckout();
-      this.form.clear();
-      this.form.handed = null;
       this.history.clear();
       this.questions.open.pending = null;
       this.list.hovered = null;
@@ -301,6 +303,9 @@ export default class Changes extends View {
       context.pollAt = now + 10000;
       return;
     }
+    // A write may finish during the first read of a return visit. Keep actions
+    // disabled until a second read has seen the completed write.
+    if (this.loading && force) context.reload = true;
     if (this.loading || this.busy) return;
     if (force || (context.catchUp && !context.dirtyAt)) context.dirtyAt = now + 1;
     const request = {
@@ -321,6 +326,10 @@ export default class Changes extends View {
         if (this.context === context) {
           this.loading = false;
           pause(context);
+          if (context.reload) {
+            context.reload = false;
+            this.refresh(cx, true);
+          }
         }
         this.keepKeyboard();
         if (this.changed()) cx.notify();
@@ -330,14 +339,17 @@ export default class Changes extends View {
 
   /** A good look, then the preview and the history. @param {string} root @param {string | null} on @param {Changed} changed @param {{ stopped: Conflict["op"] | null, branch: Branch | null }} more */
   async found(root, on, { files, total, totals }, { stopped, branch }) {
-    const { context } = this;
+    const { context } = this, entering = root !== this.root || on !== this.on;
+    // Removing a nested .git can change the root without a visit to another folder.
+    if (entering && this.root) this.form.leave();
     if (files.length !== this.files.length || files.some((file, i) => file.key !== this.files[i].key)) this.list.hovered = null; // another row can be under the pointer
     Object.assign(this, { root, on, files, total, totals, stopped, branch, repos: null, outside: false, error: null });
+    if (entering) this.form.enter();
     this.pull.looked(this.pullCheckout(), branch);
-    const failure = this.writes.earlier();
-    if (failure) {
-      this.showNote(failure.note);
-      if (failure.message && !this.form.message) this.form.set(failure.message);
+    const notice = this.writes.earlier(entering);
+    if (notice) {
+      this.showNote(notice.note);
+      if (notice.message && !this.form.message) this.form.set(notice.message);
     }
     if (!this.busy) context.taken.clear();
     if (this.open && !this.fileOf(this.open)) {
@@ -354,12 +366,13 @@ export default class Changes extends View {
 
   async loadPreview() {
     const { open, context } = this, file = this.fileOf(open);
-    if (file) await this.preview.load(this.at(), file, () => this.current(context) && this.open === open);
+    if (file) await this.preview.load(this.at(), file, () => this.current(context) && this.fileOf(this.open) === file);
   }
 
   look() {
     const failed = this.error ?? "", conflict = Boolean(this.totals.conflicts);
     return {
+      root: this.root, staged: this.preview.mismatch ? null : this.context?.staged,
       files: this.files, total: this.total, repos: JSON.stringify(this.repos), outside: this.outside, rows: this.preview.rows, said: this.preview.note, open: this.open, note: this.note, stopped: this.stopped,
       history: this.history.look(), branch: JSON.stringify(this.branch), pull: this.pull.shown(this.pullCheckout()),
       // The list of the last good look stays, but it can be old.
@@ -434,7 +447,7 @@ export default class Changes extends View {
   /** The user acts, and has seen the note. */
   clearNote() {
     this.note = null;
-    this.writes.failures.delete(this.checkout());
+    this.writes.notices.delete(this.checkout());
   }
 
   /** @param {File} file @param {Context} cx */
@@ -474,10 +487,10 @@ export default class Changes extends View {
   /** Cmd+Enter during a refresh waits for it, because then the button is off for a moment. @param {Context} cx */
   commitWhenLoaded(cx) {
     if (!this.loading) return this.commit(cx);
-    const { context, form } = this, { message } = form;
+    const { context, form } = this, { message } = form, shown = this.drawn.files ? this.drawn : this.look();
     cx.spawn(async (cx) => {
       while (this.loading && this.context === context) await cx.sleep(25);
-      if (this.context === context && form.message === message) this.commit(cx);
+      if (this.context === context && form.message === message) this.commit(cx, shown);
     });
   }
 
@@ -486,10 +499,16 @@ export default class Changes extends View {
     return this.files.some((file) => file.group === "staged") ? "staged" : "changes";
   }
 
-  /** @param {Context} cx */
-  commit(cx) {
+  /** @param {Context} cx @param {Partial<Look>} [shown] */
+  commit(cx, shown = this.drawn) {
     const message = this.form.message.trim();
     if (!message || !this.root || this.busy || this.loading || this.error || !this.current(this.context)) return;
+    // The preview can still be loading after the model has moved to a new selection.
+    if (this.preview.mismatch || shown.files && (shown.root !== this.root || shown.staged !== this.context.staged || shown.branch !== JSON.stringify(this.branch))) {
+      this.fail(COMMIT, Error("The checkout changed. Look at the changes again."));
+      if (this.preview.mismatch) this.refresh(cx, true);
+      return cx.notify();
+    }
     if (!this.totals.conflicts) return this.questions.commit(message, this.group(), cx);
     this.fail("commit changes", Error("Resolve the conflicts first."));
     cx.notify();

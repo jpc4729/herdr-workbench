@@ -2,6 +2,8 @@
 // The popup at the repos, the actions and the cleanup: its rows, keys, reads and what each choice starts.
 import assert from "node:assert/strict";
 import { text } from "../../support/herdr.mjs";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { scratch } from "../../support/scratch.mjs";
 import { app, command, names, open, popupTest } from "./support/host.mjs";
 import { repoTest, turn } from "./support/repo.mjs";
 
@@ -348,7 +350,8 @@ await repoTest("a second Enter or click before the popup closes starts or opens 
   assert.deepEqual(await twice(w, "New terminal"), [["space.new", { folder: "/w", machine: "" }]]);
   assert.deepEqual(await twice(w, "Resume a session…"), []);
   assert.deepEqual(app.overlays.map((o) => o.props), [{ step: "search", recent: true, query: "repo:/w/ ", agents: [{}] }]);
-  assert.deepEqual(await twice(w, team), [started(["--start", "claude-team"])]);
+  assert.deepEqual(await twice(w, team), [], "a stale choice cannot start a missing script");
+  assert.equal(app.notices.at(-1).title, "Cannot start Claude");
   assert.deepEqual(await twice({ ...w, step: "continue", session: { target: "/saved", title: "Fix", profile: "claude-low" } }, team), [started(["--session", "/saved", "--account", "claude-team"])]);
   for (const step of ["fork", "summary"]) {
     const props = { ...w, step, session: { id: "abc", title: "Fix", profile: "codex-team" } };
@@ -375,4 +378,116 @@ await popupTest("Esc closes the providers back to the list that loaded under the
   ui.key("escape");
   assert.match(ui.row(), /^Connect account…/);
   assert.equal(names(ui)[0], "Aspen");
+});
+
+/** Normal Herdr with the Accounts mod in a disposable home. */
+function accountsHome(name) {
+  const home = scratch + "/" + name, root = home + "/.local/share/herdr-workbench";
+  app.appHome = home + "/.config/herdr-app";
+  const mod = app.appHome + "/mods/workbench-accounts", script = mod + "/session.py";
+  mkdirSync(root + "/bin", { recursive: true });
+  mkdirSync(mod, { recursive: true });
+  writeFileSync(script, "");
+  return { root, script, bin: root + "/bin" };
+}
+
+await repoTest("without the launcher a branch cannot start a worktree before its account fails", async ({ at }) => {
+  accountsHome("standalone");
+  const execute = app.exec;
+  app.exec = async (name, args, options) => {
+    if (name === "python3" && args.at(-1) === "profiles") return { code: 0, stdout: "claude-team\tClaude Code\tclaude\t\t\t\t0\n", stderr: "" };
+    if (name.endsWith("/bin/workbench")) throw Error("The launcher is unavailable.");
+    return execute(name, args, options);
+  };
+  const ui = at("org/api", "branch");
+  ui.type("feat/new");
+  ui.key("enter");
+  await ui.settle();
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.match(ui.text(), /launcher/);
+});
+
+for (const failure of ["disappears", "fails"]) await repoTest("a worktree cannot start if the launcher " + failure + " after the list loads", async ({ at }) => {
+  const { bin } = accountsHome(failure), execute = app.exec;
+  writeFileSync(bin + "/workbench", "");
+  app.exec = (name, args, options) => execute(name.endsWith("/bin/workbench") ? command : name, args, options);
+  const ui = at("org/api", "branch");
+  ui.type("feat/new");
+  ui.key("enter");
+  await ui.settle();
+  assert.ok(ui.rows().length);
+  if (failure === "disappears") renameSync(bin + "/workbench", bin + "/gone");
+  else app.exec = async () => ({ code: 1, stdout: "", stderr: "launcher failed" });
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.match(app.notices[0].body, /launcher/);
+});
+
+await repoTest("Start lists and opens a ready Claude account without the launcher", async ({ accounts }) => {
+  const { root, script } = accountsHome("ready");
+  app.exec = async (name, args) => {
+    assert.deepEqual([name, ...args], ["python3", "-I", script, "profiles"]);
+    return { code: 0, stdout: "claude-team\tClaude Code\tclaude\t\t\t\t0\n", stderr: "" };
+  };
+  const ui = accounts();
+  await ui.settle();
+  ui.choose("Claude Code · team");
+  ui.choose("Claude Code · team");
+  await ui.settle();
+  assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "", argv: ["python3", "-I", script, "start", "claude-team"] }]]);
+
+  symlinkSync(root + "/missing", root + "/project-accounts.json");
+  const invalid = accounts();
+  await invalid.settle();
+  invalid.key("enter");
+  await invalid.settle();
+  assert.equal(app.runs.length, 1, "a broken preference must require an explicit account");
+  assert.equal(invalid.get("rs-project-problem").$role, "alert");
+});
+
+await repoTest("a case variant of a project mapping still requires explicit selection", async ({ accounts }) => {
+  const { root } = accountsHome("case");
+  writeFileSync(root + "/Project-accounts.json", "{}");
+  app.exec = async () => ({ code: 0, stdout: "claude-default\tClaude Code\tclaude\t\t\t\t1\n", stderr: "" });
+  const ui = accounts();
+  await ui.settle();
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.equal(ui.get("rs-project-problem").$role, "alert");
+});
+
+await repoTest("a listed account with invalid launch options cannot start a worktree", async ({ at, launch }) => {
+  const ui = at("org/test", "branch");
+  ui.type("feat/new");
+  ui.key("enter");
+  await ui.settle();
+  launch.write = { code: 1, stdout: "", stderr: "Invalid options" };
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.match(app.notices[0].body, /Invalid options/);
+});
+
+for (const check of ["check-start", "project-accounts"]) await repoTest("a launcher lost during " + check + " cannot open a worktree", async ({ at }) => {
+  const { bin } = accountsHome("late-" + check), execute = app.exec;
+  writeFileSync(bin + "/workbench", "");
+  let checking = false;
+  app.exec = async (name, args, options) => {
+    const reply = await execute(name.endsWith("/bin/workbench") ? command : name, args, options);
+    if (checking && args.includes(check)) renameSync(bin + "/workbench", bin + "/gone");
+    return reply;
+  };
+  const ui = at("org/api", "branch");
+  ui.type("feat/new");
+  ui.key("enter");
+  await ui.settle();
+  checking = true;
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.match(app.notices[0].body, /launcher/);
 });

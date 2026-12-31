@@ -54,7 +54,7 @@ test("a folder with repositories below it lists them with their changed files, a
   view.openRepo(api.root, cx);
   await settle();
   type("feat: api");
-  view.commit(cx);
+  get("commit").$on_click({}, cx);
   await settle();
   assert.deepEqual([api.head(), api.git("status", "--porcelain"), web.head(), web.git("status", "--porcelain")], ["feat: api", "", "first", before]);
 
@@ -132,7 +132,7 @@ test("a write that still runs when the user goes back ends in its own repository
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   const exec = async (command, args, options) => {
-    if (args[0] === "commit") await held;
+    if (args.includes("commit")) await held;
     return at.exec(command, args, options);
   };
   const { view, settle, type } = await openPanel({ ...at, exec });

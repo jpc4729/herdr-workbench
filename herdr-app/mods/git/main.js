@@ -69,6 +69,8 @@ export default class RepoGit extends View {
     this.log = null;
     /** @type {string | null | undefined} */
     this.logText = undefined;
+    /** @type {string | null} */
+    this.logError = null;
     this.onlyHere = Boolean(p.path);
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -175,12 +177,14 @@ export default class RepoGit extends View {
     cx.spawn(async (cx) => {
       try {
         const text = await readTextFile(logPath(appHome()));
+        if (text === this.logText && !this.logError) return;
         this.logError = null;
-        if (text === this.logText) return;
         this.logText = text;
         this.log = logEntries(text);
       } catch (e) {
-        this.logError = errorText(e);
+        const error = errorText(e);
+        if (this.logError === error) return;
+        this.logError = error;
         this.log ??= [];
       } finally {
         this.readingLog = false;

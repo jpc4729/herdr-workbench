@@ -1,6 +1,16 @@
-// The installed app and its sibling projects, accounts and tools share one root.
+// Keep existing saved sets beside the skills that wrote them, also in normal Herdr.
 /** @param {string} appDir */
-export const workbenchRoot = (appDir) => appDir.replace(/\/[^/]+\/?$/, "");
+export const dataHome = (appDir) => appDir.replace(/\/\.config\/herdr-app\/?$/, "/.local/share/herdr-workbench/herdr-app");
+
+/** @param {string} appDir */
+export const workbenchRoot = (appDir) => dataHome(appDir).replace(/\/[^/]+\/?$/, "");
+
+/** @param {string} appDir */
+export const sessionPath = (appDir) => `${appDir}/mods/workbench-accounts/session.py`;
+
+/** @param {string} appDir @param {...string} args */
+export const claudeSession = (appDir, ...args) => ["python3", "-I", sessionPath(appDir), ...args];
+
 // install.sh --projects writes the user's own folder here.
 const PROJECTS = "";
 /** @param {string} appDir */

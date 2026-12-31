@@ -92,6 +92,7 @@ const CLOSE_LOOKS = [2_000, 5_000, 10_000];
 const REOPEN_WAIT = 20_000; // all looks, with the time that they take
 // Live sessions look up their session ID again this often, besides a Claude's after each change of its state.
 export const IDS_EVERY = 60_000;
+const REPORTS = 2_000; // gather state changes and the rest of a restoring layout
 const localReady = () => !checking() && machines().some((m) => m.name == null && m.layout === "ready");
 
 // Older terminal records can lack a PID or creation time. When available,
@@ -115,26 +116,42 @@ export class SessionHistory {
   /** @param {string} copyId */
   constructor(copyId) {
     this.copyId = copyId;
+    this.opened = Date.now();
+    this.closed = false;
     /** @type {{paths: Set<string>, result: Promise<Map<string, Saved[]>>}} */
     this.listing = null;
     /** @type {Map<string, Tracked>} */
     this.tracked = null; // the live sessions by terminal, as trackSessions gives them, null before the first render
     this.resolving = false; // whether a lookup of their session IDs runs
-    /** @type {Map<string, symbol>} */
+    /** @type {Map<string, Tracked | null>} */
     this.recoverable = new Map(); // last observed local root agents, even before they have an ID
     /** @type {Map<string, Tracked | null>} */
     this.pending = new Map(); // latest recovery request per terminal, null for a close
+    /** @type {Map<string, Tracked | null> | null} */
+    this.writing = null;
     this.saving = false;
+    this.gathering = false;
     this.retried = false;
     this.warned = false;
     /** @type {Map<string, number>} */
     this.forgotten = new Map(); // when each removed account lost its records
-    /** @type {Map<string, number>} */
-    this.closing = new Map(); // the terminals whose closed session is not kept yet
+    /** @type {Map<string, {snap: Tracked, closedAt: number}>} */
+    this.closing = new Map(); // sessions awaiting confirmation of their close
     /** @type {{scope: HistoryScope, records: Closed[]}} */
     this.history = null; // only a repo or checkout menu shows recently closed sessions
     /** @type {Set<string>} */
     this.missing = new Set(); // the folders of the open menu's closed sessions that are gone
+  }
+
+  // Resume pending closes at their original time, including the cutoff for
+  // removed accounts. For live probes only the addresses carry over.
+  /** @param {SessionHistory} previous */
+  inherit(previous) {
+    this.forgotten = previous.forgotten;
+    this.closing = new Map(previous.closing);
+    for (const batch of [previous.recoverable, previous.writing, previous.pending]) {
+      if (batch) for (const terminal of batch.keys()) this.recoverable.set(terminal, null);
+    }
   }
 
   /** @param {Item[]} items @param {Context} cx @param {Terminal[]} [ts] @param {import("herdr").AgentInfo[]} [reports] */
@@ -191,7 +208,7 @@ export class SessionHistory {
       const paths = new Set();
       const result = cx.sleep(0).then(() => {
         this.listing = null;
-        return listSessions(paths);
+        return this.closed ? new Map() : listSessions(paths);
       });
       this.listing = { paths, result };
     }
@@ -209,9 +226,11 @@ export class SessionHistory {
     const since = new Map((reports ?? agents()).map((a) => [a.address, a.since]));
     ts ??= terminalList();
     const raw = new Map(ts.map((t) => [t.address, t]));
+    const first = !this.tracked;
     const { tracked, gone } = trackSessions(this.tracked, liveSessions(items, since), raw);
     this.tracked = tracked;
     this.snapshot(cx, raw);
+    if (first) for (const { snap, closedAt } of this.closing.values()) this.confirmClosed(snap, cx, closedAt);
     for (const snap of gone) if (snap.id && (snap.home || snap.profile)) this.confirmClosed(snap, cx);
     this.resolveIds(cx);
   }
@@ -225,14 +244,20 @@ export class SessionHistory {
     if (!appHome().endsWith("/herdr-app")) return;
     // Give failed addresses one dedicated retry. A persistent failure must
     // leave the following timer free to check the other terminals again.
-    const retry = all && this.pending.size > 0 && !this.retried;
+    const retry = all && this.warned && this.pending.size > 0 && !this.retried;
     if (all) this.retried = retry;
-    let changed = false;
+    // Herdr can restore existing terminals a few at a time. Probe the first set
+    // immediately. A new terminal or foreground cannot wait for the next batch.
+    const restoring = this.recoverable.size && Date.now() - this.opened < REPORTS;
+    let changed = false, urgent = all || (this.saving && this.pending.size > 0 && !this.gathering);
     for (const [terminal, s] of this.tracked) {
       const t = raw.get(terminal);
       if (!t || t.machine || t.parent || t.keep === false || t.state !== "live") continue;
-      if ((!all || retry) && this.recoverable.get(terminal) === s.generation) continue;
-      this.recoverable.set(terminal, s.generation);
+      const last = this.recoverable.get(terminal);
+      if ((!all || retry) && last?.generation === s.generation) continue;
+      urgent ||= last ? last.tool !== s.tool || last.pid !== s.pid || last.created !== s.created
+        : !restoring || this.recoverable.has(terminal) || s.created >= this.opened;
+      this.recoverable.set(terminal, s);
       this.pending.set(terminal, s);
       changed = true;
     }
@@ -241,12 +266,31 @@ export class SessionHistory {
       if (this.tracked.has(terminal) || (t?.state === "live" && !t.program?.shell)) continue;
       this.recoverable.delete(terminal);
       this.pending.set(terminal, null);
-      changed = true;
+      urgent = true;
     }
-    if (this.saving || !this.pending.size || (!changed && !all)) return;
+    if (!this.pending.size) return;
+    if (urgent) return this.flush(cx);
+    if (this.gathering || (!changed && this.warned)) return;
+    if (changed) {
+      const batch = this.pending;
+      this.gathering = true;
+      cx.spawn(async (cx) => {
+        await cx.sleep(REPORTS);
+        if (this.closed || batch !== this.pending) return; // a start or close took the batch
+        this.flush(cx);
+      });
+      return;
+    }
+    this.flush(cx); // reconnected with a batch still waiting
+  }
+
+  /** @param {Context} cx */
+  flush(cx) {
+    this.gathering = false;
+    if (this.saving) return;
     this.saving = true;
     cx.spawn(async (cx) => {
-      try { await this.saveSnapshots(cx); } finally { this.saving = false; }
+      try { await this.saveSnapshots(cx); } finally { this.writing = null; this.saving = false; }
     });
   }
 
@@ -254,13 +298,14 @@ export class SessionHistory {
   // request for that terminal. Coalesce bursts of agent state reports.
   /** @param {Context} cx */
   async saveSnapshots(cx) {
-    while (this.pending.size && localReady()) {
-      const batch = this.pending;
+    while (!this.closed && this.pending.size && !this.gathering && localReady()) {
+      const batch = this.writing = this.pending;
       this.pending = new Map();
       const args = [...batch].map(([terminal, s]) => `${terminal}:${s?.tool ?? "none"}`);
       let failed = new Set(batch.keys());
       try {
         const r = await exec("python3", ["-I", helperPath(appHome(), "recovery"), "snapshot", "--report", ...args]);
+        if (this.closed) return;
         /** @type {{failed: string[], verified: Record<string, Verification>}} */
         const report = JSON.parse(r.stdout || "{}");
         if (r.code === 0) failed.clear();
@@ -270,6 +315,7 @@ export class SessionHistory {
         this.warned = false;
         this.retried = false;
       } catch (e) {
+        if (this.closed) return;
         // Retry with any newer changes, or on the ID timer if none.
         const queued = this.pending.size;
         for (const t of failed) if (!this.pending.has(t)) this.pending.set(t, batch.get(t));
@@ -277,7 +323,6 @@ export class SessionHistory {
         this.warned = true;
         if (!queued) return;
       }
-      await cx.sleep(2_000);
     }
   }
 
@@ -332,6 +377,8 @@ export class SessionHistory {
       this.snapshot(cx, new Map(ts.map((t) => [t.address, t])), true);
     }
     if (this.resolving || !this.tracked?.size) return;
+    // A Claude can switch IDs without changing PID, then close before the
+    // recovery batch runs. Only an in-flight ID lookup can defer the next one.
     const asked = [...this.tracked.values()].filter((s) => s.tool === "claude" && (all || s.idAt == null && s.verification === "unknown"));
     if (!asked.length) return;
     const args = asked.flatMap(({ terminal, pid }) => [terminal, Number.isSafeInteger(pid) && pid > 0 ? String(pid) : ""]);
@@ -340,6 +387,7 @@ export class SessionHistory {
       const idAt = Date.now();
       let out;
       try { out = (await exec("zsh", ["-fc", SESSION_IDS, "zsh", workbenchRoot(appHome()), ...args])).stdout; } catch { out = ""; }
+      if (this.closed) return;
       const ids = sessionIds(out);
       this.resolving = false;
       for (const { terminal, generation } of asked) {
@@ -360,15 +408,15 @@ export class SessionHistory {
   // ended, unless it is live again here by then. One never listed, such as
   // one with no prompt, or never told apart from another, is not kept; nor
   // one without an ID while another terminal runs its tool there.
-  /** @param {Tracked} snap @param {Context} cx */
-  confirmClosed(snap, cx) {
+  /** @param {Tracked} snap @param {Context} cx @param {number} [closedAt] */
+  confirmClosed(snap, cx, closedAt = Date.now()) {
     // A later close can finish its listing first. Order by the close event.
-    const closedAt = Date.now();
-    this.closing.set(snap.terminal, closedAt);
+    const request = { snap, closedAt };
+    this.closing.set(snap.terminal, request);
     cx.spawn(async (cx) => {
       try { await this.keepClosed(snap, closedAt, cx); } finally {
         // After a move between tabs, a second close of the terminal can wait too.
-        if (this.closing.get(snap.terminal) === closedAt) this.closing.delete(snap.terminal);
+        if (this.closing.get(snap.terminal) === request) this.closing.delete(snap.terminal);
       }
     });
   }
@@ -377,9 +425,11 @@ export class SessionHistory {
   async keepClosed(snap, closedAt, cx) {
     for (const wait of CLOSE_LOOKS) {
       await cx.sleep(wait);
+      if (this.closed || this.forgotten.get(snap.profile) >= closedAt) return;
       if (!localReady()) continue;
       let rows;
       try { rows = await this.sessionsOf(snap.folder ?? snap.cwd, cx); } catch { continue; }
+      if (this.closed) return;
       if (!localReady() || !rows.length) continue;
       // The listing can outlive a resume, its ID lookup or the local layout.
       const now = Date.now();

@@ -21,15 +21,16 @@ The Git panel shows the branch of the checkout at the top, and its [pull request
 - Point at a row to stage, unstage or discard the file, or to open its diff in a tab. Point at the title “Staged” or “Not staged” to stage or unstage all files of that group.
 - Right-click a file, or press `Shift F10`, for a menu that can also open the file itself and copy its path.
 - No commit runs while a file is under “Conflicts”, and “Commit changes…”, Pull and Push wait until the merge or the rebase is done. “Mark as resolved…” stages the file. It asks first, and says if the file still has conflict marks. The diff shows the marks in yellow.
-- The counts of lines include new files, except those that are not text or larger than 256 KB. With more than 1,000 changed files, the list shows the first 1,000 and the title has the number of all.
+- The counts of lines include new files, except those that are not text or larger than 256 KB. The list shows up to 1,000 files, with conflicts and staged files first. The counts include all files. “Commit staged” includes every staged file, including those the list cannot show.
 - If `git status` fails, the panel keeps the last list, says that it can be out of date, and commits nothing until “Try again” or a later refresh works.
 - Discard asks first, because Git cannot bring the changes back. It moves a new file to the Trash. If a new file has a staged version and later edits, only the version in the folder goes to the Trash, and the staged version is lost. If the file changed after the question, Workbench discards nothing. Discard on a staged file also removes its later changes. It does not offer to discard a conflict or a submodule.
 - The tab shows the diff with two sides if it is at least 900 pixels wide. Both sides scroll sideways together, also with the Left and Right keys. `Option F5` goes to the next change and `Shift Option F5` to the one before.
 - The buttons above the diff stage, unstage or discard only the change that you are at. If the change is not on the screen, the first press only shows it. If the file changed since the diff was read, Workbench changes nothing. This works for a file that Git already had. Discard of one change works only on this Mac, and not if Git stores the file in another form, such as with other line ends, or has a version that is not UTF-8 text.
 - The message and both buttons are at the bottom. “Commit staged” or “Commit all” commits at once and stays local. “Commit changes…” opens [the dialog](#review-push-and-open-a-pull-request) with your message, where you can also push or open a pull request.
-- Enter in the message adds a line, and `Cmd Enter` commits. The first line is the subject. In an empty message, Up brings back earlier messages of the repository.
-- “Commit all” stops if a folder is a Git repository or a worktree of its own. Stage the other files one by one.
-- If a commit fails, the panel shows the last lines of the output. Point at them to see more, or close them with ×. After a failed “Commit all”, the files are not staged, so repair them and commit again. If you were in another space, the output and your message show when you come back. A commit hook can run for ten minutes, also in the dialog.
+- Enter in the message adds a line, and `Cmd Enter` commits. The first line is the subject. If a refresh changes the branch, the last commit or the staged selection while you submit, the panel stops and keeps your message. Check the list and try again. In an empty message, Up brings back earlier messages of the repository.
+- For a commit or Amend, the panel uses a separate Git index and checks the branch again when Git locks it. Your Git hooks still run. “Commit all” stops if a folder is a Git repository or a worktree of its own. Stage the other files one by one.
+- If a commit fails, the panel shows the last lines of the output. Point at them to see more, or close them with ×. A failed “Commit all” leaves your selection in place. If you were in another space, the output and your message show when you come back. A commit hook can run for ten minutes, also in the dialog.
+- A hook or another program can stage files during a commit. If Git cannot combine the selections, the panel tells you whether the commit succeeded and gives you the path of the separate index. Compare it with your staged changes before trying again. To see the selection in that copy, run `GIT_INDEX_FILE="/path/to/index" git --no-optional-locks status --short` in the checkout with the path from the message.
 - “History” shows the last commits. Click one to see its diff. Undo takes back the last commit and keeps its changes staged. Amend puts the staged changes, and your new message if there is one, in the last commit. Both are off when a remote already has the commit.
 
 If an agent works in the checkout, the panel says so. A commit, a discard, Undo and Amend then name the agents in their question. Stage and unstage do not ask.
@@ -42,13 +43,13 @@ If the branch has an open pull request on GitHub, its number and title show belo
 - The panel tells you if the pull request does not have your last commit, or if it is on another commit than your checkout.
 - If there is no open pull request, the panel shows nothing. The same goes for one from a fork, and for a branch whose upstream has another name, such as a new branch that follows `origin/main`.
 
-This needs the GitHub CLI (`gh`), signed in on this Mac, also for a checkout on another machine. If `gh` cannot read GitHub, one line gives the reason. The panel reads GitHub at most once a minute while you can see it, and again a few seconds after a push from the panel. New checks can take a minute to show.
+This needs the GitHub CLI (`gh`), signed in on this Mac, also for a checkout on another machine. If `gh` cannot read GitHub, one line gives the reason. The panel reads GitHub at most once a minute while you can see it, and again a few seconds after a push from the panel. New checks can take a minute to show. If no pull request is open, a new one can take five minutes to appear without a local change.
 
 ### A folder with several repositories
 
 If the folder of the terminal is no repository but has some below it, the Git panel lists them with their number of changed files. So you can follow one task that changes several repositories. Click one, or press Enter on it, to stage, commit and push there as usual. The row with its name, or Escape in the list, goes back. Each repository gets its own commit.
 
-The list has the first 100 repositories, at most three folders deep. It leaves out hidden folders, `node_modules`, other disks and repositories inside another one. It refreshes when you return to the window and every 10 seconds. Workbench never searches your home folder or a folder above it.
+The list has the first 100 repositories, at most three folders deep. It leaves out hidden folders, `node_modules`, other disks and repositories inside another one. The list refreshes when the folder changes. Workbench checks remote folders and folders without a working watch every 10 seconds. Workbench never searches your home folder or a folder above it.
 
 An agent that works in the parent folder can change each repository below it. So the panel asks before a commit, and “Commit changes…” waits until the agent is done.
 
@@ -89,13 +90,15 @@ To keep the names of new branches in one form, put a `branches.json` in your [pr
 
 “New worktree…” and “New worktree and PR” then accept only names that match the whole `pattern`, a JavaScript regular expression, and show `help` for all others. If Workbench cannot read the rule or the pattern, both say so and create no branch. The rule does not apply to branches that exist, or to a branch that you or an agent makes in a terminal.
 
-Worktrunk hints can be up to five seconds old. GitHub hints can be up to one minute old. Workbench uses `gh` to check pull requests on GitHub before deleting a remote branch.
+Worktrunk hints can be up to five seconds old. GitHub hints refresh every minute for open pull requests and every five minutes for an empty list. Workbench uses `gh` to check pull requests on GitHub before deleting a remote branch.
 
 To remove one linked worktree, choose “Remove worktree…” on its checkout row. Removal closes idle sessions. Workbench checks the branch, commit, file status and submodule commits again after it checks for active agents. If any of these change, review the checkout again.
 
 Review warnings about discarded files, unmerged commits and unpushed submodule commits. Git can keep a submodule’s history after you remove its files. Removing the worktree can delete that history. Push any submodule commits you need first. The Worktrunk backup under `refs/wt-backup/<branch>` covers discarded changes in the parent checkout.
 
-If a worktree folder is missing, Workbench checks its Git records before it reopens or removes the branch. If Git still has submodule repositories there, recover them first. Workbench also stops if it cannot read the records.
+If you moved a worktree folder by hand, run `git worktree repair` from the moved worktree before you open the branch again. When a folder is missing, Workbench checks its Git records before it reopens or removes the branch. If Git still has staged changes or submodule repositories there, recover them first. Workbench stops if it cannot check the records.
+
+When Start reopens a branch whose folder is missing, it saves the old Git record under `workbench-recovery/` in the common Git directory. Run `git rev-parse --git-common-dir` to find that directory. Start leaves the checkout files alone. The saved records have no automatic expiry.
 
 ## Git settings
 

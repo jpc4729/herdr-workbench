@@ -20,7 +20,7 @@ import { ACTIONS_KEY } from "./steps.js";
 /** @import { KnownAgent, Repo, Row } from "./model.js" */
 /** @import { Profile, Usage } from "./profiles.js" */
 /** @typedef {ReturnType<typeof rowSizes>} Sizes */
-/** `hovered`: it is under the pointer. @typedef {{ selected: boolean, hovered?: boolean }} RowState */
+/** `hovered`: it is under the pointer. @typedef {{ selected: boolean, hovered?: boolean, disabled?: boolean }} RowState */
 /**
  * What a row needs besides its own data: `upstreams`, `wt` and `prs` are the hints of the branch list.
  * @typedef {{
@@ -38,18 +38,21 @@ const GLYPH = 14, RESETS = 46;
 // The width of a branch row's actions lane and the row's padding after it.
 export const ACTIONS_LANE = 20, ROW_PAD = 8;
 
-// The widths of the columns in a popup of `width` px. Below 300 px the regular
-// columns leave less than 82 px for a profile name. `project` leaves room for projectButton.
+// The project button leaves less room for the account name. Switch to the
+// account ID before a whole column of names gets cut off at the tool name.
 /** @param {number} width @param {boolean} [project] */
-export const rowSizes = (width, project = false) => ({
-  gap: width < 300 ? 4 : 9,
-  hint: width * 0.42,
-  usage: width < 300 ? 34 : 40,
-  showResets: width >= 240,
-  state: width < 300 ? 52 : 90,
-  button: project ? 22 : 0,
-  showTag: width >= 360,
-});
+export function rowSizes(width, project = false) {
+  const compact = width < (project ? 360 : 300);
+  return {
+    showTag: width >= 360,
+    gap: compact ? 4 : 9,
+    hint: width * 0.42,
+    usage: compact ? 34 : 40,
+    showResets: width >= 240,
+    state: compact ? 52 : 90,
+    button: project ? 22 : 0,
+  };
+}
 
 // The tool's entry among the agents the app knows: claude and codex by key,
 // agy by the command that starts it.
@@ -214,17 +217,19 @@ function tooltipOf({ checkout, remote }, description, tip, { sessions }) {
 // An option of the list, as Accounts draws its rows: the cursor's row is
 // the selected and active one.
 /** @param {string} id @param {Row} r @param {RowState} state @param {RowContext} context @param {Theme} t */
-export function listRow(id, r, { selected, hovered = false }, context, t) {
+export function listRow(id, r, { selected, hovered = false, disabled = false }, context, t) {
   const { lead, label, dim = false, tone = null, rest = [], hint = "", said = [], tip = "" } = rowParts(r, selected, context, t);
   const lanes = r.checkout || r.branch || r.remote ? branchLanes(r, { selected, hovered }, context, t) : { cells: [], said: [] };
+  const visible = r.profile && context.sizes.button && !context.sizes.showTag ? r.profile.id : label;
   const description = [label, hint, ...said, ...lanes.said].filter(Boolean).join(", ");
   const wraps = r.act === "loss"; // the row that loses work shows all of what is lost
-  return h_flex().id(id).flex_none().when(!wraps, (el) => el.h(DIALOG_ROW)).when(wraps, (el) => el.min_h(DIALOG_ROW).py(4)).px(ROW_PAD).gap(context.sizes.gap).rounded(4).items_center().cursor_pointer().text_color(t.foreground)
+  return h_flex().id(id).flex_none().when(!wraps, (el) => el.h(DIALOG_ROW)).when(wraps, (el) => el.min_h(DIALOG_ROW).py(4)).px(ROW_PAD).gap(context.sizes.gap).rounded(4).items_center()
+    .disabled(disabled).when(disabled, el => el.cursor_not_allowed()).when(!disabled, el => el.cursor_pointer()).text_color(disabled ? t.muted : t.foreground)
     .role("list_box_option").aria_selected(selected).accessibility_label(description).tooltip(tooltipOf(r, description, tip, context))
     .when(selected, (el) => el.bg(t.selected).aria_active_descendant())
-    .when(!selected, (el) => el.hover((s) => s.bg(t.hover)))
+    .when(!selected && !disabled, (el) => el.hover((s) => s.bg(t.hover)))
     .child(lead)
-    .child(div().flex_1().min_w(0).when(!wraps, (el) => el.truncate()).when(dim, (el) => el.text_color(faint(selected, t))).when(Boolean(tone), (el) => el.text_color(tone)).child(label))
+    .child(div().flex_1().min_w(0).when(!wraps, (el) => el.truncate()).when(dim, (el) => el.text_color(faint(selected, t))).when(Boolean(tone), (el) => el.text_color(tone)).child(visible))
     .children(rest)
     .children(lanes.cells)
     .when(Boolean(hint), (el) => el.child(div().flex_initial().min_w(0).max_w(context.sizes.hint).truncate().text_size(SMALL).text_color(faint(selected, t)).child(hint)));

@@ -16,8 +16,11 @@ export function firstStep(p) {
   return p.step === "branch" ? "branch" : "checkouts";
 }
 
+/** Whether the project's preference chooses the initial account. @param {Step} step */
+export const usesProject = (step) => step === "profiles" || step === "continue" || step === "combine";
+
 /** Whether the rows of a step are accounts, with their usage. @param {Step} step @returns {step is ProfileStep} */
-export const listsProfiles = (step) => step === "profiles" || step === "continue" || step === "combine" || step === "fork" || step === "summary";
+export const listsProfiles = (step) => usesProject(step) || step === "fork" || step === "summary";
 
 /** The branch of the actions step, else its folder's name. @param {Subject} subject */
 const subjectLabel = ({ path, branch }) => branch ?? path.split("/").pop();

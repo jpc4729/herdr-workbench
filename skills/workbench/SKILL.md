@@ -7,7 +7,7 @@ metadata:
   short-description: "Run workers and reviewers in separate Herdr terminals"
 ---
 
-Use this skill only when the user asks for it. Else you can only suggest it. Workers can edit files and spend provider quota, so keep the user's approval and spending limits.
+Use this skill only when the user asks for it. Else you can only suggest it. When the user asks, start the workers without another question.
 Only the main session uses Workbench. Workers and reviewers cannot delegate to native agents or Workbench.
 `herd.py` is `python3 -I "<skill directory>/scripts/herd.py"`. Use `--help` for the commands and tools, and follow the `next` step in each result.
 

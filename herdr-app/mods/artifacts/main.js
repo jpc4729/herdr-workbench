@@ -4,11 +4,14 @@
 import { View, div, image } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, openOverlay, props, run, settings, theme, window as app } from "herdr";
+import { preview } from "../../shared/previews.js";
+import { remember } from "../../shared/saved-sets.js";
 import { errorMessage } from "../../shared/errors.js";
 import { NO_ARTIFACT, artifactPane } from "../../shared/window/artifact-pane.js";
 import { copyText } from "../../shared/copy.js";
 import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/sessions/last-terminal.js";
 import { SessionData } from "../../shared/sessions/session.js";
+import { shownTarget, targetKey } from "../../shared/sessions/target.js";
 import { linkButton } from "../../shared/ui/button.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { PAD, SMALL, TEXT } from "../../shared/ui/look.js";
@@ -23,6 +26,7 @@ import { spotButton } from "./spot.js";
 /** @import { Group } from "../../shared/ui/menu.js" */
 /** @import { Drawing, Spot } from "./drawing.js" */
 /** @import { Artifact } from "./store.js" */
+/** @typedef {{ artifact: Artifact, drawing: Drawing, target: string }} Page */
 
 const SETTLE = 150; // ms until a new width stays, so that a drag draws once
 const LINE = 40; // the px of one step of the up and down keys
@@ -41,18 +45,25 @@ const menuOf = (several) => [
   ]] : [],
 ];
 
-const paneShown = () => app()?.visible !== false && Boolean(artifactPane());
-
 /** The session data for the pane, which is no panel of the layout. */
 class PaneSession extends SessionData {
+  /** @param {() => boolean} visible */
+  constructor(visible) {
+    super("artifacts", { tree: false });
+    this.visible = visible;
+  }
+
   /** @override */
   shown() {
-    return paneShown();
+    return this.visible();
   }
 }
 
+/** @param {import("./store.js").Owner} owner */
+const sessionKey = ({ tool, profile, id }) => JSON.stringify([tool, profile, id]);
+
 /** The same for each save of one document. @param {Artifact} artifact */
-const keyOf = ({ owner, name }) => `${owner.id} ${name}`;
+const keyOf = ({ owner, name }) => `${sessionKey(owner)} ${name}`;
 
 /** @param {string} title @param {unknown} error */
 const failed = (title, error) => notify({ level: "error", title, body: errorMessage(error) });
@@ -70,7 +81,8 @@ export default class ArtifactsPane extends View {
     this.artifacts = [];
     /** The room of the page, in px of this mod. @type {{ width: number, height: number }} */
     this.room = { width: 0, height: 0 };
-    /** The last drawing. It stays until the next one is there. Read it with shown(). @type {{ artifact: Artifact, drawing: Drawing } | null} */
+    this.target = "";
+    /** The last drawing. It stays until the next one is there. Read it with shown(). @type {Page | null} */
     this.page = null;
     /** Where the user left each document, and the one that shows. @type {Map<string, number>} */
     this.places = new Map();
@@ -86,10 +98,13 @@ export default class ArtifactsPane extends View {
     this.over = "";
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
-    this.session = new PaneSession("artifacts", { tree: false });
-    this.saved = new SavedArtifacts(paneShown);
-    if (checking()) return;
     const pane = artifactPane(), { terminal } = props() ?? {};
+    this.saved = new SavedArtifacts(() => {
+      const active = artifactPane();
+      return Boolean(active && (!pane || pane.pane === active.pane));
+    });
+    this.session = new PaneSession(() => this.saved.shown());
+    if (checking()) return;
     if (pane && terminal) restoreTerminal(pane.tab, terminal);
     this.session.follow(cx);
     if (pane?.focused ?? true) this.handle.focus(); // one from before a restart leaves the keyboard where it is
@@ -101,6 +116,8 @@ export default class ArtifactsPane extends View {
   close() {
     if (this.menu) this.menu.handle.release();
     else {
+      this.saved.close();
+      this.playing = null;
       this.scroll.release();
       this.handle.release();
     }
@@ -110,43 +127,57 @@ export default class ArtifactsPane extends View {
   chosen() {
     const [newest] = this.artifacts;
     if (!newest) return null;
-    if (this.choices.get(newest.owner.id)?.newest !== newest.id) this.choices.set(newest.owner.id, { newest: newest.id, name: "" });
-    const chosen = this.choices.get(newest.owner.id).name;
+    const key = sessionKey(newest.owner);
+    if (this.choices.get(key)?.newest !== newest.id) remember(this.choices, key, { newest: newest.id, name: "" });
+    const chosen = this.choices.get(key).name;
     return this.artifacts.find(({ name }) => name === chosen) ?? newest;
   }
 
-  /** The drawing to show, and never one of another session. A tab or a session that comes back is unknown for a moment. */
+  /** Only the document named by the header can supply visible links and buttons. */
   shown() {
     const { page } = this;
-    return page && this.artifacts.some((one) => keyOf(one) === keyOf(page.artifact)) ? page : null;
+    return page && page.target === this.target && page.artifact.id === this.chosen()?.id ? page : null;
+  }
+
+  /** The terminal can change before the next render. @param {string} id @param {string} target */
+  current(id, target) {
+    if (!this.saved.shown() || this.target !== target || this.chosen()?.id !== id) return false;
+    const now = shownTarget();
+    return now && targetKey(now) === target;
   }
 
   /** @param {Artifact} artifact @param {Context} cx */
   choose({ owner, name }, cx) {
-    this.choices.get(owner.id).name = name;
+    remember(this.choices, sessionKey(owner), { newest: this.artifacts[0].id, name });
     cx.notify();
   }
 
   /** Draw the page if the document, the width or the look is new. @param {Artifact} artifact @param {string} look @param {Context} cx */
   prepare(artifact, look, cx) {
-    const { width } = this.room, { id } = artifact, key = JSON.stringify([id, width, look]);
+    const { target } = this, { width } = this.room, { id } = artifact, key = JSON.stringify([target, id, width, look]);
     if (width < NARROW || key === this.asked.key) return;
     const wait = this.asked.id === id ? SETTLE : 0, asked = this.asked = { key, id, error: "" };
-    cx.spawn(async (cx) => {
-      if (wait) await cx.sleep(wait);
-      if (this.asked !== asked) return;
+    const current = () => {
+      if (this.asked !== asked) return false;
+      if (this.room.width === width && this.current(id, target)) return true;
+      asked.key = ""; // try again when the document shows
+      return false;
+    };
+    cx.timer.after(wait, cx => cx.spawn(async cx => {
+      if (!current()) return;
       try {
         const drawing = await draw(id, width, look);
-        if (this.asked !== asked) return;
-        if (this.playing?.id !== id) this.playing = null;
-        this.page = { artifact, drawing };
+        if (!current()) return;
+        await preview("artifacts", id, drawing.tiles.map(tile => tile.image));
+        if (!current()) return;
+        this.page = { artifact, drawing, target };
         this.away = false;
       } catch (e) {
-        if (this.asked !== asked) return;
+        if (!current()) return;
         asked.error = errorMessage(e);
       }
       cx.notify();
-    });
+    }));
   }
 
   /** @param {Context} cx */
@@ -155,8 +186,9 @@ export default class ArtifactsPane extends View {
     cx.notify();
   }
 
-  /** @param {string} id @param {Spot} spot @param {Context} cx */
-  press(id, spot, cx) {
+  /** @param {Page} page @param {Spot} spot @param {Context} cx */
+  press({ artifact: { id }, target }, spot, cx) {
+    if (!this.current(id, target)) return;
     if (spot.kind !== "video") {
       openSpot(id, spot).catch((e) => failed(spot.kind === "link" ? "Cannot open the link" : "Cannot open the picture", e));
       return;
@@ -166,17 +198,28 @@ export default class ArtifactsPane extends View {
     const playing = this.playing = stop ? null : { id, video: spot.to, clip: "" };
     cx.notify();
     if (!playing) return;
+    const current = () => {
+      if (this.playing !== playing) return false;
+      if (this.current(id, target)) return true;
+      this.playing = null;
+      return false;
+    };
     cx.spawn(async (cx) => {
       try {
         const clip = await clipOf(id, spot.to);
-        if (this.playing !== playing) return;
-        if (clip) playing.clip = clip;
-        else {
-          this.playing = null;
+        if (!current()) return;
+        if (clip) {
+          await preview("artifacts", id, [clip]);
+          if (!current()) return;
+          playing.clip = clip;
+        } else {
           await openSpot(id, spot); // too long for the pane
+          if (!current()) return;
+          this.playing = null;
         }
       } catch (e) {
-        if (this.playing === playing) this.playing = null;
+        if (!current()) return;
+        this.playing = null;
         failed("Cannot play the video", e);
       }
       cx.notify();
@@ -187,7 +230,7 @@ export default class ArtifactsPane extends View {
   command(command, cx) {
     if (command === "focus") return this.handle.focus(); // also after the menu closes
     const artifact = this.chosen(); // the one that the header names, also if its drawing failed
-    if (!artifact || !paneShown()) return;
+    if (!artifact || !this.current(artifact.id, this.target)) return;
     const { id, text } = artifact;
     if (command === "copy") copyText(cx, "text", text);
     else if (command === "browser") openInBrowser(id).catch((e) => failed("Cannot open the page", e));
@@ -230,7 +273,7 @@ export default class ArtifactsPane extends View {
   keepPlace(artifact) {
     const { open, places } = this, now = artifact ? keyOf(artifact) : "";
     if (now === open) return;
-    if (open) places.set(open, this.scroll.offset().y);
+    if (open) remember(places, open, this.scroll.offset().y);
     this.open = now;
     if (now) this.scrollTo(places.get(now) ?? 0);
   }
@@ -255,21 +298,23 @@ export default class ArtifactsPane extends View {
     cx.notify();
   }
 
-  /** Leave the pane for the app of the video. @param {string} id @param {Spot} spot @param {Context} cx */
-  openOutside(id, spot, cx) {
+  /** Leave the pane for the app of the video. @param {Page} page @param {Spot} spot @param {Context} cx */
+  openOutside({ artifact: { id }, target }, spot, cx) {
+    if (!this.current(id, target)) return;
     this.playing = null;
     cx.notify();
     openSpot(id, spot).catch((e) => failed("Cannot open the video", e));
   }
 
-  /** @param {{ artifact: Artifact, drawing: Drawing }} page @param {Theme} t */
-  drawn({ artifact: { id, title, text }, drawing: { tiles, height, spots } }, t) {
+  /** @param {Page} page @param {Theme} t */
+  drawn(page, t) {
+    const { artifact: { id, title, text }, drawing: { tiles, height, spots } } = page;
     const by = this.grown(), { width } = this.room, { playing } = this;
     return div().id("artifact").role("document").accessibility_label(`${title}. ${text}`).relative().flex_none().w(width).h(height * by)
       .children(tiles.map((tile) => image(fileOf(id, tile.image)).w(width).h(tile.height * by)))
       .children(spots.map((spot, i) => spotButton({
         id, spot, i, by, on: spot.kind === "video" && playing?.id === id && playing.video === spot.to, clip: playing?.clip ?? "", over: this.over === spot.to,
-        press: (cx) => this.press(id, spot, cx), outside: (cx) => this.openOutside(id, spot, cx),
+        press: (cx) => this.press(page, spot, cx), outside: (cx) => this.openOutside(page, spot, cx),
         point: (over, cx) => { this.over = over ? spot.to : ""; cx.notify(); },
       }, t)));
   }
@@ -287,7 +332,7 @@ export default class ArtifactsPane extends View {
     if (artifactPane()?.name === title) return;
     cx.timer.after(0, () => {
       const pane = artifactPane();
-      if (pane && pane.name !== title) run("pane.rename", { pane: pane.pane, name: title });
+      if (pane && this.saved.shown() && (this.chosen()?.title ?? NO_ARTIFACT) === title && pane.name !== title) run("pane.rename", { pane: pane.pane, name: title });
     });
   }
 
@@ -295,15 +340,20 @@ export default class ArtifactsPane extends View {
   render(cx) {
     if (this.menu) return this.menu.render();
     const t = /** @type {Theme} */ (theme()), mac = (app()?.platform ?? "macos") === "macos"; // WebKit draws the page
-    const found = checking() ? { artifacts: [], why: { title: "" } } : mac ? artifactsOf(this.saved.now(cx), this.session.now(cx)) : { artifacts: [], why: { title: "Artifacts need macOS", text: "It draws the pages." } };
+    const session = mac && !checking() ? this.session.now(cx) : null;
+    const target = session?.target ? targetKey(session.target) : "";
+    const found = checking() ? { artifacts: [], why: { title: "" } } : mac ? artifactsOf(this.saved.now(cx), session) : { artifacts: [], why: { title: "Artifacts need macOS", text: "It draws the pages." } };
     this.artifacts = found.artifacts;
-    const artifact = this.chosen();
+    const artifact = this.chosen(), visible = !checking() && this.saved.shown();
+    if (!visible || !artifact) this.asked = { key: "", id: "", error: "" };
+    if (!visible || this.playing?.id !== artifact?.id || target !== this.target) this.playing = null;
+    this.target = target;
     if (this.away && this.shown()) this.asked.key = ""; // makes a drawing only if it is gone
     this.away = Boolean(this.page) && !this.shown();
-    if (artifact) this.prepare(artifact, lookOf(t), cx);
-    if (!checking()) this.rename(artifact?.title ?? NO_ARTIFACT, cx);
-    const page = this.shown(), { error } = this.asked;
-    this.keepPlace(page?.artifact);
+    if (artifact && visible) this.prepare(artifact, lookOf(t), cx);
+    if (visible) this.rename(artifact?.title ?? NO_ARTIFACT, cx);
+    const page = visible && this.shown(), { error } = this.asked;
+    if (page || !artifact) this.keepPlace(page?.artifact);
     return v_flex().id("artifacts").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT)
       .accessibility_label("Artifacts").track_focus(this.handle).on_key_down((e, cx) => this.keyPressed(e, cx))
       .when(Boolean(artifact && error), (el) => el.child(div().id("artifact-error").flex_none().p(PAD)

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { scratch } from "../../support/scratch.mjs";
 import { fakeHerdr } from "../../support/herdr.mjs";
 
 const herdr = fakeHerdr();
@@ -815,4 +817,29 @@ test("a direct resume checks the session first, says why it failed, and stops wh
   await cx.settle();
   assert.equal(calls.filter((c) => c.op === "validate").length, 1);
   assert.deepEqual([runs, succeeded], [[["space.new", { machine: "", folder: "/repo", argv }]], 1]);
+});
+
+test("only a validated local Claude resume uses the installed Accounts script", async () => {
+  const row = { ...hit(savedId), key: "saved", tool: "claude", profile: "claude-1" };
+  const home = scratch + "/herdr-app", script = home + "/mods/workbench-accounts/session.py";
+  mkdirSync(home + "/mods/workbench-accounts", { recursive: true });
+  writeFileSync(script, "");
+  const argv = [scratch + "/bin/workbench", "--account-helper", row.profile, "recover", row.id];
+  let remove = false;
+  const { app, cx, runs, search } = setup(({ op }) => {
+    if (op !== "validate") return op === "refresh" ? {} : page([row]);
+    if (remove) renameSync(script, script + ".gone");
+    return { row, argv };
+  });
+  app.appHome = () => home;
+  search.open(cx);
+  await cx.settle();
+  search.resume(cx, search.rows[0], () => {});
+  await cx.settle();
+  assert.deepEqual(runs, [["space.new", { machine: "", folder: "/repo", argv: ["python3", "-I", script, "resume", row.profile, row.id] }]]);
+  remove = true;
+  search.resume(cx, search.rows[0], () => {});
+  await cx.settle();
+  assert.equal(runs.length, 1, "the script disappeared while validation was running");
+  assert.match(search.picked.error, /Accounts mod/);
 });

@@ -91,6 +91,7 @@ Workbench preselects the account with the lowest usage. For a project that one a
 - Workbench workers of the same tool use it too, else the account of the session that starts them. If Workbench cannot tell that account or it cannot start, they do not start. A resumed worker keeps its account, and does not start either if that is the account of the project and another person signed in to it.
 - It is a default. You can still select another account.
 - Workbench also remembers who is signed in: the user and organization of Claude Code, the workspace of Codex, the user and team of Grok and the email of Antigravity. If another person or team signs in to `claude-team`, choose the account again. Codex with an API key does not tell this, so it cannot be the account of a project.
+- While Spaces checks the project account, wait for the account rows to become available. In a narrow popup, the rows show account IDs such as `claude-team`. Before it starts a session or copies one to the project account, Spaces checks the choice again. If the account changed, check the warning and choose the account you intend to use.
 - If the account cannot start or Workbench cannot read the setting, it says why and asks before another account starts. The popup of Spaces shows the reason, and Enter starts nothing until you move to an account. `--account ID` and `--here --start ID` do not ask.
 
 The setting is in `<root>/project-accounts.json`, and not in the repository. Delete that file to clear all of them.

@@ -130,9 +130,10 @@ class Host {
   // that stay go on with new ones. The locks of the old engine end after its longest command, and the new one
   // takes the answers to the dialogs, popups and toasts that are open.
   renew() {
-    const { questions } = this.engine;
+    const { questions } = this.engine, previous = this.sessions;
     this.engine.close();
     this.open(questions);
+    this.sessions.inherit(previous);
     this.startData.loadingPins = this.startData.loadingProfiles = false;
   }
 
@@ -140,6 +141,7 @@ class Host {
   leave(part) {
     const { bar, list } = this.parts;
     for (const parts of [bar, list]) if (parts.includes(part)) parts.splice(parts.indexOf(part), 1);
+    this.sessions.closed = true;
     if (bar.length || list.length) return this.renew();
     this.engine.close();
     if (current === this) current = null;

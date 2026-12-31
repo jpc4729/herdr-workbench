@@ -7,7 +7,7 @@ import { bodyOf } from "./patch.js";
 
 /** @import { At } from "./git.js" */
 /** @import { File } from "./status.js" */
-/** `note` says why there are no lines. `objects` are the Git objects of the two sides. @typedef {{ lines: string[], note: string, objects?: string[] }} Diff */
+/** `note` says why there are no lines. `objects` are the Git objects of the two sides. @typedef {{ lines: string[], note: string, objects?: string[], mismatch?: boolean }} Diff */
 
 const BINARY = "Binary file. No preview.", LARGE = "This file is too large for a preview.", EMPTY = "The file is empty.";
 
@@ -29,12 +29,17 @@ async function newFile({ root, on }, path, limit) {
 /** @param {string} text the diff as Git gives it @param {string} body @param {string} none what to say if there is no diff at all @returns {Diff} */
 const shown = (text, body, none) => body ? { lines: body.split("\n"), note: "" } : nothing(!text ? none : /^Binary files /m.test(text) ? BINARY : /^(new|deleted) file mode /m.test(text) ? EMPTY : "Only the mode of the file changed.");
 
-/** @param {At} at @param {Pick<File, "group" | "path" | "status" | "fresh">} file @param {number} limit lines @returns {Promise<Diff>} */
+/** @param {At} at @param {Pick<File, "group" | "path" | "status" | "fresh" | "raw">} file @param {number} limit lines @returns {Promise<Diff>} */
 export async function readFile(at, file, limit) {
   // A new file can get staged while its diff is open.
   if (file.fresh && !await isTracked(at, file.path)) return newFile(at, file.path, limit);
-  const text = (await fileDiff(at, file)).replace(/\n$/, "");
-  return { ...shown(text, bodyOf(text), "This file has no more changes here."), objects: sidesOf(text).slice(1, 3) };
+  // Ask for the object IDs and the patch in the same read. The index can
+  // change and change back between the list and the commit, without a watch.
+  const diff = (await fileDiff(at, file, Boolean(file.raw))).replace(/\n$/, "");
+  const end = file.raw ? diff.indexOf("\0\0") : -1;
+  const mismatch = Boolean(file.raw && (end < 0 || diff.slice(0, end) !== file.raw + "\0" + file.path));
+  const text = end < 0 ? diff : diff.slice(end + 2);
+  return { ...shown(text, bodyOf(text), "This file has no more changes here."), objects: sidesOf(text).slice(1, 3), mismatch };
 }
 
 /** @param {At} at @param {string} id @returns {Promise<Diff>} */

@@ -144,6 +144,103 @@ test("Stickies floats at a size that fits, and hides in one click", async () => 
   assert.ok(stack.render(cx).$w <= 300 / 1.5 - EDGE - 26, "the float stays clear of the rail");
 });
 
+const SIZE = "workbench-notes.stickies-size";
+/** The user drags a handle by `x` and `y`, and lets go. */
+function drag(view, id, x, y, release = true) {
+  let stopped = false;
+  const at = (dx, dy) => ({ position: { x: 500 + dx, y: 300 + dy }, pressed_button: "left", click_count: 1 });
+  find(view.render(cx), id).$on_mouse_down.left(at(0, 0), { ...cx, stop_propagation() { stopped = true; } });
+  assert.ok(stopped, "else Herdr moves the block");
+  view.render(cx).$on_window_mouse_move(at(x / 2, y / 2), cx);
+  view.render(cx).$on_window_mouse_move(at(x, y), cx);
+  if (release) view.render(cx).$on_window_mouse_up.left(at(x, y), cx);
+}
+const outer = (view) => { const el = find(view.render(cx), "stickies"); return [el.$w + 2, el.$h && el.$h + 12]; };
+
+test("a drag of a side or the corner sets the size, for all windows and after a restart", async () => {
+  const view = stickies(), other = stickies();
+  await add(view, "one");
+  await render(other);
+  view.render(cx).$on_size_change({ width: 300, height: 88 }, cx); // one card
+  drag(view, "resize-width", -100, 50);
+  assert.deepEqual(outer(view), [402, undefined], "the height still follows the cards");
+  drag(view, "resize-height", -100, 150);
+  assert.deepEqual(outer(view), [402, 250], "from the height on screen");
+  drag(view, "resize-stickies", -40, 60, false);
+  assert.deepEqual([outer(view), outer(other)], [[442, 310], [402, 250]], "one write at the end");
+  view.render(cx).$on_window_mouse_move({ position: { x: 0, y: 0 } }, cx);
+  const again = stickies();
+  await render(again);
+  for (const one of [view, other, again]) assert.deepEqual(outer(one), [442, 310], "a release outside the window ends the drag there");
+  view.render(cx).$on_window_mouse_move({ position: { x: 0, y: 0 }, pressed_button: "left" }, cx);
+  assert.deepEqual(outer(view), [442, 310]);
+  // The zoom scales what the pointer reports.
+  app.zoom = 2;
+  app.viewport = { width: 3440, height: 1800 };
+  drag(view, "resize-width", -100, 0);
+  assert.equal(outer(view)[0], 492);
+});
+
+test("the size stays in what is free, and a small window does not change what is saved", async () => {
+  const view = stickies();
+  await render(view);
+  drag(view, "resize-stickies", -5000, 5000);
+  const free = 1720 - 2 * EDGE - 363 - 26;
+  assert.deepEqual(outer(view), [free, 690 - 196]);
+  const saved = structuredClone(app.shared[SIZE]);
+  app.viewport = { width: 1000, height: 478 };
+  assert.deepEqual(outer(view), [free - 720, 282]);
+  assert.deepEqual(app.shared[SIZE], saved);
+  drag(view, "resize-stickies", 5000, -5000);
+  assert.deepEqual(outer(view), [200, 124]);
+  app.shared[SIZE] = { width: "wide", height: null };
+  assert.deepEqual(outer(view), [302, undefined], "damaged data");
+});
+
+test("the handles are on the sides away from the edge where the block is", async () => {
+  const view = stickies();
+  await render(view);
+  for (const [edge, align, x, y, width] of [
+    ["right", "start", "left", "bottom", 292], ["left", "end", "right", "top", 312], ["bottom", "start", "right", "top", 312], ["top", "center", "right", "bottom", 322],
+  ]) {
+    app.placement = { edge, align };
+    app.shared[SIZE] = {};
+    const row = view.render(cx), corner = find(row, "resize-stickies");
+    assert.deepEqual([`$${x}` in find(row, "resize-width"), `$${y}` in find(row, "resize-height"), `$${x}` in corner, `$${y}` in corner], [true, true, true, true], `${edge} ${align}`);
+    drag(view, "resize-width", 10, 0);
+    assert.equal(outer(view)[0], width, `${edge} ${align}`);
+  }
+});
+
+test("the arrow keys resize, and Enter or a double click brings the automatic size back", async () => {
+  const view = stickies(), key = (keystroke) => find(view.render(cx), "resize-stickies").$on_key_down({ keystroke }, cx);
+  const twice = (id) => find(view.render(cx), id).$on_mouse_down.left({ position: { x: 0, y: 0 }, click_count: 2 }, cx);
+  await render(view);
+  view.render(cx).$on_size_change({ width: 300, height: 288 }, cx);
+  for (const one of ["left", "left", "right", "down", "tab"]) key(one);
+  assert.deepEqual(outer(view), [322, 320]);
+  key("enter");
+  assert.deepEqual(outer(view), [302, undefined]);
+  drag(view, "resize-stickies", -50, 50);
+  twice("resize-width");
+  assert.deepEqual(outer(view), [302, 350]);
+  twice("resize-stickies");
+  assert.deepEqual([outer(view), app.shared[SIZE]], [[302, undefined], {}]);
+});
+
+test("a card shows more lines in a higher stack", async () => {
+  const view = stickies(), rows = [];
+  const input = await add(view, "long");
+  input.set_auto_grow = (_least, most) => rows.push(most);
+  drag(view, "resize-height", 0, 5000);
+  await render(view);
+  await render(view);
+  assert.ok(rows.at(-1) > 8);
+  find(view.render(cx), "resize-stickies").$on_key_down({ keystroke: "enter" }, cx);
+  await render(view);
+  assert.equal(rows.at(-1), 8);
+});
+
 test("the stack has a title with its buttons, and says what to do when it is empty", async () => {
   const view = stickies(), empty = await render(view);
   assert.match(text(empty), /^Stickies No stickies yet Press \+ to write one\./);
@@ -194,7 +291,7 @@ test("the trash button deletes at once, and Undo brings back the text, color and
   assert.deepEqual(await latest(), ["a", "d"]);
   const row = view.render(cx);
   assert.equal(text(find(row, "sticky-deleted")), "Sticky deleted Undo");
-  assert.equal(row.kids.at(-1).$id, "sticky-deleted", "under the cards");
+  assert.equal(find(row, "stickies").kids.at(-1).$id, "sticky-deleted", "under the cards");
   click(row, "undo-sticky");
   assert.deepEqual(values(view.render(cx)), ["a", "c", "d"]);
   click(view.render(cx), "undo-sticky");

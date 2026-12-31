@@ -35,7 +35,7 @@
 //
 // This file has the state and the keys. model.js has the rows and the cursor rules, steps.js the words of each step, loading.js
 // reads the lists, list.js draws them, and choose.js does what the user chose, with launch.js, marks.js and removals.js.
-import { View } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { InputState, ScrollHandle } from "gpui-base";
 import { checking, closeOverlay, knownAgents, props, theme } from "herdr";
 import { ICON } from "../../shared/ui/icon.js";
@@ -57,7 +57,7 @@ import { profiles, withProject } from "./profiles.js";
 import { runCleanup, runRow } from "./removals.js";
 import { rowKey, rowSizes } from "./rows.js";
 import { stepRows } from "./step-rows.js";
-import { ACTIONS_KEY, RUN_KEY, firstStep, keyHints, listsProfiles, titleOf } from "./steps.js";
+import { ACTIONS_KEY, RUN_KEY, firstStep, keyHints, listsProfiles, titleOf, usesProject } from "./steps.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { InputState as Field } from "gpui-base" */
@@ -205,7 +205,7 @@ export default class RepoStart extends View {
 
   // Why the account of the project cannot start. Then no other one starts before the user chooses it.
   projectProblem() {
-    return (this.step === "profiles" || this.step === "combine") && this.lists[this.step]?.problem || null;
+    return usesProject(this.step) && this.lists[this.step]?.problem || null;
   }
 
   /** The row of the account that workbench would pick, or -1 with a problem that the user must see first. */
@@ -339,11 +339,11 @@ export default class RepoStart extends View {
 
   // A click on the row `i` the cursor can pick.
   /** @param {number} i @param {Context} cx */
-  choose(i, cx) {
+  choose(i, cx, implicit = false) {
     const row = this.rows[i];
-    if (!row) return;
+    if (!row || (row.profile && this.readingProject)) return;
     this.at = i;
-    chooseRow(this, row, cx);
+    chooseRow(this, row, cx, implicit);
     cx.notify();
   }
 
@@ -359,7 +359,7 @@ export default class RepoStart extends View {
   /** @param {Context} cx @param {boolean} [held] */
   enter(cx, held = false) {
     this.syncFilter();
-    if (enters({ at: this.at, count: this.rows.length, loading: this.loading(), held, step: this.step })) this.choose(this.at, cx);
+    if (enters({ at: this.at, count: this.rows.length, loading: this.loading(), held, step: this.step })) this.choose(this.at, cx, !this.moved);
   }
 
   /** What Esc does now. */
@@ -431,7 +431,10 @@ export default class RepoStart extends View {
     const hints = keyHints({ step: this.step, row: this.loading() ? undefined : this.rows[this.at], esc: this.esc(), runs: Boolean(runRow(this.rows)) });
     return dialogFrame("workbench-start", t, { tight: true }).track_focus(this.handle).max_w(width - 2).max_h(height - 2)
       .on_key_down((e, cx) => this.onKey(e, cx))
-      .when(title > 0, (root) => root.child(dialogTitle(this.title(), () => this.dismiss(), t, { back: this.trail.length ? (cx) => this.back(cx) : undefined })
+      .when(title > 0, (root) => root.child(dialogTitle(this.title(), () => this.dismiss(), t, {
+        back: this.trail.length ? (cx) => this.back(cx) : undefined,
+        extras: this.readingProject && this.step === "profiles" ? [div().role("status").text_color(t.muted).child("Checking the project account…")] : [],
+      })
         .h(TITLE).pl(this.trail.length ? 2 : 8).pr(2)))
       .when(Boolean(input), (root) => root.child(textField({
         id: "rs-filter", input, label: this.step === "repos" ? "Filter repos" : "Filter branches", typing: this.typing(input), size: "dialog", icon: ICON.search,

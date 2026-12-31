@@ -2,8 +2,13 @@
 // The accounts that a session can start in: their usage, the one of the project, and what a session from another one costs.
 import assert from "node:assert/strict";
 import { find, text } from "../../support/herdr.mjs";
-import { app } from "./support/host.mjs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { app, root } from "./support/host.mjs";
 import { ACCOUNTS, repoTest } from "./support/repo.mjs";
+
+const accountsMod = `${root}/herdr-app/mods/workbench-accounts`;
+mkdirSync(accountsMod, { recursive: true });
+writeFileSync(`${accountsMod}/session.py`, "");
 
 const LOW = "Claude Code · low", TEAM = "Claude Code · team", CODEX = "Codex · team";
 const ready = (...ids) => ids.map((id) => `${id.split("-")[0]}\t${id}\tready\n`).join("");
@@ -56,6 +61,7 @@ await repoTest("the popup starts on the account of the project, also from the sa
     assert.equal(ui.row(), `${TEAM}, account of this project, 5-hour 60%, week 30%, resets 3h`);
     assert.match(ui.text(), /Claude Code · team Project 60% 30%/);
     ui.key("enter");
+    await ui.settle();
     assert.deepEqual(started(), [["/w", "claude-team"]]);
     // With accounts of two tools, the one with the lowest usage is first.
     launch.project = ready("claude-team", "codex-team");
@@ -64,15 +70,31 @@ await repoTest("the popup starts on the account of the project, also from the sa
     assert.equal(at(two), CODEX);
     two.key("up");
     two.key("enter");
+    await two.settle();
     assert.deepEqual(started(), [["/w", "claude-team"]]);
     launch.project = "";
     const none = accounts(props);
     await none.settle();
     assert.equal(at(none), LOW);
     none.key("enter");
+    await none.settle();
     assert.deepEqual(started(), [["/w", "claude-low"]]);
   }
   assert.ok(launched.filter(([args]) => args === "--list project-accounts").every(([, cwd]) => cwd === "/w"));
+});
+
+await repoTest("a cached list missing the project account cannot silently start another account", async ({ accounts, launch }) => {
+  launch.project = ready("claude-team");
+  const ui = accounts({ profileTsv: ACCOUNTS.split("\n")[0] + "\n" });
+  await ui.settle();
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(started(), []);
+  assert.equal(ui.row(), undefined);
+  assert.equal(ui.get("rs-project-problem").$role, "alert");
+  ui.choose(LOW);
+  await ui.settle();
+  assert.deepEqual(started(), [["/w", "claude-low"]]);
 });
 
 await repoTest("a cursor that moved stays when the setting arrives", async ({ accounts, launch }) => {
@@ -97,11 +119,14 @@ await repoTest("with an account of the project that cannot start, Enter takes no
       await ui.settle();
       assert.match(ui.text(), why);
       assert.equal(find(ui.draw(), "rs-project-problem").$role, "alert");
+      // A late warning must leave the same account under the pointer.
+      assert.ok(find(ui.get("rs-list").kids[0], "rs-profiles-0"));
       ui.key("enter");
       ui.key("enter", true);
       assert.deepEqual([ui.row(), started()], [undefined, []]);
       ui.key("down");
       ui.key("enter");
+      await ui.settle();
       assert.deepEqual(started(), [["/w", "claude-low"]]);
     }
   }
@@ -111,6 +136,7 @@ await repoTest("with an account of the project that cannot start, Enter takes no
   await ui.settle();
   assert.equal(at(ui), CODEX);
   ui.key("enter");
+  await ui.settle();
   assert.deepEqual(started(), [["/w", "codex-team"]]);
 });
 
@@ -119,6 +145,7 @@ await repoTest("an older launcher has no setting", async ({ accounts, launch }) 
   const ui = accounts();
   await ui.settle();
   ui.key("enter");
+  await ui.settle();
   assert.deepEqual(started(), [["/w", "claude-low"]]);
 });
 
@@ -172,6 +199,7 @@ await repoTest("a new worktree takes the account of its repository, and starts f
   await ui.settle();
   assert.deepEqual([...new Set(launched.map(([, cwd]) => cwd))], ["/org/api/main"]);
   ui.key("enter");
+  await ui.settle();
   const [[name, { folder, argv }]] = app.runs;
   assert.deepEqual([name, folder, argv.slice(3, 7)], ["space.new", "/org/api/main", ["wt", "switch", "-c", "feat/new"]]);
 });
@@ -202,4 +230,65 @@ await repoTest("with no accounts the popup says so, and a list that cannot load 
   assert.equal(failed.rows()[0], "Try again");
   failed.choose("New terminal");
   assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "" }]]);
+});
+
+await repoTest("a cached choice is unavailable until project identity is known", async ({ accounts, launch }) => {
+  launch.project = ready("claude-team");
+  const ui = accounts({ profileTsv: ACCOUNTS });
+  assert.match(ui.text(), /Checking the project account/);
+  const pending = ui.get("rs-profiles-0");
+  assert.equal(pending.$disabled, true);
+  ui.choose(LOW);
+  await ui.settle();
+  assert.deepEqual(started(), []);
+  assert.equal(at(ui), TEAM);
+  // The project's button must not shift the usage values under a different heading.
+  assert.equal(pending.kids.at(-1).$w, ui.get("rs-profiles-0").kids.at(-1).$size);
+});
+
+await repoTest("a narrow popup keeps the account names distinct and leaves space for a late warning", async ({ accounts, launch }) => {
+  launch.project = broken;
+  const ui = accounts({ profileTsv: ACCOUNTS });
+  ui.view.openingSize = { width: 320, height: 255 };
+  const height = ui.get("rs-list").$max_h;
+  await ui.settle();
+  assert.ok(ui.get("rs-list").$max_h + ui.get("rs-warning").$max_h <= height);
+  assert.match(ui.text(), /claude-low .*claude-team/);
+  assert.ok(ui.rows()[0].startsWith(LOW));
+});
+
+await repoTest("Enter rechecks the project identity immediately before launch", async ({ accounts, launch }) => {
+  launch.project = ready("claude-team");
+  const ui = accounts();
+  await ui.settle();
+  launch.project = "claude\tclaude-team\tanother person or team is signed in to it\n";
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(started(), []);
+  assert.match(ui.text(), /another person or team/);
+  assert.equal(ui.row(), undefined);
+});
+
+await repoTest("Continue rechecks the project account before copying a session", async ({ accounts, launch }) => {
+  launch.project = ready("claude-team");
+  const ui = accounts({ step: "continue", session: { target: "/t.jsonl", title: "Fix it", profile: "claude-low" } });
+  await ui.settle();
+  launch.project = "claude\tclaude-team\tanother person or team is signed in to it\n";
+  ui.key("enter");
+  await ui.settle();
+  assert.deepEqual(app.runs, []);
+  assert.match(ui.text(), /another person or team/);
+});
+
+await repoTest("Continue only preselects a project account that can receive the copy", async ({ accounts, launch }) => {
+  const props = { step: "continue", session: { target: "/t.jsonl", title: "Fix it", profile: "claude-other" } };
+  launch.project = ready("claude-team", "codex-team");
+  const two = accounts(props);
+  await two.settle();
+  assert.equal(at(two), TEAM);
+  launch.project = broken;
+  const failed = accounts(props);
+  await failed.settle();
+  assert.equal(failed.row(), undefined);
+  assert.equal(failed.get("rs-project-problem").$role, "alert");
 });

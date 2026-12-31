@@ -3,7 +3,8 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { CONFIG_ARGS, repoConfig } from "../../shared/git/config.js";
-import { followed, followedArgs, gitState, publishTarget, trackArgs } from "../../shared/git/state.js";
+import { branchState } from "../../shared/git/facts.js";
+import { followed, followedArgs, gitState, publishTarget } from "../../shared/git/state.js";
 import { branchProblem, can, cannot, commits, transfers } from "../../shared/git/transfers.js";
 import { textButton } from "../../shared/ui/button.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
@@ -23,16 +24,24 @@ import { READ } from "./git.js";
 export async function readBranch({ exec, root, on }) {
   /** @param {string[]} args */
   const git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
+  /** An unset config key is a valid answer. @param {string[]} args */
+  const output = async (args) => {
+    const { code, stdout, stderr } = await git(args);
+    if (code !== 0 && !(args[0] === "config" && code === 1)) throw Error(stderr);
+    return stdout;
+  };
   try {
-    const head = await git(["symbolic-ref", "-q", "HEAD"]), ref = head.stdout.trim();
-    if (head.code > 1 || (head.code === 0 && !ref)) return null; // 1 is a detached HEAD
-    const track = ref ? await git(trackArgs(ref)) : null;
-    if (track && track.code !== 0) return null;
-    const state = gitState(ref, track?.stdout ?? ""), { branch, commit, upstream, ahead, behind } = state, alone = branch && !upstream;
-    const remotes = alone ? (await git(["remote"])).stdout.split("\n").filter(Boolean) : [];
+    const state = await branchState(root, on, git);
+    if (!state) return null;
+    if (state.detached) {
+      const commit = (await output(["rev-parse", "--verify", "HEAD"])).trim();
+      return commit ? { ...state, commit, publish: null, hasRemote: false, ffOnly: false } : null;
+    }
+    const { branch, commit, upstream, ahead, behind } = state, alone = branch && !upstream;
+    const remotes = alone ? (await output(["remote"])).split("\n").filter(Boolean) : [];
     return {
-      ...state, publish: alone ? publishTarget({ branch, commit, remotes, follows: followed((await git(followedArgs(branch))).stdout) }) : null, hasRemote: remotes.length > 0,
-      ffOnly: ahead > 0 && behind > 0 && repoConfig((await git(CONFIG_ARGS)).stdout).ffOnly, // only then it matters
+      ...state, publish: alone ? publishTarget({ branch, commit, remotes, follows: followed(await output(followedArgs(branch))) }) : null, hasRemote: remotes.length > 0,
+      ffOnly: ahead > 0 && behind > 0 && repoConfig(await output(CONFIG_ARGS)).ffOnly, // only then it matters
     };
   } catch {
     return null;

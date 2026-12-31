@@ -1,8 +1,11 @@
 // Start's lists belong to one popup. Only display hints survive a load.
+import { readdir } from "fs/promises";
 import { appHome, exec } from "herdr";
 import { projectAccounts } from "../../shared/accounts.js";
 import { errorText } from "../../shared/errors.js";
-import { workbenchPath } from "../../shared/paths.js";
+import { profileList, standalone } from "../../shared/sessions/profiles.js";
+import { managedId, workbenchPath, workbenchRoot } from "../../shared/paths.js";
+import { usesProject } from "./steps.js";
 import { repos, targetsBranch } from "./model.js";
 import { forkProfiles, otherClaudeProfiles, profiles, withProject } from "./profiles.js";
 import { actionFacts, branchesOf, cleanupFacts, failure, HINT_READS, primaryCheckout, readPrs, worktrees } from "./git.js";
@@ -78,18 +81,24 @@ function readHint(view, cx, trees, source) {
   });
 }
 
-/** @param {string} kind @param {string} [cwd] */
-async function workbench(kind, cwd) {
-  const r = await exec(workbenchPath(appHome()), ["--list", kind], { cwd });
+/** @param {import("herdr").ExecResult} r */
+function listing(r) {
   if (r.code !== 0) throw new Error(failure(r, "workbench"));
   return r.stdout;
 }
 
 // The accounts of the project of `folder`. A failure is a problem too: Workbench cannot tell.
-/** @param {string} folder */
-export async function projectOf(folder) {
+/** @param {string} folder @param {boolean} [accountsOnly] @param {string} [source] the Claude account to copy from in Continue */
+export async function projectOf(folder, accountsOnly, source) {
   try {
-    return projectAccounts(await exec(workbenchPath(appHome()), ["--list", "project-accounts"], { cwd: folder }));
+    if (accountsOnly ?? await standalone()) {
+      // A broken link is still a preference that we cannot read.
+      const mapped = (await readdir(workbenchRoot(appHome()))).some(name => name.toLowerCase() === "project-accounts.json");
+      return { ready: [], problem: mapped ? "Choose the account for this project. The launcher is unavailable." : null };
+    }
+    const project = projectAccounts(await exec(workbenchPath(appHome()), ["--list", "project-accounts"], { cwd: folder }));
+    if (source) project.ready = project.ready.filter(id => id !== source && managedId("claude", id));
+    return project;
   } catch (e) {
     return projectAccounts({ code: 1, stdout: "", stderr: `cannot read the account of this project: ${errorText(e)}` });
   }
@@ -97,22 +106,27 @@ export async function projectOf(folder) {
 
 /** @param {Target} target @param {RepoStart} view */
 async function profilesOf(target, view) {
+  // Read both lists from the same installation, even if the launcher changes meanwhile.
+  const needsLauncher = targetsBranch(target) || view.step !== "profiles", accountsOnly = await standalone();
+  if (needsLauncher && accountsOnly) throw Error("This action needs the Workbench launcher.");
   let folder = target.folder;
   if (targetsBranch(target)) {
     target.primary = await primaryCheckout(view.repo.path, view.lists.checkouts?.local);
     folder = target.primary;
   }
-  const [list, project] = await Promise.all([workbench("profiles", folder), projectOf(folder)]);
-  return withProject(profiles(list), project);
+  const source = view.step === "continue" ? view.session.profile : undefined;
+  const [result, project] = await Promise.all([profileList(folder, accountsOnly), projectOf(folder, accountsOnly, source)]);
+  const all = profiles(listing(result));
+  const list = source ? otherClaudeProfiles(all, source) : all;
+  return list.rows.length ? withProject(list, project) : list;
 }
 
 /** @param {RepoStart} view @param {Context} cx */
 export function loadStep(view, cx) {
   const { step, repo, open, target, session } = view;
   if (step === "branch" || step === "loss" || step === "providers") return view.updateChoices();
-  if (step === "repos") return load(view, cx, step, () => workbench("repos").then(repos));
-  if (step === "profiles" || step === "combine") return load(view, cx, step, () => profilesOf(target, view));
-  if (step === "continue") return load(view, cx, step, () => profilesOf(target, view).then((list) => otherClaudeProfiles(list, session.profile)));
+  if (step === "repos") return load(view, cx, step, () => exec(workbenchPath(appHome()), ["--list", "repos"]).then(listing).then(repos));
+  if (usesProject(step)) return load(view, cx, step, () => profilesOf(target, view));
   if (step === "fork" || step === "summary") return load(view, cx, step, () => profilesOf(target, view).then((list) => forkProfiles(list, session.profile)));
 
   if (step === "checkouts") view.hints = newHints();

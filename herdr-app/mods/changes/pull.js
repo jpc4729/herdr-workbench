@@ -46,13 +46,16 @@ export class PullRequest {
     return pull?.state === "open" || pull?.state === "unknown" ? pull : null;
   }
 
+  visible() {
+    if (Date.now() < this.hiddenUntil) return false;
+    if (window()?.visible !== false && panelShown("changes")) return true;
+    this.hiddenUntil = Date.now() + PACE;
+    return false;
+  }
+
   /** Read again if it is time and the user can see the panel. Call it often. @param {Checkout | null} checkout @param {Context} cx */
   follow(checkout, cx) {
-    const now = Date.now();
-    if (checking() || !checkout || !pullDue(checkout) || now < this.hiddenUntil) return;
-    // panelShown() reads the whole layout, so call it last and seldom.
-    if (window()?.visible === false || !panelShown("changes")) this.hiddenUntil = now + PACE;
-    else refreshPull(checkout, cx);
+    if (!checking() && checkout && pullDue(checkout) && this.visible()) refreshPull(checkout, cx);
   }
 
   /** The sidebar can push from now on. @param {Checkout | null} checkout @param {Branch} branch */

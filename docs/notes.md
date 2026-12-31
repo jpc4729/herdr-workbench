@@ -24,5 +24,6 @@ Choose Stickies in the rail, or “Stickies: Show or hide” in the command pale
 
 - Click `+` and type. Or choose “Stickies: New sticky” in the command palette, which also shows the stack.
 - Rest the pointer on a card and click the trash button to delete it. Undo brings it back with its text, color and place.
+- Drag a free side of the stack, or the corner between them, to make it wider or higher. By default these are the left side and the bottom. In a higher stack, a long card shows more of its text. Double-click a side or the corner to go back to the automatic size. From the keyboard, press Tab until the corner has the focus, then use the arrow keys, or Enter for the automatic size. All windows use the same size, and a small window shows as much as fits.
 
 Edits save as you type. If you see “Not saved”, click “Try again” before you quit. If two windows change the same card, Stickies keeps both texts, one of them as a separate card.

@@ -92,12 +92,13 @@ export class Questions {
   /** Asks only if an agent works here. @param {string} message @param {"staged" | "changes"} group @param {Context} cx */
   commit(message, group, cx) {
     const { panel } = this, agents = panel.agents();
+    const { root, branch } = panel, checkout = panel.checkout(), staged = panel.context.staged;
     /** @param {Context} cx */
     const run = (cx) => panel.write(cx, COMMIT, async (at, context) => {
-      if (panel.error) throw Error("Git cannot read the changes any more. Nothing was committed."); // since the question
-      await commit(at, message, group);
-      // The message can be another one by now.
-      if (panel.current(context) && panel.form.message.trim() === message) panel.form.clear();
+      if (panel.error || context.dirtyAt || at.root !== root || panel.root !== root) throw Error("Git cannot read the changes any more. Nothing was committed."); // since the question
+      const note = await commit(at, message, group, { branch, staged, changed: () => Boolean(context.dirtyAt) });
+      if (note) panel.writes.remember(checkout, context, note);
+      panel.form.committed(checkout, message);
     }, { message });
     if (!agents.length) return run(cx);
     this.ask({
@@ -121,7 +122,7 @@ export class Questions {
 
   /** @param {Commit} last @param {Context} cx */
   amend(last, cx) {
-    const { panel } = this, message = panel.form.message.trim(), what = "amend the last commit";
+    const { panel } = this, { branch } = panel, checkout = panel.checkout(), message = panel.form.message.trim(), what = "amend the last commit";
     this.prepare(what, cx, async () => {
       const staged = await stagedNow(panel.at());
       const count = Math.floor(staged.split("\0").length / 2); // each file has two fields, and the list of the panel can be old
@@ -130,8 +131,10 @@ export class Questions {
         title: "Amend the last commit?", detail: `${adds} ${message ? "Your message takes the place of the old one." : "Its message stays."} As far as the last fetch shows, no remote has it.`,
         lines: [{ text: last.subject || "No message", as: "commit" }, ...message ? [`New: ${message.split("\n")[0]}`] : []], verb: "Amend commit",
       }, (cx) => panel.write(cx, what, async (at, context) => {
-        await amend(at, last.id, message, staged);
-        if (panel.current(context) && panel.form.message.trim() === message) panel.form.clear();
+        if (panel.checkout() !== checkout) throw Error("The checkout changed. Look at the changes again.");
+        const note = await amend(at, last.id, message, staged, { branch, changed: () => Boolean(context.dirtyAt) });
+        if (note) panel.writes.remember(checkout, context, note);
+        panel.form.committed(checkout, message);
       }, { message }), cx);
     });
   }

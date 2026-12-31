@@ -60,6 +60,8 @@ export class Bar {
     this.focus = new RowFocus(cx.focus_handle());
     /** @type {Jump} */
     this.jump = null; // the last jump to a waiting row, as nextWaiting gives it
+    /** @type {Item[] | null} */
+    this.toShare = null;
     this.closed = false; // the sidebar, as the last render saw it
     this.host = join("bar", this);
     if (checking()) return;
@@ -113,8 +115,14 @@ export class Bar {
   /** Tell the Explorer the projects. Until the first read of the pins, it keeps the last ones. @param {Item[]} items @param {Context} cx */
   share(items, cx) {
     if (!this.host.startData.pinsAt) return;
-    const projects = projectsOf(items);
-    if (JSON.stringify(projects) !== JSON.stringify(projectList())) cx.timer.after(0, () => setShared(PROJECTS, projects));
+    const waiting = this.toShare;
+    this.toShare = items;
+    if (waiting) return;
+    cx.timer.after(0, () => {
+      const projects = projectsOf(this.toShare);
+      this.toShare = null;
+      if (JSON.stringify(projects) !== JSON.stringify(projectList())) setShared(PROJECTS, projects);
+    });
   }
 
   /** @param {Context} cx @param {Theme} t */

@@ -1,4 +1,5 @@
 // Lists the files of a folder and searches their text with rg, on the folder's machine.
+import { checkoutRoot } from "../../shared/git/facts.js";
 import { exec, home } from "herdr";
 import { foundLines } from "./model.js";
 
@@ -36,8 +37,7 @@ function check({ code, stderr }) {
  * @param {string} cwd @param {string | null} on @returns {Promise<string | null>}
  */
 export async function rootOf(cwd, on) {
-  const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(/** @returns {null} */ () => null);
-  const root = result?.code === 0 && result.stdout.replace(/\n$/, "") || cwd;
+  const root = await checkoutRoot(cwd, on) || cwd;
   if (root === "/" || (!on && `${home()}/`.startsWith(`${root}/`))) return null;
   if (!on) return root;
   const away = await exec("sh", ["-c", 'case "$HOME/" in "$1"/*) exit 1 ;; esac', "home", root], { on });

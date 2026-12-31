@@ -8,7 +8,7 @@ import { countArgs, newLines } from "./git.js";
 /** @import { At } from "./git.js" */
 /** @import { Letter } from "../../shared/git/letters.js" */
 /** @import { Group } from "../../shared/ui/changed-files.js" */
-/** `fresh`: Git does not have the file yet. @typedef {{ key: string, group: Group, path: string, status: Letter, fresh: boolean, add: number, del: number, binary?: boolean }} File */
+/** `fresh`: Git does not have the file yet. `raw`: both modes and object IDs of a staged file. @typedef {{ key: string, group: Group, path: string, status: Letter, fresh: boolean, add: number, del: number, binary?: boolean, raw?: string }} File */
 /** `total` counts each path once, and `totals` the files of each group, also those that the list leaves out. @typedef {{ files: File[], total: number, totals: Partial<Record<Group, number>> }} Changed */
 
 /** The most entries that the list has. */
@@ -20,7 +20,7 @@ function groupsOf(entry) {
   return changes === "!" ? { conflicts: "!" } : { ...(staged ? { staged } : {}), ...(changes ? { changes } : {}) };
 }
 
-/** @param {At} at @param {string} status the output of `git status --porcelain -z` @returns {Promise<Changed>} */
+/** @param {At} at @param {string} status the output of `git status --porcelain -z` @returns {Promise<Changed & { stagedPaths: string[] }>} */
 export async function readFiles(at, status) {
   const entries = status.split("\0").filter(Boolean), groups = entries.map(groupsOf);
   /** @type {Changed["totals"]} */
@@ -36,7 +36,8 @@ export async function readFiles(at, status) {
     return letter ? [/** @type {File} */ ({ key: rowKey(group, path), group, path, status: letter, fresh: entry.startsWith("??"), add: 0, del: 0 })] : [];
   }));
   await count(at, files);
-  return { files, total: new Set(entries.map((entry) => entry.slice(3))).size, totals };
+  const stagedPaths = all.filter(({ of }) => of.staged).map(({ entry }) => entry.slice(3));
+  return { files, stagedPaths, total: new Set(entries.map((entry) => entry.slice(3))).size, totals };
 }
 
 /** @param {At} at @param {File[]} files */

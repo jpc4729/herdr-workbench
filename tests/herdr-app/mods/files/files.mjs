@@ -568,7 +568,7 @@ test("a refresh redraws only for what it changes in the panel", async () => {
     ui.draw();
     app.redraws = 0;
     await pass(60000);
-    assert.ok(runs.length > 3);
+    assert.equal(runs.length, 0, "a healthy watch needs no polls");
     assert.equal(app.redraws, 0, "idle polls");
   });
   const root = repository("a", "b", "d/a", "d/b", ".gitignore"), ui = await start(root);
@@ -642,9 +642,11 @@ test("the end of a load that was drawn midway redraws", () => onClock(app, cx, a
     const result = await exec(command, args, options);
     return args[3] === "/w" ? { ...result, stdout: `/w\n\0${names.map((name) => `f\0${name}\0`).join("")}` } : result;
   };
+  app.change(["/w"]);
   await pass(15000);
   assert.match(ui.text(), /New file…/);
   names = Array.from({ length: 501 }, (_, i) => `f${i}`);
+  app.change(["/w"]);
   await pass(15000);
   assert.match(ui.text(), LIMIT);
   await drawnMidway(/^(?!.*limited to 500)/, LIMIT);

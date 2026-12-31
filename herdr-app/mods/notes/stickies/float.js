@@ -1,12 +1,11 @@
 // The floating block with the Stickies. The same cards show everywhere, and each window has its own copy of this.
 import { div } from "gpui-kit";
-import { layout, notify, setShared, settings, shared, window as appWindow } from "herdr";
+import { notify, setShared, shared, window as appWindow } from "herdr";
 import { errorMessage } from "../../../shared/errors.js";
-import { findNode } from "../../../shared/window/layout.js";
-import { barWidth } from "../../../shared/window/sidebar.js";
-import { shownPlace, shownWidth } from "../place.js";
-import { drawStickies } from "./draw.js";
-import { Stickies } from "./stickies.js";
+import { shownPlace } from "../place.js";
+import { drawStickies, rowsIn } from "./draw.js";
+import { Resize } from "./resize.js";
+import { ROWS, Stickies } from "./stickies.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
@@ -24,17 +23,9 @@ export function newSticky() {
   setShared(SHOWN, true);
 }
 
-/** Herdr draws the frame and its insets. The prompt below the stack stays clear, also in a short window with the sidebar closed. */
-function size() {
-  const root = layout(), { width, height } = window.viewport_size(), zoom = Number(settings().zoom) || 1;
-  const room = ["sidebar", "panel", "rail"].reduce((left, id) => left - shownWidth(findNode(root, id)), width / zoom - barWidth(root));
-  const outerWidth = Math.min(302, room - 26); // cards of 288 px
-  const outerHeight = Math.min(440, Math.max(124, height / zoom - 196));
-  return { width: Math.max(0, outerWidth - 2), height: outerHeight - 12 };
-}
-
 export class Float {
   stack = new Stickies();
+  resize = new Resize();
   /** The tab whose Stickies are on screen. */
   place = "";
   /** The last request for a new sticky that this copy saw. @type {unknown} */
@@ -65,6 +56,7 @@ export class Float {
     if (!stickiesShown()) {
       if (this.place) stack.hide();
       this.place = "";
+      this.resize.drag = null;
       return div();
     }
     const place = shownPlace(), asked = shared(NEW_STICKY);
@@ -85,6 +77,12 @@ export class Float {
       });
     }
     if (!stack.open && !stack.error) return div();
-    return drawStickies(stack, { ...size(), over: this.over, point: (card, cx) => { this.over = card; cx.notify(); }, hide: toggleStickies }, t);
+    const size = this.resize.size(), rows = size.fixed ? rowsIn(size.height) : ROWS;
+    if (rows !== stack.rows) cx.spawn(async (cx) => {
+      await cx.sleep(0); // a text field cannot change while the view draws
+      stack.setRows(rows);
+      cx.notify();
+    });
+    return this.resize.around(drawStickies(stack, { ...size, over: this.over, point: (card, cx) => { this.over = card; cx.notify(); }, hide: toggleStickies }, t), size.width, t);
   }
 }

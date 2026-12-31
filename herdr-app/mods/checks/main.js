@@ -4,7 +4,8 @@
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { appHome, checking, home, nextCommand, run, settings, theme } from "herdr";
-import { tilde } from "../../shared/paths.js";
+import { remember } from "../../shared/saved-sets.js";
+import { dataHome, tilde } from "../../shared/paths.js";
 import { shownTerminal } from "../../shared/sessions/last-terminal.js";
 import { SessionData } from "../../shared/sessions/session.js";
 import { Lines } from "../../shared/ui/lines.js";
@@ -26,7 +27,7 @@ export default class ChecksPanel extends View {
   width = 360;
   /** The checks that the user opened or closed, by the session and their text, so that a newer report keeps them. @type {Map<string, boolean>} */
   folds = new Map();
-  outputs = new Outputs();
+  outputs = new Outputs(() => this.saved.shown());
 
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
@@ -43,6 +44,8 @@ export default class ChecksPanel extends View {
   }
 
   close() {
+    this.saved.close();
+    this.outputs.clear();
     this.handle.release();
     this.lines.release();
   }
@@ -79,23 +82,28 @@ export default class ChecksPanel extends View {
 
   /** @param {Current} current @param {Shown} shown @param {Theme} t @param {Context} cx */
   report(current, shown, t, cx) {
-    const { work } = shown, keyOf = (/** @type {Check} */ { text }) => JSON.stringify([work?.status === "ok" && work.session.id, text]);
+    const { work } = shown, owner = work?.status === "ok" && [work.session.tool, work.session.profile, work.session.id];
+    const keyOf = (/** @type {Check} */ { text }) => JSON.stringify([owner, text]);
+    const isOpen = (/** @type {Check} */ check) => this.folds.get(keyOf(check)) ?? check.failed;
+    this.outputs.update(current, shown, isOpen, cx);
     return reportLines({
-      current, width: this.width,
-      isOpen: (check) => this.folds.get(keyOf(check)) ?? check.failed,
+      current, width: this.width, isOpen,
+      ready: (name) => this.outputs.ready(name),
       fold: (check, open, cx) => {
-        this.folds.set(keyOf(check), open);
-        this.outputs.retry();
+        remember(this.folds, keyOf(check), open);
+        if (open && check.command) this.outputs.retry(check.command);
+        this.outputs.update(current, shown, isOpen, cx);
         cx.notify();
       },
-      outputOf: (command) => this.outputs.of(command, shown, cx),
+      outputOf: (command) => this.outputs.of(command),
     }, t);
   }
 
   /** @param {Context} cx */
   render(cx) {
     const t = /** @type {Theme} */ (theme()), shown = this.session.now(cx);
-    const { current, why, again } = currentOf(this.saved.now(cx), shown, tilde(`${appHome()}/data/checks`, home()));
+    const { current, why, again } = currentOf(this.saved.now(cx), shown, tilde(`${dataHome(appHome())}/data/checks`, home()));
+    if (!current) this.outputs.clear();
     this.opening.now(cx, (cx) => this.focus(cx));
     const action = again ? tryAgain("Read the session again", (cx) => this.readAgain(cx)) : undefined;
     return v_flex().id("checks").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(TEXT)

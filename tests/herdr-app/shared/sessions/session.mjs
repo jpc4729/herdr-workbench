@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fakeHerdr } from "../../support/herdr.mjs";
+import { fakeHerdr, until } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 import { agent, at, edited, step, work } from "../../support/session.mjs";
 
@@ -44,7 +44,24 @@ async function pass(seconds) {
   }
 }
 const reads = () => app.calls.filter(([command]) => command.endsWith("workbench-search"));
+const gitCalls = () => app.calls.filter(([command]) => command === "git");
 const scans = () => app.calls.filter(([, args]) => args.includes("status"));
+
+/** Start a read and hold one reply until the test releases it. */
+async function hold(data, command = "workbench-search") {
+  const { exec } = app, wait = Promise.withResolvers();
+  app.exec = async (...args) => {
+    const reply = await exec(...args);
+    if (args[0].endsWith(command) || args[1].includes(command)) {
+      app.exec = exec;
+      await wait.promise;
+    }
+    return reply;
+  };
+  data.now(cx);
+  await until(() => app.exec === exec, `waiting for ${command}`);
+  return wait.resolve;
+}
 
 let repos = 0;
 /** What the commands of the panel said. A change by the test clears it, because each Git command takes 10 ms. */
@@ -213,6 +230,8 @@ test("a slow read of the terminal before does not show", async () => {
   app.reply = ({ live }) => live.pid === 72 ? old : work({ files: [] });
   const data = follow("checks");
   data.now(cx);
+  await cx.sleep(0);
+  assert.equal(reads().length, 1, "the first read is already running");
   app.terminals = [{ address: "t1", foreground: { pid: 73 } }];
   data.now(cx);
   await settle();
@@ -462,6 +481,7 @@ test("a read that a closed panel started and did not end runs again", async () =
   app.exec = (...args) => args[0].endsWith("workbench-search") ? (app.calls.push(args), new Promise(() => {})) : exec(...args);
   app.calls = [];
   for (let i = 0; i < 6; i++) { app.now += 500; app.timers[0](cx); }
+  await cx.sleep(0);
   assert.equal(reads().length, 1);
   // Herdr ends the tasks of a panel that closes.
   store.task.cancel();
@@ -473,4 +493,172 @@ test("a read that a closed panel started and did not end runs again", async () =
   app.calls = [];
   await pass(60);
   assert.deepEqual(reads(), [], "a read that ended does not run again");
+});
+
+test("a draw starts no reader and closing the panel before dispatch cancels the read", async () => {
+  const panels = setup(checkout().root), data = follow("checks");
+  data.now(cx);
+  assert.equal(reads().length, 0);
+  panels[0].hidden = true;
+  await settle();
+  assert.equal(reads().length, 0);
+  panels[0].hidden = false;
+  data.now(cx);
+  await settle();
+  assert.equal(reads().length, 1);
+});
+
+test("going away and back cannot publish an earlier answer for the same terminal", async () => {
+  const wait = Promise.withResolvers();
+  setup(checkout().root);
+  const data = follow("checks", { tree: false }), { exec } = app;
+  app.exec = () => wait.promise;
+  data.now(cx);
+  await cx.sleep(0);
+  app.exec = exec;
+  app.terminals[0].foreground.pid++;
+  data.now(cx);
+  app.terminals[0].foreground.pid--;
+  data.now(cx);
+  await settle();
+  assert.equal(idOf(data), "s");
+  wait.resolve({ code: 0, stdout: JSON.stringify({ status: "unknown", reason: "late failure" }) });
+  await Promise.all(app.tasks);
+  assert.equal(idOf(data), "s");
+});
+
+test("a visit to a shell tab retires a held read even when the user returns to the same terminal", async () => {
+  setup(checkout().root, { reply: { status: "unknown", reason: "late failure" } });
+  const data = follow("checks"), release = await hold(data);
+  const [tab] = app.spaces[0].tabs;
+  app.panes.push({ ...app.panes[0], pane: "q", terminal: "t2", tab: "u", program: { key: "shell", shell: true } });
+  app.spaces[0].tabs = [{ ...tab, active: false }, { id: "u", active: true }];
+  app.now += 3000;
+  assert.equal(data.now(cx).target, null);
+  app.spaces[0].tabs = [tab];
+  app.now += 3000;
+  app.reply = work({ files: [] });
+  data.now(cx);
+  await cx.sleep(0);
+  const started = reads().length;
+  release();
+  await Promise.all(app.tasks);
+  assert.deepEqual([started, idOf(data)], [2, "s"]);
+  app.reply.session.id = "new";
+  await pass(3);
+  assert.equal(idOf(data), "new", "the late failure did not delay the next read");
+});
+
+for (const hidden of ["panel", "window"]) test(`hiding the ${hidden} during a session read prevents the checkout scan`, async () => {
+  const { root } = checkout(), [panel] = setup(root);
+  const data = follow("checks"), release = await hold(data);
+  if (hidden === "panel") panel.hidden = true;
+  else app.visible = false;
+  app.now += 5000;
+  release();
+  await settle();
+  assert.deepEqual([gitCalls().length, scans().length], [0, 0]);
+  panel.hidden = false;
+  app.visible = true;
+  data.now(cx);
+  await settle();
+  assert.deepEqual([idOf(data), data.now(cx).tree?.root, scans().length], ["s", root, 1]);
+});
+
+test("a terminal change before the next tick stops a held read before Git", async () => {
+  setup(checkout().root);
+  const data = follow("checks"), release = await hold(data);
+  app.terminals[0].foreground.pid++;
+  release();
+  await settle();
+  assert.deepEqual([gitCalls().length, store.work], [0, null]);
+  data.now(cx);
+  await settle();
+  assert.equal(idOf(data), "s");
+});
+
+for (const step of ["rev-parse", "diff"]) test(`a hidden panel starts no more commands after git ${step}`, async () => {
+  const { root, write } = checkout(), [panel] = setup(root);
+  write("a.js", "2\n", at(10));
+  const data = follow("checks"), release = await hold(data, step);
+  const count = app.calls.length;
+  panel.hidden = true;
+  release();
+  await settle();
+  assert.equal(app.calls.length - count, 0);
+  panel.hidden = false;
+  await pass(3);
+  assert.equal(data.now(cx).tree?.root, root);
+});
+
+test("reopening Checks resumes an interrupted checkout poll before the session reader can run again", async () => {
+  const { root, write } = checkout();
+  const reply = work({ files: [], steps: [{ ...step(58, null), text: "format a.js" }] });
+  const checks = await open(root, { reply }), [panel] = app.layout.children[0].children;
+  await pass(3);
+  const changes = ({ work, tree }) => changedAfter(work, tree, at(59));
+  assert.deepEqual(changes(checks.now(cx)), []);
+  app.calls = [];
+  app.now += 10000;
+  write("a.js", "2\n", app.now);
+  const release = await hold(checks, "rev-parse");
+  panel.hidden = true;
+  app.now += 5000;
+  release();
+  await settle();
+  assert.equal(scans().length, 0);
+  panel.hidden = false;
+  assert.equal(checks.now(cx).work, null, "Checks waits for the missed scan");
+  await settle();
+  assert.deepEqual([scans().length, changes(checks.now(cx))], [1, [join(root, "a.js")]]);
+  await pass(24.5);
+  assert.equal(reads().length, 0, "only Git runs during the rest after a slow read");
+  await pass(0.5);
+  assert.equal(reads().length, 1, "the running command can have changed the session too");
+});
+
+test("hiding Checks during the shared scan delay prevents git status", async (t) => {
+  const { root } = checkout(), [panel] = setup(root), data = follow("checks");
+  const { sleep } = cx;
+  const delay = t.mock.method(cx, "sleep", async (ms) => {
+    await sleep(ms);
+    if (ms === 25) panel.hidden = true;
+  });
+  data.now(cx);
+  await settle();
+  await Promise.all(app.tasks);
+  assert.equal(panel.hidden, true);
+  assert.equal(scans().length, 0);
+  delay.mock.restore();
+  panel.hidden = false;
+  await pass(3);
+  assert.equal(data.now(cx).tree?.root, root);
+});
+
+test("waiting on git status does not repeatedly look up the shown terminal", async () => {
+  setup(checkout().root);
+  const data = follow("checks"), release = await hold(data, "status");
+  const before = app.looks;
+  for (let i = 0; i < 5; i++) await cx.sleep(0);
+  const looks = app.looks - before;
+  release();
+  await settle();
+  assert.equal(looks, 0);
+  assert.equal(idOf(data), "s");
+});
+
+for (const step of ["workbench-search", "rev-parse"]) test(`Artifacts keeps the shared session when Checks closes during ${step}`, async () => {
+  const { root } = checkout(), [panel] = setup(root, {}, ["artifacts"]);
+  const checks = follow("checks"), artifacts = follow("artifacts", { tree: false });
+  const held = hold(artifacts, step);
+  checks.now(cx);
+  const release = await held, count = gitCalls().length;
+  panel.hidden = true;
+  release();
+  await settle();
+  assert.deepEqual([idOf(artifacts), gitCalls().length], ["s", count]);
+  panel.hidden = false;
+  checks.now(cx);
+  await settle();
+  assert.deepEqual([checks.now(cx).tree?.root, reads().length], [root, 1], "Checks reuses the session that Artifacts just read");
 });

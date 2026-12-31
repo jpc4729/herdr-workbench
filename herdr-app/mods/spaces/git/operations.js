@@ -56,7 +56,7 @@ export async function fetchRepo(engine, common, path, cx, auto = false) {
         engine.refreshGit([path], cx);
         return;
       }
-      if (!window()?.visible || !fetchDue(common, last)) return;
+      if (engine.configKnown.get(path) !== config || !window()?.visible || !fetchDue(common, last)) return;
     }
     r = await engine.runLogged(path, common, gitArgv(fetchArgs(config.ssh)), FETCH_TIMEOUT, cx);
   } finally {

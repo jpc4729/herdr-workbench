@@ -2,6 +2,7 @@
 // workbench's pinned repos and the profiles that can start a session.
 import { appHome, checking, exec, shared } from "herdr";
 import { workbenchPath } from "../../../shared/paths.js";
+import { profileList } from "../../../shared/sessions/profiles.js";
 import { freshProfiles, pinnedRepos } from "./model.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -59,7 +60,7 @@ export class StartData {
     this.loadingProfiles = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec(workbenchPath(appHome()), ["--list", "profiles"], { cwd: appHome() });
+        const r = await profileList(appHome());
         if (r.code === 0 && r.stdout.trim()) this.profileCache = { tsv: r.stdout, at: Date.now() };
         cx.notify(); // the rows show the account of a tool that has several
       } catch {

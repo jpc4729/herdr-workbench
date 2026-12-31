@@ -1,7 +1,8 @@
 // What the commands of the tab bar do to tabs: close, pin, move, split, go
 // back and reopen. Each command can name its tabs after a colon, as one ID or
 // as a JSON list, and else means the shown tab.
-import { exec, layout, notify, openOverlay, panes, run, setShared, settings, shared, spaces, terminals } from "herdr";
+import { checkoutRoot } from "../../shared/git/facts.js";
+import { layout, notify, openOverlay, panes, run, setShared, settings, shared, spaces, terminals } from "herdr";
 import { copyText } from "../../shared/copy.js";
 import { errorMessage } from "../../shared/errors.js";
 import { PINNED, ask, closePane, endings } from "../../shared/sessions/close.js";
@@ -306,7 +307,7 @@ export class TabActions {
     let text = path;
     if (relative) {
       const folder = file ? path.replace(/\/[^/]*$/, "") || "/" : path;
-      const root = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on }).then((r) => r.code === 0 ? r.stdout.replace(/\n$/, "") : null, /** @returns {null} */ () => null);
+      const root = await checkoutRoot(folder, on);
       if (root && path.startsWith(`${root}/`)) text = path.slice(root.length + 1);
       else if (root === path) text = ".";
     }

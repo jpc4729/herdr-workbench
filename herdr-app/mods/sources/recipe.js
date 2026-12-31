@@ -3,7 +3,7 @@
 // skill gives it to the agents. The panel shows it and is its editor.
 import { TextareaState } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
-import { repoLabel } from "../../shared/paths.js";
+import { dataHome, repoLabel } from "../../shared/paths.js";
 import { POLL, message } from "./model.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -13,7 +13,7 @@ import { POLL, message } from "./model.js";
 
 const CHANGED = "The recipe changed on disk after you opened it. Save again to replace it, or discard your edits to see it.";
 
-const folder = () => `${appHome()}/data/verify-recipes`;
+const folder = () => `${dataHome(appHome())}/data/verify-recipes`;
 
 /** As in recipe.py. @param {string} repo the common Git folder, the same in each worktree */
 const recipePath = (repo) => `${folder()}/${encodeURIComponent(repo)}.md`;
@@ -53,6 +53,7 @@ export class Recipe {
   text = undefined;
   error = "";
   busy = false;
+  hasDraft = false;
   /** The open editor. It stays on its repository, also if the user looks at another one. @type {TextareaState | null} */
   input = null;
   /** Whether it has the keyboard. */
@@ -76,9 +77,12 @@ export class Recipe {
     cx.spawn(async (cx) => {
       const found = await readRecipe(folder);
       if (this.reading !== reading) return;
-      const { path, name, text, error } = this;
+      await cx.sleep(0); // resume with the panel's own localStorage
+      if (this.reading !== reading) return;
+      const { path, name, text, error, hasDraft } = this;
       Object.assign(this, found, { reading: null, readAt: Date.now() });
-      if (JSON.stringify([path, name, text, error]) !== JSON.stringify([found.path, found.name, found.text, found.error]) || text === undefined) cx.notify();
+      this.hasDraft = Boolean(this.path && !this.error && this.draft());
+      if (path !== this.path || name !== this.name || text !== this.text || error !== this.error || hasDraft !== this.hasDraft) cx.notify();
     });
   }
 
@@ -94,7 +98,7 @@ export class Recipe {
     if (!this.path) return { title: "Only for a folder in a Git repository", details: [] };
     const exists = this.exists(), about = exists ? "Agents follow it when they try a change." : "Write one, or ask a session: “write a verify recipe”.";
     return {
-      title: exists ? "Saved for this repository" : "None for this repository", details: [about, ...this.draft() ? ["Your last edits are not saved."] : []], action: exists ? "Edit…" : "Write…",
+      title: exists ? "Saved for this repository" : "None for this repository", details: [about, ...this.hasDraft ? ["Your last edits are not saved."] : []], action: exists ? "Edit…" : "Write…",
     };
   }
 
@@ -156,6 +160,7 @@ export class Recipe {
   /** Close the editor. The edits stay for the next time, unless `discard`. @param {boolean} [discard] */
   shut(discard) {
     if (this.input) this.keep(this.dirty() && !discard);
+    this.hasDraft = Boolean(this.draft());
     this.release();
     this.readAt = 0; // the file can have changed since
     this.error = "";

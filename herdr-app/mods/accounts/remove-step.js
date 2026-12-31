@@ -106,6 +106,7 @@ export class RemoveStep {
       }
       await this.dialog.load(cx);
       this.running.delete(key);
+      if (this.step !== step) this.dialog.checkLogins(cx);
       if (error && this.step === step) [step.error, step.at] = [error, 0];
       else if (error) notify({ level: "error", title: `Cannot remove ${account}`, body: sentence(error) });
       else {

@@ -8,9 +8,10 @@ import { scratch as temp } from "../../support/scratch.mjs";
 
 const app = {};
 const colors = Object.fromEntries(["background", "foreground", "muted", "border", "raised", "accent", "hover", "selected", "terminal_foreground", "ansi2", "ansi3", "ansi9"].map((name) => [name, name]));
-fakeHerdr(app, {
+const herdr = fakeHerdr(app, {
   appHome: () => app.home, theme: () => colors, openOverlay: (spec) => { app.overlays.push(spec); }, readTextFile: async (path) => {
     app.files.push(path);
+    if (app.holdFile) await app.holdFile;
     if (app.unreadable) throw Error("no");
     return (await import("node:fs")).readFileSync(path, "utf8");
   },
@@ -24,7 +25,7 @@ fakeHerdr(app, {
 });
 fakeStorage();
 const { default: Pane } = await import("../../../../herdr-app/mods/artifacts/main.js");
-const { artifactsOf, readArtifact } = await import("../../../../herdr-app/mods/artifacts/store.js");
+const { SavedArtifacts, artifactsOf, readArtifact } = await import("../../../../herdr-app/mods/artifacts/store.js");
 const { artifactPane, toggleArtifacts } = await import("../../../../herdr-app/shared/window/artifact-pane.js");
 const { shownTerminal } = await import("../../../../herdr-app/shared/sessions/last-terminal.js");
 drawsAsHerdr(Pane);
@@ -103,7 +104,7 @@ describe("the pane", () => {
     terminals.clear();
     Object.assign(app, {
       home: join(temp, `home ${++homes}`), now: 1_800_000_000_000 + homes * 1_000_000, zoom: 1, checking: false, visible: true, platform: "macos", unreadable: false, keyboard: null, revealed: null, scrolled: 0, copied: "", stopped: 0,
-      focused: null, files: [], timers: [], sleeps: [], calls: [], runs: [], notices: [], overlays: [], layout: null, props: null, clip: "clip-2.gif", failure: "", spots: SPOTS,
+      focused: null, files: [], holdFile: null, timers: [], sleeps: [], calls: [], runs: [], notices: [], overlays: [], layout: null, props: null, clip: "clip-2.gif", failure: "", spots: SPOTS,
       spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
       panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: "/repo", title: "Work", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
       terminals: [{ address: "t1", foreground: { pid: 72 } }], agents: [{ address: "t1", since: 1, status: "idle" }],
@@ -241,6 +242,195 @@ describe("the pane", () => {
     app.change();
     await pass(400, view);
     assert.equal(tries(), before + 1, "each set is read once");
+  });
+
+  test("a successful retry while hidden replaces the failed read when the pane returns", async () => {
+    save(44, content("report"));
+    const view = await open({ unreadable: true }), hold = Promise.withResolvers();
+    assert.match(says(view), /No artifacts yet/);
+    app.unreadable = false;
+    app.holdFile = hold.promise;
+    await pass(6, view);
+    assert.equal(app.files.length, 2);
+    app.visible = false;
+    hold.resolve();
+    await pass(3, view);
+    app.visible = true;
+    await pass(3, view);
+    app.change();
+    await pass(3, view);
+    assert.deepEqual(view.artifacts.map(one => one.title), ["The report"]);
+    assert.equal(app.files.length, 2);
+  });
+
+  test("the saved folder loads a few sets at once and leaves the rest until it shows again", async () => {
+    for (let i = 1; i <= 15; i++) save(100 + i, content(`page ${i}`));
+    let view;
+    for (let i = 0; i < 2; i++) {
+      const hold = Promise.withResolvers(), before = app.files.length;
+      app.visible = true;
+      app.holdFile = hold.promise;
+      if (!view) view = await open();
+      else await pass(3, view);
+      const batch = app.files.length - before;
+      assert.ok(batch > 0 && batch <= 6, `${batch} concurrent file reads`);
+      app.visible = false;
+      hold.resolve();
+      await pass(3, view);
+      assert.equal(app.files.length, before + batch);
+    }
+    app.visible = true;
+    await pass(3, view);
+    assert.match(find(view, "artifact").$accessibility_label, /^The page 15/);
+    assert.equal(view.artifacts.length, 15);
+    assert.equal(app.files.length, 15);
+  });
+
+  for (const failure of [false, true]) test(`a late ${failure ? "failure" : "read"} cannot evict a current set or schedule another retry`, async t => {
+    const base = failure ? 1000 : 500, old = Promise.withResolvers(), next = Promise.withResolvers();
+    const other = { ...SESSION, id: "other" };
+    for (let i = 1; i <= 200; i++) save(base + i, content(`page ${i}`, { session: i === 200 ? SESSION : other }));
+    const path = n => join(folder(idOf(base + n)), "set.json");
+    const { readTextFile } = herdr;
+    t.after(() => { herdr.readTextFile = readTextFile; });
+    herdr.readTextFile = async file => {
+      const json = await readTextFile(file);
+      if (file === path(1)) {
+        await old.promise;
+        if (failure) throw Error("old read failed");
+      }
+      if (file === path(201)) await next.promise;
+      return json;
+    };
+    let first = true;
+    const a = new SavedArtifacts(() => first), b = new SavedArtifacts(() => !first);
+    a.now(cx);
+    await settle();
+    assert.equal(app.files.length, 200);
+    first = false;
+    // Leave the failed read's folder on disk, outside the 200 newest sets.
+    if (!failure) rmSync(folder(idOf(base + 1)), { recursive: true });
+    save(base + 201, content("latest", { session: other }));
+    b.now(cx);
+    await settle();
+    assert.equal(app.files.at(-1), path(201));
+    const watch = app.change;
+    old.resolve();
+    await settle();
+    next.resolve();
+    await pass(10);
+    const saved = b.now(cx);
+    assert.equal(app.change, watch, "the removed ID cannot cause retries");
+    assert.equal(saved.sets.length, 200);
+    assert.deepEqual(artifactsOf(saved, { target: { machine: "" }, work: app.reply }).artifacts.map(one => one.title), ["The page 200"]);
+    assert.equal(app.files.length, 201);
+  });
+
+  test("two visible panes share the reads and both learn when the documents are ready", async () => {
+    for (let i = 1; i <= 12; i++) save(1500 + i, content(`page ${i}`));
+    const hold = Promise.withResolvers(), panes = [new SavedArtifacts(() => true), new SavedArtifacts(() => true)];
+    app.holdFile = hold.promise;
+    const notices = [0, 0];
+    panes.forEach((pane, i) => {
+      const own = { ...cx, notify() { notices[i]++; }, spawn(fn) { return cx.spawn(() => fn(own)); },
+        timer: { after(ms, fn) { return cx.timer.after(ms, () => fn(own)); } } };
+      pane.now(own);
+    });
+    await settle();
+    const pending = app.files.length;
+    hold.resolve();
+    await pass(3);
+    assert.ok(pending > 0 && pending <= 4, `${pending} simultaneous file reads`);
+    assert.equal(app.files.length, 12);
+    assert.ok(notices.every(count => count > 0));
+    for (const pane of panes) assert.equal(pane.now(cx).sets.length, 12);
+    notices.fill(0);
+    save(1513, content("next"));
+    app.change();
+    await pass(5);
+    assert.ok(notices.every(count => count > 0));
+    assert.equal(app.files.length, 13);
+    panes[0].close();
+    save(1514, content("latest"));
+    await pass(3);
+    assert.equal(panes[1].now(cx).sets[0].title, "The latest");
+    assert.equal(app.files.length, 14);
+  });
+
+  test("a pane cannot start a drawing in render or after a zoomed terminal has hidden it", async () => {
+    save(1, content("plan"));
+    save(2, content("report"));
+    const view = await open();
+    click(view, "artifact-plan.html");
+    view.render(cx);
+    const immediate = drawn().length;
+    app.panes[0].zoomed = true;
+    await pass(2, view);
+    assert.deepEqual([immediate, drawn().length], [1, 1]);
+    app.panes[0].zoomed = false;
+    await pass(1, view);
+    assert.match(find(view, "artifact").$accessibility_label, /^The plan/);
+  });
+
+  test("a late drawing or video cannot copy pictures or open another document's video", async () => {
+    const { home, exec } = app, copies = [], waiting = [];
+    app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+    save(1, content("plan"));
+    save(2, content("report", { videos: ["2.mp4"] }));
+    const view = await open({ home: join(home, ".config/herdr-app"), clip: null, exec: async (cmd, args) => {
+      if (args[1]?.endsWith("/workbench-sets.py")) {
+        copies.push(args[3]);
+        return { code: 0 };
+      }
+      const reply = await exec(cmd, args);
+      if (args[2] === "clip" || args[2] === "draw" && args[4] === "600") {
+        return new Promise(resolve => waiting.push(() => resolve(reply)));
+      }
+      return reply;
+    } });
+    click(view, spot("video"));
+    measure(view, 600);
+    await pass(1, view);
+    assert.equal(waiting.length, 2);
+    click(view, "artifact-plan.html");
+    measure(view, 500);
+    view.render(cx);
+    waiting.forEach(finish => finish());
+    await pass(1, view);
+    assert.deepEqual(copies, [idOf(2), idOf(1)]);
+    assert.equal(app.calls.some(([command]) => command === "/usr/bin/open"), false);
+  });
+
+  test("a terminal switch before the next frame prevents stale media and display copies", async () => {
+    const { home, exec } = app, hold = Promise.withResolvers();
+    app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+    save(1, content("plan", { videos: ["2.mp4"] }));
+    const view = await open({ home: join(home, ".config/herdr-app") });
+    click(view, spot("video"));
+    await settle();
+    const outside = find(view, "artifact-open-2").$on_click, picture = find(view, spot("image")).$on_click;
+    click(view, spot("video")); // stop the short clip
+    app.calls = [];
+    app.clip = null;
+    app.exec = async (cmd, args) => {
+      const reply = await exec(cmd, args);
+      if (args[2] === "clip" || args[2] === "draw") await hold.promise;
+      return reply;
+    };
+    click(view, spot("video"));
+    measure(view, 600);
+    await pass(1, view);
+    assert.equal(app.calls.filter(([, args]) => ["clip", "draw"].includes(args[2])).length, 2);
+    for (const pane of app.panes) pane.focused = false;
+    app.panes.push({ ...app.panes[0], pane: "other", terminal: "t2", focused: true });
+    app.terminals.push({ address: "t2", foreground: { pid: 81 } });
+    assert.equal(shownTerminal().pane.terminal, "t2");
+    hold.resolve();
+    await settle();
+    outside({}, cx);
+    picture({}, cx);
+    await settle();
+    assert.deepEqual(app.calls.filter(([cmd, args]) => cmd === "/usr/bin/open" || args[1]?.endsWith("/workbench-sets.py")), []);
   });
 
   test("a drawing that comes after a newer one was asked for is dropped", async () => {
@@ -430,6 +620,25 @@ describe("the pane", () => {
     assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", ["-a", "/Applications/Fox.app", join(folder(idOf(1)), "index.html")]]);
   });
 
+  test("a failed display copy cannot leave another document or its links under the new title", async () => {
+    const home = app.home, exec = app.exec;
+    app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+    save(1, content("plan"));
+    save(2, content("report"));
+    const view = await open({ home: join(home, ".config/herdr-app"), exec: async (cmd, args) => {
+      if (args[1]?.endsWith("/workbench-sets.py")) return { code: args[3] === idOf(1) ? 1 : 0 };
+      return exec(cmd, args);
+    } });
+    assert.match(find(view, "artifact").$accessibility_label, /^The report/);
+    click(view, "artifact-plan.html");
+    await pass(1, view);
+    assert.match(says(view), /Cannot load these pictures/);
+    assert.equal(Boolean(find(view, "artifact")), false);
+    assert.equal(Boolean(find(view, spot("link"))), false);
+    view.command("copy", cx);
+    assert.equal(app.copied, "The plan\nAll words");
+  });
+
   test("a drawing that fails says why, and can be tried again", async () => {
     save(1, content("plan"));
     const view = await open({ failure: "macOS could not draw the page." });
@@ -501,6 +710,17 @@ describe("the pane", () => {
       assert.ok(app.revealed > 5, "it scrolls back");
     }
     assert.equal(drawn().length, calls + 4, "each document that comes back looks if its drawing is still there");
+  });
+
+  test("only recent choices and scroll positions stay in memory", async () => {
+    const view = await open();
+    for (let i = 0; i < 260; i++) {
+      const page = readArtifact(idOf(i), JSON.stringify(content("plan", { session: { ...SESSION, id: String(i) } })));
+      view.artifacts = [page];
+      view.keepPlace(view.chosen());
+    }
+    assert.ok(view.choices.size > 0 && view.choices.size <= 200);
+    assert.ok(view.places.size > 0 && view.places.size <= 200);
   });
 
   test("Herdr gives it the keyboard with a command", async () => {

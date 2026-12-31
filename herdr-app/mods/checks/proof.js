@@ -2,6 +2,8 @@
 import { div, image } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, exec, home, notify } from "herdr";
+import { picturePath } from "../../shared/previews.js";
+import { dataHome } from "../../shared/paths.js";
 import { errorMessage } from "../../shared/errors.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { SMALL, focusRing, font, lineHeight, textSize } from "../../shared/ui/look.js";
@@ -55,17 +57,17 @@ const fileOf = (name, report) => `data/checks/${report}/${name}`;
 
 /** @param {Picture} picture @param {string} report its ID */
 export function openPicture({ image: name }, report) {
-  exec("/usr/bin/open", [`${appHome()}/${fileOf(name, report)}`]).then(({ code, stderr }) => {
+  exec("/usr/bin/open", [`${dataHome(appHome())}/${fileOf(name, report)}`]).then(({ code, stderr }) => {
     if (code !== 0) throw Error(stderr.trim() || "macOS did not open it.");
   }).catch((e) => notify({ title: "Cannot open the picture", body: errorMessage(e), level: "error" }));
 }
 
 /** Never enlarged, and never higher than the list needs. @param {Check & { picture: Picture }} check @param {string} report its ID @param {number} width in px for the picture @param {boolean} chosen @param {Theme} t @returns {Element} */
-export function pictureProof({ id, text, picture }, report, width, chosen, t) {
+export function pictureProof({ id, text, picture }, report, width, chosen, t, ready = true) {
   if (!picture.image) return line("The picture is gone. To get a new one, ask in the session: “update the checks”.", t.muted);
   const scale = Math.min(1, width / picture.width, TALLEST / picture.height);
   return focusRing(Button.new(`picture-${id}`), t, chosen ? t.accent : t.border).flex().flex_col().flex_none().items_start().p(0).rounded(4).overflow_hidden().cursor_pointer().hover((s) => s.border_color(t.muted))
     .tooltip("Open the picture in its app").accessibility_label(`Picture of “${text}”. Open it in its app`).on_click(() => openPicture(picture, report))
-    .child(image(fileOf(picture.image, report)).w(picture.width * scale).h(picture.height * scale))
+    .when(ready, el => el.child(image(picturePath("checks", report, picture.image)).w(picture.width * scale).h(picture.height * scale)))
     .child(h_flex().px(8).h(22).gap(6).items_center().text_size(SMALL).text_color(t.muted).child(icon(ICON.outside)).child("Open"));
 }

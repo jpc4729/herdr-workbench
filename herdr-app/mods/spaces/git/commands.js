@@ -1,7 +1,7 @@
 // The Git arguments of the sidebar, its commit flow and its worktree commands, and what their output says.
 // It runs nothing: io.js does.
 /** @import { Target } from "../../../shared/git/prs.js" */
-/** For a branch without an upstream: the remote that Push publishes it to, or `block`, why it cannot. @typedef {ReturnType<typeof import("../../../shared/git/state.js").publishTarget>} Publish */
+/** For a branch without an upstream: the remote that Push publishes it to, or `block`, why it cannot. @typedef {ReturnType<typeof import("../../../shared/git/state.js").publishTarget> & { failed?: boolean }} Publish */
 /** @typedef {ReturnType<typeof import("../../../shared/git/state.js").gitState> & {common: string, gitDir: string, conflict: {op: string, files: number}, publish?: Publish | null, dirty?: boolean, prTarget?: Target}} Git */
 /** @typedef {import("../../../shared/git/config.js").Config} Config */
 /** @typedef {{dirty: boolean, stash: string, stashSha: string}} Facts */

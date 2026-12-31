@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { test } from "node:test";
 import {
   RepoSpaces, agent, app, aspen, assertSpacesIcon, closedRec, context, feat, getRow, home, images, layoutTree, main, nodes, setView, setup,
-  sidebar, space, src, storage,
+  appDir, codexIn, run, sidebar, space, src, storage, withStandIn,
 } from "../../support/spaces-host.mjs";
 
 const { projectsOf } = await import("../../../../herdr-app/mods/spaces/bar/bar.js");
@@ -325,6 +325,77 @@ await test("what a part leaves half done when it closes does not hold the parts 
     assert.throws(() => engine.ask("pull", {}), /The sidebar closed/, "a late question of the old engine would have the ID of a new one");
     list.render(cx);
   }));
+
+await test("a pending batch of the bar cannot probe again after closing the list renews the host", () =>
+  desktop([], ["bar", "list"], async ({ views }) => {
+    const { host } = views.list, calls = [], cx = context(), held = Promise.withResolvers();
+    const items = run([codexIn("First", feat, "t1")]), raw = [{ address: "t1", state: "live", keep: true }];
+    const report = (since) => host.sessions.followClosed(items, cx, raw, [{ address: "t1", since }]);
+    const exec = async (_cmd, args) => { calls.push(args.slice(4)); return { code: 0, stdout: '{"verified":{}}' }; };
+    await withStandIn("appHome", () => appDir, () => withStandIn("exec", exec, async () => {
+      report(1);
+      await cx.settle();
+      cx.sleep = () => held.promise;
+      report(2);
+      views.list.close();
+      report(2);
+      held.resolve();
+      await cx.settle();
+      assert.deepEqual(calls, [["t1:codex"], ["t1:codex"]], "the current host catches up once");
+    }));
+  }));
+
+await test("a surviving sidebar part retries the close that the previous part was saving", () =>
+  desktop([], ["bar", "list"], async ({ views }) => {
+    const { host } = views.list, calls = [], old = context(), next = context();
+    const started = Promise.withResolvers(), held = Promise.withResolvers();
+    const exec = async (_cmd, args) => {
+      calls.push(args.slice(4));
+      if (calls.length === 2) { started.resolve(); await held.promise; }
+      return { code: 0, stdout: '{"verified":{}}' };
+    };
+    await withStandIn("appHome", () => appDir, () => withStandIn("exec", exec, async () => {
+      host.sessions.followClosed(run([codexIn("First", feat, "t1")]), old, [{ address: "t1", state: "live", keep: true }]);
+      await old.settle();
+      host.sessions.followClosed([], old, []);
+      await started.promise;
+      views.list.close();
+      host.sessions.followClosed([], next, []);
+      await next.settle();
+      held.resolve();
+      await old.settle();
+      assert.deepEqual(calls, [["t1:codex"], ["t1:none"], ["t1:none"]]);
+    }));
+  }));
+
+await test("only the renewed host can confirm a close, and a forgotten account stays out", async () => {
+  for (const forget of ["after", "before", "never"]) {
+    await desktop([], ["bar", "list"], async ({ views }) => {
+      const { host } = views.list, old = context(), next = context();
+      const started = Promise.withResolvers(), held = Promise.withResolvers();
+      const record = closedRec("fix", Date.now());
+      const exec = async () => {
+        started.resolve();
+        await held.promise;
+        return { code: 0, stdout: `r\t${record.target}\tclaude\t${record.profile}\t0m\t${record.folder}\tFix` };
+      };
+      await withStandIn("exec", exec, async () => {
+        host.sessions.confirmClosed({ ...record, cwd: record.folder, terminal: "t1" }, old);
+        await started.promise;
+        if (forget === "before") host.sessions.forget(record.profile, old);
+        views.list.close();
+        if (forget === "after") host.sessions.forget(record.profile, next);
+        held.resolve();
+        await old.settle();
+        const kept = () => JSON.parse(storage.get("workbench-spaces.closed") ?? "[]").map((s) => s.id);
+        assert.deepEqual(kept(), [], "the old task cannot write to history");
+        host.sessions.followClosed([], next, []);
+        await next.settle();
+        assert.deepEqual(kept(), forget === "never" ? ["fix"] : [], forget);
+      });
+    });
+  }
+});
 
 await test("the closed sessions are the same for the list and the bar, also those of an earlier version", async () => {
   const now = Date.now(), first = closedRec("first", now - 3000), last = closedRec("last", now - 1000);

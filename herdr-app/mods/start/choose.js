@@ -13,7 +13,7 @@ import { confirmLoss, runAction, runCleanup } from "./removals.js";
 /** @typedef {import("./main.js").default} RepoStart */
 
 /** @param {RepoStart} view @param {Row} row @param {Context} cx */
-export function chooseRow(view, row, cx) {
+export function chooseRow(view, row, cx, implicit = false) {
   if (row.act === "back") view.back(cx);
   else if (row.off) return;
   else if (row.act === "loss") confirmLoss(view);
@@ -25,7 +25,7 @@ export function chooseRow(view, row, cx) {
   else if (row.checkout) pickCheckout(view, row.checkout, cx);
   else if (row.branch || row.remote) view.newWorktree(row.branch ?? row.remote, cx);
   else if (row.session) goToSession(view, row.session);
-  else if (row.profile) startIn(view, row.profile, cx);
+  else if (row.profile) startIn(view, row.profile, cx, implicit);
   else if (row.provider) connect(view, row.provider);
   else runCommand(view, row, cx);
 }

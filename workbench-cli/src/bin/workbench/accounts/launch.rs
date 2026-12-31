@@ -55,17 +55,23 @@ impl Account {
     }
 
     pub fn launch(&self) -> Result<Command> {
+        self.prepare_launch(Session::Main)
+    }
+
+    pub(super) fn prepare_launch(&self, session: Session) -> Result<Command> {
         ensure!(
             cli::on_path(self.tool),
             "install {} and put it on PATH before starting",
             self.tool
         );
         self.verify_identity()?;
-        handoffs::sweep(self.root());
+        if session == Session::Main {
+            handoffs::sweep(self.root());
+        }
         let own = self.start_options()?;
         let mut cmd = self.command(self.tool);
         draft_editor(&mut cmd, self.tool, self.root(), |name| env::var_os(name));
-        let setup = self.load_setup(&mut cmd, &Session::Main)?;
+        let setup = self.load_setup(&mut cmd, &session)?;
         let options = setup.with_settings(&own.unwrap_or_else(|| setup.options.clone()))?;
         if self.tool == "codex" {
             codex_options(&mut cmd, &options);

@@ -5,6 +5,7 @@ import { errorMessage } from "../../shared/errors.js";
 import { location } from "../../shared/sessions/last-terminal.js";
 import { baseName } from "../../shared/window/open.js";
 import { panelShown } from "../../shared/window/panels.js";
+import { topOf } from "../../shared/git/facts.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/git/refresh.js";
 import { compareEntries, sortKey, treeState } from "./tree.js";
 import { under, within } from "./work.js";
@@ -165,7 +166,7 @@ export class ProjectTree {
   /** Closes the tree, and ends its watch. */
   stop() {
     if (!this.context) return;
-    this.context.watch?.pending?.cancel();
+    this.context.watch?.cancel();
     if (this.context.lastStatus) this.scannedAt = this.context.lastStatus;
     this.context = null;
     this.loading = false;
@@ -282,9 +283,10 @@ export class ProjectTree {
           if (!this.current(context)) return;
           await this.loadFolder(path, context);
         }
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(/** @returns {null} */ () => null);
+        const top = await topOf(cwd, on, Boolean(context.dirtyAt)).catch(/** @returns {null} */ () => null);
         if (!this.current(context)) return;
         const inside = top?.code === 0;
+        context.retry = !inside && top?.code !== 128; // Git returns 128 outside a repository.
         const roots = inside ? [top.stdout.replace(/\r?\n$/, "")] : this.nestedRepos();
         this.roots = roots; // a change during the scans counts too
         // Many repositories can take long: show the names first.
