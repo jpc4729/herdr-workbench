@@ -41,6 +41,8 @@ fakeHerdr(app, {
   EditorState: { new: editorState }, InputState: { new: (options) => app.jump = inputState(options, app) }, TextView: { markdown: (id, text) => element(id).markdown(text) },
   theme: () => ({ foreground: "#f", accent: "#a" }), settings: () => ({ font_family: "Mono", font_size: 15, dark: true }), appHome: () => "/private root/herdr-app",
   setShared: (key, value) => { app.shared[key] = value; app.shares.push(key); }, run: (...args) => app.run(...args),
+  // As in Herdr, each call gives new objects.
+  spaces: () => app.spaces.map((s) => ({ ...s, tabs: s.tabs.map((t) => ({ ...t })) })),
   panes: () => { app.paneReads++; return app.panes.map((pane) => ({ ...pane })); },
 });
 export const mod = "../../../herdr-app/mods/editor";
@@ -48,7 +50,7 @@ const { default: Editor } = await import(`${mod}/main.js`);
 drawsAsHerdr(Editor);
 export const FileEditor = Editor;
 export const { NEW_NOTE, noteTitle, openNote } = await import(`${mod}/../../shared/notes.js`);
-export const { AUTOSAVE, DIRTY, EDITOR, GOTO, PREVIEW, SAVE_ALL, TROUBLE, fileKey, globalFiles, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, openFile, replacedTabs, saveAll, setGlobal } = await import(`${mod}/../../shared/window/open.js`);
+export const { AUTOSAVE, DIRTY, EDITOR, GOTO, PREVIEW, SAVE_ALL, TROUBLE, fileKey, globalFiles, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, openFile, replaceTab, replacedTabs, saveAll, setGlobal, showFile } = await import(`${mod}/../../shared/window/open.js`);
 export const { readDraft, removeDraft, writeDraft } = await import(`${mod}/draft.js`);
 export const { handleLink } = await import(`${mod}/link.js`);
 export const { indentOf, syntaxOf } = await import(`${mod}/syntax.js`);

@@ -5,11 +5,11 @@ import { PINNED } from "../../shared/sessions/close.js";
 import { editorOf, globalFiles, replacedTabs, setGlobal } from "../../shared/window/open.js";
 
 /** @import { Context } from "gpui-kit" */
-/** `closing` is when the person asked to close it. @typedef {{ pane: string, tab: string, space: string, closing?: number }} Seen */
+/** `closing` is when the person closed it, and `moved` says that it left to open in another space. @typedef {{ pane: string, tab: string, space: string, closing?: number, moved?: boolean }} Seen */
 
 // Herdr can drop the tabs of a space a moment before the space, and its lists can be empty for a moment.
 const SURE = 1000;
-const ANSWER = 60_000; // the time for an answer to the question of Herdr
+const CLOSES = 5000; // the time that Herdr takes to close a tab, also on another machine
 
 export class GlobalFiles {
   /** Where each file was last. @type {Map<string, Seen>} */
@@ -24,7 +24,9 @@ export class GlobalFiles {
     for (const [key, name] of Object.entries(files)) {
       const pane = editorOf(key, all), old = this.seen.get(key);
       if (!pane) {
-        if (old && !this.leaving.has(key) && !all.some((p) => p.pane === old.pane) && !replacedTabs().includes(old.pane)) this.left(key, old, cx);
+        // The list of replaced tabs is short, so keep what it said.
+        if (old && replacedTabs().includes(old.pane)) old.moved = true;
+        if (old && !old.moved && !this.leaving.has(key) && !all.some((p) => p.pane === old.pane)) this.left(key, old, cx);
         continue;
       }
       this.leaving.delete(key);
@@ -47,7 +49,7 @@ export class GlobalFiles {
 
   /** @param {string} key @param {Seen} old @param {Context} cx */
   left(key, old, cx) {
-    const asked = Date.now() - (old.closing ?? -Infinity) < ANSWER, stays = () => spaces().some((s) => s.id === old.space && s.tabs.length);
+    const asked = Date.now() - (old.closing ?? -Infinity) < CLOSES, stays = () => spaces().some((s) => s.id === old.space && s.tabs.length);
     if (asked) return setGlobal(key, null);
     if (!stays()) return;
     this.leaving.add(key);
@@ -58,7 +60,7 @@ export class GlobalFiles {
     });
   }
 
-  /** The person closes these tabs or this pane, perhaps after a question. @param {string[]} ids */
+  /** The person closes these tabs or this pane. @param {string[]} ids */
   closing(ids) {
     for (const old of this.seen.values()) if (ids.includes(old.tab) || ids.includes(old.pane)) old.closing = Date.now();
   }

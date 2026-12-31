@@ -2,7 +2,7 @@
 // Which tab a file opens in: its key, its place, and the one preview of a space.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTab, advance, app, fileKey, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, makeCx, names, opened, openFile, replacedTabs, select, setGlobal, show, tabs, DIRTY, EDITOR, PATH, PREVIEW, TROUBLE } from "../../support/editor.mjs";
+import { addTab, advance, app, fileKey, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, makeCx, names, opened, openFile, replaceTab, replacedTabs, select, setGlobal, show, showFile, tabs, DIRTY, EDITOR, PATH, PREVIEW, TROUBLE } from "../../support/editor.mjs";
 
 test("a key names the real path and the machine", () => {
   assert.equal(keyPath(fileKey("/a:b/c · d", "vps")), "/a:b/c · d");
@@ -270,6 +270,113 @@ test("a file whose text is only in its editor shows where it is", async () => {
   app.shared[TROUBLE] = { [fileKey(PATH)]: "deleted" };
   await show({ path: PATH, space: undefined });
   assert.deepEqual([ran("tab.close"), ran("tab.select").length, opened()], [[], 1, 0]);
+});
+
+test("a file that was deleted while its tab was hidden keeps the only editor with its text", async () => {
+  await global();
+  app.disk.delete(PATH); // the editor does not know it
+  openFile({ path: PATH }, app.cx);
+  const { exec } = app, bring = () => showFile({ real: PATH, on: null, name: "x" }, app.cx);
+  bring();
+  await advance(500);
+  assert.deepEqual([ran("tab.close"), ran("tab.select").length, opened()], [[], 1, 0]);
+  app.exec = async () => { throw Error("vps is offline"); };
+  bring();
+  await advance(500);
+  assert.deepEqual([ran("tab.close"), opened()], [[], 0], "nobody knows if the file is there");
+  app.exec = exec;
+  app.shared[DIRTY] = { [fileKey(PATH)]: true };
+  bring();
+  await advance(500);
+  assert.deepEqual([ran("tab.close").length, tabs(1).at(-1)], [1, PATH], "its edits have a draft");
+});
+
+test("a file with two editors closes neither, and shows the one of this space", async () => {
+  await global();
+  const [here, there] = [addTab({ props: { path: PATH }, space: "s2" }, fileKey(PATH)), app.panes.find((p) => p.name === fileKey(PATH))];
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual([ran("tab.close"), ran("tab.select")], [[], [{ id: here.tab }]]);
+  app.panes = app.panes.filter((p) => p !== here);
+  const twin = { ...there, pane: "twin", tab: app.spaces[0].tabs[0].id };
+  app.panes.push(twin);
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual(ran("tab.close"), []);
+});
+
+test("a double click opens one terminal for the space that would lose its only tab", async () => {
+  await global({ others: [] });
+  const { run } = app;
+  app.run = (command, args) => {
+    if (command !== "tab.new" || args.mod) return run(command, args);
+    app.commands.push([command, args]);
+    app.cx.timer.after(150, () => app.spaces[0].tabs.push({ id: "shell", active: false }));
+  };
+  openFile({ path: PATH }, app.cx);
+  await advance(100);
+  openFile({ path: PATH }, makeCx());
+  await advance(2000);
+  assert.deepEqual([ran("tab.new").filter(({ mod }) => !mod).length, tabs(0), opened(), ran("tab.select")], [1, ["shell"], 2, []]);
+});
+
+test("a space stays when its other tab goes during the look at the disk", async () => {
+  for (const other of ["shell", "file"]) {
+    Object.assign(app, { panes: [], commands: [], shared: {} });
+    for (const s of app.spaces) s.tabs = [];
+    await global();
+    const { exec, run } = app;
+    app.exec = async (...args) => { await app.cx.sleep(300); return exec(...args); };
+    app.run = (command, args) => {
+      if (command !== "tab.new" || args.mod) return run(command, args);
+      app.commands.push([command, args]);
+      app.spaces[0].tabs.push({ id: "shell", active: false });
+    };
+    setGlobal(fileKey("/a"), "a");
+    showFile({ real: PATH, on: null, name: "x" }, app.cx);
+    await advance(100);
+    if (other === "file") showFile({ real: "/a", on: null, name: "a" }, makeCx());
+    else run("tab.close", { id: app.panes.find((p) => p.name === fileKey("/a")).tab });
+    await advance(4000);
+    assert.deepEqual([tabs(0), tabs(1).includes(PATH)], [["shell"], true], other);
+    Object.assign(app, { exec, run });
+  }
+});
+
+test("a space stays after a move that Herdr did not do, and when two files leave its only split", async () => {
+  await global({ others: [] });
+  const { run } = app, { tab } = app.panes.find((p) => p.name === fileKey(PATH));
+  app.run = (command, args) => {
+    if (command === "pane.close") return void app.commands.push([command, args]); // slow
+    if (command !== "tab.new" || args.mod) return run(command, args);
+    app.commands.push([command, args]);
+    app.spaces[0].tabs.push({ id: "shell", active: false });
+  };
+  replaceTab(tab);
+  app.panes.push({ ...app.panes.find((p) => p.tab === tab), pane: "other", name: fileKey("/b") });
+  replaceTab("other");
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual([tabs(0), tabs(1).at(-1)], [["shell"], PATH]);
+});
+
+test("the look at the disk of a machine has a short limit", async () => {
+  await global();
+  showFile({ real: PATH, on: null, name: "x" }, app.cx);
+  await advance(10);
+  assert.ok(app.execOptions.timeout <= 5000);
+  await advance(500);
+});
+
+test("two files that move at once do not wait for each other", async () => {
+  await global();
+  app.disk.set("/a", "text");
+  setGlobal(fileKey("/a"), "a");
+  addTab({ mod: "terminal", space: "s1" }, "y");
+  app.spaces.forEach((s) => { s.active = s.id === "s2"; });
+  const { run } = app;
+  app.run = (command, args) => { run(command, args); if (command === "tab.close") app.cx.timer.after(60, () => keptForMove(fileKey("/a"))); };
+  openFile({ path: PATH }, app.cx);
+  openFile({ path: "/a" }, makeCx());
+  await advance(600);
+  assert.deepEqual(tabs(1).slice(1).sort(), ["/a", PATH]);
 });
 
 test("a file of all spaces is never a preview, and a quiet opening moves nothing", async () => {

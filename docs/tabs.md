@@ -43,12 +43,12 @@ After a close, the tab that you used before shows. “Reopen closed tab” bring
 
 Right-click the tab of a file and choose “Show in all spaces”, or choose “Tab: Show file in all spaces, or only here” in the command palette. The file then stands in the row of tabs of each space, after its other tabs, also after a restart. The icon of Spaces marks it.
 
-Click it in another space to open it there. You stay in that space, and the panels stay with its session. The file has one tab, which comes to you from the space where it was, with its cursor, its pin and your unsaved edits. Only `Cmd Z` does not go back to edits from before. “Go to file, tab or text” and the Explorer also bring it to you.
+Click it in another space to open it there. You stay in that space, and the panels stay with its session. The file has one tab, which comes to you from the space where it was, with its cursor, its pin, its Markdown preview and your unsaved edits. Only `Cmd Z` does not go back to edits from before. “Go to file, tab or text” and the Explorer also bring it to you.
 
-- Its × closes it in all spaces. The actions that close many tabs leave it open.
+- Its × closes it in all spaces. If its tab is the only one of another space, it stays open there, so that the space does not close. The actions that close many tabs leave it open, also beside a terminal.
 - If you close its space, the file stays in the others.
 - “Show only in this space” in its menu makes it an ordinary tab again. In another space, this is “Show only in its space”.
-- If its text was deleted on disk or could not be saved, a click goes to the space with its tab, because only that tab has the text.
+- If the file was deleted on disk, its text could not be saved or its machine does not answer, a click goes to the space with its tab, because only that tab has the text.
 - If it is the only tab of its space when it leaves, that space gets a new terminal, so that it stays open.
 - `Ctrl Tab` and the other keys that go through the tabs skip it until it is in your space. Terminals, agents and diffs stay in their space.
 

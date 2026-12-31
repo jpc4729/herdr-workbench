@@ -16,7 +16,7 @@ import { reveal } from "../../shared/window/reveal.js";
 import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/window/sidebar.js";
 import { openView } from "../../shared/window/views.js";
 import { total } from "../../shared/words.js";
-import { fileOf, inTab, keyOf, pinned, savedFiles, stays } from "./facts.js";
+import { fileOf, hasGlobal, inTab, keyOf, pinned, savedFiles, stays } from "./facts.js";
 import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
@@ -124,18 +124,15 @@ export class TabActions {
     const closing = found.filter((f) => f.space.id === space.id).map((f) => f.tab), whole = closing.length === space.tabs.length;
     const ends = endings(closing.flatMap((t) => inTab(t.id)), nameOf).filter((e) => e.busy || many);
     if (!ends.length && !whole) return this.closeNow(closing.map((t) => t.id));
-    // Herdr has its own question for the last tab of a space.
-    if (!ends.length && closing.length === 1) {
-      this.globals.closing([closing[0].id]);
-      return void run("tab.close", { id: closing[0].id });
-    }
+    // Herdr has its own question for the last tab of a space. It does not give the answer, which counts for a file of all spaces.
+    if (!ends.length && closing.length === 1 && !hasGlobal(closing[0].id)) return void run("tab.close", { id: closing[0].id });
     const lead = leadOf(closing[0], panes()), file = tabFiles(space.tabs, (tab) => leadOf(tab, panes())).get(closing[0].id);
     const what = closing.length === 1 ? `“${label(closing[0], lead, file)}”` : total(closing.length, "tab");
     const idle = ends.some((e) => !e.busy) ? " “Resume a session…” can reopen an idle Claude Code, Codex or Antigravity agent." : "";
     this.opening();
     ask({
       title: whole ? `Close ${what} and the space “${space.name}”?` : `Close ${what}?`,
-      detail: `${ends.length ? "This stops what runs there." : "These are all the tabs of the space."}${idle}`,
+      detail: `${ends.length ? "This stops what runs there." : closing.length === 1 ? "This is the only tab of the space." : "These are all the tabs of the space."}${idle}`,
       ends, verb: closing.length === 1 ? "Close tab" : `Close ${total(closing.length, "tab")}`,
       command: { name: `workbench-tabs.close-now:${JSON.stringify({ ids: closing.map((t) => t.id), named: ends.filter((e) => e.busy).map((e) => e.terminal), ...(whole ? { space: space.id } : {}) })}` },
     });

@@ -7,7 +7,7 @@ import { revealLabel } from "../../shared/window/reveal.js";
 import { total } from "../../shared/words.js";
 import { entryKey, tabOf } from "../../shared/window/global-files.js";
 import { keyMachine } from "../../shared/window/open.js";
-import { everywhere, fileOf, inTab, pinned, savedFiles, stays } from "./facts.js";
+import { everywhere, fileOf, inTab, keyOf, pinned, savedFiles, stays } from "./facts.js";
 
 /** @import { Item } from "../../shared/ui/menu.js" */
 
@@ -59,7 +59,7 @@ export function tabItems(ids) {
   const keep = [
     ...(!many && showsPreview(tab.id, inside) ? [item("Keep open", "check", "keep-open")] : []),
     item(allPinned ? "Unpin" : "Pin", allPinned ? ICON.unpin : ICON.pin, "pin"),
-    ...(!many && file ? [item(everywhere(tab.id) ? HERE : ALL, ICON.spaces, "all-spaces")] : []),
+    ...(!many && keyOf(tab.id) ? [item(everywhere(tab.id) ? HERE : ALL, ICON.spaces, "all-spaces")] : []),
     ...(many ? [] : [{ label: "Rename tab…", icon: ICON.rename, run: () => run("tab.rename", { id: tab.id }), keys: tab.active ? "tab.rename" : undefined }]),
   ];
   if (many) return [close, keep];

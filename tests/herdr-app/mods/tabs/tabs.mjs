@@ -1378,6 +1378,45 @@ test("a file of all spaces outlives its space, but not the close of its tab with
   assert.deepEqual(globalFiles(), {});
 });
 
+test("beside a terminal, the closes of many tabs leave a file of all spaces, and the command knows it", async () => {
+  app.panes.unshift(terminal("c", zsh));
+  setGlobal(fileKey(MD), "README.md");
+  start().draw();
+  Object.assign(app.panes.find((p) => p.tab === "d"), { status: null, program: zsh });
+  assert.deepEqual(closed(await did("close-others:a")), ["b", "d"]);
+  await did("all-spaces:c");
+  assert.deepEqual(globalFiles(), {});
+});
+
+test("beside another file, the tab and its menu speak of the file with the keyboard", async () => {
+  app.panes.push({ ...file("c", FAR), focused: true });
+  setGlobal(fileKey(MD), "README.md");
+  const ui = start(), says = () => /Shows in all spaces/.test(ui.tab("c").$tooltip);
+  assert.equal(says(), false);
+  assert.deepEqual(closed(await did("close-others:a")).includes("c"), false, "the other one still stays");
+  await did("all-spaces:c");
+  assert.equal(says(), true);
+});
+
+test("the only tab of a space asks here, and only a yes takes the file from all spaces", async () => {
+  app.tabs.splice(0, 9, tab("c", "README.md", { active: true }));
+  app.panes = [file("c", MD)];
+  app.spaces[0].name = "shop";
+  setGlobal(fileKey(MD), "README.md");
+  const ui = start();
+  ui.draw();
+  const asks = question(await did("close:c")).props;
+  assert.deepEqual([asks.title, asks.detail], ["Close “README.md” and the space “shop”?", "This is the only tab of the space."]);
+  const drop = () => { app.spaces.shift(); app.panes = []; app.spaces[0].active = true; ui.draw(); }, [space] = app.spaces;
+  drop();
+  assert.deepEqual(globalFiles(), { [fileKey(MD)]: "README.md" }, "no answer, and later the space closes");
+  Object.assign(app, { spaces: [space, ...app.spaces], panes: [file("c", MD)] });
+  ui.draw();
+  assert.deepEqual(closed(await did(asks.command.name.replace("workbench-tabs.", ""))), ["c"]);
+  drop();
+  assert.deepEqual(globalFiles(), {});
+});
+
 test("a file that comes to another space keeps its pin and the name of its tab", () => {
   elsewhere();
   app.shared["workbench-tabs.pinned"] = { z: true };

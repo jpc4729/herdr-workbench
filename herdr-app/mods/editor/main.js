@@ -5,7 +5,7 @@ import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, nextCommand, props, setShared, shared, theme, window as appWindow } from "herdr";
 import { TEXT } from "../../shared/ui/look.js";
-import { AUTOSAVE, GOTO, SAVE_ALL, keptForMove, saveAll } from "../../shared/window/open.js";
+import { AUTOSAVE, GOTO, RENDERED, SAVE_ALL, isMoving, keptForMove, saveAll } from "../../shared/window/open.js";
 import { BUSY_DELAY } from "./auto-save.js";
 import { OpenFile } from "./file.js";
 import { GoToLine } from "./go-to-line.js";
@@ -95,6 +95,10 @@ export default class FileEditor extends View {
   opened() {
     this.watched = true; // it is new
     this.title.opened = this.file.title;
+    const { [this.file.key]: rendered, ...others } = /** @type {Record<string, boolean>} */ (shared(RENDERED)) ?? {};
+    if (!rendered) return;
+    this.rendered = this.file.isMarkdown();
+    setShared(RENDERED, others);
   }
 
   /** A field over the text keeps the keyboard. */
@@ -196,6 +200,7 @@ export default class FileEditor extends View {
   /** @param {AsyncContext} cx */
   async close(cx) {
     this.jump.release();
+    if (this.rendered && isMoving(this.file.key)) setShared(RENDERED, { .../** @type {Record<string, boolean>} */ (shared(RENDERED)), [this.file.key]: true });
     try {
       await this.file.close(cx);
     } finally {

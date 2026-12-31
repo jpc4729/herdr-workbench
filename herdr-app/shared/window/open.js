@@ -10,7 +10,7 @@ import { tilde } from "../paths.js";
 // `quiet` leaves the shown tab as it is.
 /** @typedef {{ line?: number, column?: number, preview?: boolean, beside?: boolean, quiet?: boolean }} Look */
 /** @typedef {{ key: string, line: number, column: number, id: string }} Goto */
-/** `kept`: its editor closed and kept the edits. @typedef {{ key: string, until: number, kept?: boolean }} Move */
+/** `kept`: its editor closed and kept the edits. @typedef {{ until: number, kept?: boolean }} Move */
 
 export const EDITOR = "workbench-editor";
 // Shared: file key to true for each file with unsaved edits, open or closed.
@@ -26,14 +26,16 @@ export const TITLES = "workbench-editor.titles";
 export const DIFFS = "workbench-changes.diff";
 // Shared: the place that a file's editor must go to. The editor clears it.
 export const GOTO = "workbench-editor.goto";
+// Shared: file key to true for each file that moves to another space while its Markdown shows as it reads. Its next editor clears it.
+export const RENDERED = "workbench-editor.rendered";
 // Shared: a new value asks each open editor to save.
 export const SAVE_ALL = "workbench-editor.save-all";
 // Shared: true when edits of files save by themselves.
 export const AUTOSAVE = "workbench-editor.autosave";
-// Shared: file key to the name of its tab, for each file that shows in all spaces. It has one editor at most, which goes
-// to the space where the person opens it, so that two editors never have edits of one file.
+// Shared: file key to the name of its tab, for each file that shows in all spaces. Its editor goes to the
+// space where the person opens it, because two editors of one file would share one draft.
 const GLOBAL = "workbench-editor.global";
-// Shared: the file whose editor closes now, to open in another space.
+// Shared: file key to its move, for each file whose editor closes now to open in another space.
 const MOVING = "workbench-editor.moving";
 // Shared: the IDs of the last tabs and panes that closed because another one took their place.
 const REPLACED = "workbench-editor.replaced";
@@ -41,6 +43,7 @@ const REPLACED_LIMIT = 50;
 const OPENING = "workbench-editor.opening";
 const OPEN_LIMIT = 5000;
 const MOVE_LIMIT = 2000;
+const LOOK_LIMIT = 3000; // a click must not show another space much later
 
 /** @param {string} path */
 export const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
@@ -103,8 +106,14 @@ export const editorOf = (key, all = panes()) => all.find((p) => p.mod === EDITOR
 
 /** @param {string} key @returns {Move | null} */
 function moving(key) {
-  const move = /** @type {Move | null} */ (shared(MOVING));
-  return move?.key === key && Date.now() < move.until ? move : null;
+  const move = /** @type {Record<string, Move>} */ (shared(MOVING))?.[key];
+  return move && Date.now() < move.until ? move : null;
+}
+
+/** @param {string} key @param {Move | null} move */
+function setMove(key, move) {
+  const { [key]: _, ...others } = /** @type {Record<string, Move>} */ (shared(MOVING)) ?? {};
+  setShared(MOVING, move ? { ...others, [key]: move } : others);
 }
 
 /** Whether the editor of a file closes only to open in another space. @param {string} key */
@@ -113,7 +122,7 @@ export const isMoving = (key) => Boolean(moving(key));
 /** The editor says that it closed, and that its draft is there for the next one. @param {string} key */
 export function keptForMove(key) {
   const move = moving(key);
-  if (move) setShared(MOVING, { ...move, kept: true });
+  if (move) setMove(key, { ...move, kept: true });
 }
 
 /** Whether a new tab for this file is on its way. @param {string} key */
@@ -137,9 +146,12 @@ export const saveAll = () => { setShared(SAVE_ALL, newId()); };
 // GNU realpath also answers for a file that is not there.
 const FOLDER = 2, REAL_PATH = `[ ! -d "$1" ] || exit ${FOLDER}; [ -e "$1" ] && realpath "$1"`;
 
+/** @param {string} path @param {string | null} on @param {number} [timeout] */
+const lookUp = (path, on, timeout) => exec("sh", ["-c", REAL_PATH, "sh", path], { on, ...(timeout ? { timeout } : {}) });
+
 /** @param {string} path @param {string | null} on */
 async function realPath(path, on) {
-  const { code, stdout } = await exec("sh", ["-c", REAL_PATH, "sh", path], { on });
+  const { code, stdout } = await lookUp(path, on);
   if (code === 0) return stdout.replace(/\n$/, "");
   if (code === FOLDER) throw Error("This is a folder, not a file."); // such as a submodule in Git
   // A deleted file with unsaved edits must still open, to give them back.
@@ -201,29 +213,45 @@ async function until(done, cx) {
 }
 
 /**
- * Closes the editor of a file in its space, so that it can open in `target`: Herdr moves no tab to another space. False if it stays there.
+ * Closes the editor of a file in its space, so that it can open in `target`: Herdr moves no tab to another space. False if it
+ * stays there, and true if it is gone or another call moves it.
  * @param {import("herdr").PaneInfo} open @param {string | null} target @param {AsyncContext} cx
  */
 async function leaveSpace({ pane, tab, name: key }, target, cx) {
-  const home = () => spaces().find((s) => s.tabs.some((t) => t.id === tab)), from = home();
+  const there = () => panes().some((p) => p.pane === pane), home = () => spaces().find((s) => s.tabs.some((t) => t.id === tab)), from = home();
   if (!from || !target || from.id === target) return false;
   // The text of a deleted file, or edits that no draft has, are only in that editor.
   if (/** @type {Record<string, string>} */ (shared(TROUBLE))?.[key]) return false;
-  const alone = panes().filter((p) => p.tab === tab).length === 1;
-  if (alone && from.tabs.length === 1) {
+  // Two editors, as when an offline machine comes back with its tabs, share one draft: the other one could replace it.
+  if (panes().filter((p) => p.mod === EDITOR && p.name === key).length > 1) return false;
+  // A hidden editor does not read the disk, so it does not know that its file is gone. Unsaved edits have a draft.
+  if (!/** @type {Record<string, boolean>} */ (shared(DIRTY))?.[key]) {
+    const found = await lookUp(keyPath(key), keyMachine(key), LOOK_LIMIT).catch(/** @returns {null} */ () => null);
+    if (found?.code !== 0) return false;
+    if (isMoving(key) || !there()) return true;
+  }
+  setMove(key, { until: Date.now() + 2 * MOVE_LIMIT });
+  /** Whether another tab or pane does not leave now. @param {string} id */
+  const remains = (id) => !replacedTabs().includes(id);
+  const alone = !panes().some((p) => p.tab === tab && p.pane !== pane && remains(p.pane));
+  // Whether that space keeps another tab: others can have closed during the look at the disk, or can be on their way to another space.
+  const othersStay = () => Boolean(home()?.tabs.some((t) => t.id !== tab && remains(t.id)));
+  if (alone && !othersStay()) {
     // The last tab would close its space.
     run("tab.new", { space: from.id, focus: false, ...(from.folder ? { folder: from.folder } : {}) });
-    if (!await until(() => home()?.tabs.length > 1, cx)) return false;
+    if (!await until(othersStay, cx)) {
+      setMove(key, null);
+      return false;
+    }
   }
-  setShared(MOVING, { key, until: Date.now() + MOVE_LIMIT });
+  setMove(key, { until: Date.now() + MOVE_LIMIT });
   replaceTab(pane);
   if (alone) replaceTab(tab);
   if (alone) run("tab.close", { id: tab, confirmed: true });
   else run("pane.close", { pane });
-  const gone = () => !panes().some((p) => p.pane === pane);
-  await until(() => gone() && Boolean(moving(key)?.kept), cx);
-  setShared(MOVING, null);
-  return gone();
+  await until(() => !there() && Boolean(moving(key)?.kept), cx);
+  setMove(key, null);
+  return !there();
 }
 
 // Opens the new pane of a claim. Herdr says later which one it is.
@@ -262,7 +290,8 @@ export async function showFile(file, cx) {
       setShared(OPENING, null);
       claim = null;
     }
-    const open = editors.find((p) => p.name === key);
+    const same = editors.filter((p) => p.name === key), here = everywhere && spaces().find((s) => s.id === space);
+    const open = same.find((p) => here && here.tabs.some((t) => t.id === p.tab)) ?? same[0];
     if (everywhere && first && !file.quiet) {
       // Another call moves it, as after a double click.
       if (isMoving(key)) {

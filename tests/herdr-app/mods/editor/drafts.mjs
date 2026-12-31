@@ -57,12 +57,27 @@ test("a closed tab with edits offers to reopen, and “Discard my edits” loads
 });
 
 test("an editor that closes to open in another space keeps its edits, says so to the move and shows no notice", async () => {
-  const ui = await start(), move = { key: fileKey(PATH), until: 1e9 };
+  const ui = await start(), move = { until: 1e9 }, moving = "workbench-editor.moving";
   ui.field.edit("mine");
-  app.shared["workbench-editor.moving"] = move;
+  app.shared[moving] = { [fileKey(PATH)]: move };
   await ui.close();
-  assert.deepEqual([draft().text, app.notices, app.shared["workbench-editor.moving"]], ["mine", [], { ...move, kept: true }]);
+  assert.deepEqual([draft().text, app.notices, app.shared[moving]], ["mine", [], { [fileKey(PATH)]: { ...move, kept: true } }]);
   assert.equal((await start()).field.value(), "mine");
+});
+
+test("Markdown that shows as it reads still does after a move, and not after an ordinary close", async () => {
+  const path = "/repo/plan.md", rendered = (ui) => ui.view.rendered;
+  app.disk.set(path, "# Plan");
+  let ui = await start({ path });
+  await ui.click("rendered");
+  assert.equal(rendered(ui), true);
+  app.shared["workbench-editor.moving"] = { [fileKey(path)]: { until: 1e9 } };
+  await ui.close();
+  app.shared["workbench-editor.moving"] = {};
+  ui = await start({ path });
+  assert.equal(rendered(ui), true);
+  await ui.close();
+  assert.equal(rendered(await start({ path })), false);
 });
 
 test("edits that no draft can keep show as not saved, so that no move closes their editor", async () => {

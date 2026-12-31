@@ -34,7 +34,7 @@ export function selectTab(id) {
  */
 export function rowTabs({ tabs }, leaves = () => false) {
   const all = panes(), here = new Set(tabs.map((t) => t.id));
-  const away = Object.entries(globalFiles()).filter(([key]) => !here.has(editorOf(key, all)?.tab) && !isOpening(key) && !leaves(key));
+  const away = Object.entries(globalFiles()).filter(([key]) => !all.some((p) => p.mod === EDITOR && p.name === key && here.has(p.tab)) && !isOpening(key) && !leaves(key));
   return {
     tabs: [...tabs, ...away.map(([key, name], i) => /** @type {TabInfo} */ ({
       id: entryOf(key), index: tabs.length + 1 + i, name, named: true, active: false, status: null, panes: 1, zoomed: false,

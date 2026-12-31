@@ -18,17 +18,20 @@ const marks = (key) => /** @type {Record<string, any>} */ (shared(key)) ?? {};
 /** @param {string} tab */
 export const pinned = (tab) => Boolean(marks(PINNED)[tabOf(tab)]);
 
-/** The key of the file that a tab or an entry of the row shows, or null. @param {string} tab */
+/** The key of the file that a tab or an entry of the row shows, or null. In a split, this can be the file beside a terminal. @param {string} tab */
 export function keyOf(tab) {
-  const pane = leadOf({ id: tab }, panes());
-  return entryKey(tab) ?? (fileOf(pane) ? pane.name : null);
+  const files = inTab(tab).filter(fileOf), lead = leadOf({ id: tab }, files);
+  return entryKey(tab) ?? (files.find((p) => p.focused) ?? lead)?.name ?? null;
 }
 
 /** Whether a tab shows a file of all spaces. @param {string} tab */
 export const everywhere = (tab) => isGlobal(keyOf(tab));
 
+/** Whether a file of all spaces is in this tab, also beside another file. @param {string} tab */
+export const hasGlobal = (tab) => inTab(tab).some((p) => p.mod === EDITOR && isGlobal(p.name));
+
 /** Whether the closes of many tabs leave this one open. @param {string} tab */
-export const stays = (tab) => pinned(tab) || everywhere(tab);
+export const stays = (tab) => pinned(tab) || hasGlobal(tab);
 
 /** @param {string} tab */
 export const inTab = (tab) => panes().filter((p) => p.tab === tab);
@@ -73,7 +76,7 @@ function words({ name, file, lead, tab, preview, pin, unsaved, failed, deleted, 
     failed && "The edits of this file are not saved",
     preview && "Preview: the next file takes its place. Double-click to keep it open.",
     pin && "Pinned",
-    everywhere && (away ? "Shows in all spaces. Click to bring it to this one." : "Shows in all spaces"),
+    everywhere && (away ? "Shows in all spaces. Click to bring it to this one." : file ? "Shows in all spaces" : "Its file shows in all spaces"),
   ].filter(Boolean);
   return { tip: lines.join("\n"), spoken: [...lines, unsaved && !failed && "unsaved edits"].filter(Boolean).join(", ") };
 }
@@ -89,7 +92,7 @@ function tabFacts({ tabs, machine }, all = panes()) {
     const failed = editors.some((p) => trouble[p.name] === "unsaved");
     const facts = {
       id, tab, lead, file, inside, name: label(tab, lead, file), note: notes.get(id), preview: showsPreview(id, all), pin: pinned(id),
-      everywhere: Boolean(file) && isGlobal(lead.name), away: Boolean(entryKey(id)),
+      everywhere: everywhere(id), away: Boolean(entryKey(id)),
       failed, unsaved: failed || editors.some((p) => dirty[p.name]), deleted: Boolean(file) && trouble[lead.name] === "deleted",
     };
     return { ...facts, ...words(facts, machine) };
