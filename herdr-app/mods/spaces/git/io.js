@@ -1,11 +1,12 @@
 // Shared process and file operations for Git, worktrees and submodules.
 import { exec, notify, readTextFile, writeTextFile } from "herdr";
+import { errorText } from "../../../shared/errors.js";
 import { followed, followedArgs, gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
 import {
   appendLog, CONFLICT_ARGS, GIT_DIRS_ARGS, GIT_READS, gitArgv, gitDirs, incomingArgs, newestStash, STASH_ARGS,
   stashMoved, STATUS_ARGS,
 } from "./commands.js";
-import { errorText, withWarningIcon } from "../toasts.js";
+import { withWarningIcon } from "../toasts.js";
 
 /** @import { Toast } from "../toasts.js" */
 /** @import { Publish } from "./commands.js" */

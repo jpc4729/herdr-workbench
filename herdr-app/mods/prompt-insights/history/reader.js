@@ -4,8 +4,8 @@ import { Editor, h_flex, v_flex } from "gpui-base";
 import { accountName, toolName } from "../../../shared/tools.js";
 import { SMALL } from "../../../shared/ui/look.js";
 import { tryAgain } from "../../../shared/ui/state.js";
-import { total } from "../../../shared/ui/status.js";
 import { readerState } from "../ui.js";
+import { total } from "../../../shared/words.js";
 import { hostName } from "./filters.js";
 
 /** @import { Context } from "gpui-kit" */

@@ -148,10 +148,8 @@ export default class ConnectionsPanel extends View {
 
   /** @param {string} key @param {Context} cx */
   listKey(key, cx) {
-    if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
     // The tiles and the buttons are also beside each other.
-    else return !(this.filter.typing && (key === "left" || key === "right")) && this.lines.key({ left: "up", right: "down" }[key] ?? key, this.handle.is_focused(), cx);
-    return true;
+    return !(this.filter.typing && (key === "left" || key === "right")) && this.lines.key({ left: "up", right: "down" }[key] ?? key, this.handle.is_focused(), cx);
   }
 
   // ---- The panel -------------------------------------------------------------------

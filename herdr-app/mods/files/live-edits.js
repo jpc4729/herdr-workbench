@@ -14,7 +14,8 @@ import { panelShown } from "../../shared/window/panels.js";
 import { tilde } from "../../shared/paths.js";
 import { childTitle, clean } from "../../shared/sessions/place.js";
 import { request } from "../../shared/sessions/search.js";
-import { logo, total } from "../../shared/ui/status.js";
+import { logo } from "../../shared/ui/status.js";
+import { total } from "../../shared/words.js";
 import { INSET, ROW, glyph } from "./rows.js";
 
 /** @import { Context, Element } from "gpui-kit" */

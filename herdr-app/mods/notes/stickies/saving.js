@@ -1,7 +1,7 @@
 // How a sticky reaches the disk: each edit goes to the storage at once, where other windows see it, and one flush at a
 // time writes it. A write merges only its own card into the latest list.
 import { notify } from "herdr";
-import { errorMessage } from "../../../shared/window/open.js";
+import { errorMessage } from "../../../shared/errors.js";
 import { addCard, cardKey, readCard, readStack, storedList, writeList } from "./stack.js";
 
 /** @import { Context } from "gpui-kit" */

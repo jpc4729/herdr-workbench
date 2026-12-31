@@ -2,7 +2,7 @@
 // JSON per value and 8 MiB per store, so a text goes in as parts. The head
 // names the parts in use and changes last: a crash or a full store halfway
 // leaves the earlier draft whole.
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 
 /** @import { AsyncContext, Context } from "gpui-kit" */
 /** `base` is the text on disk that the edits are based on. @typedef {{ base: string, text: string }} Draft */

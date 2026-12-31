@@ -1,5 +1,6 @@
 // Worktree actions, loss confirmation and cleanup. Requests must match the
 // checks of the workbench-spaces engine, including the submodule commit IDs.
+import { capital, listed, total } from "../../shared/words.js";
 
 /** @import { Status } from "herdr" */
 /** @import { Subject, Upstream, Gone, PullRequest } from "./branches.js" */
@@ -50,14 +51,6 @@ export const sessionsIn = (sessions, path) => rowsIn(sessions, path, true);
 /** @param {Agent[]} busy @param {string} path */
 export const busyIn = (busy, path) => rowsIn(busy, path, true);
 
-/** @param {number} n @param {string} one */
-const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
-/** @param {string} s */
-const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-// "a", "a and b", "a, b and c".
-/** @param {string[]} parts */
-const listed = (parts) => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-
 // The lines of `git status --porcelain`, one per changed file.
 /** @param {string} status */
 const changedFiles = (status) => (status ?? "").split("\n").filter(Boolean);
@@ -71,12 +64,12 @@ export function gitLine(facts, { merged, pr, gh }) {
   const parts = [];
   if (facts.path) {
     const n = changedFiles(facts.status).length;
-    parts.push(n ? plural(n, "changed file") : "Clean");
+    parts.push(n ? total(n, "changed file") : "Clean");
   }
   const u = facts.upstream;
   parts.push(!u ? "local only" : u.gone ? `${u.remote} branch gone` : u.ahead ? `${u.ahead} not pushed to ${u.remote}` : `pushed to ${u.remote}`);
   if (merged) parts.push(`merged into ${facts.main}`);
-  else if (facts.notInMain) parts.push(`${plural(facts.notInMain, "commit")} not in ${facts.main}`);
+  else if (facts.notInMain) parts.push(`${total(facts.notInMain, "commit")} not in ${facts.main}`);
   if (gh === "ok") parts.push(pr?.fork ? "open PR from a fork" : pr ? `PR #${pr.number} ${pr.state.toLowerCase()}` : "no PR");
   return capital(parts.join(" · "));
 }
@@ -121,9 +114,9 @@ function remoteBlock(facts, pr, gh) {
 // remote as a sentence, such as "Submodule lib has 2 commits on no remote".
 /** @param {Submodule[]} submodules */
 export function submoduleText(submodules) {
-  if (submodules.length === 1) return `Submodule ${submodules[0].name} has ${plural(submodules[0].ids.length, "commit")} on no remote`;
+  if (submodules.length === 1) return `Submodule ${submodules[0].name} has ${total(submodules[0].ids.length, "commit")} on no remote`;
   const commits = submoduleCommits(submodules);
-  return `Submodules ${listed(submodules.map((s) => s.name))} have ${plural(commits, "commit")} on no remote`;
+  return `Submodules ${listed(submodules.map((s) => s.name))} have ${total(commits, "commit")} on no remote`;
 }
 
 /** @param {Submodule[]} submodules */
@@ -153,7 +146,7 @@ export function actionRows({ subject, facts, failed = null, sessions = [], busy 
   // A remove loses the worktree's changes and its submodules' commits on no remote.
   const loses = Boolean(facts && path && (changedFiles(facts.status).length || facts.submodules?.length));
   const spaces = new Set(sessions.map((s) => s.space)).size;
-  const closes = spaces ? `closes ${plural(spaces, "space")}` : undefined;
+  const closes = spaces ? `closes ${total(spaces, "space")}` : undefined;
   /** @param {string} label @param {boolean} loses */
   const asks = (label, loses) => (loses ? `${label}…` : label);
   const unmerged = merged === false;
@@ -204,11 +197,11 @@ const FILES_SHOWN = 8;
 export function lossText(row, loss, facts) {
   const { branch, path, main, upstream: u } = facts;
   const n = loss.files.length;
-  const discard = n ? `discard ${plural(n, "changed file")}` : null;
-  const drop = loss.unmerged ? (loss.commits ? `delete ${plural(loss.commits, "commit")} not in ${main}` : `delete unmerged branch ${branch}`) : null;
+  const discard = n ? `discard ${total(n, "changed file")}` : null;
+  const drop = loss.unmerged ? (loss.commits ? `delete ${total(loss.commits, "commit")} not in ${main}` : `delete unmerged branch ${branch}`) : null;
   const subs = loss.submodules ?? [];
   const subCommits = submoduleCommits(subs);
-  const lose = subs.length ? `lose ${plural(subCommits, "commit")} in ${subs.length === 1 ? `submodule ${subs[0].name}` : `${subs.length} submodules`}` : null;
+  const lose = subs.length ? `lose ${total(subCommits, "commit")} in ${subs.length === 1 ? `submodule ${subs[0].name}` : `${subs.length} submodules`}` : null;
   const losses = [discard, drop, lose].filter(Boolean);
   const deletes = row.deleteBranch === true;
   const saved = n ? `Worktrunk saves ${loss.unmerged ? "the changes" : "them"} to refs/wt-backup/${branch}, then removes the folder` : path ? "Worktrunk removes the folder" : "Worktrunk";
@@ -280,7 +273,7 @@ function cleanupLabel(chosen) {
   if (!chosen.length) return "Remove merged worktrees and branches";
   if (!worktrees) return `Delete ${branches}`;
   if (worktrees === chosen.length) return worktrees === 1 ? "Remove 1 worktree and its branch" : `Remove ${worktrees} worktrees and branches`;
-  return `Remove ${plural(worktrees, "worktree")} and ${branches}`;
+  return `Remove ${total(worktrees, "worktree")} and ${branches}`;
 }
 
 // The rows of the cleanup step, the cursor can reach each: each merged

@@ -2,8 +2,9 @@
 import { copyText } from "../../shared/copy.js";
 import { spacesIcon } from "../../shared/paths.js";
 import { ICON } from "../../shared/ui/icon.js";
+import { openStart } from "../../shared/window/start.js";
 import { hitName, startsFrom } from "./hits.js";
-import { openStart, workbench } from "./launch.js";
+import { workbench } from "./launch.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Hit } from "../../shared/sessions/search.js" */

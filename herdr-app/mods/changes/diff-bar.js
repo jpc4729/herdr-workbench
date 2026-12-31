@@ -7,8 +7,8 @@ import { GROUPS } from "../../shared/ui/changed-files.js";
 import { ICON, chromeIcon } from "../../shared/ui/icon.js";
 import { GAP, PAD, SMALL, TEXT } from "../../shared/ui/look.js";
 import { badge } from "../../shared/ui/panel.js";
-import { thousands } from "../../shared/ui/status.js";
 import { openFile } from "../../shared/window/open.js";
+import { thousands } from "../../shared/words.js";
 import { flat } from "./ask.js";
 
 /** @import { Element } from "gpui-kit" */

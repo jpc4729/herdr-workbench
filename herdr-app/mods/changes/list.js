@@ -7,8 +7,8 @@ import { iconButton } from "../../shared/ui/button.js";
 import { GROUPS, changedFile, groupRows, groupTitle, rowKey } from "../../shared/ui/changed-files.js";
 import { ICON, chromeIcon } from "../../shared/ui/icon.js";
 import { CLEAR, PANEL_ROW, SMALL } from "../../shared/ui/look.js";
-import { thousands } from "../../shared/ui/status.js";
 import { baseName } from "../../shared/window/open.js";
+import { thousands } from "../../shared/words.js";
 import { flat } from "./ask.js";
 
 /** @import { Context, Element, MouseMoveEvent } from "gpui-kit" */

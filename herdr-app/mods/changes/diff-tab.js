@@ -4,11 +4,12 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
 import { checking, exec, nextCommand, panes, props, readTextFile, run, setShared, settings, shared, spaces, theme, writeTextFile } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { pause, refreshDue, watchRepo } from "../../shared/git/refresh.js";
 import { PAD, SMALL, TEXT, font, textSize } from "../../shared/ui/look.js";
 import { stateNote, tryAgain } from "../../shared/ui/state.js";
-import { thousands } from "../../shared/ui/status.js";
-import { DIFFS, errorMessage } from "../../shared/window/open.js";
+import { DIFFS } from "../../shared/window/open.js";
+import { thousands } from "../../shared/words.js";
 import { Asked, MOD, agentsIn, flat } from "./ask.js";
 import { changeEnd, changeStarts, changesOf, cutLines, diffRows, drawRow, drawSides, gutterWidth, measure, rowHeight, rowsWidth, sideRows, withMarks } from "./diff.js";
 import { diffBar } from "./diff-bar.js";
@@ -60,7 +61,7 @@ export class DiffTab {
     /** @type {Target | undefined} */
     this.target = undefined;
     this.key = "";
-    /** The visit, as shared/refresh.js wants it. @type {import("../../shared/git/refresh.js").Visit | null} */
+    /** The visit, as shared/git/refresh.js wants it. @type {import("../../shared/git/refresh.js").Visit | null} */
     this.context = null;
     this.loading = false;
     /** @type {DiffRow[]} */

@@ -1,11 +1,11 @@
 // What the rows of repos and folders start and copy, for their buttons, a held press and their menus.
 import { notify, run, setShared, shared } from "herdr";
-import { errorText } from "../toasts.js";
 import { freshProfiles } from "./model.js";
 import { pinData } from "./start-data.js";
 import { copyText } from "../../../shared/copy.js";
+import { errorText } from "../../../shared/errors.js";
 import { folderFilter } from "../../../shared/sessions/search.js";
-import { START_SIZE } from "../../../shared/ui/popup.js";
+import { startPopup } from "../../../shared/window/start.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Place } from "./model.js" */
@@ -25,7 +25,7 @@ export const terminalIn = ({ path, machine }) => run("space.new", { folder: path
 
 /** Opens the sessions of all tools that can resume, with a filter that the user can change in the search field. @param {View} view @param {string} folder a path or the key of a repo */
 export const openResume = (view, folder) =>
-  view.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: { step: "search", recent: true, query: folderFilter(folder), agents: view.agents } });
+  view.showOverlay(startPopup({ step: "search", recent: true, query: folderFilter(folder), agents: view.agents }));
 
 /** A checkout copies the root of its worktree, and a folder outside Git its own path. @param {View} view @param {Place} x @param {Context} cx @param {boolean} [asName] only the name of the folder */
 export function copyPath({ engine }, { path }, cx, asName = false) {

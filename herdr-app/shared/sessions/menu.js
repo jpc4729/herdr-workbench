@@ -1,14 +1,14 @@
 // The menu of a session or a sub-agent, the same in Spaces, Sessions and Agents, and the questions before one closes.
-import { agents, openOverlay, panes, run, spaces, terminals } from "herdr";
+import { agents, panes, run, spaces, terminals } from "herdr";
 import { askName, shortName } from "../ask.js";
 import { ask, endings, helpers } from "./close.js";
 import { chooseSession, sessionChoices } from "./fork.js";
 import { rowName } from "./live.js";
 import { childTitle, isChild, renameCommand, withoutPlace } from "./place.js";
 import { ICON, chromeIcon } from "../ui/icon.js";
-import { popupSize, START_SIZE } from "../ui/popup.js";
 import { spacesIcon } from "../paths.js";
-import { total } from "../ui/status.js";
+import { openStart } from "../window/start.js";
+import { total } from "../words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
@@ -20,9 +20,6 @@ import { total } from "../ui/status.js";
  * `kids` is for a row that can show its sub-agents.
  * @typedef {{ opening?: () => void, start?: (props: ForkProps) => void, kids?: { shown: boolean, toggle: (cx: Context) => void } | null }} List
  */
-
-/** @param {ForkProps} props */
-const openStart = (props) => openOverlay({ mod: "workbench-start", kind: "popup", ...popupSize(START_SIZE.width, START_SIZE.height), props });
 
 // The tools whose closed sessions “Resume a session…” lists.
 const RESUMED = new Set(["claude", "codex", "antigravity", "agy"]);

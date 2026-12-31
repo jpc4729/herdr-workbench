@@ -1,6 +1,6 @@
 // What the panel says of a report, in words.
 import { tilde } from "../../shared/paths.js";
-import { total } from "../../shared/ui/status.js";
+import { total } from "../../shared/words.js";
 import { visible } from "./text.js";
 
 /** @import { Check, Command, Report } from "./report.js" */

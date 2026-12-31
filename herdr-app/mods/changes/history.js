@@ -2,13 +2,13 @@
 // Git only while it is open.
 import { div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
+import { errorMessage } from "../../shared/errors.js";
 import { ago } from "../../shared/time.js";
 import { textButton } from "../../shared/ui/button.js";
 import { chevron } from "../../shared/ui/icon.js";
 import { CLEAR, GAP, PANEL_ROW, SMALL, TEXT } from "../../shared/ui/look.js";
 import { scrollList } from "../../shared/ui/menu.js";
 import { stateNote, tryAgain } from "../../shared/ui/state.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { FIRST, history } from "./git.js";
 
 /** @import { Context, Element } from "gpui-kit" */

@@ -1,9 +1,10 @@
 // Git and Worktrunk discovery for Start. All reads use the same clone as
 // the workbench-spaces engine. Only display hints can outlive the popup.
 import { exec, appHome } from "herdr";
+import { errorText } from "../../shared/errors.js";
 import { projects } from "../../shared/paths.js";
 import { githubRemote } from "../../shared/git/github.js";
-import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules } from "../../shared/git/removal.js";
+import { checkStaleWorktree, REMOVAL_STATUS, unpushedSubmodules, commitOf, defaultBranch, inAny } from "../../shared/git/removal.js";
 import {
   checkouts, branchList, prunableBranches, stalePaths, branchFacts,
   worktreeFacts, pullRequests, pruneCandidates,
@@ -13,12 +14,6 @@ import {
 /** @import { Checkout, Subject, Gone, Branches, Hints } from "./branches.js" */
 /** @import { ActionFacts } from "./actions.js" */
 /** @typedef {Required<Pick<Hints, "wt" | "prs" | "prune">>} HintMaps */
-
-/** @param {unknown} error @param {string} [fallback] */
-export function errorMessage(error, fallback) {
-  const message = error && typeof error === "object" && "message" in error ? error.message : null;
-  return String(message ?? fallback ?? error);
-}
 
 // Why the command `name` failed with the result `r`: the last line of its
 // stderr, without the name that the launcher puts first, else its exit code.
@@ -32,22 +27,8 @@ async function git(path, ...args) {
   return r.stdout;
 }
 
-// A ref that is not there gives "", any other failure throws.
-/** @param {string} path @param {string} ref */
-async function commitOf(path, ref) {
-  const r = await exec("git", ["-C", path, "rev-parse", "-q", "--verify", ref]);
-  if (r.code === 1) return "";
-  if (r.code !== 0) throw new Error(failure(r, "git"));
-  return r.stdout.trim();
-}
-
-// Whether `commit` is in any of `refs` in the repo of `path`, as the engine's
-// remote delete checks it.
-/** @param {string} path @param {string} commit @param {string[]} refs */
-async function inAny(path, commit, refs) {
-  for (const ref of refs) if ((await exec("git", ["-C", path, "merge-base", "--is-ancestor", commit, ref])).code === 0) return true;
-  return false;
-}
+/** As the checks in shared/git/removal.js run Git. @param {string} path @param {string[]} args */
+const runGit = (path, args) => exec("git", ["-C", path, ...args]);
 
 /** @param {string} path */
 async function worktreeSubmodules(path) {
@@ -77,13 +58,6 @@ async function eachAtOnce(items, read) {
   return out;
 }
 
-// The repo's default branch as wt names it, the engine's own read, else "".
-/** @param {string} primary */
-async function defaultBranch(primary) {
-  const pending = exec("wt", ["-C", primary, "config", "state", "default-branch", "get"], { cwd: primary, timeout: HINT_TIMEOUT });
-  return (await quietly(pending, (out) => out.trim())) ?? "";
-}
-
 // The local branches whose only worktree is prunable (see prunableBranches),
 // each as { merged }: in the default branch by the ancestry check of the
 // engine's remote delete, as wt gives such a branch no integration.
@@ -94,7 +68,7 @@ async function goneBranches(primary, porcelain) {
   const gone = new Map();
   if (!names.length) return gone;
   const main = await defaultBranch(primary);
-  for (const name of names) gone.set(name, { merged: Boolean(main) && name !== main && await inAny(primary, `refs/heads/${name}`, [`refs/heads/${main}`]) });
+  for (const name of names) gone.set(name, { merged: Boolean(main) && name !== main && await inAny(runGit, primary, `refs/heads/${name}`, [`refs/heads/${main}`]) });
   return gone;
 }
 
@@ -156,7 +130,7 @@ export async function branchesOf({ key, path }, open = [], trees = worktrees(pat
   if (listed.status === "rejected") throw listed.reason;
   const { local, primary, porcelain } = listed.value;
   /** @param {unknown} reason @returns {Branches} */
-  const partial = (reason) => ({ local, branches: [], remote: [], upstreams: null, warning: errorMessage(reason) });
+  const partial = (reason) => ({ local, branches: [], remote: [], upstreams: null, warning: errorText(reason) });
   if (refs.status === "rejected") return partial(refs.reason);
   if (names.status === "rejected") return partial(names.reason);
   if (ignoreCase.status === "rejected") return partial(ignoreCase.reason);
@@ -214,10 +188,10 @@ export async function actionFacts(repoPath, { path, branch }, trees = worktrees(
   const sameName = !ref.upstream || ref.upstream.head === name;
   const [notInMain, remoteHead, repo] = await Promise.all([
     main ? git(primary, "rev-list", "--count", `refs/heads/${main}..refs/heads/${name}`).then(Number, /** @returns {null} */ () => null) : null,
-    remote && sameName ? commitOf(primary, `refs/remotes/${remote}/${name}`) : "",
+    remote && sameName ? commitOf(runGit, primary, `refs/remotes/${remote}/${name}`) : "",
     sameName ? githubRemote(exec, primary, remote ?? "origin") : null,
   ]);
-  const remoteInMain = Boolean(remoteHead && main) && await inAny(primary, remoteHead, [`refs/remotes/${remote}/${main}`, `refs/heads/${main}`]);
+  const remoteInMain = Boolean(remoteHead && main) && await inAny(runGit, primary, remoteHead, [`refs/remotes/${remote}/${main}`, `refs/heads/${main}`]);
   return { ...base, head: ref.head, status, main, notInMain, upstream: ref.upstream, remoteHead, remoteInMain, repo, submodules, gone };
 }
 
@@ -235,7 +209,7 @@ export async function cleanupFacts(repoPath, trees = worktrees(repoPath)) {
   if (pruned.code !== 0) throw new Error(failure(pruned, "wt"));
   const candidates = await eachAtOnce(pruneCandidates(pruned.stdout), async (c) => ({
     ...c,
-    head: await commitOf(primary, `refs/heads/${c.branch}`),
+    head: await commitOf(runGit, primary, `refs/heads/${c.branch}`),
     status: c.path ? await git(c.path, ...REMOVAL_STATUS) : null,
     submodules: c.path ? await worktreeSubmodules(c.path) : [],
   }));

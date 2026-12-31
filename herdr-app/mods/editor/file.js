@@ -2,8 +2,9 @@
 // edits are based on goes with each save, so a save cannot replace text the person has not seen.
 import { EditorState } from "gpui-base";
 import { exec, notify, readTextFile, setShared, settings, shared, theme, writeTextFile } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { checkNote, makeFolder, noteTitle, notesFolder } from "../../shared/notes.js";
-import { DIRTY, TROUBLE, baseName, errorMessage, fileKey, keepOpen, keyPlace } from "../../shared/window/open.js";
+import { DIRTY, TROUBLE, baseName, fileKey, keepOpen, keyPlace } from "../../shared/window/open.js";
 import { AutoSave } from "./auto-save.js";
 import { keepCursor, restoreCursor } from "./cursors.js";
 import { Drafts, readDraft, storageError } from "./draft.js";

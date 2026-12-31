@@ -9,6 +9,7 @@ import { DIALOG_ROW, SMALL, TWO_LINES, faint } from "../../shared/ui/look.js";
 import { noMatch, stateNote, tryAgain } from "../../shared/ui/state.js";
 import { logo } from "../../shared/ui/status.js";
 import { segments } from "../../shared/ui/tabs.js";
+import { total } from "../../shared/words.js";
 import { FOOTER_HEIGHT, footer } from "../../shared/ui/footer.js";
 import { hitName, identity, lastOpenWords, speaker } from "./hits.js";
 import { ROW_PAD, SECTION_HEIGHT, agentOf } from "./rows.js";
@@ -44,7 +45,7 @@ export function linesOf({ search: s, commands, prompts, query, recent, agents })
 function drawLine({ key, height, label, header, hit, recent, agent }, selected, t) {
   const row = v_flex().id(key).h(height).flex_none().justify_center().pl(ROW_PAD).pr(12);
   if (header) return row.text_size(SMALL).font_semibold().text_color(t.muted).child(label);
-  const matches = !hit?.count ? "" : hit.count === 1 ? "1 match" : `${hit.count} matches`;
+  const matches = hit?.count ? total(hit.count, "match", "matches") : "";
   const excerpt = hit && hit.role !== "name" ? `${speaker(hit.role)} · ${hit.excerpt}` : "";
   const detail = hit ? identity(hit, recent ? "" : undefined) : "", last = recent ? lastOpenWords(hit) : null, key_ = key === "app.palette" ? shortcut(key) : "";
   const description = [label, matches, detail, last?.full, hit?.cwd, hit && !hit.name && `ID ${hit.id}`, excerpt].filter(Boolean).join("\n");

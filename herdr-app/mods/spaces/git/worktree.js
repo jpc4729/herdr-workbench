@@ -3,6 +3,7 @@
 // with no UI and no herdr import, so that node can test it.
 
 import { gitError } from "../../../shared/git/state.js";
+import { listed, total } from "../../../shared/words.js";
 import { sshArgs } from "./commands.js";
 
 /** @import { ExecResult, PaneInfo, SpaceInfo } from "herdr" */
@@ -189,12 +190,6 @@ export function removedToast(req, outcome) {
   return { title: req.deleteBranch === true ? `Removed ${req.branch} and its branch` : `Removed ${label} · branch kept`, level: "success" };
 }
 
-/** @param {number} n @param {string} one @param {string} many */
-const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-// "a", "a and b", "a, b and c".
-/** @param {string[]} parts */
-const listed = (parts) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
-
 // The one toast of a cleanup from its `results`, one per branch: { branch,
 // path, outcome } when wt ran (see removeOutcome), else { branch, path,
 // reason }. It counts the worktrees removed and the branches deleted with
@@ -209,7 +204,7 @@ export function cleanupToast(results) {
   const branches = gone.filter((r) => !r.path).length;
   const kept = results.filter((r) => r.reason || retained(r)).map((r) =>
     `Kept ${r.branch}: ${r.reason ?? `its worktree is removed, Worktrunk says ${r.outcome.slice("retained_".length).replaceAll("_", " ")}`}`);
-  const what = listed([worktrees ? counted(worktrees, "worktree", "worktrees") : null, branches ? counted(branches, "branch", "branches") : null].filter(Boolean));
+  const what = listed([worktrees ? total(worktrees, "worktree") : null, branches ? total(branches, "branch", "branches") : null].filter(Boolean));
   const title = `Removed ${what || "nothing"}${kept.length ? `, kept ${kept.length}` : ""}`;
   const body = [gone.length ? `Removed ${listed(gone.map((r) => r.branch))}` : null, ...kept].filter(Boolean).join("\n");
   return { title, body, level: kept.length ? "warning" : "success" };

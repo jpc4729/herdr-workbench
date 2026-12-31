@@ -12,10 +12,11 @@ import { textButton } from "../../../shared/ui/button.js";
 import { RING } from "../../../shared/ui/focus.js";
 import { chromeIcon, icon } from "../../../shared/ui/icon.js";
 import { PANEL_ROW, SMALL, TEXT, TWO_LINES, faint } from "../../../shared/ui/look.js";
-import { GROUP_GAP, SIDE, groupRow, openedMenu, stateCount, titleInk } from "../../../shared/ui/session-row.js";
+import { GROUP_GAP, SIDE, groupRow, openedMenu, stateCount, titleInk, hoverRow } from "../../../shared/ui/session-row.js";
 import { stateNote } from "../../../shared/ui/state.js";
-import { logo, stateIcon, symbol, total } from "../../../shared/ui/status.js";
+import { logo, stateIcon, symbol } from "../../../shared/ui/status.js";
 import { viewTabs } from "../../../shared/ui/tabs.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { SessionItem, sessionCounts } from "./model.js" */
@@ -123,7 +124,7 @@ export function sessionResult(view, { id, item }, peeked, t, visible) {
   if (!visible) return offscreen(view.focus, id, said, keys, TWO_LINES).on_click(click);
   const { state, tool } = marks(row, t);
   const result = h_flex().id(id).h(TWO_LINES).flex_none().pl(SIDE - RING).pr(2 - RING).gap(GAP).items_center().rounded(4).cursor_pointer()
-    .role("button").tooltip(tip).accessibility_label(said).on_click(click).on_mouse_down("right", (_e, cx) => view.openMenu(id, cx, menu)).on_hover((on, cx) => view.hover(id, on, cx))
+    .role("button").tooltip(tip).accessibility_label(said).on_click(click).on_mouse_down("right", (_e, cx) => view.openMenu(id, cx, menu)).on_hover((on, cx) => hoverRow(view, id, on, cx))
     .when(row.selected, (el) => el.bg(t.selected)).when(!row.selected, (el) => el.hover((s) => s.bg(t.hover))).when(peeked && !row.selected, (el) => el.bg(t.hover))
     .child(v_flex().w(MARK).h(34).pt(2).flex_none().gap(5).items_center().child(pick?.shown ? pickBox(pick, id, row.title, t).mt(-4).mb(-4) : state).when(!row.kids, (el) => el.child(childMark(t))))
     .child(resultText(view, item, tool, t))

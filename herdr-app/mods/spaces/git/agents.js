@@ -5,6 +5,7 @@ import { agentLine } from "../../../shared/ask.js";
 import { liveAgents } from "../list/model.js";
 import { terminalList } from "../list/sessions.js";
 import { Refusal } from "../toasts.js";
+import { holds, isBusy, within } from "../../../shared/git/agents.js";
 import { runGit } from "./io.js";
 import { GIT_DIR_ARGS } from "./commands.js";
 
@@ -14,15 +15,10 @@ import { GIT_DIR_ARGS } from "./commands.js";
 /** `above`: the folder of the terminal, if the checkout is only below it. `cwd` is then the path of the checkout in that folder, which can go through a link. @typedef {{ above?: string, cwd?: string }} Above */
 
 /** @param {LiveAgent[]} agents */
-export const agentLines = (agents) => agents.map(({ program, title, status }) => agentLine({ program: program ?? "An agent", title: title === program ? "" : title, status }));
-
-/** @param {string} dir */
-const slash = (dir) => dir.endsWith("/") ? dir : `${dir}/`;
-/** Whether a folder is another one or below it. @param {string | null | undefined} dir @param {string} top */
-const within = (dir, top) => Boolean(dir) && slash(dir).startsWith(slash(top));
+export const agentLines = (agents) => agents.map(({ program, title, status }) => agentLine({ program, title, status }));
 
 /** The live terminals of this computer with an agent that works or waits, also one with neither a pane nor a parent in Spaces. @returns {LiveAgent[]} */
-const busyTerminals = () => terminalList().filter((t) => !t.machine && t.state === "live" && (t.status === "working" || t.status === "blocked") && t.cwd)
+const busyTerminals = () => terminalList().filter((t) => !t.machine && t.state === "live" && isBusy(t.status) && t.cwd)
   .map((t) => ({ path: t.cwd, cwd: t.cwd, status: /** @type {LiveAgent["status"]} */ (t.status), title: t.title ?? "", program: t.program?.name ?? null, terminal: t.address }));
 
 /** The Git folder of the checkout with a folder, or null outside Git. The palette also works while the sidebar is closed and reads nothing. @param {Map<string, Git>} known @param {string} path */
@@ -55,7 +51,7 @@ export async function agentsIn(known, items, path, gitDir, below = false) {
 
 /** The agents in the folder above a checkout: they can edit it, but the sidebar does not count them there. @param {Above} selected @param {string} path */
 export const agentsAbove = ({ above, cwd }, path) =>
-  above ? busyTerminals().filter((t) => within(t.cwd, above) && [path, cwd].some((to) => to && within(to, t.cwd))) : [];
+  above ? busyTerminals().filter((t) => holds(t.cwd, above, [path, cwd])) : [];
 
 /** Reads no Git, so that a removal can check once more right before it runs. @param {string} path @param {LiveAgent[]} [agents] those that are known */
 export function checkTerminals(path, agents = []) {

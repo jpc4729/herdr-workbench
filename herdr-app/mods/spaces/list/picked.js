@@ -2,16 +2,16 @@
 // start a new session from them, copy their IDs and close them.
 import { h_flex, v_flex, Button } from "gpui-base";
 import { div } from "gpui-kit";
-import { notify, panes, spaces } from "herdr";
-import { sidebar } from "../host.js";
+import { notify, panes } from "herdr";
 import { copyText } from "../../../shared/copy.js";
-import { TOOLS, identifyAll } from "../../../shared/sessions/fork.js";
+import { errorText } from "../../../shared/errors.js";
+import { TOOL_OF, identifyAll } from "../../../shared/sessions/fork.js";
 import { ask, endings } from "../../../shared/sessions/close.js";
 import { ICON, chromeIcon, icon as drawIcon } from "../../../shared/ui/icon.js";
 import { SMALL, TEXT, focusRing } from "../../../shared/ui/look.js";
-import { LAST } from "../../../shared/ui/session-row.js";
-import { total } from "../../../shared/ui/status.js";
-import { errorText, withWarningIcon } from "../toasts.js";
+import { LAST, reaches } from "../../../shared/ui/session-row.js";
+import { withWarningIcon } from "../toasts.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
@@ -65,7 +65,7 @@ export class Picked {
 /** The checked sessions with their IDs, and with `start` only those with a folder. It says which ones it leaves out. @param {Entry[]} picked @param {string} failed @param {boolean} [start] */
 async function known(picked, failed, start = false) {
   try {
-    const agents = picked.filter((e) => TOOLS[e.program?.key]);
+    const agents = picked.filter((e) => TOOL_OF[e.program?.key]);
     const found = (agents.length ? await identifyAll(agents.map((e) => e.terminal)) : []).map((s) => (start && !s?.folder ? null : s));
     const left = picked.filter((e) => !found[agents.indexOf(e)]).map((e) => e.title);
     if (left.length === picked.length) throw new Error("Workbench cannot tell which sessions these are. A new one has an ID only after its first message.");
@@ -85,7 +85,7 @@ async function copyIds(picked, cx) {
 }
 
 /** Opens the popup that starts a new session from these, in the folder of the first one. @param {Entry[]} picked @param {(props: Start) => void} open */
-export async function combine(picked, open) {
+async function combine(picked, open) {
   const from = await known(picked, "Cannot start from these sessions", true);
   if (from.length) open({ step: "combine", folder: from[0].folder, session: { title: total(from.length, "session"), profile: from[0].profile, from } });
 }
@@ -115,7 +115,7 @@ export function pickOf(view, id, x, place) {
   const { terminals } = view.picked;
   return {
     on: terminals.has(x.terminal),
-    shown: terminals.size > 0 || view.reaches(id),
+    shown: terminals.size > 0 || reaches(view, id),
     toggle: (cx, through = false) => {
       if (!terminals.size) view.picked.covered = id;
       view.picked.toggle(x.terminal, through);
@@ -132,11 +132,11 @@ export function clearPicked({ picked }, cx) {
 
 // What the bar does with the checked sessions, as they are at the click. They stay checked, so that a new session can
 // start from them before they close.
-/** @param {View} view */
-export function pickedActions(view) {
+/** @param {View} view @param {() => Item[]} items those of the list now */
+export function pickedActions(view, items) {
   /** @param {(picked: Entry[], cx: Context) => void} act @returns {RowAction} */
   const each = (act) => (cx) => {
-    const picked = view.picked.among(pickableIn(sidebar(spaces(), view.startData.pins).items));
+    const picked = view.picked.among(pickableIn(items()));
     if (picked.length) act(picked, cx);
     cx.notify();
   };

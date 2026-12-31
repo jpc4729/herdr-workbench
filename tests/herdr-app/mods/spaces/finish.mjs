@@ -268,6 +268,19 @@ describe("the commit flow", { concurrency: 4 }, () => {
     await assert.rejects(runFinish(silent, seen, staged), (e) => e.committed === null && e.message.includes("Check the local commit"));
   });
 
+  test("The commit of an agent during a hook that fails is not taken for the own one", async (t) => {
+    const { write, git, exec, review } = fixture(t);
+    write("file", "mine");
+    git("add", "file");
+    const other = async (cmd, args, options) => {
+      if (!args.includes("commit")) return exec(cmd, args, options);
+      git("commit", "-qnm", "agent", "--allow-empty", "--only");
+      return { code: 1, stdout: "", stderr: "the hook failed" };
+    };
+    await assert.rejects(runFinish(other, await review(), staged), (e) => e.committed === null && e.message.startsWith("the hook failed"));
+    assert.deepEqual([git("log", "-1", "--format=%s"), git("diff", "--cached", "--name-only")], ["agent", "file"]);
+  });
+
   test("An unpublished branch pushes only its own name and sets its upstream", async (t) => {
     const { base, path, git, gitAt, remote, exec } = fixture(t);
     const branch = "feat/active-topic";

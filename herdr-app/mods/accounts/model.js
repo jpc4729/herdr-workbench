@@ -17,6 +17,7 @@ import { tilde } from "../../shared/paths.js";
 import { DAY, NONE, nearLimit, until } from "../../shared/accounts.js";
 import { age, ago } from "../../shared/time.js";
 import { TOOLS, accountName } from "../../shared/tools.js";
+import { total } from "../../shared/words.js";
 
 // The tools that a removal logs out.
 export const LOGS_OUT = ["claude", "codex"];
@@ -181,20 +182,17 @@ export function missingTip(a, w) {
   return "Grok reports no 5-hour or weekly limit";
 }
 
-/** @param {number} n @param {string} unit */
-const count = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
-
 // What a removal keeps or deletes: the email, the number of sessions and, when
 // known, the size.
 /** @param {{email: string, sessions: number, size?: string}} facts */
-export const historyLine = ({ email, sessions, size }) => [email, count(sessions, "session"), size].filter(Boolean).join(" · ");
+export const historyLine = ({ email, sessions, size }) => [email, total(sessions, "session"), size].filter(Boolean).join(" · ");
 
 /** @param {number} resets @param {number} now */
 function spokenReset(resets, now) {
   if (resets <= now) return "reset";
   if (resets - now < DAY) {
     const { h, m } = until(resets, now);
-    return `resets in ${[h && count(h, "hour"), m && count(m, "minute")].filter(Boolean).join(" ")}`;
+    return `resets in ${[h && total(h, "hour"), m && total(m, "minute")].filter(Boolean).join(" ")}`;
   }
   const d = new Date(resets * 1000);
   return `resets ${DAY_NAMES[d.getDay()]} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -214,9 +212,9 @@ function spokenAge(saved, now) {
   if (saved == null) return "Never updated.";
   const s = Math.max(0, now - saved);
   if (s < 60) return "Updated just now.";
-  if (s < 3600) return `Updated ${count(Math.floor(s / 60), "minute")} ago.`;
-  if (s < DAY) return `Updated ${count(Math.floor(s / 3600), "hour")} ago.`;
-  return `Updated ${count(Math.floor(s / DAY), "day")} ago.`;
+  if (s < 3600) return `Updated ${total(Math.floor(s / 60), "minute")} ago.`;
+  if (s < DAY) return `Updated ${total(Math.floor(s / 3600), "hour")} ago.`;
+  return `Updated ${total(Math.floor(s / DAY), "day")} ago.`;
 }
 
 // What the row of an account that is not ready says.
@@ -270,7 +268,3 @@ export const ACTIONS = {
   finish: { text: "Finish", about: (account) => `Ends the removal of ${account}` },
   reconnect: { text: "Reconnect", about: (account) => `Brings back ${account} with its history` },
 };
-
-// The words of an error as a sentence. Workbench starts them with a small letter.
-/** @param {string} text */
-export const sentence = (text) => (text ? `${text[0].toUpperCase()}${text.slice(1)}`.replace(/([^.!?…])$/, "$1.") : "");

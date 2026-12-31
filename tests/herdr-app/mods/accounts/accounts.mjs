@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { accounts, percentText, resetText } from "../../../../herdr-app/shared/accounts.js";
 import {
   installedTools, sections, cursorRows, firstCursor, ageText, detailLine, emptyNote, rowLabel, keyOf, due, nextDueIn,
-  ageState, failTip, refreshTip, actionOf, optional, withStatus, removable, sentence,
+  ageState, failTip, refreshTip, actionOf, optional, withStatus, removable,
 } from "../../../../herdr-app/mods/accounts/model.js";
 import { connecting, listedRow, loginSpace, loginStatus, nameError, newAccount, statusArgv } from "../../../../herdr-app/mods/accounts/login.js";
 import { choices, removalFacts, removalText, waitArgv } from "../../../../herdr-app/mods/accounts/removal.js";
@@ -285,7 +285,6 @@ test("the age cell marks usage past 15 minutes and a try that saved nothing", ()
 });
 
 test("a failed refresh keeps the data and says how old it is", () => {
-  assert.equal(sentence("could not log out"), "Could not log out.");
   assert.equal(failTip(aged("codex", 7200, 600), NOW), "Cannot refresh the usage: the last try got no usage. Showing data from 2 h ago.");
   assert.equal(failTip(aged("codex", 7200, 600), NOW, "workbench exited with 1"), "Cannot refresh the usage: workbench exited with 1. Showing data from 2 h ago.");
   assert.equal(failTip(aged("grok", null, 600), NOW), "Cannot refresh the usage: the last try got no usage. No usage saved yet.");

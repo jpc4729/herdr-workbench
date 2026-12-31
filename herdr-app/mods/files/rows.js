@@ -10,8 +10,8 @@ import { RING } from "../../shared/ui/focus.js";
 import { ICON, chevron, chromeIcon, icon, spinner } from "../../shared/ui/icon.js";
 import { CLEAR, PANEL_ROW, SMALL, focusRing } from "../../shared/ui/look.js";
 import { LAST, moreButton } from "../../shared/ui/session-row.js";
-import { total } from "../../shared/ui/status.js";
 import { baseName } from "../../shared/window/open.js";
+import { total } from "../../shared/words.js";
 import { under } from "./work.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */

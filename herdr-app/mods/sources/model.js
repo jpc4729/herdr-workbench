@@ -1,5 +1,6 @@
 // What the Rules & skills panel says, without the native parts. workbench-sources.py finds the data.
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
+import { TOOLS, toolName } from "../../shared/tools.js";
 
 /** `on` is set only for what the setup of Workbench gives, and `switch` says if the user can turn it off. @typedef {{ kind: "flow" | "rules" | "skill" | "role" | "plugin" | "options" | "theme" | "branches", name: string, source: string, note: string, about: string, missing?: boolean, on?: boolean, switch?: boolean }} Item */
 /** `shown` is the folder as a person reads it. @typedef {{ id: "workbench" | "profile" | "tool" | "shared" | "folder" | "managed", name: string, folder: string, shown: string, items: Item[] }} Group */
@@ -12,13 +13,11 @@ export const POLL = 10_000; // for changes of the files, as the Explorer and Git
 /** Why a helper failed, in words. @param {unknown} error */
 export const message = (error) => errorMessage(error).replace(/^workbench: /, "");
 
-export const TOOLS = [
-  { id: "claude", name: "Claude", full: "Claude Code" }, { id: "codex", name: "Codex", full: "Codex" },
-  { id: "agy", name: "Antigravity", full: "Antigravity" }, { id: "grok", name: "Grok", full: "Grok" },
-];
+/** The tabs have little room. @type {[string, string][]} */
+export const TABS = TOOLS.map(({ tool, name }) => [tool, tool === "claude" ? "Claude" : name]);
 
-/** @param {string} tool */
-export const isTool = (tool) => TOOLS.some(({ id }) => id === tool);
+/** @param {string} id */
+export const isTool = (id) => TOOLS.some(({ tool }) => tool === id);
 
 const KINDS = ["flow", "rules", "options", "theme", "branches", "role", "skill", "plugin"];
 /** @type {Record<Item["kind"], string>} */
@@ -28,10 +27,9 @@ export const kindOf = ({ kind, name }) => KIND[kind] === name ? "" : KIND[kind];
 
 /** What the user must know before the list, or null. @param {Sources} sources @returns {Banner | null} */
 export function banner({ tool, state, stale }) {
-  const { full } = TOOLS.find(({ id }) => id === tool);
   if (state === "none") return { text: "Workbench has no setup, and starts no session without it.", build: "Build setup" };
   if (stale) return { text: "A file of your setup changed. Build it again to use the change.", build: "Build again" };
-  if (state === "not") return { text: `Workbench did not start this ${full} session, so the session does not have the parts of Workbench.` };
+  if (state === "not") return { text: `Workbench did not start this ${toolName(tool)} session, so the session does not have the parts of Workbench.` };
   if (state === "old") return { text: "The setup changed after this session started. Start the session again to use it." };
   if (state === "worker") return { text: "This is a worker. It has the skills and roles of Workbench, but not the flow or your rules." };
   return null;

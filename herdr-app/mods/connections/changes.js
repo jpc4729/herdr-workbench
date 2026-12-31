@@ -2,7 +2,7 @@
 // workbench-mcp.py makes the others with the command of the tool.
 import { notify, run, window } from "herdr";
 import { askFirst } from "../../shared/ask.js";
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 import { panelShown } from "../../shared/window/panels.js";
 import { LONG_WAIT } from "./checks.js";
 import { actions, cannot, inFile, question, waits, who } from "./model.js";

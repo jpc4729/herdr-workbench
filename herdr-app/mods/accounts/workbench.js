@@ -2,6 +2,7 @@
 // managed home.
 import { appHome, exec } from "herdr";
 import { accounts } from "../../shared/accounts.js";
+import { errorText } from "../../shared/errors.js";
 import { workbenchPath, workbenchRoot } from "../../shared/paths.js";
 import { loginStatus, statusArgv } from "./login.js";
 import { withStatus } from "./model.js";
@@ -15,13 +16,7 @@ import { removalFacts, waitArgv } from "./removal.js";
 const [REFRESH_TIMEOUT, SHOW_TIMEOUT, REMOVE_TIMEOUT] = [60_000, 120_000, 600_000];
 
 /** @param {unknown} error */
-export function errorMessage(error) {
-  const message = error && typeof error === "object" && "message" in error ? error.message : null;
-  return String(message ?? error);
-}
-
-/** @param {unknown} error */
-export const lastLine = (error) => errorMessage(error).split("\n").pop();
+export const lastLine = (error) => errorText(error).split("\n").pop();
 
 /** @param {number} timeout @param {string[]} args */
 async function workbench(timeout, ...args) {

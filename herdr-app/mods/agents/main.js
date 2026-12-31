@@ -23,10 +23,11 @@ import { followRuns } from "../../shared/sessions/runs.js";
 import { RowFocus } from "../../shared/ui/focus.js";
 import { TEXT } from "../../shared/ui/look.js";
 import { Menu, PopupMenu } from "../../shared/ui/menu.js";
-import { END, SIDE, WORDS_WIDTH, orderButton } from "../../shared/ui/session-row.js";
+import { END, SIDE, WORDS_WIDTH, orderButton, dropMenu } from "../../shared/ui/session-row.js";
 import { stateNote } from "../../shared/ui/state.js";
-import { NOTE_WIDTH, number, total } from "../../shared/ui/status.js";
+import { NOTE_WIDTH, number } from "../../shared/ui/status.js";
 import { SidebarWidth } from "../../shared/window/layout.js";
+import { total } from "../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Line } from "./outline.js" */
@@ -87,19 +88,6 @@ export default class RepoAgents extends View {
     return [id, `button-more-${id}`].some((key) => this.focus.handles.get(key)?.is_focused());
   }
 
-  /** Whether the pointer, the keyboard or the open menu is on the row. @param {string} id */
-  reaches(id) {
-    return this.hovered === id || this.holdsKeyboard(id) || this.menu?.id === id;
-  }
-
-  /** @param {string} id @param {boolean} on @param {Context} cx */
-  hover(id, on, cx) {
-    const next = on ? id : this.hovered === id ? null : this.hovered;
-    if (next === this.hovered) return;
-    this.hovered = next;
-    cx.notify();
-  }
-
   /** @param {string} id @param {Context} cx */
   openMenu(id, cx) {
     this.menu = { id };
@@ -147,17 +135,6 @@ export default class RepoAgents extends View {
     if (index >= 0) this.scroll.scroll_to_item(index === lines.length - 1 ? lines.length : index);
   }
 
-  /** An agent can end or go to a folded group while its menu is open, and a missing row cannot take the keyboard. @param {Line[]} lines @param {Context} cx */
-  dropMenu(lines, cx) {
-    const { menu } = this;
-    if (!menu || lines.some((line) => line.id === menu.id)) return;
-    cx.timer.after(0, (cx) => {
-      if (this.menu !== menu) return;
-      this.focus.menuKeys = false;
-      this.closeMenu(cx);
-    });
-  }
-
   // "Agents 12": the window has no status row to count them. By checkout, no
   // "Needs you" group says how many need you, so the heading does.
   /** @param {Summary} summary @param {Theme} t */
@@ -181,7 +158,7 @@ export default class RepoAgents extends View {
     this.reveal(lines, shown);
     const rows = [...lines.map((line) => drawLine(this, line, t)), div().h(END).flex_none()];
     this.focus.sync(cx);
-    this.dropMenu(lines, cx);
+    dropMenu(this, (id) => lines.some((line) => line.id === id), cx);
     return v_flex().id("workbench-agents").size_full().min_h(0).text_size(TEXT)
       .on_size_change(this.sidebar.measure)
       .on_key_down((e, cx) => this.focus.keyMoved(e, cx))

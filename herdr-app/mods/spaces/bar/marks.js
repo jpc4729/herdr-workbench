@@ -9,7 +9,8 @@ import { kidsDetail, liveKids, stateDetail, topStatus, urgency } from "../../../
 import { openView } from "../../../shared/window/views.js";
 import { EDGE_BUTTON, EDGE_ICON } from "../../../shared/ui/look.js";
 import { surface } from "../../../shared/ui/popup.js";
-import { logo, number, stateIcon, symbol, total } from "../../../shared/ui/status.js";
+import { logo, number, stateIcon, symbol } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { Status } from "herdr" */

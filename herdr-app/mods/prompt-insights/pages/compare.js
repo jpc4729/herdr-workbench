@@ -20,7 +20,7 @@ export function difference(report, days) {
 }
 
 /** One decimal below 10, or null when there is nothing to divide by. @param {number} part @param {number} all */
-export function each(part, all) {
+function each(part, all) {
   if (!all) return null;
   const value = part / all;
   return value < 10 ? Math.round(value * 10) / 10 : Math.round(value);

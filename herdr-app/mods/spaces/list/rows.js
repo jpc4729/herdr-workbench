@@ -6,7 +6,7 @@ import { countTip } from "../git/actions.js";
 import { iconButton } from "../../../shared/ui/button.js";
 import { ICON, chevron, icon } from "../../../shared/ui/icon.js";
 import { PANEL_ROW, SMALL, amber, faint } from "../../../shared/ui/look.js";
-import { LAST, more, noMore, rowStop } from "../../../shared/ui/session-row.js";
+import { LAST, more, noMore, rowStop, reaches } from "../../../shared/ui/session-row.js";
 import { logo, stateIcon, symbol } from "../../../shared/ui/status.js";
 
 /** @import { Context, Element } from "gpui-kit" */
@@ -83,6 +83,6 @@ export const addButton = (view, id, { about, press }, t) =>
  * @param {View} view @param {string} id @param {RowMenu | null} menu @param {Pick | null} pick @param {Element | null} state @param {Theme} t
  */
 export function lastColumn(view, id, menu, pick, state, t) {
-  if (menu && view.reaches(id)) return more(view, id, menu, t);
+  if (menu && reaches(view, id)) return more(view, id, menu, t);
   return pick?.shown ? h_flex().size(LAST).flex_none().items_center().justify_center().child(state) : noMore();
 }

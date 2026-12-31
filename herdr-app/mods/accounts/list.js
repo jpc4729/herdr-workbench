@@ -12,9 +12,10 @@ import { chromeIcon, icon, spinner } from "../../shared/ui/icon.js";
 import { DIALOG_ROW, GAP, MARK, SMALL, TWO_LINES, faint } from "../../shared/ui/look.js";
 import { sectionTitle } from "../../shared/ui/panel.js";
 import { stateNote, tryAgain } from "../../shared/ui/state.js";
+import { sentence } from "../../shared/words.js";
 import { toolLogo } from "./logo.js";
 import {
-  ACTIONS, STATUS_TEXT, actionOf, ageText, detailLine, due, emptyNote, failTip, historyLine, keyOf, missingTip, optional, refreshTip, removable, rowLabel, sentence, shareNote,
+  ACTIONS, STATUS_TEXT, actionOf, ageText, detailLine, due, emptyNote, failTip, historyLine, keyOf, missingTip, optional, refreshTip, removable, rowLabel, shareNote,
 } from "./model.js";
 
 /** @import { Context, Element } from "gpui-kit" */

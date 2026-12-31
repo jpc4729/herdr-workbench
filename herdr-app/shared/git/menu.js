@@ -2,6 +2,7 @@
 // panel, in the messages about it and in the palette (mods/spaces/mod.json has the same words after “Git: ”).
 import { spacesIcon } from "../paths.js";
 import { ICON, chromeIcon } from "../ui/icon.js";
+import { total } from "../words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Group, Item } from "../ui/menu.js" */
@@ -37,7 +38,7 @@ const WORK = ["finish", "sync", "pull", "push", "fetch", "stash", "pop"];
 const STOPPED = ["conflicts", "abort", "fetch"];
 
 /** Such as “Merge in progress · 1 conflict”. @param {Conflict} conflict */
-const conflictTitle = ({ op, files }) => `${op[0].toUpperCase()}${op.slice(1)} in progress · ${files || "no"} ${files === 1 ? "conflict" : "conflicts"}`;
+const conflictTitle = ({ op, files }) => `${op[0].toUpperCase()}${op.slice(1)} in progress · ${files ? total(files, "conflict") : "no conflicts"}`;
 
 /**
  * The groups of a menu: what works on the checkout, then the settings. An action without a state in `acts` can always run. The Git panel (`panel`) shows the

@@ -3,6 +3,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, nextCommand, run, shared, theme } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { location, shownTerminal } from "../../shared/sessions/last-terminal.js";
 import { CHANGED as RUNS, entryId } from "../../shared/sharpen/model.js";
 import { Filter } from "../../shared/ui/filter.js";
@@ -10,9 +11,8 @@ import { Lines } from "../../shared/ui/lines.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
 import { panelHeader } from "../../shared/ui/panel.js";
 import { stateNote, tryAgain } from "../../shared/ui/state.js";
-import { thousands } from "../../shared/ui/status.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { Opening } from "../../shared/window/panels.js";
+import { thousands } from "../../shared/words.js";
 import { modelName } from "./choice.js";
 import { Composer } from "./composer.js";
 import { KEYS, newPrompt } from "./draw/composer.js";
@@ -282,8 +282,7 @@ export default class Sharpen extends View {
       const beside = shownTerminal();
       if (beside) run("pane.focus", { pane: beside.pane.pane });
       else typing?.input.blur();
-    } else if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
-    else if (!used && !this.lines.key(key, focused, cx)) return;
+    } else if (!used && !this.lines.key(key, focused, cx)) return;
     cx.stop_propagation();
   }
 

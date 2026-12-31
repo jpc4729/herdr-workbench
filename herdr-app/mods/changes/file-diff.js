@@ -1,6 +1,6 @@
 // The diff of a file or of a commit as lines, or in words why there are none: for the preview in the panel and for the tab.
 import { readTextFile } from "herdr";
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 import { addedLines } from "./diff.js";
 import { commitDiff, fileDiff, isTracked, sidesOf } from "./git.js";
 import { bodyOf } from "./patch.js";

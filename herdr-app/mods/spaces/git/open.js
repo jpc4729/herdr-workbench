@@ -1,9 +1,9 @@
 // What a checkout opens in another program, and what it copies.
 import { exec, notify } from "herdr";
 import { copyText } from "../../../shared/copy.js";
+import { errorText } from "../../../shared/errors.js";
 import { prTarget } from "../../../shared/git/prs.js";
 import { gitError } from "../../../shared/git/state.js";
-import { errorText } from "../toasts.js";
 import { MAIN_WORKTREE_ARGS, mainWorktree } from "./commands.js";
 import { GH_TIMEOUT, GIT_TIMEOUT, absolute, gitOf, runGit, warnToast, worktreeRoot } from "./io.js";
 

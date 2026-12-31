@@ -18,8 +18,8 @@ const STATE = { working: "is working", blocked: "waits for you", done: "has fini
 /** @param {string} name */
 export const shortName = (name) => name.length > NAME ? `${name.slice(0, NAME - 1).trimEnd()}…` : name;
 
-/** A program and what it does, such as “Claude Code, “Fix rounding”, is working”. @param {{ program: string, title?: string, status: string | null }} agent */
-export const agentLine = ({ program, title = "", status }) => `${program}${title ? `, “${shortName(title)}”,` : ""} ${STATE[status] ?? "is open"}`;
+/** A program and what it does, such as “Claude Code, “Fix rounding”, is working”. A title that is only the name of the program says nothing. @param {{ program?: string | null, title?: string, status: string | null }} agent */
+export const agentLine = ({ program, title, status }) => `${program ?? "An agent"}${title && title !== program ? `, “${shortName(title)}”,` : ""} ${STATE[status] ?? "is open"}`;
 
 /** The first lines, and how many more there are. @template T @param {T[]} lines @param {number} [most] @returns {(T | string)[]} */
 export const firstLines = (lines, most = LINES) => lines.length > most ? [...lines.slice(0, most), `and ${lines.length - most} more`] : lines;

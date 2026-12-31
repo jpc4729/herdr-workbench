@@ -15,7 +15,7 @@ const ONE_DAY = 48;
 export const WEAK = 0.7;
 
 /** Bars of one day, or of whole weeks so that they fit and the last 7 days stay apart. The last bar is always whole. @param {Report["days"]} days @param {number} most */
-export function bars(days, most) {
+function bars(days, most) {
   const size = days.length <= most ? 1 : WEEK * Math.ceil(days.length / most / WEEK);
   const list = [];
   for (let end = days.length; end > 0; end -= size) {

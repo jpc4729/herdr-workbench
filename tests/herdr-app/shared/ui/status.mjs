@@ -7,7 +7,7 @@ import { fakeHerdr } from "../../support/herdr.mjs";
 const app = {};
 fakeHerdr(app);
 const home = new URL("../../../../herdr-app/", import.meta.url);
-const { stateIcon, total } = await import(new URL("shared/ui/status.js", home));
+const { stateIcon } = await import(new URL("shared/ui/status.js", home));
 
 const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const light = (color) => color.map((c) => c / 255).map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -25,8 +25,4 @@ test("the icon of each state stands out in both themes, also on the chosen row",
       assert.ok(contrast(parts(color), back) >= 3, `${name} ${status} ${color}`);
     }
   }
-});
-
-test("a count has commas, also where the engine has no locales", () => {
-  assert.deepEqual([1, 0, 999, 1000, 1234567].map((n) => total(n, "file")), ["1 file", "0 files", "999 files", "1,000 files", "1,234,567 files"]);
 });

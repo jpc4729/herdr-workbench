@@ -4,10 +4,10 @@
 import { View, div, image } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, openOverlay, props, run, settings, theme, window as app } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { NO_ARTIFACT, artifactPane } from "../../shared/window/artifact-pane.js";
 import { copyText } from "../../shared/copy.js";
 import { ARTIFACTS, restoreTerminal, shownTerminal } from "../../shared/sessions/last-terminal.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { SessionData } from "../../shared/sessions/session.js";
 import { linkButton } from "../../shared/ui/button.js";
 import { ICON } from "../../shared/ui/icon.js";

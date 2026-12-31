@@ -2,9 +2,9 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { LETTER_WORDS, letterColor } from "../git/letters.js";
+import { thousands } from "../words.js";
 import { GAP, PANEL_ROW, SMALL, faint } from "./look.js";
 import { sectionTitle } from "./panel.js";
-import { thousands } from "./status.js";
 
 /** @import { Theme } from "./look.js" */
 /** @import { Letter } from "../git/letters.js" */

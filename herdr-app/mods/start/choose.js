@@ -1,7 +1,7 @@
 // What Enter or a click does with a row: it goes on to the next step, checks a row of the cleanup, or starts something.
 import { exec, home } from "herdr";
+import { errorText } from "../../shared/errors.js";
 import { sessionsAt } from "./actions.js";
-import { errorMessage } from "./git.js";
 import { connect, goToSession, resume, start, startEmpty, startIn } from "./launch.js";
 import { loadStep } from "./loading.js";
 import { expandHome } from "./model.js";
@@ -79,7 +79,7 @@ function pickFolder(view, folder, cx) {
     try {
       const r = await exec("/bin/test", ["-d", path, "-a", "-r", path, "-a", "-x", path]);
       if (r.code === 0) failed = null;
-    } catch (e) { failed = errorMessage(e, failed) || failed; }
+    } catch (e) { failed = errorText(e) || failed; }
     if (view.checkingFolder !== target) return;
     view.checkingFolder = null;
     if (view.query !== folder) view.syncFilter();

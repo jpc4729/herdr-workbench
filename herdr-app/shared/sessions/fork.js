@@ -9,7 +9,7 @@ import { ICON, chromeIcon } from "../ui/icon.js";
 /** What the workbench-start popup needs to start from a session. @typedef {{ step: "fork" | "summary", folder: string, session: { id: string, profile: string, title: string } }} ForkProps */
 
 /** The tool of workbench for each program key of Herdr. @type {Record<string, string>} */
-export const TOOLS = { claude: "claude", codex: "codex", antigravity: "agy", agy: "agy", grok: "grok" };
+export const TOOL_OF = { claude: "claude", codex: "codex", antigravity: "agy", agy: "agy", grok: "grok" };
 /** @type {{ action: Action, label: string, icon: string }[]} */
 const CHOICES = [
   { action: "fork", label: "Fork session…", icon: ICON.fork },
@@ -18,12 +18,12 @@ const CHOICES = [
 ];
 
 /** What a menu offers for a session of this program, or only its ID: the popup and the accounts are only on this computer. @param {string | undefined} program @param {boolean} idOnly */
-export const sessionChoices = (program, idOnly) => (TOOLS[program] ? CHOICES.filter(({ action }) => !idOnly || action === "copy-id") : []);
+export const sessionChoices = (program, idOnly) => (TOOL_OF[program] ? CHOICES.filter(({ action }) => !idOnly || action === "copy-id") : []);
 
 /** What a lookup needs of a terminal. @param {string} address */
 function probe(address) {
   const terminal = terminals().find((t) => t.address === address), pane = panes().find((p) => p.terminal === address);
-  const tool = TOOLS[(pane?.program ?? terminal?.program)?.key], folder = pane?.cwd || terminal?.cwd || "";
+  const tool = TOOL_OF[(pane?.program ?? terminal?.program)?.key], folder = pane?.cwd || terminal?.cwd || "";
   return { terminal: address, tool, pid: terminal?.foreground?.pid ?? 0, cwd: folder };
 }
 

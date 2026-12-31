@@ -58,9 +58,8 @@ export default class ChecksPanel extends View {
     if (key === "escape") {
       const beside = shownTerminal();
       if (beside) run("pane.focus", { pane: beside.pane.pane });
-    } else if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
     // A button that has the keyboard itself, as after a click, presses itself.
-    else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
+    } else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
     cx.stop_propagation();
   }
 

@@ -7,7 +7,7 @@ import { ago } from "../../shared/time.js";
 import { spacer } from "../../shared/ui/button.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { SMALL, TEXT } from "../../shared/ui/look.js";
-import { total } from "../../shared/ui/status.js";
+import { total } from "../../shared/words.js";
 import { Filters, hostName } from "./history/filters.js";
 import { incomplete } from "./history/gaps.js";
 import { History, isList } from "./history/history.js";

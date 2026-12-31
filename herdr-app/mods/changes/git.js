@@ -2,7 +2,7 @@
 // way to run a program there, so that the tests use real repositories. A path
 // from Git can have any character, and it can be a folder that hides other
 // files. So the index commands here take exact paths, and never a pattern.
-import { HOOKS_TIMEOUT, commitError } from "../../shared/git/commit-error.js";
+import { HOOKS_TIMEOUT, commitError, isMade } from "../../shared/git/commit-error.js";
 import { gitError } from "../../shared/git/state.js";
 import { EDGE } from "./diff.js";
 import { bodyOf, changePatch, headOf, withoutChange } from "./patch.js";
@@ -40,29 +40,13 @@ async function git({ exec, root, on }, args, allowed = []) {
 /** The end of what a hook and Git printed. */
 export class CommitError extends Error {}
 
-/** The parents and the message of a commit, on one line each. @param {At} at @param {string} id */
-async function partsOf(at, id) {
-  const [parents, ...message] = (await git(at, [...READ, "log", "--no-show-signature", "-n", "1", "--format=%P%n%B", id])).split("\n");
-  return { parents, message: words(message.join(" ")) };
-}
-/** Git changes the white space of a message. @param {string} message */
-const words = (message) => message.replace(/\s+/g, " ").trim();
-
-/** Whether HEAD is the commit that was asked for, and not one that an agent made meanwhile. @param {At} at @param {string} before the last commit, or "" @param {string} message @param {boolean} amend */
-async function isMade(at, before, message, amend) {
-  const now = await objectOf(at, "HEAD");
-  if (now === before) return false;
-  const { parents, message: given } = await partsOf(at, now), old = amend ? await partsOf(at, before) : null;
-  return (old ? parents === old.parents : parents.split(" ")[0] === before) && given === (words(message) || old?.message);
-}
-
 /** Runs `git commit`. For Amend, an empty message keeps the old one. @param {At} at @param {string} message @param {{ amend?: boolean }} [more] */
 async function runCommit(at, message, { amend = false } = {}) {
   const { exec, root, on } = at, before = await objectOf(at, "HEAD");
   const args = ["commit", ...(amend ? ["--amend"] : []), ...(message ? ["-m", withSubject(message)] : ["--no-edit"])];
   const r = await exec("git", args, { cwd: root, on, timeout: HOOKS_TIMEOUT }).catch(async (e) => {
     // Too long, also for a hook that runs after the commit. Then the commit is there.
-    if (!await isMade(at, before, message, amend).catch(() => false)) throw e;
+    if (!await objectOf(at, "HEAD").then((now) => isMade((args) => git(at, [...READ, ...args]), now, before, message, amend)).catch(() => false)) throw e;
     return { code: 0, stdout: "", stderr: "" };
   });
   if (r.code !== 0) throw new CommitError(commitError(r));

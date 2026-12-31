@@ -21,7 +21,7 @@ const KEPT = "workbench-tabs.room";
  * small for it, because its button would do nothing there.
  * @param {Sides} want @param {number} room @param {Name | null} last @param {Name | null} [opened] @returns {Sides}
  */
-export function fit({ sidebar, panel }, room, last, opened = null) {
+function fit({ sidebar, panel }, room, last, opened = null) {
   const shown = { sidebar, panel };
   if (sidebar.open && panel.open) {
     const left = room - sidebar.px;
@@ -40,7 +40,7 @@ export function fit({ sidebar, panel }, room, last, opened = null) {
  * What `now` says about the user, who opens, closes and widens sides. `opened` is the side that this did.
  * @param {Memory} memory @param {Sides} now @param {string | undefined} space @returns {Memory & { opened: Name | null }}
  */
-export function learn({ want: old, shown, last, space: before }, now, space) {
+function learn({ want: old, shown, last, space: before }, now, space) {
   const want = { sidebar: { ...old.sidebar }, panel: { ...old.panel } }, toggled = NAMES.filter((name) => now[name].open !== shown[name].open);
   /** @type {Name | null} */
   let opened = null;

@@ -488,6 +488,21 @@ test("Escape closes the list of languages, and the card only when it is pressed 
   await until(() => app.closed.length);
 });
 
+test("a press on the card leaves the keyboard in the open list of languages", async () => {
+  const card = await open(false, SILENT), stopped = [];
+  /** @param {"left" | "right" | "middle"} button */
+  const press = (button) => drawn(card).$on_mouse_down[button]({}, { ...cx, stop_propagation: () => stopped.push(button) });
+  languages(card);
+  const { keyboard } = app;
+  for (const button of ["left", "right", "middle"]) press(button);
+  assert.deepEqual([stopped, app.keyboard === keyboard, card.choosing], [["left", "right", "middle"], true, true]);
+  card.endChoice(cx);
+  app.keyboard = null;
+  press("left");
+  assert.deepEqual([stopped.length, app.keyboard === card.handle], [3, true]);
+  await card.close();
+});
+
 test("the first word closes the list of languages, and a terminal that the user clicked keeps the keyboard", async () => {
   for (const clicked of [true, false]) {
     app.live = null;

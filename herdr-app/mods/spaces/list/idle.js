@@ -1,8 +1,8 @@
 // Close idle sessions, in the menu of a checkout or folder. An agent that
 // works or waits, one with such a sub-agent and a pinned one stay open.
 import { agentLine, firstLines, shortName } from "../../../shared/ask.js";
+import { total } from "../../../shared/words.js";
 import { placeName } from "./model.js";
-import { total } from "../../../shared/ui/status.js";
 
 /** @import { PaneInfo, SpaceInfo } from "herdr" */
 /** @import { Entry, Place } from "./model.js" */
@@ -18,7 +18,7 @@ export const idleSessions = (x, pinned) => x.machine ? [] : x.entries.filter((e)
 export const idleQuestion = (x, idle) => ({
   title: `Close ${total(idle.length, "idle session")} in ${shortName(placeName(x))}?`,
   detail: "“Resume a session…” can reopen Claude Code, Codex and Antigravity. Working and pinned sessions stay open.",
-  lines: firstLines(idle.map((e) => agentLine({ program: e.program?.name ?? "An agent", title: e.title, status: e.status }))),
+  lines: firstLines(idle.map((e) => agentLine({ program: e.program?.name, title: e.title, status: e.status }))),
   verb: `Close ${total(idle.length, "session")}`, destructive: true,
   command: { name: `workbench-spaces.close-idle:${JSON.stringify({ path: x.path, terminals: idle.map((e) => e.terminal) })}` },
 });

@@ -12,7 +12,7 @@ import { countArgs, newLines } from "./git.js";
 /** `total` counts each path once, and `totals` the files of each group, also those that the list leaves out. @typedef {{ files: File[], total: number, totals: Partial<Record<Group, number>> }} Changed */
 
 /** The most entries that the list has. */
-export const LIMIT = 1000;
+const LIMIT = 1000;
 
 /** @param {string} entry @returns {Partial<Record<Group, Letter>>} */
 function groupsOf(entry) {

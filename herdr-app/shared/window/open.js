@@ -1,6 +1,8 @@
 // Opens a file in its own tab, or shows the tab that has it. Other mods link
 // to this module, so it draws nothing. The pane's name is the file's key.
 import { exec, home, notify, panes, run, setShared, shared, spaces } from "herdr";
+import { errorMessage } from "../errors.js";
+import { tilde } from "../paths.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 // `after` is the tab that was selected, and `old` the key of the preview to replace.
@@ -33,22 +35,6 @@ const REPLACED_LIMIT = 50;
 const OPENING = "workbench-editor.opening";
 const OPEN_LIMIT = 5000;
 
-// Herdr's errors that the person can meet, and what to do about them.
-/** @type {[RegExp, string][]} */
-const ERRORS = [
-  [/valid UTF-8/, "This is not a UTF-8 text file. Open it in another app."],
-  [/exceeds 1 MiB/, "Herdr edits text up to 1 MiB. Use another app for this file."],
-  [/Permission denied/, "You do not have permission. Check the permissions of the file and its folder."],
-  [/over the \d+-byte limit/, "They are too large to keep. Save the file."],
-];
-
-/** @param {unknown} error */
-export function errorMessage(error) {
-  const text = error instanceof Error ? error.message : String(error);
-  const known = ERRORS.find(([pattern]) => pattern.test(text));
-  return known ? known[1] : text.replace(/^`herdr\.\w+`: /, "").replace(/ \(os error \d+\)$/, "");
-}
-
 /** @param {string} path */
 export const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -71,7 +57,7 @@ export function keyMachine(key) {
 export function keyPlace(key) {
   const path = keyPath(key), name = `${baseName(path).trim()} · `;
   if (key.slice(name.length) !== path) return key.slice(name.length); // on another machine
-  return path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
+  return tilde(path, home());
 }
 
 /** Whether a pane still has the name that openFile gave it. @param {string | null} name */

@@ -1,7 +1,7 @@
 // What a removal acts on, read from Git, Worktrunk and GitHub each time, and what makes it stop before anything is lost.
 import { exec, home, panes, spaces } from "herdr";
 import { tilde } from "../../../shared/paths.js";
-import { REMOVAL_STATUS, checkStaleWorktree, unpushedSubmodules } from "../../../shared/git/removal.js";
+import { REMOVAL_STATUS, checkStaleWorktree, unpushedSubmodules, commitOf, defaultBranch } from "../../../shared/git/removal.js";
 import { gitError } from "../../../shared/git/state.js";
 import { Refusal } from "../toasts.js";
 import { checkTerminals, refuseWorking } from "./agents.js";
@@ -12,28 +12,6 @@ import { HOOKS_ARGS, PR_LIMIT, approveArgs, prArgs, removeNeedsApproval, spacesI
 /** @import { GitEngine } from "./engine.js" */
 /** @import { PullRequest, Seen, Worktree, WorktreeRequest } from "./worktree.js" */
 /** @typedef {{primary: string, common: string, main: string, target: Worktree, gitDir: string, closing: ReturnType<typeof spacesIn>["close"]}} Plan */
-
-// The default branch of the repo with the primary checkout `primary`, as wt
-// and the popup name it, or "" when wt can't say.
-/** @param {string} primary */
-async function defaultBranch(primary) {
-  const r = await exec("wt", ["-C", primary, "config", "state", "default-branch", "get"], { cwd: primary, timeout: GIT_TIMEOUT }).catch(/** @returns {null} */ () => null);
-  return r?.code === 0 ? r.stdout.trim() : "";
-}
-
-// The commit that `ref` names in the repo of `path`, or "" for none.
-/** @param {string} path @param {string} ref */
-async function commitOf(path, ref) {
-  const r = await runGit(path, ["rev-parse", "-q", "--verify", ref]);
-  return r.code === 0 ? r.stdout.trim() : "";
-}
-
-// Whether `commit` is in any of `refs`, in the repo of `path`.
-/** @param {string} path @param {string} commit @param {string[]} refs */
-export async function inAny(path, commit, refs) {
-  for (const ref of refs) if ((await runGit(path, ["merge-base", "--is-ancestor", commit, ref])).code === 0) return true;
-  return false;
-}
 
 // Refuses while a remove hook of the repo with the primary checkout
 // `primary` needs approval, which wt can't ask for without a terminal: the
@@ -121,11 +99,11 @@ export async function worktreePlan(engine, req) {
 // A lookup can take long enough for the branch or its contents to change.
 /** @param {GitEngine} engine @param {WorktreeRequest} req @param {Plan} plan @returns {Promise<Seen>} */
 export async function checkedState(engine, req, { primary, common, target, gitDir }) {
-  if (req.action === "delete-remote") return { remoteHead: await commitOf(primary, `refs/remotes/${req.remote}/${req.branch}`) };
+  if (req.action === "delete-remote") return { remoteHead: await commitOf(runGit, primary, `refs/remotes/${req.remote}/${req.branch}`) };
   const ref = `refs/heads/${req.branch}`;
   if (!target) {
     await selectedTarget(req);
-    return { head: await commitOf(primary, ref) };
+    return { head: await commitOf(runGit, primary, ref) };
   }
   await refuseWorking(engine, target.path, gitDir);
   const submodules = await unpushedSubmodules(target.path, gitDir, runGit, (result, op, name) =>
@@ -134,7 +112,7 @@ export async function checkedState(engine, req, { primary, common, target, gitDi
   if (status.code !== 0) throw new Refusal(gitError(status, "status"));
   const checkout = await runGit(target.path, [...GIT_READS.common, "--absolute-git-dir", "--show-toplevel"]);
   if (checkout.code !== 0 || checkout.stdout !== `${common}\n${gitDir}\n${target.path}\n`) throw new Refusal("the checkout changed");
-  const head = await commitOf(primary, ref);
+  const head = await commitOf(runGit, primary, ref);
   await selectedTarget(req);
   checkTerminals(target.path);
   return { head, status: status.stdout, submodules };

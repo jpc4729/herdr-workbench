@@ -29,7 +29,8 @@ export const COLORS = { selected: "#sel", accent: "#acc", blocked: "#c0392b", fo
 fakeHerdr(app, {
   TextView: { markdown: (id, source) => element(id).child(source.replaceAll("\\", "")) },
   theme: () => COLORS, home: () => app.home, appHome: () => `${app.home}/herdr-app`, focused: () => app.pane,
-  layout: () => ({ children: [{ id: "workbench-bar", size: { px: EDGE } }, app.sidebar, app.panel, app.tools, { id: "rail", size: { px: EDGE } }] }),
+  window: () => ({ visible: true, platform: "macos", titlebar: "none", fullscreen: Boolean(app.fullscreen) }),
+  layout: () => ({ traffic_lights: [12, 13], children: [{ id: "workbench-bar", size: { px: EDGE } }, app.sidebar, app.panel, app.tools, { id: "rail", size: { px: EDGE } }] }),
   openOverlay: (spec) => { if (!app.openOverlay) throw Error("Nothing here opens an overlay"); return app.openOverlay(spec); },
   spaces: () => [{ id: app.space, active: true, machine: app.machine, tabs: app.tabs }], panes: () => [app.pane, ...app.others],
 });

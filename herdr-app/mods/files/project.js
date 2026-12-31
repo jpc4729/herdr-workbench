@@ -1,8 +1,9 @@
 // The file tree of one checkout: its open folders, what Git says of them, and when it reads them again.
 // Most of it is from Herdr 0.1.21's files mod, under the Apache License 2.0 in LICENSE.
 import { exec, machines, settings, window } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { location } from "../../shared/sessions/last-terminal.js";
-import { baseName, errorMessage } from "../../shared/window/open.js";
+import { baseName } from "../../shared/window/open.js";
 import { panelShown } from "../../shared/window/panels.js";
 import { pause, refreshDue, repoStatus, watchRepo } from "../../shared/git/refresh.js";
 import { compareEntries, sortKey, treeState } from "./tree.js";

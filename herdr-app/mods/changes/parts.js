@@ -10,7 +10,7 @@ import { ICON } from "../../shared/ui/icon.js";
 import { PAD, SMALL } from "../../shared/ui/look.js";
 import { panelHeader } from "../../shared/ui/panel.js";
 import { stateNote, tryAgain } from "../../shared/ui/state.js";
-import { thousands } from "../../shared/ui/status.js";
+import { thousands, total as counted } from "../../shared/words.js";
 import { actsOf, branchRow } from "./branch.js";
 import { failedLook } from "./notes.js";
 
@@ -22,9 +22,6 @@ import { failedLook } from "./notes.js";
 /** @import { File } from "./status.js" */
 
 const LOW = 44; // px that the list of files keeps in a short panel
-
-/** @param {number} n @param {string} one @param {string} many */
-const counted = (n, one, many) => `${thousands(n)} ${n === 1 ? one : many}`;
 
 /** The list can have a path in two groups. @param {File[]} files */
 const distinct = (files) => new Set(files.map((file) => file.path)).size;
@@ -38,7 +35,7 @@ export function titleRow({ repos, total, files }, t) {
     const sum = whole ? files.reduce((n, file) => n + file[key], 0) : 0;
     return sum ? [div().flex_none().text_size(SMALL).text_color(letterColor(letter)).child(`${sign}${thousands(sum)}`)] : [];
   };
-  return panelHeader("Git", t, { count: total ? counted(total, "file", "files") : "", controls: [...lines("add", "+", "A"), ...lines("del", "−", "D")] });
+  return panelHeader("Git", t, { count: total ? counted(total, "file") : "", controls: [...lines("add", "+", "A"), ...lines("del", "−", "D")] });
 }
 
 /** The branch with its buttons, and “…” with all Git actions. @param {Changes} panel @param {Theme} t */

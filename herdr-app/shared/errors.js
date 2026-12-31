@@ -1,0 +1,22 @@
+// Why something failed, in words for the user.
+
+// Herdr's errors about files that the user can meet, and what to do about them. SSH adds “(publickey)” or “, please try again.” to its own.
+/** @type {[RegExp, string][]} */
+const FILE_ERRORS = [
+  [/valid UTF-8/, "This is not a UTF-8 text file. Open it in another app."],
+  [/exceeds 1 MiB/, "Herdr edits text up to 1 MiB. Use another app for this file."],
+  [/Permission denied(?!,| \()/, "You do not have permission. Check the permissions of the file and its folder."],
+  [/over the \d+-byte limit/, "They are too large to keep. Save the file."],
+];
+
+/** The text of an error of a command, such as Git or Workbench, without what only a developer needs. @param {unknown} error */
+export function errorText(error) {
+  const message = error && typeof error === "object" && "message" in error ? error.message : null;
+  return String(message ?? error).replace(/^`herdr\.\w+`: /, "").replace(/ \(os error \d+\)$/, "");
+}
+
+/** The text of an error of a file, with what the user can do. @param {unknown} error */
+export function errorMessage(error) {
+  const text = errorText(error);
+  return FILE_ERRORS.find(([pattern]) => pattern.test(text))?.[1] ?? text;
+}

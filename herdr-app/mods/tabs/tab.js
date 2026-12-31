@@ -7,7 +7,8 @@ import { RING } from "../../shared/ui/focus.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { MARK, SMALL, TEXT, inkOn, mix } from "../../shared/ui/look.js";
 import { logo, stateMark } from "../../shared/ui/status.js";
-import { TAB, TAB_HEIGHT } from "./sizes.js";
+import { TAB } from "../../shared/window/tabs.js";
+import { TAB_HEIGHT } from "./sizes.js";
 
 /** @import { Color } from "gpui-kit" */
 /** @import { RowFocus } from "../../shared/ui/focus.js" */
@@ -57,7 +58,7 @@ function closeButton(facts, { t, sheet, pointer }, ink) {
     .child(unsaved && !over ? place().child(dot(facts, ink, t)) : icon(pin ? ICON.pin : ICON.close));
 }
 
-/** A size that changes here also changes in tabsWidth, in label.js. @param {Facts} facts @param {Row} row @param {boolean} stop whether Tab reaches it */
+/** What a size adds here, tabsWidth in shared/window/tabs.js counts too. @param {Facts} facts @param {Row} row @param {boolean} stop whether Tab reaches it */
 export function drawTab(facts, row, stop) {
   const { id, tab, name, note, preview, unsaved, tip, spoken } = facts, { t, sizes, pointer, focus } = row;
   const { active } = tab, sheet = active ? row.sheet : null, plain = !sheet, ink = sheet ? inkOn(sheet) : active ? t.strong ?? t.foreground : t.muted;
@@ -74,8 +75,8 @@ export function drawTab(facts, row, stop) {
   return h_flex().id(`tab-slot-${id}`).relative().h(TAB_HEIGHT).items_start().flex_none().when(feet, (el) => el.px(TAB.foot))
     .child(focus.focusable(box, id, { activate: () => row.select(id), menu: () => row.openMenu(id), pointerMenu: (cx) => { cx.stop_propagation(); row.openMenu(id, "pointer"); } }, t).tab_stop(stop)
       .when(Boolean(picture), (el) => el.child(div().flex_none().opacity(active ? 1 : 0.6).child(picture)))
-      .child(div().min_w(0).max_w(170).truncate().when(preview, (el) => el.italic()).when(facts.deleted, (el) => el.line_through()).child(name))
-      .when(Boolean(note) && !tight, (el) => el.child(div().min_w(0).max_w(110).truncate().text_size(SMALL).text_color(gray).child(note)))
+      .child(div().min_w(0).max_w(TAB.name).truncate().when(preview, (el) => el.italic()).when(facts.deleted, (el) => el.line_through()).child(name))
+      .when(Boolean(note) && !tight, (el) => el.child(div().min_w(0).max_w(TAB.note).truncate().text_size(SMALL).text_color(gray).child(note)))
       .when(preview && !tight, (el) => el.child(div().flex_none().text_size(SMALL).text_color(gray).child(PREVIEW_WORD)))
       .when(!squeeze && tab.zoomed, (el) => el.child(icon(ICON.unzoom).text_color(t.accent)))
       .when(!squeeze && Boolean(state), (el) => el.child(state))

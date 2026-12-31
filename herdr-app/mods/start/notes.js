@@ -5,6 +5,7 @@ import { home } from "herdr";
 import { tilde } from "../../shared/paths.js";
 import { DIALOG_ROW, SMALL, TEXT } from "../../shared/ui/look.js";
 import { noMatch, stateNote } from "../../shared/ui/state.js";
+import { sentence } from "../../shared/words.js";
 import { gitLine, sessionsLine, submoduleText } from "./actions.js";
 import { mergedCount } from "./branches.js";
 import { nameOf } from "./profiles.js";
@@ -25,9 +26,6 @@ const box = (...parts) => v_flex().flex_none().px(ROW_PAD).py(4).gap(4).children
 const only = (state, t) => box(stateNote(state, t));
 /** @param {string} text @param {Color} color */
 const fact = (text, color) => div().flex_none().text_size(SMALL).line_height("18px").text_color(color).child(text);
-
-/** A reason that a tool gave, as a sentence. @param {string} reason */
-const sentence = (reason) => reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1)}${/[.!?]$/.test(reason) ? "" : "."}`;
 
 /** What a row of the step does with an account, in full, or "". @param {RepoStart} view */
 export function explained({ step, lists, target, session }) {

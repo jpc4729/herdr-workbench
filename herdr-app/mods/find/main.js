@@ -4,6 +4,7 @@
 import { View, div } from "gpui-kit";
 import { InputState, Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
 import { checking, closeOverlay, props, run, theme } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { location } from "../../shared/sessions/last-terminal.js";
 import { textField } from "../../shared/ui/field.js";
 import { footer } from "../../shared/ui/footer.js";
@@ -11,7 +12,7 @@ import { ICON } from "../../shared/ui/icon.js";
 import { SMALL, TEXT } from "../../shared/ui/look.js";
 import { FIND_SIZE, overlaySize } from "../../shared/ui/popup.js";
 import { stateNote } from "../../shared/ui/state.js";
-import { errorMessage, fileKey, keyPath } from "../../shared/window/open.js";
+import { fileKey, keyPath } from "../../shared/window/open.js";
 import { onMac } from "../../shared/window/reveal.js";
 import { formatShortcut } from "../../shared/window/shortcut.js";
 import { best, parse, placeIn } from "./model.js";

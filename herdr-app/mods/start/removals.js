@@ -42,7 +42,7 @@ export function runCleanup(view) {
 // Hands `request` to the engine of the sidebar copy that opened the popup
 // and closes it; the engine's toast reports.
 /** @param {RepoStart} view @param {ReturnType<typeof worktreeRequest> | ReturnType<typeof cleanupRequest>} request */
-export function send(view, request) {
+function send(view, request) {
   if (!view.engine) {
     view.unsent = true;
     return;

@@ -1,12 +1,11 @@
 // Start's lists belong to one popup. Only display hints survive a load.
 import { appHome, exec } from "herdr";
 import { projectAccounts } from "../../shared/accounts.js";
+import { errorText } from "../../shared/errors.js";
 import { workbenchPath } from "../../shared/paths.js";
 import { repos, targetsBranch } from "./model.js";
 import { forkProfiles, otherClaudeProfiles, profiles, withProject } from "./profiles.js";
-import {
-  actionFacts, branchesOf, cleanupFacts, errorMessage, failure, HINT_READS, primaryCheckout, readPrs, worktrees,
-} from "./git.js";
+import { actionFacts, branchesOf, cleanupFacts, failure, HINT_READS, primaryCheckout, readPrs, worktrees } from "./git.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Lists, Target } from "./model.js" */
@@ -92,7 +91,7 @@ export async function projectOf(folder) {
   try {
     return projectAccounts(await exec(workbenchPath(appHome()), ["--list", "project-accounts"], { cwd: folder }));
   } catch (e) {
-    return projectAccounts({ code: 1, stdout: "", stderr: `cannot read the account of this project: ${errorMessage(e)}` });
+    return projectAccounts({ code: 1, stdout: "", stderr: `cannot read the account of this project: ${errorText(e)}` });
   }
 }
 
@@ -140,7 +139,7 @@ function load(view, cx, step, fetch) {
   cx.spawn(async (cx) => {
     if (!current()) return;
     let list = null, failed = null;
-    try { list = await fetch(cx); } catch (e) { failed = errorMessage(e); }
+    try { list = await fetch(cx); } catch (e) { failed = errorText(e); }
     if (!current()) return;
     view.lists[step] = list;
     if (step === "repos") view.repoOrder = view.lists.repos;

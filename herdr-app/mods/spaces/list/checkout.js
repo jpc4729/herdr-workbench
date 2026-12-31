@@ -1,5 +1,5 @@
 // The words of the row of a checkout: its Git counts, its tooltip, what a screen reader says and the caption of its menu.
-import { total } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Git } from "../git/commands.js" */
 /** @import { Place } from "./model.js" */

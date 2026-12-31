@@ -7,16 +7,9 @@ import { choices } from "../../../../herdr-app/shared/sharpen/model.js";
 import { choose, label, otherChoice, withChoice } from "../../../../herdr-app/mods/sharpen/choice.js";
 import { exactly, preview, threadsOf, titleOf } from "../../../../herdr-app/mods/sharpen/thread.js";
 
-const { beforeEnter } = await import("../../../../herdr-app/shared/ui/message.js");
-
 test("a title and the first words of a prompt are short", () => {
   assert.deepEqual([preview("a\n\n b", 9), preview("abc def", 4)], ["a b", "abc…"]);
   assert.deepEqual([{ title: "Fix it", result: "x" }, { result: "## Fix the bug", title: "" }, { result: "a b c d e f g h" }, { prompt: "x".repeat(70) }].map((e) => titleOf({ ...entry(1), ...e, ...(e.prompt && { result: undefined }) })), ["Fix it", "Fix the bug", "a b c d e f g…", `${"x".repeat(60)}…`]);
-});
-
-test("the text before Enter comes back without its line break", () => {
-  assert.deepEqual([beforeEnter("ab\ncd", 3, "abcd"), beforeEnter("ab\ncd", 3, "ab\ncd"), beforeEnter("a\nb", 3, "a\n")], ["abcd", "ab\ncd", "a\nb"]);
-  assert.deepEqual([beforeEnter("a \n  d", 5, "a b c d"), beforeEnter("a \nd", 3, "x b c d")], ["a b c d", "a \nd"], "in place of a selection, but not of another text");
 });
 
 test("a choice of a model from an older version or another tool still gives a model", () => {

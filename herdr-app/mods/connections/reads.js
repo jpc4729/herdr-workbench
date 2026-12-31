@@ -1,9 +1,9 @@
 // What the panel knows of the shown folder: the servers of each account and of the repository, and the services that the
 // repository uses through a CLI. workbench-mcp.py reads the files, and starts no MCP server for it.
 import { appHome, exec, home, spaces } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { helperPath } from "../../shared/paths.js";
 import { shownTerminal } from "../../shared/sessions/last-terminal.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { serviceOf } from "./brands.js";
 import { groups } from "./model.js";
 

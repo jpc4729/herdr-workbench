@@ -1,7 +1,8 @@
 // The commands of the tab bar for files: open-file, open and reopen-file, and those for the text of the shown tab or of all
 // files, which an editor runs.
 import { nextCommand, notify, pickFiles, run, setShared, shared, spaces } from "herdr";
-import { AUTOSAVE, EDITOR, errorMessage, openFile, saveAll } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
+import { AUTOSAVE, EDITOR, openFile, saveAll } from "../../shared/window/open.js";
 import { fileOf, inTab } from "./facts.js";
 
 /** @import { AsyncContext } from "gpui-kit" */

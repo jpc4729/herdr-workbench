@@ -56,6 +56,11 @@ test("all names go at the same width, which leaves the active tab its room", () 
     }
     assert.deepEqual([changes, last], [1, true]);
   }
+  // In full screen, the window has no buttons beside the tabs.
+  const beside = room();
+  app.fullscreen = true;
+  assert.equal(room() - beside, 76 - EDGE - 11);
+  app.fullscreen = false;
 });
 
 test("the names stay only while every open tab fits beside them, and the icons keep their place", () => {

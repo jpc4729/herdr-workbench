@@ -7,6 +7,7 @@ import { iconButton } from "../../shared/ui/button.js";
 import { ICON, chromeIcon, icon } from "../../shared/ui/icon.js";
 import { CLEAR, DIALOG_ROW, SMALL, faint } from "../../shared/ui/look.js";
 import { logo, stateIcon } from "../../shared/ui/status.js";
+import { total } from "../../shared/words.js";
 import { sessionsAt } from "./actions.js";
 import { stateHint } from "./branches.js";
 import { hasActions } from "./model.js";
@@ -166,7 +167,7 @@ function branchLanes(r, { selected, hovered }, context, t) {
       div().w(context.sizes.state).flex_none().text_right().truncate().text_size(SMALL).text_color(plain ? faint(selected, t) : t[state.tone]).child(state?.text ?? ""),
       actions && (selected || hovered) ? actionsButton(r, t) : div().w(ACTIONS_LANE).flex_none(),
     ],
-    said: [state?.text, count > 0 && `${count} ${count === 1 ? "session" : "sessions"}`, actions && `actions ${ACTIONS_KEY.label}`],
+    said: [state?.text, count > 0 && total(count, "session"), actions && `actions ${ACTIONS_KEY.label}`],
   };
 }
 

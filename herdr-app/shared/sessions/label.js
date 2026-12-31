@@ -1,6 +1,6 @@
-// The names of the open tabs and the room that they take. The tab row draws
-// them, and the buttons at its right (workbench-notes) leave them that room.
+// The names of the open tabs, for the tab row and for all that names a tab.
 import { home } from "herdr";
+import { tilde } from "../paths.js";
 import { ICON } from "../ui/icon.js";
 import { EDITOR, baseName, isPreview, keyPath, keyPlace } from "../window/open.js";
 
@@ -41,7 +41,7 @@ function apart(place, others) {
 }
 
 /** A folder with `~` for the home of this computer. @param {string} path */
-export const shortFolder = (path) => path === home() || path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
+export const shortFolder = (path) => tilde(path, home());
 
 /**
  * The file of each tab that shows one, by the tab's id. `lead` gives a tab's
@@ -95,24 +95,3 @@ export const viewIcon = (lead) => VIEW_ICONS[lead?.mod] ?? null;
 /** Whether the next file takes the place of this tab. @param {string} tab @param {PaneInfo[]} panes */
 export const showsPreview = (tab, panes) => panes.some((p) => p.tab === tab && p.name && isPreview(p.name));
 export const PREVIEW_WORD = "preview";
-
-// An estimate, because a measured width changes with what is shown. The
-// letters are 13 px high. 7.5 px is a little too wide for most, and Chinese,
-// Japanese and Korean ones are nearly square.
-/** @param {string} text */
-export const textWidth = (text) => text.length * 7.5 + (text.match(/[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\uff00-\uff60]/g)?.length ?? 0) * 6.5;
-
-/** The room that all tabs of a space need, with the sizes of the tab row. @param {TabInfo[]} tabs @param {PaneInfo[]} panes */
-export function tabsWidth(tabs, panes) {
-  /** @param {TabInfo} tab */
-  const main = (tab) => leadOf(tab, panes);
-  const files = tabFiles(tabs, main), notes = tabNotes(tabs, main, files);
-  return tabs.reduce((sum, tab) => {
-    const lead = main(tab), file = files.get(tab.id), note = notes.get(tab.id);
-    // The padding, then a status that can come and go and the place of the ×: 12 px and a gap of 7 each.
-    return sum + 26 + 19 + 19 + Math.min(170, textWidth(label(tab, lead, file)))
-      + (file || lead?.program?.icon || viewIcon(lead) ? 21 : 0) + (note ? 7 + Math.min(110, textWidth(note)) : 0)
-      + (showsPreview(tab.id, panes) ? 7 + textWidth(PREVIEW_WORD) : 0)
-      + (tab.zoomed ? 19 : 0) + (tab.active ? 14 : 0); // the feet
-  }, 0);
-}

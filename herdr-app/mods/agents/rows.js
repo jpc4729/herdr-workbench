@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { run } from "herdr";
 import { sessionMenu } from "../../shared/sessions/menu.js";
 import { SMALL, faint } from "../../shared/ui/look.js";
-import { SIDE, groupRow, kidsChip, more, noMore, rowNote, sessionLine, stateCount } from "../../shared/ui/session-row.js";
+import { SIDE, groupRow, kidsChip, more, noMore, rowNote, sessionLine, stateCount, hoverRow, reaches } from "../../shared/ui/session-row.js";
 import { logo, stateIcon } from "../../shared/ui/status.js";
 
 /** @import { Context, Element } from "gpui-kit" */
@@ -27,8 +27,8 @@ function leafRow(view, line, { show, toggle = null, ...parts }, t) {
   const keys = ended ? { activate() {} } : { activate: show, menu: openMenu, fold: toggle ? (folded, cx) => { if (folded === open) toggle(cx); } : undefined };
   const row = sessionLine({
     ...parts, id, title, about, selected, status, tight: view.tight, tool: logo(line.program, faint(selected, t)),
-    last: !ended && view.reaches(id) ? more(view, id, menu, t) : noMore(), press: ended ? null : show, menu: ended ? null : openMenu,
-  }, t).on_hover((on, cx) => view.hover(id, on, cx));
+    last: !ended && reaches(view, id) ? more(view, id, menu, t) : noMore(), press: ended ? null : show, menu: ended ? null : openMenu,
+  }, t).on_hover((on, cx) => hoverRow(view, id, on, cx));
   return view.focus.focusable(row, id, keys, t, about);
 }
 

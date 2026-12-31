@@ -5,13 +5,13 @@
 import { div } from "gpui-kit";
 import { HoverCard } from "gpui-base";
 import { notify, setShared, shared, writeTextFile } from "herdr";
-import { TOOLS } from "../../shared/sessions/fork.js";
+import { errorMessage } from "../../shared/errors.js";
+import { TOOL_OF } from "../../shared/sessions/fork.js";
 import { shownTarget } from "../../shared/sessions/target.js";
 import { CHANGED, RECENT, choices, entryId } from "../../shared/sharpen/model.js";
 import { RepoSource, SessionSource, checkSession, contentOf, helper, readsOf } from "../../shared/sharpen/source.js";
 import { toolName } from "../../shared/tools.js";
 import { giveKeyboardBack } from "../../shared/ui/focus.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { quickCard } from "./quick-card.js";
 
 /** @import { Context, Element, MouseButtonEvent, MouseMoveEvent, Task } from "gpui-kit" */
@@ -29,7 +29,7 @@ const OPEN = { name: "workbench-notes.sharpen" };
 
 /** Why this terminal has no text to sharpen, or "". @param {Target | null} target */
 function refusal(target) {
-  if (!target || !TOOLS[target.live.tool]) return "The last terminal has no Claude Code, Codex, Grok or Antigravity.";
+  if (!target || !TOOL_OF[target.live.tool]) return "The last terminal has no Claude Code, Codex, Grok or Antigravity.";
   if (target.machine) return `This session is on ${target.machine}. Sharpen works only on this Mac.`;
   if (target.status === "blocked") return `${target.program} waits for your answer.`;
   return "";
@@ -160,7 +160,7 @@ export class QuickSharpen {
     const choice = choices(shared(RECENT))[0], { tool, model, name: called, effort } = choice, id = entryId(Date.now());
     // The card can be from before a keyboard switch to this terminal.
     if (said && said !== sends(reads, choice)) throw Error("The card did not say what this terminal sends now, so nothing was sent. Read it again.");
-    const draft = { terminal, tool: TOOLS[live.tool], pid: live.pid };
+    const draft = { terminal, tool: TOOL_OF[live.tool], pid: live.pid };
     const folder = (await helper("folder")).trim();
     await writeTextFile(`${folder}/${id}.json`, JSON.stringify({ state: "queued", prompt: "", tool, model, name: called, effort, session, repo, draft }), null);
     await helper("run", id); // it takes the text before it returns

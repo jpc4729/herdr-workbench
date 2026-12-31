@@ -2,7 +2,7 @@
 // Which tab a file opens in: its key, its place, and the one preview of a space.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTab, advance, app, errorMessage, fileKey, isKey, isPreview, keepOpen, keyPath, keyPlace, makeCx, names, opened, openFile, select, show, tabs, DIRTY, EDITOR, PATH, PREVIEW } from "../../support/editor.mjs";
+import { addTab, advance, app, fileKey, isKey, isPreview, keepOpen, keyPath, keyPlace, makeCx, names, opened, openFile, select, show, tabs, DIRTY, EDITOR, PATH, PREVIEW } from "../../support/editor.mjs";
 
 test("a key names the real path and the machine", () => {
   assert.equal(keyPath(fileKey("/a:b/c · d", "vps")), "/a:b/c · d");
@@ -15,18 +15,6 @@ test("names with outer spaces, and what a person reads", () => {
   for (const path of ["/a/ b ", "/a/b\n"]) assert.deepEqual([fileKey(path).trim(), isKey(fileKey(path))], [fileKey(path), true]);
   const place = (...file) => keyPlace(fileKey(...file));
   assert.deepEqual([place("/home/me/a/b"), place("/home/mel/b"), place("/a/ b"), place("/home/me/b", "vps")], ["~/a/b", "/home/mel/b", "/a/ b", "vps:/home/me/b"]);
-});
-
-test("errors say what to do, and others keep only their text", () => {
-  const cases = [
-    ["`herdr.readTextFile`: stream did not contain valid UTF-8", "This is not a UTF-8 text file. Open it in another app."],
-    ["`herdr.readTextFile`: Text file exceeds 1 MiB", "Herdr edits text up to 1 MiB. Use another app for this file."],
-    ["`herdr.writeTextFile`: Permission denied (os error 13)", "You do not have permission. Check the permissions of the file and its folder."],
-    ["`localStorage.setItem`: over the 1048576-byte limit", "They are too large to keep. Save the file."],
-    ["`herdr.writeTextFile`: No space left on device (os error 28)", "No space left on device"],
-  ];
-  for (const [text, message] of cases) assert.equal(errorMessage(Error(text)), message);
-  assert.equal(errorMessage("vps is offline"), "vps is offline");
 });
 
 test("a new file opens a tab in the space, named after the link the person clicked", async () => {

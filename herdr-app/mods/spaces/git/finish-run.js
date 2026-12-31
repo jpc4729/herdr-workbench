@@ -1,15 +1,17 @@
 // The commit flow of the sidebar: open the Finish dialog on the checkout, and run what it answers under GitEngine's lock.
 // finish.js has the Git steps.
 import { spaces, exec, notify, closeOverlay, home, appHome, readTextFile, shared, setShared } from "herdr";
+import { errorText } from "../../../shared/errors.js";
 import { repoLabel, tilde, workbenchRoot } from "../../../shared/paths.js";
 import { readBranchRule } from "../../../shared/git/branch-name.js";
 import { activeTerminal } from "../../../shared/sessions/last-terminal.js";
 import { FinishError, reviewFinish, runFinish } from "./finish.js";
 import { DIALOG_SIZE } from "../../../shared/ui/popup.js";
-import { Refusal, capital, errorText } from "../toasts.js";
+import { Refusal } from "../toasts.js";
 import { agentLines, agentsAbove, refuseWorking } from "./agents.js";
 import { gitOf, warnToast, worktreeRoot } from "./io.js";
 import { STALE, takeRequest } from "./panel-request.js";
+import { capital } from "../../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { FinishRequest, Snapshot } from "./finish.js" */
@@ -158,8 +160,8 @@ export async function openFinish(engine, selected) {
 /** @param {GitEngine} engine @param {Pick<Asked<Review>, "source" | "selected" | "command">} review @param {FinishRequest} request @param {Context} cx */
 export async function performFinish(engine, { source, selected, command }, request, cx) {
   const { path, common, gitDir } = source;
-  /** Nothing was committed, so the next dialog of the checkout with the changes has the message. @param {string} [at] */
-  const keep = (at = path) => keepMessage(at, { message: request.message, given: selected.given, head: source.head });
+  /** The next dialog of the checkout with the changes has the message. Without `head`, it has it also after another commit. @param {string} [at] @param {string} [head] */
+  const keep = (at = path, head = source.head) => keepMessage(at, { message: request.message, given: selected.given, head });
   /** The message has its commit. The Git panel empties its field if it gave it. */
   const used = () => {
     keepMessage(path, null);
@@ -212,7 +214,7 @@ export async function performFinish(engine, { source, selected, command }, reque
   } catch (e) {
     const stopped = e instanceof FinishError ? e : null;
     if (stopped?.committed) used();
-    else keep(stopped?.path);
+    else keep(stopped?.path, stopped?.committed === null ? "" : source.head);
     const title = stopped?.committed === null ? `Look if the commit is on ${source.branch}` : `${stopped?.committed ? "Stopped" : "Nothing was committed"} on ${source.branch}`;
     const body = errorText(e).replace(/(?:https?|ssh|git):\/\/\S+/gi, "[remote]");
     engine.noteFailure(path, common);

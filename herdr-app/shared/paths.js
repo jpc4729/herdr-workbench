@@ -15,8 +15,8 @@ export const helperPath = (appDir, name) => `${workbenchRoot(appDir)}/bin/workbe
 /** @param {string} name */
 export const spacesIcon = (name) => `mods/workbench-spaces/icons/${name}.svg`;
 
-/** @param {string} path @param {string} homeDir */
-export const tilde = (path, homeDir) => (path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path);
+/** A folder or a file with `~` for the home folder. @param {string} path @param {string} homeDir */
+export const tilde = (path, homeDir) => (path === homeDir || path.startsWith(`${homeDir}/`) ? `~${path.slice(homeDir.length)}` : path);
 
 // Match the IDs accepted by the Workbench account launcher. Only Claude and
 // Codex can have names in addition to the default and numbered accounts.

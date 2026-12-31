@@ -7,6 +7,7 @@ import { baseName } from "../../shared/window/open.js";
 import { chromeIcon, icon } from "../../shared/ui/icon.js";
 import { CLEAR, GAP, PAD, PANEL_ROW, SMALL, TEXT, focusRing } from "../../shared/ui/look.js";
 import { repoStatus } from "../../shared/git/refresh.js";
+import { total } from "../../shared/words.js";
 import { flat } from "./ask.js";
 
 /** @import { Context, Element } from "gpui-kit" */
@@ -57,7 +58,7 @@ export async function reposBelow(folder, on, request, cx, current) {
 }
 
 /** @param {number | null} n */
-const changed = (n) => n === null ? "Cannot read the changes" : n === 0 ? "No changes" : `${n} changed ${n === 1 ? "file" : "files"}`;
+const changed = (n) => n === null ? "Cannot read the changes" : n === 0 ? "No changes" : total(n, "changed file");
 
 /** @param {Repo} repo @param {Theme} t @param {boolean} ring */
 function repoRow({ path, name, files }, t, ring) {
@@ -67,7 +68,7 @@ function repoRow({ path, name, files }, t, ring) {
     .when(ring, (el) => el.aria_active_descendant())
     .child(icon(chromeIcon("folder"), 13).text_color(t.muted))
     .child(h_flex().flex_1().min_w(0).child(div().min_w(0).text_color(t.muted).truncate().child(flat(name.slice(0, at)))).child(div().flex_none().min_w(0).max_w(at ? "75%" : "100%").truncate().child(flat(name.slice(at)))))
-    .child(div().flex_none().text_size(SMALL).text_color(files ? t.foreground : t.muted).child(files === null ? "Unknown" : files ? `${files} ${files === 1 ? "file" : "files"}` : "No changes"));
+    .child(div().flex_none().text_size(SMALL).text_color(files ? t.foreground : t.muted).child(files === null ? "Unknown" : files ? total(files, "file") : "No changes"));
 }
 
 /**

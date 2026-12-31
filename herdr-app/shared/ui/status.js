@@ -48,9 +48,3 @@ export function stateMark(id, status, { ink = colors()[status], words = false } 
 /** @param {number} count */
 export const number = (count) => div().flex_none().min_w(9).text_center().text_size(12)
   .text_color(/** @type {Palette} */ (theme()).foreground).child(count > 99 ? "99+" : String(count));
-
-/** A number with commas. The engine of Herdr has no locales, so there toLocaleString() gives the bare digits. @param {number} n */
-export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
-
-/** @param {number} n @param {string} noun */
-export const total = (n, noun) => `${thousands(n)} ${noun}${n === 1 ? "" : "s"}`;

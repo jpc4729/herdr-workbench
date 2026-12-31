@@ -17,6 +17,7 @@ import { RowFocus, giveKeyboardBack } from "../../shared/ui/focus.js";
 import { ICON, chromeIcon } from "../../shared/ui/icon.js";
 import { PopupMenu, menuHeight, menuSize } from "../../shared/ui/menu.js";
 import { NEW_MENU_SIZE, popupSize } from "../../shared/ui/popup.js";
+import { BUTTON, captionSizes } from "../../shared/window/tabs.js";
 import { TabActions } from "./actions.js";
 import { openerNames, tabFacts, whatOf } from "./facts.js";
 import { fileCommands } from "./files.js";
@@ -25,7 +26,7 @@ import { TabHistory } from "./history.js";
 import { openItems, tabItems } from "./menu.js";
 import { TabPointer } from "./pointer.js";
 import { Room } from "./room.js";
-import { BUTTON, COUNT, TAB_HEIGHT, belowRow, captionSizes, rowSizes } from "./sizes.js";
+import { COUNT, TAB_HEIGHT, belowRow, rowSizes } from "./sizes.js";
 import { Strip, fade } from "./strip.js";
 import { drawTab, sheetColor } from "./tab.js";
 

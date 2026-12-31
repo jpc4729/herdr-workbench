@@ -17,8 +17,9 @@ import { worktreeCommand } from "./git/worktree-run.js";
 import { PINNED, helpers } from "../../shared/sessions/close.js";
 import { readyRows } from "../../shared/sessions/live.js";
 import { PANELS, enablePanels, openPanel, openPanels } from "../../shared/window/panels.js";
-import { DIALOG_SIZE, START_SIZE, popupSize } from "../../shared/ui/popup.js";
+import { DIALOG_SIZE, popupSize } from "../../shared/ui/popup.js";
 import { workers } from "../../shared/sessions/runs.js";
+import { startPopup } from "../../shared/window/start.js";
 import { VIEW_NAMES, listShown, openView } from "../../shared/window/views.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -103,7 +104,7 @@ export function join(name, part) {
   return current;
 }
 
-export class Host {
+class Host {
   constructor() {
     /** The open parts. Of each kind, the newest one counts. @type {Record<PartName, Part[]>} */
     this.parts = { bar: [], list: [] };
@@ -200,7 +201,7 @@ export class Host {
   /** @param {Start} props @returns {OverlaySpec} */
   startSpec(props) {
     const { items, open } = sidebar(spaces(), this.startData.pins);
-    return { mod: "workbench-start", kind: "popup", ...START_SIZE, props: { ...props, open, ...startContext(items), engine: this.engine.questions.copyId } };
+    return startPopup({ ...props, open, ...startContext(items), engine: this.engine.questions.copyId });
   }
 
   /** The commands that need no list, from a key, the palette or another mod. @param {string} command @param {Part} part @param {Context} cx */

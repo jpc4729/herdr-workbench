@@ -1,5 +1,5 @@
 // The writes of the panel: one at a time in each checkout, and why the last one failed there.
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 import { CommitError } from "./git.js";
 
 /** @import { AsyncContext, Context } from "gpui-kit" */

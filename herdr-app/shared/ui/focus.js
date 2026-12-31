@@ -33,6 +33,22 @@ export function giveKeyboardBack() {
   else if (pane?.terminal) run("pane.focus", { terminal: pane.terminal });
 }
 
+/** Draws the ring of a panel away when the keyboard leaves, because Herdr does not say that. */
+export class RingWatch {
+  watching = false;
+
+  /** Call at each draw of the ring. @param {() => boolean} shows whether the ring must still show @param {Context} cx */
+  watch(shows, cx) {
+    if (this.watching) return;
+    this.watching = true;
+    cx.timer.after(80, (cx) => {
+      this.watching = false;
+      if (shows()) this.watch(shows, cx);
+      else cx.notify();
+    });
+  }
+}
+
 export class RowFocus {
   // `menuFocus` is the focus handle of the rows' menu, for a list whose rows have one.
   /** @param {FocusHandle | null} menuFocus */

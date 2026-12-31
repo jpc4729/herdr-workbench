@@ -1,7 +1,8 @@
 // Notes are the files in the app's notes folder. A new note's tab opens before its file is
 // there: the first character creates it. workbench-notes links to this module.
 import { appHome, exec, notify, panes, setShared, shared } from "herdr";
-import { EDITOR, errorMessage, fileKey, showFile } from "./window/open.js";
+import { EDITOR, fileKey, showFile } from "./window/open.js";
+import { errorMessage } from "./errors.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 

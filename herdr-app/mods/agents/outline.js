@@ -4,7 +4,7 @@ import { agentTree, checkoutsOf, namesOf, rowText } from "./model.js";
 import { byCheckout, sessionGroups, topState } from "../../shared/sessions/groups.js";
 import { countWords, kidsDetail, liveKids, readyRows, reports, urgency } from "../../shared/sessions/live.js";
 import { workers } from "../../shared/sessions/runs.js";
-import { total } from "../../shared/ui/status.js";
+import { total } from "../../shared/words.js";
 
 /** @import { Program, Status } from "herdr" */
 /** @import { ChangeTimes } from "./changes.js" */

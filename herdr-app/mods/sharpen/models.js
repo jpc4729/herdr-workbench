@@ -1,8 +1,8 @@
 // The models that the tools on this Mac give, and the ones that the user chose last, which all windows share.
 import { setShared, shared } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { RECENT, choices } from "../../shared/sharpen/model.js";
 import { helper } from "../../shared/sharpen/source.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { choose, withChoice } from "./choice.js";
 
 /** @import { Choice, Group, Model } from "../../shared/sharpen/model.js" */

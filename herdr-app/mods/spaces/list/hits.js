@@ -13,8 +13,10 @@ import { iconButton, linkButton, textButton } from "../../../shared/ui/button.js
 import { textField } from "../../../shared/ui/field.js";
 import { ICON, icon, spinner } from "../../../shared/ui/icon.js";
 import { SMALL, TEXT, TWO_LINES, amber, faint } from "../../../shared/ui/look.js";
+import { hoverRow } from "../../../shared/ui/session-row.js";
 import { noMatch, stateNote, tryAgain } from "../../../shared/ui/state.js";
 import { logo, stateIcon } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { RowMenu, View } from "./rows.js" */
@@ -66,7 +68,7 @@ function hitTexts(hit) {
   const title = hit.name || hit.id, checkout = [hit.machine, searchCheckout(hit)].filter(Boolean).join(" › "), account = hit.profile || toolName(hit.tool);
   const state = !hit.terminal ? "Saved" : hit.state ? stateWords(HIT_STATES[hit.state]) : "Open";
   const excerpt = hasExcerpt(hit) ? `${hit.role === "user" ? "You" : "Assistant"} · ${hit.excerpt}` : "";
-  const tip = [title, [account, state, hit.gone && "folder removed"].filter(Boolean).join(" · "), checkout, hit.cwd, hit.count > 0 && `${hit.count} ${hit.count === 1 ? "match" : "matches"}`, excerpt];
+  const tip = [title, [account, state, hit.gone && "folder removed"].filter(Boolean).join(" · "), checkout, hit.cwd, hit.count > 0 && total(hit.count, "match", "matches"), excerpt];
   return { title, checkout, account, state, excerpt, past: hit.gone ? "folder removed" : age(hit.time, Date.now()), tip: tip.filter(Boolean).join("\n") };
 }
 
@@ -81,7 +83,7 @@ export function searchResult(view, { id, hit }, t, visible) {
   const menu = { title, groups: () => hitGroups(view, hit) };
   const mark = hit.terminal ? stateIcon(HIT_STATES[hit.state]) : icon(ICON.history).text_color(soft);
   return row.pl(SIDE).pr(2).gap(8).items_start().pt(5).rounded(4).cursor_pointer().tooltip(tip).accessibility_label(tip).text_size(SMALL).text_color(soft).line_height("16px")
-    .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).on_mouse_down("right", (_e, cx) => view.openMenu(id, cx, menu)).on_hover((on, cx) => view.hover(id, on, cx))
+    .when(!selected, (el) => el.hover((s) => s.bg(t.hover))).on_mouse_down("right", (_e, cx) => view.openMenu(id, cx, menu)).on_hover((on, cx) => hoverRow(view, id, on, cx))
     .child(div().w(MARK).pt(3).flex_none().flex().justify_center().child(mark))
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(h_flex().items_center().gap(4).line_height("18px").child(logo(view.agent(hit.tool), soft))

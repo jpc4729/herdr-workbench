@@ -3,16 +3,18 @@
 import { h_flex, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { notify, panes, run, spaces, terminals } from "herdr";
+import { errorText } from "../../shared/errors.js";
 import { sessionName } from "../../shared/sessions/place.js";
 import { accountName } from "../../shared/tools.js";
 import { dialogTitle } from "../../shared/ui/dialog.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { SMALL, faint } from "../../shared/ui/look.js";
 import { stateNote } from "../../shared/ui/state.js";
+import { sentence } from "../../shared/words.js";
 import { toolLogo } from "./logo.js";
-import { historyLine, keyOf, sentence } from "./model.js";
+import { historyLine, keyOf } from "./model.js";
 import { choices, openPrograms, removalText } from "./removal.js";
-import { errorMessage, readRemoval, removalEnded, removeAccount } from "./workbench.js";
+import { readRemoval, removalEnded, removeAccount } from "./workbench.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { Account } from "../../shared/accounts.js" */
@@ -60,7 +62,7 @@ export class RemoveStep {
         step.facts = await readRemoval(a.id);
         step.users = openSessions(step.facts);
       } catch (e) {
-        step.error = errorMessage(e);
+        step.error = errorText(e);
         // Another window or a terminal can have removed it.
         await this.dialog.load(cx);
       }
@@ -100,7 +102,7 @@ export class RemoveStep {
       try {
         await removeAccount(a.id, act);
       } catch (e) {
-        error = errorMessage(e);
+        error = errorText(e);
       }
       await this.dialog.load(cx);
       this.running.delete(key);

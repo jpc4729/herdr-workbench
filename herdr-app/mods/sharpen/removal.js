@@ -1,5 +1,5 @@
 // The deletion of a thread. It goes at once, with no question, and Undo brings back the last one until the panel opens again.
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { History } from "./history.js" */

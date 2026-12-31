@@ -14,7 +14,8 @@ import { LAST, stateCount } from "../../../shared/ui/session-row.js";
 import { SMALL, TEXT, faint, focusRing } from "../../../shared/ui/look.js";
 import { scrollList } from "../../../shared/ui/menu.js";
 import { popupSize, surface } from "../../../shared/ui/popup.js";
-import { logo, stateIcon, symbol, total } from "../../../shared/ui/status.js";
+import { logo, stateIcon, symbol } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Status } from "herdr" */

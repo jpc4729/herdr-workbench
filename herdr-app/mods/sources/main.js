@@ -14,7 +14,7 @@ import { stateLine, tryAgain } from "../../shared/ui/state.js";
 import { viewTabs } from "../../shared/ui/tabs.js";
 import { openFile } from "../../shared/window/open.js";
 import { Opening, panelShown } from "../../shared/window/panels.js";
-import { POLL, TOOLS, isLoaded, isTool, kindOf, message, ordered, switchArgs } from "./model.js";
+import { POLL, isLoaded, isTool, kindOf, message, ordered, switchArgs, TABS } from "./model.js";
 import { discardCommand, recipePage } from "./recipe-page.js";
 import { Recipe } from "./recipe.js";
 import { INSET, bannerLines, groupLine, itemLine, recipeLine } from "./rows.js";
@@ -230,23 +230,18 @@ export default class SourcesPanel extends View {
     }
     const used = this.filter.key(event, this.handle.is_focused(), cx);
     if (used === "text") return;
-    if (!used) {
-      if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
-      else if (!this.lines.key(key, this.handle.is_focused(), cx)) return;
-    }
+    if (!used && !this.lines.key(key, this.handle.is_focused(), cx)) return;
     cx.stop_propagation();
   }
 
   /** The list, with the tools above it. @param {Target} target @param {Theme} t @param {Context} cx @returns {Element[]} */
   loaded(target, t, cx) {
-    const { sources } = this.result, place = target.folder === home() ? "~" : tilde(target.folder, home());
+    const { sources } = this.result, place = tilde(target.folder, home());
     const which = sources ? [target.pid ? target.name : "New session", sources.account || "no account", place].filter(Boolean).join(" · ") : place;
-    /** @type {[string, string][]} */
-    const options = TOOLS.map(({ id, name }) => [id, name]);
     return [
       div().id("sources-session").flex_none().px(PAD).pb(8).truncate().line_height("18px").text_color(t.muted).tooltip(which).child(which),
       div().flex_none().px(PAD - 3).pb(4).child(viewTabs({
-        id: "sources-tools", label: "What each tool loads here", options, current: target.tool, handle: this.toolsHandle,
+        id: "sources-tools", label: "What each tool loads here", options: TABS, current: target.tool, handle: this.toolsHandle,
         choose: (tool, cx) => {
           this.chosen = tool;
           this.follow(cx);

@@ -2,12 +2,13 @@
 import { appHome, home, readTextFile } from "herdr";
 import { div } from "gpui-kit";
 import { InputState, v_flex } from "gpui-base";
+import { errorText } from "../../shared/errors.js";
 import { branchError, readBranchRule } from "../../shared/git/branch-name.js";
 import { tilde, workbenchRoot, worktreeFolder } from "../../shared/paths.js";
 import { textField } from "../../shared/ui/field.js";
 import { ICON } from "../../shared/ui/icon.js";
 import { SMALL } from "../../shared/ui/look.js";
-import { errorMessage, newBranchProblem, repoDir } from "./git.js";
+import { newBranchProblem, repoDir } from "./git.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
@@ -65,7 +66,7 @@ export class NewBranch {
     const { view } = this, text = this.input.value(), branch = text.trim(), check = this.check = Symbol();
     cx.spawn(async (cx) => {
       const why = branchError(branch, await this.rule)
-        ?? await newBranchProblem(view.repo.path, worktreeFolder(repoDir(view.repo.key), branch), branch).catch(errorMessage);
+        ?? await newBranchProblem(view.repo.path, worktreeFolder(repoDir(view.repo.key), branch), branch).catch(errorText);
       if (view.closed || view.step !== "branch" || this.check !== check || this.input.value() !== text) return;
       this.message = why;
       this.checked = text;

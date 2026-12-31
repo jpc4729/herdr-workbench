@@ -1,10 +1,34 @@
-// The Git checks before a worktree is removed: files, submodules and a stale record.
+// The checks before a worktree or a branch is removed: files, submodules, a stale record, and what is merged. Start
+// shows them, and Spaces repeats them before it removes.
 import { exec } from "herdr";
+import { gitError } from "./state.js";
 
 /** @import { ExecResult } from "herdr" */
+/** Runs Git in a folder. @typedef {(cwd: string, args: string[]) => Promise<ExecResult>} RunGit */
 
 // The review and final check must both list files inside new directories.
 export const REMOVAL_STATUS = ["status", "--porcelain", "--untracked-files=all"];
+
+const WT_TIMEOUT = 15_000;
+
+/** The default branch of the repo as Worktrunk names it, or "" if it cannot say. @param {string} primary */
+export async function defaultBranch(primary) {
+  const r = await exec("wt", ["-C", primary, "config", "state", "default-branch", "get"], { cwd: primary, timeout: WT_TIMEOUT }).catch(/** @returns {null} */ () => null);
+  return r?.code === 0 ? r.stdout.trim() : "";
+}
+
+/** The commit that `ref` names, or "" if there is no such ref. @param {RunGit} runGit @param {string} path @param {string} ref */
+export async function commitOf(runGit, path, ref) {
+  const r = await runGit(path, ["rev-parse", "-q", "--verify", ref]);
+  if (r.code > 1 || r.code < 0) throw new Error(gitError(r, "rev-parse"));
+  return r.code === 0 ? r.stdout.trim() : "";
+}
+
+/** Whether `commit` is in any of `refs`. @param {RunGit} runGit @param {string} path @param {string} commit @param {string[]} refs */
+export async function inAny(runGit, path, commit, refs) {
+  for (const ref of refs) if ((await runGit(path, ["merge-base", "--is-ancestor", commit, ref])).code === 0) return true;
+  return false;
+}
 
 // A missing checkout can still own submodule repositories. Its administrative
 // directory can have a different name, so match the recorded .git path.
@@ -59,7 +83,7 @@ visit(root)`;
 /**
  * @param {string} path
  * @param {string} gitDir
- * @param {(cwd: string, args: string[]) => Promise<ExecResult>} runGit
+ * @param {RunGit} runGit
  * @param {(result: ExecResult, op: string, name?: string) => Error} error
  */
 export async function unpushedSubmodules(path, gitDir, runGit, error) {

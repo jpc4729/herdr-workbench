@@ -3,7 +3,6 @@
 import { div } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
 import { run } from "herdr";
-import { capital } from "../toasts.js";
 import { show } from "../host.js";
 import { copyPath, startIn } from "./actions.js";
 import { countParts, menuCaption, placeLabel, placeTip } from "./checkout.js";
@@ -16,9 +15,10 @@ import { kidsDetail } from "../../../shared/sessions/live.js";
 import { RING } from "../../../shared/ui/focus.js";
 import { ICON, icon } from "../../../shared/ui/icon.js";
 import { PANEL_ROW, SMALL, TEXT, faint, focusRing } from "../../../shared/ui/look.js";
-import { kidsChip, more, rowNote, sessionLine } from "../../../shared/ui/session-row.js";
+import { kidsChip, more, rowNote, sessionLine, hoverRow } from "../../../shared/ui/session-row.js";
 import { stateNote } from "../../../shared/ui/state.js";
 import { symbol } from "../../../shared/ui/status.js";
+import { capital } from "../../../shared/words.js";
 
 /** @import { Element } from "gpui-kit" */
 /** @import { Actions } from "../git/actions.js" */
@@ -150,7 +150,7 @@ export function kidRow(view, k, depth, peeked, t, visible = true) {
   const row = leafRow(view, id, k, {
     label: k.title, left: pad(depth) + 3, lines: k.lines, press: () => show(k), menu: k.exited ? null : { title: k.title, groups: () => sessionGroups(view, k) },
   }, t, visible);
-  return visible ? row.on_hover((on, cx) => view.hover(id, on, cx)).when(peeked && !k.selected, (el) => el.bg(t.hover)) : row;
+  return visible ? row.on_hover((on, cx) => hoverRow(view, id, on, cx)).when(peeked && !k.selected, (el) => el.bg(t.hover)) : row;
 }
 
 /** A computer that shows none of its sessions. Herdr has no command to connect again, but its Settings list the computers. @param {View} view @param {string} id @param {Machine} machine @param {Theme} t */

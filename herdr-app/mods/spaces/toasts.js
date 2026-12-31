@@ -3,15 +3,6 @@ import { spacesIcon } from "../../shared/paths.js";
 
 /** @typedef {Parameters<typeof import("herdr").notify>[0]} Toast */
 
-/** @param {unknown} error */
-export function errorText(error) {
-  const message = error && typeof error === "object" && "message" in error ? error.message : null;
-  return String(message ?? error);
-}
-
-/** @param {string} s */
-export const capital = (s) => s[0].toUpperCase() + s.slice(1);
-
 // Herdr draws a warning toast with the gray working dot: this icon marks it.
 const WARNING_ICON = spacesIcon("toast-warning");
 

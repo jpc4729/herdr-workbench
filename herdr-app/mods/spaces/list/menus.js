@@ -13,7 +13,7 @@ import { sessionChoices } from "../../../shared/sessions/fork.js";
 import { closeSpace, renameSpace, sessionMenu } from "../../../shared/sessions/menu.js";
 import { age } from "../../../shared/time.js";
 import { ICON, chromeIcon } from "../../../shared/ui/icon.js";
-import { total } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Git } from "../git/commands.js" */

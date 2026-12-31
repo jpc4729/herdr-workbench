@@ -52,7 +52,7 @@ Each folder in `mods/` is one mod. Its installed name is `workbench-<folder>`. H
 
 A mod with a `LICENSE` in its folder is a copy of one of Herdr's own. Keep its changes small, so that a later version is easy to compare. The installer follows the imports from `main.js`, so a new JS file needs no other change. Name a new picture in [herdr-app/package.sh](herdr-app/package.sh). Work that must continue after an overlay closes runs in the panel, not in a task with `owner: null`, because Herdr drops that task with the overlay. The [macOS preview](skills/run-herdr-app/SKILL.md) starts this checkout in a separate window.
 
-`shared/` has a folder for each subject: `sessions/` for agents, their state, menu and transcripts, `git/` for checkouts, branches and pull requests, `window/` for the layout, panels, tabs and keys, and `ui/`. A module that belongs to none of them, such as `time.js`, is beside them. The code of `spaces` has the folders `list/`, `git/` and `bar/`.
+`shared/` has a folder for each subject: `sessions/` for agents, their state, menu and transcripts, `git/` for checkouts, branches and pull requests, `window/` for the layout, panels, tabs and keys, `sharpen/` for the prompts of Sharpen, and `ui/`. A module that belongs to none of them, such as `time.js`, is beside them. The code of `spaces` has the folders `list/`, `git/` and `bar/`.
 
 What the mods draw alike is in `shared/ui/`, so that the window looks like one program. Use it before you draw a control yourself, and extend it if it lacks something that two mods need:
 
@@ -64,8 +64,10 @@ What the mods draw alike is in `shared/ui/`, so that the window looks like one p
 | `dialog.js`, `panel.js`, `menu.js`, `state.js`            | The frame and title of a dialog, the title and headings of a panel, a menu, and what an empty, loading or failed view says |
 | `filter.js`, `lines.js`, `focus.js`, `viewport.js`        | The filter of a list, a panel whose keys go from line to line, the keyboard on the rows of a list, and only the rows in view |
 | `status.js`, `file-icons.js`, `message.js`, `popup.js`    | The state of an agent, the icon of a file, a text area that sends, and the size of a popup                       |
+| `session-row.js`, `changed-files.js`                      | The row of a session with its menu, and the changed files of a checkout                                          |
+| `dropdown.js`, `footer.js`                                | The menu below a button, and the keys at the bottom of a popup                                                   |
 
-In words, a failure is “Cannot <verb> <object>” with the reason after it, the button after it is “Try again”, and `shared/time.js` and `shared/tools.js` write dates and the names of tools. `shared/ask.js` asks before a loss, and `shared/copy.js` copies a text and says so.
+In words, a failure is “Cannot <verb> <object>” with the reason after it, the button after it is “Try again”. `shared/errors.js` writes the reason, `shared/words.js` counts and lists, and `shared/time.js` and `shared/tools.js` dates and the names of tools. `shared/ask.js` asks before a loss, and `shared/copy.js` copies a text and says so.
 
 ## Tests
 

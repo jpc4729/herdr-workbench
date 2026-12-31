@@ -13,7 +13,7 @@ const PAGE = 10; // the stops of a screen, if no height is known
 const GUESS = 40; // the px of a line that no frame has measured
 
 /** The place of the last item that starts at or before `at`, or 0. @template T @param {T[]} items in their order @param {number} at @param {(item: T) => number} start */
-export function placeOf(items, at, start) {
+function placeOf(items, at, start) {
   let low = 0, high = items.length;
   while (low < high) {
     const middle = (low + high) >> 1;
@@ -72,6 +72,10 @@ export class Lines {
 
   /** @param {string} key @param {boolean} focused whether the panel itself has the keyboard, and not a button in it @param {Context} cx */
   key(key, focused, cx) {
+    if (key === "pageup" || key === "pagedown") {
+      this.page(key === "pageup" ? -1 : 1, cx);
+      return true;
+    }
     const now = this.index(), last = this.stops.length - 1;
     if (key === "enter" || key === "space") {
       if (focused) this.stops[now]?.press?.(cx);

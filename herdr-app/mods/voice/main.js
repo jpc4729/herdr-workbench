@@ -361,12 +361,14 @@ export default class Voice extends View {
   render() {
     const { problem, choosing, ending } = this, { state, text, level } = this.live, language = this.language(), actions = this.actions();
     this.shown = new Set([...language ? [language] : [], ...actions].filter(({ off }) => !off).map(({ name }) => name));
+    /** GPUI gives the card the keyboard on a press of any button, and the open list of languages needs it. @param {unknown} _e @param {Context} cx */
+    const keep = (_e, cx) => { if (this.choosing) cx.stop_propagation(); };
     return drawCard({
       says: problem ? "Voice stopped" : ending && this.heard ? SAYS.finishing : SAYS[state] ?? SAYS.starting, listens: state === "listening" && !ending && !problem, level,
       to: problem || !this.name ? "" : this.blocked ? `the clipboard, because ${this.name} waits for you` : this.name,
       problem, text, hint: this.hint(), language, menu: choosing ? this.menu : null, actions,
     }, this.buttons, /** @type {Theme} */ (theme())).track_focus(this.handle)
-      .on_mouse_down("left", () => this.handle.focus())
+      .on_mouse_down("left", (e, cx) => this.choosing ? keep(e, cx) : this.handle.focus()).on_mouse_down("right", keep).on_mouse_down("middle", keep)
       .on_key_down((e, cx) => this.key(e, cx))
       .on_key_up((e, cx) => {
         if (e.key === this.holding) this.holding = "";

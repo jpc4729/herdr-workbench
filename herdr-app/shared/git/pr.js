@@ -1,4 +1,5 @@
 // What GitHub says of the pull request of a branch. read-pr.js reads it, and the Git panel shows it.
+import { total } from "../words.js";
 
 /** @import { Target } from "./prs.js" */
 /** `url`: its page, or null. @typedef {{ name: string, url: string | null }} FailedCheck */
@@ -47,7 +48,7 @@ function ciOf(all) {
   const checks = all.filter((check) => outcome(check) !== "CANCELLED"
     || !all.some((other) => outcome(other) !== "CANCELLED" && other.name === check.name && other.workflowName === check.workflowName));
   const failed = checks.filter((check) => FAILED.includes(outcome(check)));
-  const text = !checks.length ? "No CI checks" : failed.length ? `CI: ${failed.length} of ${checks.length} ${checks.length === 1 ? "check" : "checks"} failed`
+  const text = !checks.length ? "No CI checks" : failed.length ? `CI: ${failed.length} of ${total(checks.length, "check")} failed`
     : checks.every((check) => PASSED.includes(outcome(check))) ? "CI passed" : "CI is running";
   return { text, failed: failed.slice(0, MAX_FAILED).map(failedCheck), more: Math.max(0, failed.length - MAX_FAILED) };
 }

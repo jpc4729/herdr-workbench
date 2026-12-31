@@ -174,9 +174,8 @@ export class ProcessDialog {
   move(event, cx) {
     const { key } = event, focused = this.handle.is_focused(), used = this.filter.key(event, focused, cx);
     if (used) return used === "done";
-    if (key === "escape") closeOverlay(props().overlay);
-    else if (key === "pageup" || key === "pagedown") this.lines.page(key === "pageup" ? -1 : 1, cx);
-    else return this.lines.key(key, focused, cx);
+    if (key !== "escape") return this.lines.key(key, focused, cx);
+    closeOverlay(props().overlay);
     return true;
   }
 

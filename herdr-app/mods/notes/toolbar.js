@@ -2,19 +2,19 @@
 import { svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
 import { checking, layout, panes, run, settings } from "herdr";
-import { tabsWidth, textWidth } from "../../shared/sessions/label.js";
 import { MARK, TEXT, focusRing } from "../../shared/ui/look.js";
 import { findNode } from "../../shared/window/layout.js";
 import { PANELS, enabledPanels, openPanels, togglePanel } from "../../shared/window/panels.js";
 import { withKey } from "../../shared/window/shortcut.js";
 import { barWidth } from "../../shared/window/sidebar.js";
+import { BUTTON, EDGE, captionSizes, lightsRoom, tabsWidth, textWidth } from "../../shared/window/tabs.js";
 import { panelIcon } from "./icons.js";
 import { activeSpace, shownWidth } from "./place.js";
 
 /** @import { Panel } from "../../shared/window/panels.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 
-const HEIGHT = 28;
+const HEIGHT = BUTTON;
 const ICONS = HEIGHT + 10; // Git and the end
 const SIDE = 8; // beside the icon and the name, inside the ring of the keyboard
 const ACTIVE_TAB = 145; // below this, workbench-tabs leaves parts of the active tab out
@@ -23,8 +23,8 @@ const ACTIVE_TAB = 145; // below this, workbench-tabs leaves parts of the active
 function roomBeside(zoom, tabs) {
   if (checking()) return 1000;
   const root = layout(), sidebar = shownWidth(findNode(root, "sidebar")), left = barWidth(root) + sidebar;
-  // As in workbench-tabs: the window's buttons, "Show sidebar" and "+".
-  const around = Math.max(11, 76 / zoom - left) + (sidebar ? 0 : 28) + 28;
+  // The window's buttons, "Show sidebar" and "+".
+  const around = Math.max(EDGE, lightsRoom(left)) + captionSizes().all + (sidebar ? 0 : BUTTON) + BUTTON;
   return Math.max(ICONS, Math.floor(window.viewport_size().width / zoom - left - around - tabs));
 }
 

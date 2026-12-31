@@ -20,7 +20,7 @@ import { number, stateIcon } from "./status.js";
 /** @import { State } from "./status.js" */
 
 /** What the “…” and a right press of a row open. `width` is for a menu that is narrower than its hints would make it. @typedef {{ title: string, groups: () => Group[], caption?: () => string, width?: number, busy?: boolean }} RowMenu */
-/** A list whose rows have a menu. `menu` has the ID of the row whose menu is open, and `rowMenu` draws it. @typedef {{ menu: { id: string } | null, rowMenu: Menu, focus: RowFocus, holdsKeyboard(id: string): boolean, openMenu(id: string, cx: Context, menu: RowMenu): void, closeMenu(cx: Context, refocus?: boolean): void }} MenuList */
+/** A list whose rows have a menu. `hovered` is the ID of the row under the pointer, `menu` has the one of the row whose menu is open, and `rowMenu` draws it. @typedef {{ hovered: string | null, menu: { id: string } | null, rowMenu: Menu, focus: RowFocus, holdsKeyboard(id: string): boolean, openMenu(id: string, cx: Context, menu: RowMenu): void, closeMenu(cx: Context, refocus?: boolean): void }} MenuList */
 /**
  * `left` is in px, `about` the tooltip, and `said` what a screen reader says in its place. `lines` are those of a sub-agent. A worker that ended has no `press` and no `menu`,
  * because Herdr can show no terminal that ended. `notes` share the room of the title, and `last` is in the last column.
@@ -67,6 +67,28 @@ export const rowNote = (id, { text, icon: name }, wide, t) => wide ? div().flex_
  */
 export const moreButton = ({ id, title, on, busy, press }, t) => iconButton({ id, icon: ICON.more, about: `Actions for ${title}`, size: LAST, glyph: 14, on, busy, inRow: true, press }, t);
 export const noMore = () => div().w(LAST).flex_none();
+
+/** Whether the pointer, the keyboard or the open menu is on the row. @param {Pick<MenuList, "hovered" | "menu" | "holdsKeyboard">} list @param {string} id */
+export const reaches = (list, id) => list.hovered === id || list.holdsKeyboard(id) || list.menu?.id === id;
+
+/** The pointer enters the row, or leaves it. @param {Pick<MenuList, "hovered">} list @param {string} id @param {boolean} on @param {Context} cx */
+export function hoverRow(list, id, on, cx) {
+  const next = on ? id : list.hovered === id ? null : list.hovered;
+  if (next === list.hovered) return;
+  list.hovered = next;
+  cx.notify();
+}
+
+/** Closes the menu of a row that is gone: the session ended or went to another group, and a missing row cannot take the keyboard. @param {MenuList} list @param {(id: string) => boolean} shows @param {Context} cx */
+export function dropMenu(list, shows, cx) {
+  const { menu } = list;
+  if (!menu || shows(menu.id)) return;
+  cx.timer.after(0, (cx) => {
+    if (list.menu !== menu) return;
+    list.focus.menuKeys = false;
+    list.closeMenu(cx);
+  });
+}
 
 /** A button of a row. It is always a tab stop, but needs a focus handle only next to the keyboard. @param {Pick<MenuList, "holdsKeyboard" | "focus">} list @param {string} name @param {string} id of the row @param {Element} button */
 export function rowStop(list, name, id, button) {

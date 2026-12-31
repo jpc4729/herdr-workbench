@@ -5,7 +5,7 @@ import { stamp } from "../../../shared/time.js";
 import { TOOLS } from "../../../shared/tools.js";
 import { chromeIcon } from "../../../shared/ui/icon.js";
 import { SMALL } from "../../../shared/ui/look.js";
-import { total } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 import { hostName } from "./filters.js";
 import { gapsPage } from "./gaps.js";
 import { LISTS } from "./history.js";

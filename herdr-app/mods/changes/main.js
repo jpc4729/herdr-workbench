@@ -11,13 +11,14 @@ import { View } from "gpui-kit";
 import { ScrollHandle, VirtualListScrollHandle, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, openOverlay, props, settings, theme } from "herdr";
 import { copyText } from "../../shared/copy.js";
+import { errorMessage } from "../../shared/errors.js";
 import { pause, refreshDue } from "../../shared/git/refresh.js";
 import { location as place, shownTerminal } from "../../shared/sessions/last-terminal.js";
 import { Dropdown } from "../../shared/ui/dropdown.js";
-import { giveKeyboardBack } from "../../shared/ui/focus.js";
+import { giveKeyboardBack, RingWatch } from "../../shared/ui/focus.js";
 import { PANEL_ROW, TEXT } from "../../shared/ui/look.js";
 import { PopupMenu, menuSize } from "../../shared/ui/menu.js";
-import { baseName, errorMessage } from "../../shared/window/open.js";
+import { baseName } from "../../shared/window/open.js";
 import { MOD, agentsIn, flat } from "./ask.js";
 import { DiffTab, openDiff } from "./diff-tab.js";
 import { CommitForm, FIELD_KEYS } from "./form.js";
@@ -74,6 +75,7 @@ export default class Changes extends View {
     // What the user does
     this.cursorAt = 0; // the number of the cursor, for when it goes away
     this.keyboard = false; // the keyboard moved last, not the pointer: only then the cursor has a ring
+    this.ringWatch = new RingWatch();
     this.pressed = false; // the pointer went down on a button, so the click must leave the keyboard where it was
     /** Where the keyboard was when an overlay opened. @type {"list" | "field" | "elsewhere" | null} */
     this.asked = null;
@@ -636,17 +638,6 @@ export default class Changes extends View {
     cx.timer.after(0, () => { if (this.handle.is_focused()) giveKeyboardBack(); });
   }
 
-  /** Herdr does not say when the keyboard leaves, and then the ring must go. @param {Context} cx */
-  watchRing(cx) {
-    if (this.watching) return;
-    this.watching = true;
-    cx.timer.after(80, (cx) => {
-      this.watching = false;
-      if (this.keyboard && this.handle.is_focused()) this.watchRing(cx);
-      else cx.notify();
-    });
-  }
-
   // ---- What it draws ----
 
   /** @param {Context} cx */
@@ -657,7 +648,7 @@ export default class Changes extends View {
     else this.refreshIfDue(cx);
     const t = /** @type {Theme} */ (theme()), look = this.drawn = this.look(), { files, failed, pull } = look, list = this.repos, { above, name } = this.location();
     const ring = this.keyboard && this.handle.is_focused() ? this.stops()[this.cursorIndex()] : "", staged = this.group() === "staged", conflicts = Boolean(this.totals.conflicts);
-    if (ring) this.watchRing(cx);
+    if (ring) this.ringWatch.watch(() => this.keyboard && this.handle.is_focused(), cx);
     const working = this.root ? this.agents(false) : [];
     return v_flex().id("changes").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(TEXT)
       .on_key_down(() => { this.pressed = false; }) // that press ended outside the button

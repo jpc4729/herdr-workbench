@@ -6,8 +6,8 @@ import { stamp } from "../../../shared/time.js";
 import { toolName } from "../../../shared/tools.js";
 import { SMALL, TWO_LINES, faint } from "../../../shared/ui/look.js";
 import { noMatch, tryAgain } from "../../../shared/ui/state.js";
-import { total } from "../../../shared/ui/status.js";
 import { PAGE_SIZE } from "../metrics.js";
+import { total } from "../../../shared/words.js";
 import { hostName } from "./filters.js";
 
 /** @import { Context, Element } from "gpui-kit" */

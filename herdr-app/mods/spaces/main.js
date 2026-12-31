@@ -25,13 +25,15 @@ import { SidebarSearch } from "./list/session-search.js";
 import { titleRow } from "./list/title.js";
 import { followRuns } from "../../shared/sessions/runs.js";
 import { RowFocus } from "../../shared/ui/focus.js";
+import { watched } from "../../shared/ui/lines.js";
 import { TEXT, TWO_LINES } from "../../shared/ui/look.js";
 import { Menu } from "../../shared/ui/menu.js";
-import { START_SIZE, popupSize } from "../../shared/ui/popup.js";
-import { END, WORDS_WIDTH } from "../../shared/ui/session-row.js";
+import { popupSize } from "../../shared/ui/popup.js";
+import { END, WORDS_WIDTH, dropMenu, hoverRow } from "../../shared/ui/session-row.js";
 import { NOTE_WIDTH } from "../../shared/ui/status.js";
 import { RowViewport } from "../../shared/ui/viewport.js";
 import { SidebarWidth } from "../../shared/window/layout.js";
+import { startPopup } from "../../shared/window/start.js";
 import { inSessions, openView } from "../../shared/window/views.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -91,7 +93,7 @@ export default class RepoSpaces extends View {
     this.herds = stored(HERDS); // the ids of the sessions with collapsed sub-agents
     /** @type {Set<string>} */
     this.foldedGroups = stored(GROUPS); // those of Sessions
-    this.drag = new RowDrag({ hover: (id, on, cx) => this.hover(id, on, cx), drop: (from, to) => this.moveRow(from, to) });
+    this.drag = new RowDrag({ hover: (id, on, cx) => hoverRow(this, id, on, cx), drop: (from, to) => this.moveRow(from, to) });
     /** @type {string} */
     this.keepShut = null; // the reveal target on which the user shut its collapsed session again, until the reveal moves on
     /** @type {OpenMenu} */
@@ -274,7 +276,7 @@ export default class RepoSpaces extends View {
 
   /** @param {Hit} [hit] */
   openSearch(hit) {
-    this.showOverlay({ mod: "workbench-start", kind: "popup", ...START_SIZE, props: hit ? { step: "search", hit } : { step: "search" } });
+    this.showOverlay(startPopup(hit ? { step: "search", hit } : { step: "search" }));
     if (this.search.focused || this.sessionsView && this.search.results.active) this.focus.overlayKeys = true;
   }
 
@@ -368,20 +370,6 @@ export default class RepoSpaces extends View {
     return this.isFocused(id) || BUTTONS.some((name) => this.isFocused(`button-${name}-${id}`));
   }
 
-  /** Whether the pointer, the keyboard or the open menu is on the row. @param {string} id */
-  reaches(id) {
-    return this.hovered === id || this.holdsKeyboard(id) || this.menu?.id === id;
-  }
-
-  // The row under the pointer: `on` when the pointer enters the row `id`.
-  /** @param {string} id @param {boolean} on @param {Context} cx */
-  hover(id, on, cx) {
-    const next = on ? id : this.hovered === id ? null : this.hovered;
-    if (next === this.hovered) return;
-    this.hovered = next;
-    cx.notify();
-  }
-
   // Moves the dragged row `from` to the place of its peer `to`.
   /** @param {string} from @param {string} to */
   moveRow(from, to) {
@@ -393,18 +381,6 @@ export default class RepoSpaces extends View {
     if (!order) return;
     saveOrder(order);
     this.host.asked = null;
-  }
-
-  // The last session of a menu left its group or this filter, and the missing row cannot take the keyboard.
-  /** @param {string[]} ids of the lines @param {Context} cx */
-  dropMenu(ids, cx) {
-    const { menu } = this;
-    if (!menu || menu.id === PICKER || ids.includes(menu.id) || this.focus.listed.includes(menu.id)) return;
-    cx.timer.after(0, (cx) => {
-      if (this.menu !== menu) return;
-      this.focus.menuKeys = false;
-      this.closeMenu(cx);
-    });
   }
 
   /** @param {Context} cx */
@@ -436,7 +412,7 @@ export default class RepoSpaces extends View {
     viewport.count = lines.length;
     const out = lines.length ? [...drawLines(this, lines, state.siblings, target, viewport, reveal, t), div().h(END).flex_none()] : noRows(this, shown, t);
     this.focus.sync(cx);
-    this.dropMenu(lines.map((line) => line.id), cx);
+    dropMenu(this, (id) => id === PICKER || this.focus.listed.includes(id) || lines.some((line) => line.id === id), cx);
     return v_flex().id("workbench-spaces").size_full().min_h(0).bg(t.chrome).text_size(TEXT)
       .on_size_change(this.sidebar.measure)
       .on_hover((over, cx) => {
@@ -465,18 +441,12 @@ export default class RepoSpaces extends View {
       })
       .on_mouse_up("left", (_e, cx) => this.drag.cancel(cx))
       .children(listHead(this, shown, state.waiting, width, t))
-      .child(v_flex().id(flat ? "sessions-list" : "spaces-list").flex_1().min_h(0).px(8)
+      .child(watched(v_flex().id(flat ? "sessions-list" : "spaces-list").flex_1().min_h(0).px(8)
         .when(finding, (el) => el.role("list_box").accessibility_label("Session search results"))
-        .overflow_y_scrollbar().mode("always").track_scroll(scroll)
-        .on_size_change((_size, cx) => viewport.watch(scroll, cx))
-        .on_scroll_wheel((_e, cx) => viewport.watch(scroll, cx))
-        .on_hover((over, cx) => {
-          viewport.hovered = over;
-          if (over) viewport.watch(scroll, cx);
-        })
+        .overflow_y_scrollbar().mode("always").track_scroll(scroll), viewport, scroll)
         .children(out))
       .when(finding && this.search.results.more && !this.search.results.loading, (el) => el.child(moreResults(this, t)))
-      .when(picked > 0, (el) => el.child(pickedBar(picked, t, pickedActions(this))))
+      .when(picked > 0, (el) => el.child(pickedBar(picked, t, pickedActions(this, () => sidebar(spaces(), this.startData.pins).items))))
       .when(Boolean(resumed), (el) => el.child(resumedNotice(this, resumed, t)));
   }
 }

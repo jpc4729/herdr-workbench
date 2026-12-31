@@ -1,6 +1,6 @@
 // Opens the one Insights tab, and the search again when the user goes back.
-import { openOverlay, panes, run, setShared, shared } from "herdr";
-import { popupSize, START_SIZE } from "./ui/popup.js";
+import { panes, run, setShared, shared } from "herdr";
+import { openStart } from "./window/start.js";
 
 const INSIGHTS = "workbench-prompt-insights";
 // Shared: what the tab shows next. The tab reads it once.
@@ -33,8 +33,5 @@ export function openInsights(props = {}) {
 /** @param {"popup" | "sidebar"} caller @param {Record<string, unknown>} restore */
 export function returnToSearch(caller, restore) {
   if (caller === "sidebar") run("workbench-spaces.return-search");
-  if (caller === "popup") openOverlay({
-    mod: "workbench-start", kind: "popup", ...popupSize(START_SIZE.width, START_SIZE.height),
-    props: { step: "search", restore },
-  });
+  if (caller === "popup") openStart({ step: "search", restore });
 }

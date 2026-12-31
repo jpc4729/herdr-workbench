@@ -1,7 +1,7 @@
 // The diff of the chosen file below the list of files.
 import { div } from "gpui-kit";
 import { Scrollbar, v_virtual_list } from "gpui-base";
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 import { PAD, TEXT, font, textSize } from "../../shared/ui/look.js";
 import { cutLines, diffRows, drawRow, gutterWidth, measure, rowHeight, rowsWidth, withMarks } from "./diff.js";
 import { readFile } from "./file-diff.js";

@@ -2,6 +2,7 @@
 
 import { childTitle, isChild, sessionName, workbenchLabels } from "./place.js";
 import { age } from "../time.js";
+import { total } from "../words.js";
 
 /** @import { AgentInfo, PaneInfo, Program, SpaceInfo, Status, TerminalSelectionState } from "herdr" */
 /** @import { Worker, Workers } from "./runs.js" */
@@ -141,7 +142,7 @@ export const topCount = (kids) => counts(kids)[0]?.[1] ?? 0;
 export function kidsDetail(kids) {
   const live = liveKids(kids).length, exited = kids.length - live;
   const states = counts(kids).map(([status, count]) => `${count} ${countWords(status, count)}`).join(", ");
-  return [live && `${live} sub-agent${live === 1 ? "" : "s"}: ${states}`, exited && `${exited} exited`].filter(Boolean).join(", and ");
+  return [live && `${total(live, "sub-agent")}: ${states}`, exited && `${exited} exited`].filter(Boolean).join(", and ");
 }
 
 /** @typedef {{count: number, subagents: number, status: Status | null, totals: Record<Status | "unreported", number>}} Summary */

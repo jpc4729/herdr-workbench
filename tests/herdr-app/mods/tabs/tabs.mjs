@@ -31,7 +31,8 @@ fakeHerdr(app, {
 });
 const { default: Tabs } = await import("../../../../herdr-app/mods/tabs/main.js");
 const { DIRTY, TROUBLE, fileKey, replaceTab } = await import("../../../../herdr-app/shared/window/open.js");
-const { label, tabsWidth, textWidth } = await import("../../../../herdr-app/shared/sessions/label.js");
+const { label } = await import("../../../../herdr-app/shared/sessions/label.js");
+const { tabsWidth, textWidth } = await import("../../../../herdr-app/shared/window/tabs.js");
 const { ask } = await import("../../../../herdr-app/shared/sessions/close.js");
 const { fileIcon } = await import("../../../../herdr-app/shared/ui/file-icons.js");
 const { ICON } = await import("../../../../herdr-app/shared/ui/icon.js");

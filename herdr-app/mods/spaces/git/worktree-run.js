@@ -1,18 +1,21 @@
 // The worktree commands of the sidebar: they open the workbench-start popup at a worktree's actions or at a clean up,
 // and run its requests. Each one reads the worktree and submodule state again under GitEngine's lock before a removal.
 import { appHome, exec, notify, run, setShared, shared, spaces } from "herdr";
+import { errorText } from "../../../shared/errors.js";
+import { inAny } from "../../../shared/git/removal.js";
 import { srcRepo } from "../../../shared/paths.js";
 import { githubRemote } from "../../../shared/git/github.js";
 import { gitError } from "../../../shared/git/state.js";
 import { shownPlace } from "../list/model.js";
 import { terminalList } from "../list/sessions.js";
-import { Refusal, capital, errorText, withWarningIcon } from "../toasts.js";
+import { Refusal, withWarningIcon } from "../toasts.js";
+import { capital } from "../../../shared/words.js";
 import { cannotTitle } from "./actions.js";
 import { checkTerminals, refuseWorking } from "./agents.js";
 import { GIT_DIR_ARGS, GIT_READS, MAIN_WORKTREE_ARGS, gitArgv } from "./commands.js";
 import { NET_TIMEOUT, failedCommand, runGit, settled, warnToast } from "./io.js";
 import { CONFIRM_TTL, EXPIRED } from "./questions.js";
-import { checkedState, inAny, pullRequestsOf, requireIdle, selectedTarget, spacesToClose, worktreePlan } from "./worktree-plan.js";
+import { checkedState, pullRequestsOf, requireIdle, selectedTarget, spacesToClose, worktreePlan } from "./worktree-plan.js";
 import {
   cleanupRemovals, cleanupToast, deleteRemoteArgs, needsApproval, remoteDeleteBlock, removeArgs, removeOutcome, removedToast, seenChanged,
   submoduleLoss, worktreeLabel, worktreeList, worktreeRequestError, wtArgv, wtError,
@@ -102,7 +105,7 @@ async function removeWorktree(engine, req, plan, now, label, cx) {
 // (see cleanOne), under the repo's lock, held once. One toast says what it
 // removed and names each branch it kept, with why.
 /** @param {GitEngine} engine @param {Cleanup} req @param {Context} cx */
-export async function cleanup(engine, req, cx) {
+async function cleanup(engine, req, cx) {
   const invalid = worktreeRequestError(req);
   if (invalid) return warnToast(`Cannot clean up merged worktrees: ${invalid}`);
   /** @type {CleanupResult[]} */
@@ -154,7 +157,7 @@ async function deleteRemote(engine, req, { primary, common, main }, label, cx) {
   const repo = await githubRemote(exec, primary, req.remote);
   if (!repo) throw new Refusal("fetch and push must name one GitHub repository");
   if (repo !== req.seen.repo) throw new Refusal("the remote changed since review");
-  const merged = await inAny(primary, req.seen.remoteHead, [`refs/remotes/${req.remote}/${main}`, `refs/heads/${main}`]);
+  const merged = await inAny(runGit, primary, req.seen.remoteHead, [`refs/remotes/${req.remote}/${main}`, `refs/heads/${main}`]);
   const block = remoteDeleteBlock(await pullRequestsOf(primary, req.branch, repo), merged, req.seen.remoteHead);
   if (block) throw new Refusal(block);
   const config = await engine.configOf(primary);

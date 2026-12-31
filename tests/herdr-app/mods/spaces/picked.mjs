@@ -7,6 +7,7 @@ import {
 } from "../../support/spaces-host.mjs";
 
 const { Picked, pickedActions, pickedBar } = await import("../../../../herdr-app/mods/spaces/list/picked.js");
+const { sidebar } = await import("../../../../herdr-app/mods/spaces/host.js");
 const id = (n) => `11111111-0000-4000-8000-00000000000${n}`;
 const press = { notify() {}, stop_propagation() {} };
 
@@ -139,7 +140,7 @@ async function choose(button, list, checked, live = []) {
   const exec = async (_command, args) => { asked.push(JSON.parse(args[0])); return { code: 0, stdout: JSON.stringify({ live }), stderr: "" }; };
   const terminals = list.flatMap((x) => x.ps).map((p) => ({ address: p.terminal, program: p.program, cwd: p.cwd, state: "live", foreground: { pid: 42 } }));
   await withSpaces(list, terminals, () => withStandIn("exec", exec, async () => {
-    getRow(pickedBar(checked.length, {}, pickedActions(panel)), button).click({}, Object.assign(cx, { write_to_clipboard: (text) => copied.push(text) }));
+    getRow(pickedBar(checked.length, {}, pickedActions(panel, () => sidebar(list.map((x) => x.s), []).items)), button).click({}, Object.assign(cx, { write_to_clipboard: (text) => copied.push(text) }));
     await cx.settle();
   }));
   return { panel, copied, asked, opened, notes: app.notes };

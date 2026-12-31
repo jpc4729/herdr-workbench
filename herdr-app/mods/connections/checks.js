@@ -1,6 +1,6 @@
 // The checks of the tools: what they said of each server, by repository and account, until the files change. Only a
 // press starts one, because a check connects to the servers.
-import { errorMessage } from "../../shared/window/open.js";
+import { errorMessage } from "../../shared/errors.js";
 import { hostsWithoutLogo } from "./brands.js";
 import { checkAbout, grouped, lastText, markOf, safeText, serversOf, stateText, toolOf, wantsUser, who } from "./model.js";
 import { FRESH, ask } from "./reads.js";

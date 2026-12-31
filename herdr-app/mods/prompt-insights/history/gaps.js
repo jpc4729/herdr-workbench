@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { SMALL } from "../../../shared/ui/look.js";
-import { total } from "../../../shared/ui/status.js";
+import { total } from "../../../shared/words.js";
 
 /** @import { Insights } from "../metrics.js" */
 /** @import { History } from "./history.js" */

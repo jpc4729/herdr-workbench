@@ -1,20 +1,19 @@
 // What the popup starts when the user has chosen all of it: a session or a terminal in a new space on this computer,
 // where the lists come from. Each closes the popup, and only the first one counts.
 import { appHome, exec, notify, openOverlay, run } from "herdr";
+import { errorText } from "../../shared/errors.js";
 import { workbenchPath } from "../../shared/paths.js";
-import { DIALOG_SIZE, START_SIZE, popupSize } from "../../shared/ui/popup.js";
+import { DIALOG_SIZE, popupSize } from "../../shared/ui/popup.js";
 import { folderFilter } from "../../shared/sessions/search.js";
+import { openStart } from "../../shared/window/start.js";
 import { newWorktreeArgs } from "./branches.js";
-import { dropStale, errorMessage, openPr, repoDir } from "./git.js";
+import { dropStale, openPr, repoDir } from "./git.js";
 import { targetsBranch } from "./model.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Session } from "./actions.js" */
 /** @import { Profile } from "./profiles.js" */
 /** @typedef {import("./main.js").default} RepoStart */
-
-/** Opens this popup again at another step. @param {Record<string, unknown>} props */
-export const openStart = (props) => openOverlay({ mod: "workbench-start", kind: "popup", ...popupSize(START_SIZE.width, START_SIZE.height), props });
 
 /** The name step of Accounts for a tool, which starts the login. @param {RepoStart} view @param {string} tool */
 export function connect(view, tool) {
@@ -93,7 +92,7 @@ export function outlive(cx, work, failed, done = () => {}) {
     try {
       done(await work);
     } catch (e) {
-      notify({ title: failed, body: errorMessage(e), level: "error" });
+      notify({ title: failed, body: errorText(e), level: "error" });
     }
   }, { owner: null });
 }

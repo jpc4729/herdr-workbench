@@ -1,6 +1,6 @@
 // The stack of this window: a card with its own editor for each sticky, what is not saved yet, and what Undo brings back.
 import { ScrollHandle, TextareaState } from "gpui-base";
-import { errorMessage } from "../../../shared/window/open.js";
+import { errorMessage } from "../../../shared/errors.js";
 import { FlushQueue, newId, write } from "./saving.js";
 import { COLOR_COUNT, readStack } from "./stack.js";
 

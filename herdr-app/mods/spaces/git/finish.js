@@ -1,6 +1,7 @@
 // The sidebar keeps this review in memory and owns the repo lock. Only the
 // selected action can write. The dialog supplies the message and new branch.
-import { HOOKS_TIMEOUT, commitError } from "../../../shared/git/commit-error.js";
+import { errorText } from "../../../shared/errors.js";
+import { HOOKS_TIMEOUT, commitError, isMade } from "../../../shared/git/commit-error.js";
 import { CONFIG_ARGS, repoConfig } from "../../../shared/git/config.js";
 import { followed, followedArgs, gitError, gitState, publishTarget, trackArgs } from "../../../shared/git/state.js";
 import { GIT_READS, STASH_ARGS, gitArgv, newestStash } from "./commands.js";
@@ -8,7 +9,6 @@ import { checkNew, follow, headsArgs, publishArgs, remoteHeads } from "./publish
 import { projects, srcRepo, worktreeFolder } from "../../../shared/paths.js";
 import { branchError } from "../../../shared/git/branch-name.js";
 import { githubRepo } from "../../../shared/git/github.js";
-import { errorText } from "../toasts.js";
 import { needsApproval, wtArgv, wtError } from "./worktree.js";
 
 /** @import { Letter } from "../../../shared/git/letters.js" */
@@ -283,6 +283,20 @@ async function reviewedTree(exec, target, guard) {
   return tree;
 }
 
+/**
+ * Whether there is a commit after `git commit` failed, or null if nobody can say. Herdr rejects a command that takes too long, and the hook after the commit
+ * can be the slow one. An agent can also commit meanwhile.
+ * @param {Exec} exec @param {Snapshot} target @param {string} message
+ */
+async function committedAnyway(exec, target, message) {
+  /** @param {string[]} args */
+  const read = (args) => git(exec, target.path, args);
+  try {
+    const now = await read(["rev-parse", "HEAD"]);
+    return now !== target.head && (await isMade(read, now, target.head, message) || null);
+  } catch { return null; }
+}
+
 // Hooks can change the index or the branch. Only publish a commit whose
 // tree, parent and checkout still match the review.
 /** @param {Exec} exec @param {Snapshot} target @param {string} tree */
@@ -374,9 +388,8 @@ export async function runFinish(exec, source, request, { appDir, rule, guard, pr
     }
     progress?.("Committing on " + target.branch + "…");
     const tree = await reviewedTree(exec, target, guard);
-    // Herdr rejects a command that takes too long. Its hook after the commit can be the slow one, so only HEAD says if there is a commit.
     const made = await runGit(exec, target.path, ["commit", "-m", message], HOOKS).catch((e) => ({ code: -1, stdout: "", stderr: errorText(e) }));
-    committed = made.code === 0 || await git(exec, target.path, ["rev-parse", "HEAD"]).then((head) => head !== target.head, /** @returns {null} */ () => null);
+    committed = made.code === 0 || await committedAnyway(exec, target, message);
     if (committed !== false) recovery = "Check the local commit in " + target.path + ".";
     if (made.code !== 0) throw new Error(commitError(made, HOOK_LINES));
     const commit = await committedHead(exec, target, tree);

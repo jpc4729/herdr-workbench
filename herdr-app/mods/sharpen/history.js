@@ -1,9 +1,9 @@
 // The runs of Sharpen. workbench-sharpen.py owns the history and starts each run, so a run goes on when this panel or the app closes. The text goes there
 // in a file that this module creates, never in an argument.
 import { appHome, writeTextFile } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { workbenchRoot } from "../../shared/paths.js";
 import { helper } from "../../shared/sharpen/source.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { isLive, threadsOf } from "./thread.js";
 
 /** @import { Context } from "gpui-kit" */

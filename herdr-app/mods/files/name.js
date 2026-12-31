@@ -3,12 +3,13 @@
 import { div } from "gpui-kit";
 import { InputState, v_flex } from "gpui-base";
 import { closeOverlay, home, openOverlay, props, run, theme } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { tilde } from "../../shared/paths.js";
 import { buttonRow, textButton } from "../../shared/ui/button.js";
 import { dialogFrame, dialogTitle } from "../../shared/ui/dialog.js";
 import { textField } from "../../shared/ui/field.js";
 import { popupSize } from "../../shared/ui/popup.js";
-import { baseName, errorMessage } from "../../shared/window/open.js";
+import { baseName } from "../../shared/window/open.js";
 import { badName, make, targetOf } from "./work.js";
 
 /** @import { Context } from "gpui-kit" */

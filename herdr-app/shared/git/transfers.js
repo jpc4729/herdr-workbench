@@ -1,4 +1,5 @@
 // What a pull, a push and a sync can do in a checkout, and why not. The menus of Spaces and the Git panel have the same rules.
+import { total } from "../words.js";
 
 /** @import { Action, Conflict } from "./menu.js" */
 /** @import { gitState, publishTarget } from "./state.js" */
@@ -10,10 +11,10 @@ export const can = (tip, hint = "") => ({ enabled: true, busy: false, tip, hint 
 export const cannot = (tip, hint = tip) => ({ enabled: false, busy: false, tip, hint });
 
 /** @param {number} n */
-export const commits = (n) => `${n} ${n === 1 ? "commit" : "commits"}`;
+export const commits = (n) => total(n, "commit");
 
 /** Such as “Merge stopped: 1 file with conflicts”, whoever started it. @param {Conflict} conflict */
-const stoppedTip = ({ op, files }) => `${op[0].toUpperCase()}${op.slice(1)} ${files ? `stopped: ${files} ${files === 1 ? "file" : "files"} with conflicts` : "not finished, with no conflicts left"}`;
+const stoppedTip = ({ op, files }) => `${op[0].toUpperCase()}${op.slice(1)} ${files ? `stopped: ${total(files, "file")} with conflicts` : "not finished, with no conflicts left"}`;
 
 /** Why nothing that changes the branch can run, or null. @param {Tracked} git */
 export function branchProblem({ conflict, detached }) {

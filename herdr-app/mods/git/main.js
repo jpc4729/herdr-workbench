@@ -13,6 +13,7 @@ import {
   TABS, INTERVALS, gitArgs, readArgs, writeArgs, writeFailed, fieldWrites, parseConfig, settings, strategyNote,
   configChange, originLabel, checkoutCount, logEntries, shownEntries, commandLine, shortCommand, duration, outputMarkdown,
 } from "./model.js";
+import { errorText } from "../../shared/errors.js";
 import { logPath, repoLabel, tilde } from "../../shared/paths.js";
 import { ago } from "../../shared/time.js";
 import { linkButton, spacer, textButton } from "../../shared/ui/button.js";
@@ -41,15 +42,9 @@ const STRATEGY_CHOICES = [
 ];
 const NAMES = { strategy: "pull strategy", prune: "pruning", autofetch: "auto-fetch", minutes: "auto-fetch interval" };
 
-/** @param {unknown} error */
-function errorMessage(error) {
-  const message = error && typeof error === "object" && "message" in error ? error.message : null;
-  return String(message ?? error);
-}
-
 // Runs git with no prompt. A git that cannot start gives exit code -1.
 /** @param {string[]} args */
-const git = (args) => exec("env", args, { timeout: TIMEOUT }).catch((e) => ({ code: -1, stdout: "", stderr: errorMessage(e) }));
+const git = (args) => exec("env", args, { timeout: TIMEOUT }).catch((e) => ({ code: -1, stdout: "", stderr: errorText(e) }));
 /** @param {string} text */
 const firstLine = (text) => (text ?? "").trim().split("\n")[0];
 
@@ -185,7 +180,7 @@ export default class RepoGit extends View {
         this.logText = text;
         this.log = logEntries(text);
       } catch (e) {
-        this.logError = errorMessage(e);
+        this.logError = errorText(e);
         this.log ??= [];
       } finally {
         this.readingLog = false;

@@ -1,6 +1,7 @@
 // The choices of the Commit dialog, and the exact request that its button sends.
 import { shortName } from "../../shared/ask.js";
 import { branchError } from "../../shared/git/branch-name.js";
+import { total } from "../../shared/words.js";
 
 /** @import { Option } from "../../shared/ui/choice.js" */
 /** @import { Letter } from "../../shared/git/letters.js" */
@@ -21,7 +22,7 @@ import { branchError } from "../../shared/git/branch-name.js";
  * @typedef {{ label: string, detail: string, expired?: boolean, errors: { branch?: string, message?: string }, request: Request | null }} Reply */
 
 /** @param {number} n */
-export const files = (n) => `${n} ${n === 1 ? "file" : "files"}`;
+export const files = (n) => total(n, "file");
 
 /** @param {ReviewProps} p @returns {Option<Action>[]} */
 export function choices(p) {
@@ -35,7 +36,7 @@ export function choices(p) {
 
 /** What happens, in one or two lines. @param {ReviewProps} p @param {Action} action @param {string} branch */
 function consequence(p, action, branch) {
-  const range = p.ahead ? ` and ${p.ahead} unpushed ${p.ahead === 1 ? "commit" : "commits"}` : "";
+  const range = p.ahead ? ` and ${total(p.ahead, "unpushed commit")}` : "";
   if (action === "staged") return "Local only. Changes that are not staged stay in this checkout.";
   if (action === "pr") {
     return `Push to ${p.remote}/${branch || "…"} and open a PR into ${p.branch}.`

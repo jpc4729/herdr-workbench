@@ -1,5 +1,6 @@
 // Follow live sessions, resolve their IDs and resume saved or recently closed sessions.
 import { agents, appHome, checking, exec, machines, notify, run, setShared, shared, terminals } from "herdr";
+import { errorText } from "../../../shared/errors.js";
 import { helperPath, workbenchRoot, workbenchPath } from "../../../shared/paths.js";
 import { CLOSED_KEY } from "../../../shared/sessions/search.js";
 import { resumeArgs, savedSessions, validOwner } from "./model.js";
@@ -7,7 +8,7 @@ import {
   liveSessions, trackSessions, toolTerminals, sessionIds, SESSION_IDS, closedRow, closedRecord, keptClosed,
   addClosed, dropLive, closedIn, historyKey,
 } from "./closed.js";
-import { errorText, withWarningIcon } from "../toasts.js";
+import { withWarningIcon } from "../toasts.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Closed, Tracked } from "./closed.js" */

@@ -3,17 +3,18 @@
 // as a JSON list, and else means the shown tab.
 import { exec, layout, notify, openOverlay, panes, run, setShared, settings, shared, spaces, terminals } from "herdr";
 import { copyText } from "../../shared/copy.js";
+import { errorMessage } from "../../shared/errors.js";
 import { PINNED, ask, closePane, endings } from "../../shared/sessions/close.js";
 import { label, leadOf, tabFiles } from "../../shared/sessions/label.js";
 import { findNode } from "../../shared/window/layout.js";
 import { rowName } from "../../shared/sessions/live.js";
-import { errorMessage, keepOpen, openFile } from "../../shared/window/open.js";
+import { keepOpen, openFile } from "../../shared/window/open.js";
 import { openPanels, panelShown, showPanels } from "../../shared/window/panels.js";
 import { FIND_SIZE, popupSize } from "../../shared/ui/popup.js";
-import { total } from "../../shared/ui/status.js";
 import { reveal } from "../../shared/window/reveal.js";
 import { SIDEBAR, hideSidebar, showSidebar } from "../../shared/window/sidebar.js";
 import { openView } from "../../shared/window/views.js";
+import { total } from "../../shared/words.js";
 import { fileOf, inTab, pinned, savedFiles } from "./facts.js";
 import { askCloseKeys, askKeys, askVoiceKey, offerCloseKeys, useCloseKeys, useKeys, useVoiceKey } from "./keys.js";
 

@@ -3,8 +3,8 @@
 import { panes, props, run, spaces, terminals } from "herdr";
 import { leadOf, showsPreview } from "../../shared/sessions/label.js";
 import { ICON } from "../../shared/ui/icon.js";
-import { total } from "../../shared/ui/status.js";
 import { revealLabel } from "../../shared/window/reveal.js";
+import { total } from "../../shared/words.js";
 import { fileOf, inTab, pinned, savedFiles } from "./facts.js";
 
 /** @import { Item } from "../../shared/ui/menu.js" */

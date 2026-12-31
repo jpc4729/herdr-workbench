@@ -1,6 +1,7 @@
 // The question before a write that can lose work, and the agents that it names.
 import { panes, terminals } from "herdr";
 import { agentLine, askFirst, firstLines } from "../../shared/ask.js";
+import { holds, isBusy, within } from "../../shared/git/agents.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Question } from "../../shared/ask.js" */
@@ -24,20 +25,16 @@ export const agentCount = (n) => n === 1 ? "1 agent works" : `${n} agents work`;
 export function agentsIn({ root, on, cwd, above }, all = true) {
   /** @type {Map<string, string>} */
   const found = new Map();
+  const paths = [root, cwd];
   /** @param {string} dir */
-  const slash = (dir) => dir.endsWith("/") ? dir : `${dir}/`;
-  /** @param {string} dir */
-  const inside = (dir) => Boolean(dir) && ([root, cwd].some((top) => top && slash(dir).startsWith(slash(top)))
-    || Boolean(above) && slash(dir).startsWith(slash(above)) && slash(cwd).startsWith(slash(dir)));
-  /** @param {string} status */
-  const busy = (status) => status === "working" || status === "blocked";
+  const inside = (dir) => paths.some((top) => within(dir, top)) || holds(dir, above, paths);
   /** @param {string} address */
   const machineOf = (address) => address.includes("/") ? address.split("/")[0] : null;
   /** @param {string} address @param {{ program?: { name: string } | null, status: string }} agent @param {string} title */
-  const add = (address, { program, status }, title) => found.set(address, flat(agentLine({ program: program?.name ?? "An agent", title: title === program?.name ? "" : title, status })));
-  for (const p of panes()) if (p.terminal && busy(p.status) && machineOf(p.terminal) === on && inside(p.cwd)) add(p.terminal, p, p.name || p.title);
+  const add = (address, { program, status }, title) => found.set(address, flat(agentLine({ program: program?.name, title, status })));
+  for (const p of panes()) if (p.terminal && isBusy(p.status) && machineOf(p.terminal) === on && inside(p.cwd)) add(p.terminal, p, p.name || p.title);
   // Herdr redraws a panel that reads the terminals at each new selection, so render() asks only for the panes.
-  if (all) for (const k of terminals()) if (k.state === "live" && busy(k.status) && (k.machine || null) === on && inside(k.cwd) && !found.has(k.address)) add(k.address, /** @type {any} */ (k), k.title);
+  if (all) for (const k of terminals()) if (k.state === "live" && isBusy(k.status) && (k.machine || null) === on && inside(k.cwd) && !found.has(k.address)) add(k.address, /** @type {any} */ (k), k.title);
   return [...found.values()];
 }
 

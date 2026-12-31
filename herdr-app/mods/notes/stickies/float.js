@@ -1,8 +1,8 @@
 // The floating block with the Stickies. The same cards show everywhere, and each window has its own copy of this.
 import { div } from "gpui-kit";
 import { layout, notify, setShared, settings, shared, window as appWindow } from "herdr";
+import { errorMessage } from "../../../shared/errors.js";
 import { findNode } from "../../../shared/window/layout.js";
-import { errorMessage } from "../../../shared/window/open.js";
 import { barWidth } from "../../../shared/window/sidebar.js";
 import { shownPlace, shownWidth } from "../place.js";
 import { drawStickies } from "./draw.js";

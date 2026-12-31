@@ -6,6 +6,7 @@ import { DAY, accounts, resetText } from "../../shared/accounts.js";
 import { request } from "../../shared/sessions/search.js";
 import { ago, day } from "../../shared/time.js";
 import { accountName, toolName } from "../../shared/tools.js";
+import { sentence } from "../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Selection } from "./metrics.js" */
@@ -63,9 +64,6 @@ class Problem extends Error {}
 
 /** @param {unknown} error */
 const reason = (error) => error instanceof Problem ? error.message : "The Insights helper cannot run.";
-
-/** @param {string} text */
-const sentence = (text) => text && text[0].toUpperCase() + text.slice(1).replace(/\.?$/, ".");
 
 /** @param {string[]} args @param {number} [timeout] */
 async function helper(args, timeout) {

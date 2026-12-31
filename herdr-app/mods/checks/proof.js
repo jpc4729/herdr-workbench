@@ -2,11 +2,11 @@
 import { div, image } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { appHome, exec, home, notify } from "herdr";
+import { errorMessage } from "../../shared/errors.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
 import { SMALL, focusRing, font, lineHeight, textSize } from "../../shared/ui/look.js";
-import { total } from "../../shared/ui/status.js";
-import { errorMessage } from "../../shared/window/open.js";
 import { clock } from "../../shared/time.js";
+import { total } from "../../shared/words.js";
 import { linesOf } from "./text.js";
 import { placeText } from "./words.js";
 

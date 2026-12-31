@@ -5,12 +5,13 @@ import { View, div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
 import { checking, nextCommand, notify, panes, props, settings, spaces, theme } from "herdr";
 import { copyText } from "../../shared/copy.js";
+import { errorMessage } from "../../shared/errors.js";
 import { location } from "../../shared/sessions/last-terminal.js";
-import { RING, giveKeyboardBack } from "../../shared/ui/focus.js";
+import { RING, giveKeyboardBack, RingWatch } from "../../shared/ui/focus.js";
 import { CLEAR, TEXT } from "../../shared/ui/look.js";
 import { PopupMenu } from "../../shared/ui/menu.js";
 import { stateNote } from "../../shared/ui/state.js";
-import { EDITOR, errorMessage, fileKey, keyPath, openFile } from "../../shared/window/open.js";
+import { EDITOR, fileKey, keyPath, openFile } from "../../shared/window/open.js";
 import { reveal } from "../../shared/window/reveal.js";
 import { shareFilesFilter } from "../../shared/window/views.js";
 import { FileActions } from "./actions.js";
@@ -57,6 +58,7 @@ export default class RepoFiles extends View {
     this.pointer = new Pointer(this);
     this.live = new LiveEdits({ projectAt: (path) => this.projects.nameAt(path), pointer: this.pointer });
     this.keyboard = false; // the keyboard moved last, not the pointer: only then its row has a ring
+    this.ringWatch = new RingWatch();
     /** @type {FocusHandle | null} */
     this.focus = null;
     /** Whether the panel had the keyboard when its last popup opened, until the "focus" that Herdr sends after it. @type {boolean | null} */
@@ -312,20 +314,8 @@ export default class RepoFiles extends View {
   /** The color of the ring, or null while the keyboard is elsewhere. The row of an open menu keeps it. @param {Theme} t @param {Context} cx */
   ring(t, cx) {
     if (!this.keyboard || !(this.hasKeyboard() || this.overlayKeys)) return null;
-    this.watchRing(cx);
+    this.ringWatch.watch(() => this.keyboard && (this.hasKeyboard() || Boolean(this.overlayKeys)), cx);
     return t.accent;
-  }
-
-  // Herdr does not say when the keyboard leaves, and then the ring must go.
-  /** @param {Context} cx */
-  watchRing(cx) {
-    if (this.watching) return;
-    this.watching = true;
-    cx.timer.after(80, (cx) => {
-      this.watching = false;
-      if (this.keyboard && (this.hasKeyboard() || this.overlayKeys)) this.watchRing(cx);
-      else cx.notify();
-    });
   }
 
   /** @param {Row} row @param {Context} cx @param {{ preview?: boolean, beside?: boolean }} [look] */
