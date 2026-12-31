@@ -1,5 +1,6 @@
 //! What a new session gets from an earlier one, see workbench-handoff.py. Each handoff is
-//! a private folder with a UUID as its name, and its file `account` has the source account.
+//! a private folder with a UUID as its name, and its file `account` has a line for each
+//! source account.
 
 use super::session_id;
 use crate::paths;
@@ -29,10 +30,12 @@ fn all(root: &Path) -> Result<Vec<PathBuf>> {
         .collect())
 }
 
-// They hold a copy of the history of the account.
+// They hold a copy of the history of the account, also one that has other accounts too.
 pub fn forget(root: &Path, account: &str) -> Result<()> {
     for handoff in all(root)? {
-        if fs::read_to_string(handoff.join("account")).is_ok_and(|from| from == account) {
+        if fs::read_to_string(handoff.join("account"))
+            .is_ok_and(|from| from.lines().any(|id| id == account))
+        {
             fs::remove_dir_all(handoff)?;
         }
     }

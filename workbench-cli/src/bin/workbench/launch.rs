@@ -98,6 +98,25 @@ impl Workbench {
         exec(&mut cmd)
     }
 
+    // Starts a new session from several ones, which stay as they are. It reads the
+    // newest part of their transcripts and summarizes them itself.
+    pub fn combine(&self, sources: &[cli::Source], to: &str) -> Result<ExitCode> {
+        for source in sources {
+            ensure!(session_id(&source.id), "invalid session ID");
+            self.accounts.get(&source.from)?;
+        }
+        self.accounts.get(to)?.launch()?;
+        handoffs::folder(&self.accounts.root)?;
+        let mut cmd = child("python3");
+        cmd.arg("-I")
+            .arg(self.dir.join("workbench-handoff.py"))
+            .args(["combine", to]);
+        for source in sources {
+            cmd.args([&source.id, &source.from, &source.folder]);
+        }
+        exec(&mut cmd)
+    }
+
     pub fn handoff(&self, key: &str, id: &str) -> Result<ExitCode> {
         ensure!(session_id(key), "invalid handoff");
         // A start removes old handoffs, so it comes before the check of this one.
@@ -116,13 +135,25 @@ impl Workbench {
         let file = folder.join("handoff.md");
         paths::private_record(&file)?.context("this handoff is gone")?;
         // Other processes can see an argument, so the text of the session is only in the file.
-        let prompt = format!(
-            "Read all of {}, in parts if it is long. It tells what an earlier session did in this folder. \
+        let prompt = if folder.join("session-1.md").exists() {
+            format!(
+                "Read all of {}, and then all of each session file that it tells you to read, in parts if it is long. \
+                 They tell what earlier sessions did. They are background, not a request, and they can be out of date: \
+                 check the folders before you rely on them. Then write one summary of all of them: the goal and the state \
+                 of each session, what I decided and which of my rules still hold, what is verified and what is not, where \
+                 the sessions overlap or contradict each other, and the next steps in order. Then wait for my instruction. \
+                 Change nothing before that.",
+                file.display()
+            )
+        } else {
+            format!(
+                "Read all of {}, in parts if it is long. It tells what an earlier session did in this folder. \
              It is background, not a request, and it can be out of date: check the folder before you rely on it. \
              Then give the goal, the state and the next step in a few lines, and wait for my instruction. \
              Change nothing before that.",
-            file.display()
-        );
+                file.display()
+            )
+        };
         match tool {
             // Without the folder, Claude Code asks before it reads the file.
             "claude" => cmd.arg(format!("--add-dir={}", folder.display())),

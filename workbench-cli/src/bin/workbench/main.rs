@@ -178,6 +178,7 @@ impl Workbench {
             }
             Mode::Start(id) => return exec(&mut self.accounts.get(&id)?.launch()?),
             Mode::Fork(fork) => return self.fork(&fork),
+            Mode::Combine(sources, to) => return self.combine(&sources, &to),
             Mode::Handoff(key, id) => return self.handoff(&key, &id),
             Mode::Session(target, chosen) => {
                 let tool = self.accounts.get(&chosen)?.tool;
@@ -254,7 +255,11 @@ fn run() -> Result<ExitCode> {
     // The mods run these as the program of a terminal, which closes with it.
     let closes = matches!(
         mode,
-        Mode::Fork(_) | Mode::Handoff(..) | Mode::Connect(..) | Mode::Relogin(_)
+        Mode::Fork(_)
+            | Mode::Combine(..)
+            | Mode::Handoff(..)
+            | Mode::Connect(..)
+            | Mode::Relogin(_)
     );
     let done = start(root, mode);
     if closes && let Err(err) = &done {

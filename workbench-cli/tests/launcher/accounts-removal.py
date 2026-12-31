@@ -222,10 +222,10 @@ esac""",
     run("--here", "--start", "codex-work")
     assert calls(codex)[-1][1] == ["--sandbox", "read-only"]
 
-    # What new sessions got from the account goes with its history.
+    # What new sessions got from the account goes with its history, also together with other accounts.
     handoffs = base / "state/workbench/handoffs"
     kept = "c" * 8 + THREAD[8:]
-    for key, name in ((THREAD, "codex-work"), (kept, "claude-work")):
+    for key, name in ((THREAD, "codex-work"), ("d" * 8 + THREAD[8:], "claude-work\ncodex-work"), (kept, "claude-work")):
         (handoffs / key).mkdir(parents=True)
         (handoffs / key / "account").write_text(name)
 
@@ -254,7 +254,7 @@ esac""",
 
     # Accounts, opened again during a removal, waits for its end and does not stop
     # it. The removal also goes on when nobody reads its warnings.
-    model = (CLI.parent / "herdr-app/mods/accounts/model.js").as_uri()
+    model = (CLI.parent / "herdr-app/mods/accounts/removal.js").as_uri()
     script = "const { waitArgv } = await import(process.argv[1]); console.log(JSON.stringify(waitArgv(...process.argv.slice(2))))"
     wait = json.loads(
         subprocess.check_output(

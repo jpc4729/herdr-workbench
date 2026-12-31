@@ -712,22 +712,39 @@ def about(turns):
     ]
 
 
-def newest(body):
-    """The newest turns that fit, after the older prompts of the user that fit."""
+LEFT_OUT = re.compile(r"\[(\d+) older turns are left out here")
+
+
+def shortened(turn, room):
+    """The head and the tail of a turn that has a mark on each content line."""
+    half = max(0, room // 2 - 30)
+    head, tail = turn[:half], turn[len(turn) - half:]
+    return f"{head}\n| [... {len(turn) - 2 * half} characters clipped ...]\n" + (tail.partition("\n")[2] or f"| {tail}")
+
+
+def newest(body, most=CONTEXT_CHARS):
+    """The newest turns that fit in `most` characters, after the older prompts of the user that fit."""
     # Each turn also takes the empty line after it.
-    if sum(len(turn) + 2 for turn in body) <= CONTEXT_CHARS:
+    if sum(len(turn) + 2 for turn in body) <= most:
         return body
-    start, room = len(body), CONTEXT_CHARS - OLDER_CHARS
+    older_room = most * OLDER_CHARS // CONTEXT_CHARS
+    start, room = len(body), most - older_room
     while start and len(body[start - 1]) + 2 <= room:
         start -= 1
         room -= len(body[start]) + 2
-    older, room = [], OLDER_CHARS
+    # In a small room, one long turn could keep out all the others, and with them the end of the session.
+    if start and room > most // 4:
+        start -= 1
+        body = [*body[:start], shortened(body[start], room), *body[start + 1:]]
+    older, room = [], older_room
     for turn in reversed(body[:start]):
         if turn.startswith(("USER", "[context compacted")) and len(turn) + 2 <= room:
             older.append(turn)
             room -= len(turn) + 2
+    # What an earlier cut left out counts too.
+    gone = sum(int(cut[1]) if (cut := LEFT_OUT.match(turn)) else 1 for turn in body[:start]) - len(older)
     note = (
-        f"[{start - len(older)} older turns are left out here. Above this line are only"
+        f"[{gone} older turns are left out here. Above this line are only"
         " prompts of the user, and the newest turns are below it]"
     )
     return [*older[::-1], note, *body[start:]]

@@ -23,6 +23,9 @@ Pick or start without the picker
                                          the tool cannot copy it
   --here --summary SESSION --from ID --account ID
                                          start from a summary that the first account writes
+  --here --combine --account ID SESSION ID FOLDER [SESSION ID FOLDER ...]
+                                         start from the transcripts of several sessions, each
+                                         with its account and folder, and summarize them
 
 Accounts
   --connect TOOL [NAME]                  sign in to a new claude, codex, agy or grok account

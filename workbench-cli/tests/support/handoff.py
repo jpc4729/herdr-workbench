@@ -157,13 +157,13 @@ class World:
         after = self.saved()
         assert {path: after.get(path) for path in before} == before
 
-    def written(self, call):
+    def written(self, call, masks="handoff.md"):
         """The files of the handoff that a new session reads."""
         (folder,) = [path for path in self.handoffs.iterdir() if str(path) in " ".join(call["args"])]
         assert stat.S_IMODE(folder.stat().st_mode) == 0o700
         files = {path.name: path.read_text() for path in folder.iterdir()}
         assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in folder.iterdir())
-        assert KEY not in "".join(files.values()) and "[secret masked]" in files["handoff.md"], files
+        assert KEY not in "".join(files.values()) and "[secret masked]" in files[masks], files
         return folder, files
 
     def terminal(self, until, keys, source="claude-default", args=None, then=()):

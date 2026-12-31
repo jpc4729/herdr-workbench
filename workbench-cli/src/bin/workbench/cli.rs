@@ -15,6 +15,14 @@ pub struct Fork {
     pub summary: bool,
 }
 
+/// One of the sessions that a new one starts from, and the folder where it ran.
+#[derive(Debug)]
+pub struct Source {
+    pub id: String,
+    pub from: String,
+    pub folder: String,
+}
+
 #[derive(Debug)]
 pub enum Mode {
     // These need no account, so they run before the accounts load.
@@ -45,6 +53,7 @@ pub enum Mode {
     ClearProject(String),
     Session(String, String),
     Fork(Fork),
+    Combine(Vec<Source>, String),
     Handoff(String, String),
     Here(Option<String>),
     Browse(String, Option<String>),
@@ -116,6 +125,29 @@ impl Mode {
             }),
             ["--here", "--fork" | "--summary", ..] => {
                 bail!("{} needs a session ID, --from ID and --account ID", args[1])
+            }
+            ["--here", "--combine", "--account", to, sources @ ..]
+                if !sources.is_empty() && sources.len() % 3 == 0 =>
+            {
+                let sources = sources
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|source: &[&str; 3]| {
+                        let [id, from, folder] = source.map(str::to_owned);
+                        ensure!(
+                            Path::new(&folder).is_absolute() && !folder.contains(char::is_control),
+                            "--combine needs absolute folder paths without control characters"
+                        );
+                        Ok(Source { id, from, folder })
+                    })
+                    .collect::<Result<_>>()?;
+                Mode::Combine(sources, (*to).to_owned())
+            }
+            ["--here", "--combine", ..] => {
+                bail!(
+                    "--combine needs --account ID, then a session ID, its account and its folder for each session"
+                )
             }
             // For workbench-handoff.py, which wrote the file of this key.
             ["--here", "--handoff", key, "--account", id] => {

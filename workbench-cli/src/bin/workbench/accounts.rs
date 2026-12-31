@@ -168,6 +168,12 @@ impl Accounts {
             {
                 continue;
             }
+            if let cli::Mode::Combine(sources, to) = mode
+                && &id != to
+                && sources.iter().all(|source| source.from != id)
+            {
+                continue;
+            }
             let account = if matches!(mode, cli::Mode::Accounts { .. }) {
                 accounts.registered(&id)
             } else {
