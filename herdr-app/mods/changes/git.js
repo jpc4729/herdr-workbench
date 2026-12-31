@@ -40,12 +40,29 @@ async function git({ exec, root, on }, args, allowed = []) {
 /** The end of what a hook and Git printed. */
 export class CommitError extends Error {}
 
-/** Runs `git commit`. @param {At} at @param {string[]} args */
-async function runCommit(at, args) {
+/** The parents and the message of a commit, on one line each. @param {At} at @param {string} id */
+async function partsOf(at, id) {
+  const [parents, ...message] = (await git(at, [...READ, "log", "--no-show-signature", "-n", "1", "--format=%P%n%B", id])).split("\n");
+  return { parents, message: words(message.join(" ")) };
+}
+/** Git changes the white space of a message. @param {string} message */
+const words = (message) => message.replace(/\s+/g, " ").trim();
+
+/** Whether HEAD is the commit that was asked for, and not one that an agent made meanwhile. @param {At} at @param {string} before the last commit, or "" @param {string} message @param {boolean} amend */
+async function isMade(at, before, message, amend) {
+  const now = await objectOf(at, "HEAD");
+  if (now === before) return false;
+  const { parents, message: given } = await partsOf(at, now), old = amend ? await partsOf(at, before) : null;
+  return (old ? parents === old.parents : parents.split(" ")[0] === before) && given === (words(message) || old?.message);
+}
+
+/** Runs `git commit`. For Amend, an empty message keeps the old one. @param {At} at @param {string} message @param {{ amend?: boolean }} [more] */
+async function runCommit(at, message, { amend = false } = {}) {
   const { exec, root, on } = at, before = await objectOf(at, "HEAD");
-  const r = await exec("git", ["commit", ...args], { cwd: root, on, timeout: HOOKS_TIMEOUT }).catch(async (e) => {
+  const args = ["commit", ...(amend ? ["--amend"] : []), ...(message ? ["-m", withSubject(message)] : ["--no-edit"])];
+  const r = await exec("git", args, { cwd: root, on, timeout: HOOKS_TIMEOUT }).catch(async (e) => {
     // Too long, also for a hook that runs after the commit. Then the commit is there.
-    if (await objectOf(at, "HEAD").catch(() => before) === before) throw e;
+    if (!await isMade(at, before, message, amend).catch(() => false)) throw e;
     return { code: 0, stdout: "", stderr: "" };
   });
   if (r.code !== 0) throw new CommitError(commitError(r));
@@ -235,8 +252,7 @@ const withSubject = (message) => message.replace(/^([^\n]*)\n(?=[^\n]*\S)/, "$1\
 
 /** @param {At} at @param {string} message @param {Group} what */
 export async function commit(at, message, what) {
-  const args = ["-m", withSubject(message)];
-  if (what === "staged") return runCommit(at, args);
+  if (what === "staged") return runCommit(at, message);
   // The panel shows staged files a moment later, or not at all. They mean that the user chose what goes in.
   if (await stagedNow(at)) {
     await checkConflicts(at); // a conflict looks staged too
@@ -246,7 +262,7 @@ export async function commit(at, message, what) {
   const marked = (await git(at, [...READ, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z"])).split("\0").filter(Boolean);
   await stageAll(at);
   try {
-    await runCommit(at, args);
+    await runCommit(at, message);
   } catch (e) {
     // Nothing was staged before. Else the next commit would take these versions, and not the repaired files.
     try {
@@ -351,7 +367,7 @@ export const stagedNow = (at) => git(at, [...READ, "diff", "--cached", "--raw", 
 export async function amend(at, id, message, staged) {
   await checkLast(at, id);
   if (await stagedNow(at) !== staged) throw Error("The staged changes are not the same any more. Look at them again.");
-  await runCommit(at, ["--amend", ...(message ? ["-m", withSubject(message)] : ["--no-edit"])]);
+  await runCommit(at, message, { amend: true });
 }
 
 /** The arguments for the added and removed lines of a group. @param {Group} group */

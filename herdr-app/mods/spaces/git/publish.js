@@ -15,7 +15,7 @@ export const remoteHeads = (out) => new Map(out.split("\n").filter(Boolean).map(
 /** Refuses if the remote has a branch of this name: nobody here saw its commits. @param {string} heads the output of headsArgs @param {Target} target */
 export function checkNew(heads, { remote, branch }) {
   if (!remoteHeads(heads).has(`refs/heads/${branch}`)) return;
-  throw new Error(`${remote} already has a branch “${branch}”. Nothing was pushed. If it is yours, run git fetch and then git branch -u ${remote}/${branch} in a terminal.`);
+  throw new Error(`${remote} already has a branch “${branch}”. Nothing was pushed. If it is yours, run git push -u ${remote} ${branch} once in a terminal.`);
 }
 
 /**

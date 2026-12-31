@@ -499,6 +499,17 @@ describe("Changes in Git", { concurrency: 8 }, () => {
     chmodSync(join(at.root, ".git/hooks/pre-commit"), 0o755);
     write("a", "more\n");
     await assert.rejects(commit(late, "fix: more", "changes"), /too long/);
+    // An agent commits while a hook before the commit takes too long. That is not the commit of the user.
+    write("b", "agent\n");
+    const other = { ...at, exec: async (command, args, options) => {
+      if (!args.includes("commit")) return at.exec(command, args, options);
+      git("commit", "-qnm", "agent", "--allow-empty", "--only");
+      throw Error("too long");
+    } };
+    git("add", "a");
+    await assert.rejects(commit(other, "fix: more", "staged"), /too long/);
+    const [{ id: last }] = (await history(at, 1)).commits;
+    await assert.rejects(amend(other, last, "", await stagedNow(at)), /too long/);
   });
 
   test("“Commit all” that fails leaves nothing staged, so that the next one takes the repaired files", async () => {
