@@ -12,13 +12,11 @@ use std::time::Duration;
 pub enum Cache {
     Index,
     Refresh,
-    Reservations,
     Work,
 }
 
 pub fn private_cache(home: &Path, cache: Cache) -> Result<Connection> {
     let name = match cache {
-        Cache::Reservations => "reviews.sqlite3",
         Cache::Work => "work.sqlite3",
         Cache::Index | Cache::Refresh => "index.sqlite3",
     };
@@ -73,7 +71,7 @@ pub fn private_cache(home: &Path, cache: Cache) -> Result<Connection> {
         Cache::Refresh => Duration::from_secs(180),
         // Wait for the first read of a large session.
         Cache::Work => Duration::from_secs(10),
-        Cache::Index | Cache::Reservations => Duration::from_millis(100),
+        Cache::Index => Duration::from_millis(100),
     })?;
     db.execute_batch(
         "PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF; PRAGMA mmap_size=268435456",

@@ -1,10 +1,9 @@
-//! Prompt Insights in workbench-search: totals, prompts, repeated instructions and reviews.
+//! Prompt Insights in workbench-search: totals, prompts and repeated instructions.
 
 mod index;
 mod patterns;
 mod prompts;
 mod reader;
-mod review;
 #[path = "../support/mod.rs"]
 #[expect(dead_code, reason = "no test here needs lsof")]
 mod support;

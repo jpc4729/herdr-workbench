@@ -181,7 +181,7 @@ To update, run `git pull` and `./install.sh` in the checkout. An update stops be
   state/workbench/insights/  daily totals and session details
   state/workbench/sharpen/   prompts and results
   state/workbench/handoffs/  what a new session got from another one
-  cache/workbench-search/    history, reviews and work indexes
+  cache/workbench-search/    history and work indexes
   cache/ tmp/             cache and working files
   run/                    sockets of Herdr Core
   pins                    pinned repositories

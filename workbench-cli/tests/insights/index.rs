@@ -161,21 +161,15 @@ fn refresh_rechecks_a_stale_log_even_when_size_and_mtime_match() {
     let cache = db(home);
     let prompts = || run(home, json!({"op":"insights","view":"prompts"}));
     let hit = &prompts()["rows"][0];
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
+    refresh(home);
+    assert_eq!(number(&cache, "SELECT stale FROM insight_sessions"), 1);
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
     write(
         log.clone(),
         &[json!({"type":"user","message":{"content":"Edit"}})],
     );
     fs::File::open(log).unwrap().set_modified(mtime).unwrap();
-    let preview = run(
-        home,
-        json!({
-            "op":"assess-prepare","machine":"","kind":"prompt",
-            "key":hit["key"], "sessionRevision":hit["sessionRevision"],
-            "role":hit["role"], "at":hit["at"], "anchor":hit["anchor"], "turn":hit["turn"]
-        }),
-    );
-    assert!(preview["error"].is_string());
-    assert_eq!(number(&cache, "SELECT stale FROM insight_sessions"), 1);
     refresh(home);
     assert_eq!(number(&cache, "SELECT stale FROM insight_sessions"), 0);
     let updated = &prompts()["rows"][0];

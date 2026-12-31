@@ -79,7 +79,6 @@ const ready = (machine) => machines().some((m) => (m.name ?? "") === machine && 
 // A machine's exec starts in its own home. Never send the local home path to it.
 /** @param {string} machine @param {{op: string} & Record<string, unknown>} input */
 export async function request(machine, input) {
-  if (machine && input.op.startsWith("assess-")) throw new Error("Reviews require local history.");
   if (!ready(machine)) throw new Error("Machine offline.");
   const cmd = machine ? "workbench-search" : workbenchPath(appHome()) + "-search";
   let data;

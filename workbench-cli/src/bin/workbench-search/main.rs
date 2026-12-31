@@ -10,7 +10,6 @@ mod insights;
 mod patterns;
 mod provenance;
 mod query;
-mod review;
 mod targets;
 mod work;
 
@@ -108,9 +107,6 @@ fn run() -> Result<Value> {
     ensure!(args.next().is_none() && req.is_object());
     let install = Install::load()?;
     let op = field(&req, "op").to_owned();
-    if op.starts_with("assess-") {
-        return Ok(review::request(&install, &req));
-    }
     if op == "work" {
         return Ok(work::request(&install, &req));
     }

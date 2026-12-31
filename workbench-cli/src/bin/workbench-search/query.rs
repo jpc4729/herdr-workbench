@@ -505,7 +505,8 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
     } else {
         sessions(db, req, &mut filter, &hits)?
     };
-    let (mut all, mut blocked, mut running, mut completed, mut idle) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut all, mut blocked, mut running, mut completed, mut idle) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
     let state = field(req, "state");
     let closed = req["closed"].as_object();
     rows.retain_mut(|s| {
@@ -534,7 +535,8 @@ pub fn search(db: &Connection, req: &Value) -> Result<Value> {
         }
         state.is_empty() || state == "all" || s.state == state
     });
-    let counts = json!({"all":all,"blocked":blocked,"running":running,"completed":completed,"idle":idle});
+    let counts =
+        json!({"all":all,"blocked":blocked,"running":running,"completed":completed,"idle":idle});
     let sort = field(req, "sort");
     rows.sort_unstable_by(|a, b| {
         match sort {
@@ -661,7 +663,7 @@ fn binding(req: &Value, cursor: &Value) -> String {
 
 // A session may open at any indexed message. A message hit must still identify
 // the same occurrence, even if the identical text appears elsewhere.
-pub(super) fn turn_anchor(
+fn turn_anchor(
     db: &Connection,
     key: &str,
     revision: &str,

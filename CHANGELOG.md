@@ -46,6 +46,7 @@
 - “Sharpen what I typed” reads the same as a new prompt in Sharpen for that terminal: the session if Sharpen can read it, else the repo, else only your text.
 - Claude Code sessions from Workbench also load your skills in `~/.agents/skills`, as `agents:<name>`. The other tools already read that folder. Rules & skills lists them under “Your shared folders”.
 - The Sources panel is now called Rules & skills. Its button and that of Connections are in the lower part of the rail. It also has the verify recipe of the repository, which was in Checks.
+- Insights no longer has “Review prompt…” and “Review session…”. They only showed what a review would send, and Workbench could never send it. You can delete an old `reviews.sqlite3` in `cache/workbench-search/` of the root.
 - A note can go to the Trash from the list of notes, and “Stickies: New sticky” in the command palette adds a card. A row in the Explorer has a `…` button for its menu.
 - A filter finds rows in Rules & skills and Connections.
 - A click on CPU, RAM and disk in the bar, or “Processes: Show or end…” in the command palette, shows the top processes and can end one.

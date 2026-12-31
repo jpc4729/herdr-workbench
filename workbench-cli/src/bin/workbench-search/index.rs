@@ -318,50 +318,6 @@ fn codex_id(path: &Path) -> Result<String> {
     Ok(String::new())
 }
 
-// Read every contributor and check the headers of other possible splits.
-pub(super) fn verify_logs(install: &Install, db: &Connection, key: &str) -> Result<()> {
-    let (profile, id) = key.split_once(':').context("session")?;
-    let account = install.account(profile)?;
-    let tool = account.tool;
-    ensure!(uuid(id) && matches!(tool, "claude" | "codex"));
-    let root = &account.config;
-    let mut files = Vec::new();
-    for (dir, depth) in log_folders(tool) {
-        walk(&root.join(dir), *depth, &mut files)?;
-    }
-    let names = root.join("session_index.jsonl");
-    if tool == "codex" && names.try_exists()? {
-        files.push(names.clone());
-    }
-    let mut remaining = db
-        .prepare("SELECT source FROM parts WHERE key=? OR key=?")?
-        .query_map([key, profile], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<HashSet<_>>>()?;
-    ensure!(!remaining.is_empty());
-    let mut previous = db.prepare("SELECT mark FROM parts WHERE source=?")?;
-    for path in files {
-        if tool == "claude" && path.file_stem().is_none_or(|name| name != id) {
-            continue;
-        }
-        let source = path.to_str().context("source")?;
-        let meta = path.symlink_metadata()?;
-        ensure!(meta.mode() & 0o444 != 0);
-        let mark = stamp(&meta);
-        if !remaining.remove(source) {
-            ensure!(tool == "codex" && path != names);
-            ensure!(codex_id(&path)? != id);
-            continue;
-        }
-        // A matching size forces records() to parse from byte zero.
-        ensure!(previous.query_row([source], |r| r.get::<_, String>(0))? == mark);
-        let parsed = records(db, &path, tool)?;
-        ensure!(matches_index(db, source, &mark, &parsed)?);
-        ensure!(stamp(&path.symlink_metadata()?) == mark);
-    }
-    ensure!(remaining.is_empty());
-    Ok(())
-}
-
 fn adapter_mark(s: &SavedSession, meta: &Metadata, report: &Report) -> Result<String> {
     // Grok can write prompts or replies without touching meta.json.
     let mut revision = DefaultHasher::new();
@@ -545,7 +501,7 @@ impl Update<'_> {
     }
 
     fn logs(&mut self, install: &Install) -> Result<()> {
-        // Review can detect edits with the same size and modification time.
+        // An edit while a log was unavailable can keep its size and modification time.
         // Recheck stale sessions and their shared title file before recovery.
         let recheck = self
             .db
