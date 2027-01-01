@@ -2,7 +2,7 @@
 // commit or changes staged by a hook need to reach the checkout's index.
 import { HOOKS_TIMEOUT } from "../../../shared/git/commit-error.js";
 import { gitError } from "../../../shared/git/checkout/state.js";
-import { HERE, STALE } from "../model/git.js";
+import { APART, HERE, STALE } from "../model/git.js";
 
 /** @import { At } from "./git.js" */
 
@@ -81,9 +81,15 @@ for hook in "$WB_HOOKS"/*; do
   ln "$dir/forward" "$dir/hooks/\${hook##*/}"
 done`;
 
+// Herdr ends only this shell at its time limit, and Git would commit later without its index. So end Git before that.
+const LIMIT = HOOKS_TIMEOUT / 1000 - 10;
+
 // Compare in the process that starts Git. Even a later edit cannot enter
-// the commit, since Git never reads the live index for it.
+// the commit, since Git never reads the live index for it. The same process
+// gives the checkout its new index, because the window can close meanwhile.
+// Git prints to a file, because a write to a pipe of a Herdr that quit ends it.
 const RUN = `${CONTEXT}
+result=$1 from=$2 apply=$3 close=$4; shift 4
 ${CHECK}
 export GIT_INDEX_FILE="$dir/index" WB_REF="$ref" WB_HEAD="$head"
 name=workbench-\${dir##*.}
@@ -96,7 +102,14 @@ ${LEGACY}
   set -- -c core.hooksPath="$dir/hooks" "$@"
 fi
 [ "$tip" = "$head" ] && [ ! -e "$live.lock" ] && [ ! -L "$live.lock" ] && same || exit ${STALE}
-exec git ${HERE} "$@"`;
+(trap 'kill $!' TERM; sleep ${LIMIT} & wait $! && kill -9 "$(cat "$dir/git")") > /dev/null 2>&1 &
+code=0
+sh -c 'echo $$ > "$0"; exec git ${HERE} "$@"' "$dir/git" "$@" > "$dir/out" 2>&1 || code=$?
+kill $! 2> /dev/null || :
+[ $code = 0 ] || { cat "$dir/out" >&2; exit $code; }
+unset GIT_INDEX_FILE
+sh -c "$apply" changes "$dir" "$ref" "$head" "$root" "$result" "$from" yes > /dev/null 2>&1 || exit ${APART}
+sh -c "$close" changes "$dir" || :`;
 
 const CLOSE = `set -eu
 [ ! -e "$1/index.lock" ]
@@ -104,13 +117,14 @@ if [ -d "$1/hooks" ]; then
   for hook in "$1/hooks/"*; do if [ "$hook" -ef "$1/forward" ]; then rm "$hook"; fi; done
   rmdir "$1/hooks"
 fi
-rm -f "$1/forward" "$1/before" "$1/index"
+rm -f "$1/forward" "$1/before" "$1/index" "$1/git" "$1/out"
 rmdir "$1"`;
 
 // Hold the real index lock only for the compare and rename, never during
 // hooks. If someone staged meanwhile, let Git merge only the delta under
 // its own lock. A conflict leaves their index and the private copy intact.
 const APPLY = `${CONTEXT}
+[ -d "$dir" ] || exit 0 # RUN did this already
 result=$1 from=$2 install=$3
 # Validate the hook's index before installing it, even without a merge.
 to=$(GIT_INDEX_FILE="$dir/index" git ${HERE} write-tree)
@@ -153,8 +167,8 @@ export async function copyIndex({ root, on, exec }, ref, head) {
   const at = { root, on, exec: (command, args, options) => exec("env", [`GIT_INDEX_FILE=${dir}/index`, command, ...args], options) };
   return {
     at, dir,
-    /** @param {string[]} args */
-    run: (args) => shell(RUN, [...context, ...args], HOOKS_TIMEOUT),
+    /** A commit that Git made has its index in the checkout at the end. @param {"made" | "amend"} result @param {string} from @param {string[]} args */
+    run: (result, from, args) => shell(RUN, [...context, result, from, APPLY, CLOSE, ...args], HOOKS_TIMEOUT),
     /** @param {"failed" | "made" | "amend"} result @param {string} from @param {boolean} install */
     async apply(result, from, install) {
       const r = await shell(APPLY, [...context, result, from, install ? "yes" : "no"]);

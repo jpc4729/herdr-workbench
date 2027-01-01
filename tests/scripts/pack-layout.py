@@ -55,6 +55,13 @@ def trial(folder):
     sharpen = mods / "workbench-sharpen/scripts/sharpen.py"
     assert json.loads(program(sharpen, "list")) == {"entries": []} and json.loads(program(sharpen, "models")) == {"groups": []}
     assert program(scripts / "accounts.py", "list") == "[]\n" and not root.exists()
+    # Rules & skills offers a build, also if only a plan is there.
+    (root / "state/plans").mkdir(mode=0o700, parents=True)
+    program(sources / "scripts/sources.py", "build")
+    assert json.loads(program(sources / "scripts/sources.py", "list", "claude", home))["state"] == "new"
+    shutil.rmtree(root)
+    for path in {*templates.iterdir()} - {mine, other}:
+        path.unlink()
     assert "Connected" in program(scripts / "accounts.py", "connect", "claude")
     # As the rule in JavaScript, which tests/herdr-app/shared/paths.mjs tests: a slash at the end of the app home changes nothing.
     assert ACCOUNT in program(f"{app}//mods/workbench-accounts/scripts/accounts.py", "list")

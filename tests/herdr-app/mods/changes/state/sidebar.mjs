@@ -63,7 +63,14 @@ test("the row of the branch pushes the commits, also with no changed file, and t
   get("changes-push").$on_click({}, cx);
   await until(() => app.notices.length, "a message");
   assert.deepEqual([app.notices[0].title, app.runs.length, app.shared["workbench-changes.git"]], ["The sidebar did not answer", 8, null]);
-  app.deaf = false;
+  // A window that closes never ends its request, and the next one works after the time of that one.
+  get("changes-push").$on_click({}, { ...cx, spawn: (fn) => { fn({ ...cx, sleep: () => new Promise(() => {}) }); } });
+  const { now } = Date;
+  Date.now = () => now() + 3000;
+  Object.assign(app, { deaf: false, runs: [] });
+  get("changes-push").$on_click({}, cx);
+  Date.now = now;
+  assert.deepEqual(app.runs, [["workbench-spaces.git"]]);
   // Another folder is on screen before the panel knows it: a click there does nothing.
   const finish = get("changes-finish");
   app.panes[0].cwd = app.focused.cwd = "/other";

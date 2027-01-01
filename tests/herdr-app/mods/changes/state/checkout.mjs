@@ -38,13 +38,12 @@ test("the panel keeps its repository and message beside a file's tab, and commit
     const dir = privateDir(folder), here = [folder, "--git-dir=.git"], copy = [folder, "GIT_INDEX_FILE=" + dir + "/index", "git", "--git-dir=.git"];
     const head = [...here, "rev-parse", "--show-toplevel", "--verify", "--quiet", "HEAD^{commit}"], branch = [...here, "symbolic-ref", "-q", "HEAD"];
     const tree = [...copy, "write-tree"];
-    const calls = commands.map(([cwd, ...args]) => [cwd, ...args[0] === "-c" ? args.slice(3) : args.filter((arg) => !READ.includes(arg))]);
-    assert.deepEqual(calls.slice(0, 12), [
+    const calls = commands.map(([cwd, ...args]) => [cwd, ...args[0] === "-c" ? args.slice(3).filter((arg) => !arg.startsWith("set -eu")) : args.filter((arg) => !READ.includes(arg))]);
+    assert.deepEqual(calls.slice(0, 10), [
       head, branch, [folder], [...copy, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none"], tree,
       [...copy, "ls-files", "--unmerged", "-z"], [...copy, "ls-files", "--others", "--exclude-standard", "-z"],
       [...copy, "add.ignoreErrors=false", "add", "-A"], tree,
-      [folder, dir, "refs/heads/main", "", folder, "commit", "-m", "keep the exact checkout"],
-      [folder, dir, "refs/heads/main", "", folder, "made", "", "yes"], [folder, dir],
+      [folder, dir, "refs/heads/main", "", folder, "made", "", "commit", "-m", "keep the exact checkout"],
     ]);
   }
 });

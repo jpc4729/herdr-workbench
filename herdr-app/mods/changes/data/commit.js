@@ -1,7 +1,7 @@
 // Makes, replaces and takes back the last commit. Each checks that the checkout is still the one that the user saw.
 import { commitError, isMade } from "../../../shared/git/commit-error.js";
 import { FIRST } from "../model/history.js";
-import { HERE, READ, STALE } from "../model/git.js";
+import { APART, HERE, KILLED, READ, STALE } from "../model/git.js";
 import { CHECKOUT_CHANGED, CommitError } from "../model/words.js";
 import { copyIndex } from "./commit-index.js";
 import { checkConflicts, git, objectOf, stagedNow } from "./git.js";
@@ -27,16 +27,21 @@ async function checkoutHead(at) {
 /** @param {At} at */
 const indexTree = async (at) => (await git(at, ["write-tree"])).trim();
 
-/** For Amend, an empty message keeps the old one. @param {At} at @param {Awaited<ReturnType<typeof copyIndex>>} index @param {string} before @param {string} message @param {boolean} amend */
-async function runCommit(at, index, before, message, amend) {
+/** Whether the checkout has the new index too. For Amend, an empty message keeps the old one.
+ * @param {At} at @param {Awaited<ReturnType<typeof copyIndex>>} index @param {string} base @param {string} before @param {string} message @param {boolean} amend */
+async function runCommit(at, index, base, before, message, amend) {
   const args = ["commit", ...(amend ? ["--amend"] : []), ...(message ? ["-m", withSubject(message)] : ["--no-edit"])];
-  const r = await index.run(args).catch(async (e) => {
+  const r = await index.run(amend ? "amend" : "made", base, args).then((r) => {
+    if (r.code === KILLED) throw Error("Git was stopped. A commit can take ten minutes.");
+    return r;
+  }).catch(async (e) => {
     // Too long, also for a hook that runs after the commit. Then the commit is there.
     if (!await objectOf(at, "HEAD").then((now) => isMade((args) => git(at, [...READ, ...args]), now, before, message, amend)).catch(() => false)) throw e;
-    return { code: 0, stdout: "", stderr: "" };
+    return { code: APART, stdout: "", stderr: "" };
   });
   if (r.code === STALE) throw Error(CHECKOUT_CHANGED);
-  if (r.code !== 0) throw new CommitError(commitError(r));
+  if (r.code !== 0 && r.code !== APART) throw new CommitError(commitError(r));
+  return r.code === 0;
 }
 
 /** The message for Git, which ends a subject only at an empty line. @param {string} message */
@@ -60,7 +65,7 @@ async function commitIndex(at, message, { all, review, amend, staged = review?.s
   if (amend && amend !== head) throw Error(NOT_LAST);
   if (review?.changed()) throw Error(CHECKOUT_CHANGED);
   const index = await copyIndex(at, ref, head);
-  let keep = false;
+  let leave = false; // its folder is gone already, or stays for the user
   try {
     const selected = await stagedNow(index.at);
     if (all && selected) {
@@ -73,7 +78,10 @@ async function commitIndex(at, message, { all, review, amend, staged = review?.s
     const prepared = all ? await indexTree(index.at) : base;
     let failure;
     try {
-      await runCommit(at, index, head, message, Boolean(amend));
+      if (await runCommit(at, index, base, head, message, Boolean(amend))) {
+        leave = true;
+        return;
+      }
     } catch (e) {
       failure = e instanceof Error ? e : Error(String(e));
     }
@@ -82,14 +90,14 @@ async function commitIndex(at, message, { all, review, amend, staged = review?.s
       // other case the full index can replace the original if it is unchanged.
       await index.apply(failure ? "failed" : amend ? "amend" : "made", failure ? prepared : base, !failure || !all);
     } catch {
-      keep = true;
+      leave = true;
       const note = `Git could not combine the staged changes. The separate index is in ${index.dir}/index.`;
       if (!failure) return `The commit was made. ${note}`;
       failure.message += "\n" + note;
     }
     if (failure) throw failure;
   } finally {
-    if (!keep) await index.close();
+    if (!leave) await index.close();
   }
 }
 

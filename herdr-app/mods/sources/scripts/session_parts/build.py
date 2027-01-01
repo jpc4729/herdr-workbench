@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from workbench.records import locked, private_dir, read_json, record
-from workbench.root import ROOT, check_root
+from workbench.root import ROOT, make_root
 from workbench.tools import TOOLS
 
 from . import content, profile, templates
@@ -24,7 +24,7 @@ from .starts import Parts, starts
 
 def make(*change):
     """The setup, after a change such as "off", "skill", "artifact". It gives one line for the user."""
-    check_root()
+    make_root()  # the user can build it before the first account
     with locked(ROOT / ".setup-lock"):  # a start holds it too, until the tool runs
         choices = profile.choices()
         if change:

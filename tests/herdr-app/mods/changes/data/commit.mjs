@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Commit, undo and amend, in real repositories.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { until } from "../../../support/herdr.mjs";
 import { changes, env, repo, staged } from "../../../support/hosts/changes.mjs";
 
 const { amend, commit, undo } = await import("../../../../../herdr-app/mods/changes/data/commit.js");
@@ -98,6 +99,45 @@ describe("Commits in Git", { concurrency: 8 }, () => {
     await assert.rejects(commit(other, "fix: more", "staged"), /too long/);
     const [{ id: last }] = (await history(at, 1)).commits;
     await assert.rejects(amend(other, last, "", await stagedNow(at)), /too long/);
+  });
+
+  test("a commit during whose hook Herdr quits still gives the checkout its new index", async () => {
+    const { root, git, write, status, at } = repo(), { exec } = at;
+    write(".git/hooks/pre-commit", "#!/bin/sh\nsleep 0.3\necho checked\n");
+    chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+    // The program goes on with closed pipes, and nobody gets its answer. The same without the pipes if only a window closes.
+    const closing = () => new Promise((ended) => {
+      at.exec = (command, args, options) => args.includes("commit") ? new Promise(() => {
+        const child = spawn(command, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.on("exit", ended);
+      }) : exec(command, args, options);
+    });
+    write("a", "mine");
+    write("new", "new");
+    let end = closing();
+    commit(at, "mine", "changes");
+    await end;
+    assert.deepEqual([git("log", "-1", "--format=%s"), status()], ["mine\n", []]);
+    write("a", "better");
+    git("add", "a");
+    end = closing();
+    amend(at, git("rev-parse", "HEAD").trim(), "better", await stagedNow(at));
+    await end;
+    assert.deepEqual([git("log", "--format=%s"), status()], ["better\nfirst\n", []]);
+    assert.deepEqual(readdirSync(join(root, ".git")).filter(name => name.startsWith("index.")), []);
+  });
+  test("Git ends before the time limit of Herdr, which ends only its shell, and commits nothing later", async () => {
+    const { root, git, write, status, at } = repo(), { exec } = at;
+    write(".git/short/sleep", "#!/bin/sh\nexec /bin/sleep 0.3\n");
+    write(".git/hooks/pre-commit", "#!/bin/sh\n/bin/sleep 1\ntouch .git/late\n");
+    for (const file of [".git/short/sleep", ".git/hooks/pre-commit"]) chmodSync(join(root, file), 0o755);
+    at.exec = (command, args, options) => exec("env", [`PATH=${root}/.git/short:${env.PATH}`, command, ...args], options);
+    write("a", "mine");
+    await assert.rejects(commit(at, "mine", "changes"), { message: "Git was stopped. A commit can take ten minutes." });
+    await until(() => existsSync(join(root, ".git/late")), "the end of the hook");
+    assert.deepEqual([git("log", "--format=%s"), status()], ["first\n", [" M a"]]);
   });
 
   for (const fails of [false, true]) test("Commit all cannot take an independent staging immediately after add, even if a hook " + (fails ? "fails" : "passes"), async () => {
