@@ -83,13 +83,13 @@ def wait(path):
     live(path, fcntl.LOCK_SH)
 
 
-def starts(path, entry):
+def starts(entry):
     """If this is a request whose run can still start."""
     return bool(entry) and entry["state"] == "queued" and time.time() - entry["at"] / 1000 < START
 
 
 def busy(path):
-    return live(path) or starts(path, read(path))
+    return live(path) or starts(read(path))
 
 
 def stop(path):
@@ -107,7 +107,7 @@ def shown(path):
     entry = read(path)
     if entry and entry["state"] not in ENDED and not live(path):
         entry = read(path)  # The run can end between the two reads above.
-        if entry and entry["state"] not in ENDED and not starts(path, entry):
+        if entry and entry["state"] not in ENDED and not starts(entry):
             if entry.get("result"):
                 return {**entry, "state": "done", "kept": "The run ended before the result was in the input box."}
             return {**entry, "state": "failed", "error": "The run ended before it had a result."}

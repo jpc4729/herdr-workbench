@@ -32,6 +32,6 @@ Each tab has one such pane. It follows the last terminal that you used in its ta
 
 Each artifact is a folder in `<root>/herdr-app/data/artifacts/`, outside Git. It holds the page, copies of its media, the drawings for the pane, and the paths, branch, commit and session ID. Only your account can read it, and nothing leaves your computer. To know the session, the pane also uses [the database of Checks](checks.md#saved-data-and-privacy).
 
-When the app is in `~/.config/herdr-app`, it keeps private display copies in `~/.config/herdr-app/workbench-previews/`. If a page fails to load, use “Try again”. Herdr checks the copies against the originals and replaces damaged copies. The links of the previous page stay hidden. The next save or picture load removes copies with no original and those unused for 90 days. You can also move this cache to the Trash with Herdr closed.
+The app keeps private display copies in `~/.config/herdr-app/workbench-previews/`. If a page fails to load, use “Try again”. Herdr checks the copies against the originals and replaces damaged copies. The links of the previous page stay hidden. The next save or picture load removes copies with no original and those unused for 90 days. You can also move this cache to the Trash with Herdr closed.
 
 A new save replaces the earlier version. Each save also removes artifacts that are older than 90 days, and the oldest ones over 200 artifacts or 500 MB. To remove one sooner, move its folder to the Trash.

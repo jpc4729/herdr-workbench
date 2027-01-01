@@ -49,6 +49,6 @@ The reasons:
 ## Where the host sets the rules
 
 - Herdr discovers `mod.json`, the default view in `main.js` and Editor's `link.js`. Keep host method names, wire keys, storage keys and provider fields unchanged so existing data and callers work. Icons, logos, generated theme data, screenshots and role templates stay in flat folders.
-- Skills keep their required `SKILL.md`, `agents/`, `references/` and `scripts/` names. Their programs follow the rule for scripts, without `use_bytecode()`.
+- Skills keep their required `SKILL.md`, `agents/`, `references/` and `scripts/` names. Their programs follow the rule for scripts.
 - Whole-mod tests use `main.mjs`. Cross-mod hosts live in `tests/herdr-app/support/hosts/`. The performance harness keeps timed events because the timing is the input.
 - Published window references stay at the root of `docs/` so that links from other repositories keep working.

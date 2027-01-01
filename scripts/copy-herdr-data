@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -ISB
-"""Copy Workbench window data into normal Herdr. Show the changes first, without writing."""
+"""Copy the data of the old window to the normal Herdr. Show the changes first, without writing."""
 
 import argparse
 import json

@@ -1,3 +1,4 @@
+// GitHub through gh: why it failed, its pages in the browser, and the repository that a remote names.
 import { exec } from "herdr";
 
 /** @import { ExecResult } from "herdr" */

@@ -49,7 +49,7 @@ The rate cannot be higher than the report allows: 9 if something is missing, 7 i
 
 Each report is a folder in `<root>/herdr-app/data/checks/`, outside Git. It holds the text, the commands, the reports of the reviewers and the pictures as plain files, with the paths, branch, commit and session ID. It has no output of commands. Only your account can read it, and nothing leaves your computer.
 
-When the app is in `~/.config/herdr-app`, it keeps private display copies in `~/.config/herdr-app/workbench-previews/`. Herdr prepares each picture when its proof opens. If it says “Preview failed”, close the proof and open it again to retry. “Open” still opens the original. The next save or picture load removes copies with no original and those unused for 90 days. You can also move this cache to the Trash with Herdr closed.
+The app keeps private display copies in `~/.config/herdr-app/workbench-previews/`. Herdr prepares each picture when its proof opens. If it says “Preview failed”, close the proof and open it again to retry. “Open” still opens the original. The next save or picture load removes copies with no original and those unused for 90 days. You can also move this cache to the Trash with Herdr closed.
 
 A new save replaces the earlier one of the session. Each save also removes reports that are older than 90 days, and the oldest ones over 200 reports or 500 MB. To remove one sooner, move its folder to the Trash. An earlier version kept claims in `<root>/herdr-app/data/session-visuals/`. Nothing uses them now, so you can move that folder to the Trash.
 

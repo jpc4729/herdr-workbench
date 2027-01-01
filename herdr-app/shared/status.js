@@ -1,3 +1,4 @@
+// The states of an agent: the words of each, and the states of the search helper for them.
 /** @import { Status } from "herdr" */
 
 const STATE = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };

@@ -1,3 +1,4 @@
+// Who has the keyboard: the ring of a row, the focus of a dialog, and the way back to the terminal.
 import { focused, run } from "herdr";
 
 /** @import { Context } from "gpui-kit" */

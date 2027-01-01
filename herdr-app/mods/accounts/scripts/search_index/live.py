@@ -29,7 +29,7 @@ def identify(ready, panes, verify):
     rows = [(pane, _program(ready, pane)) for pane in panes if isinstance(pane, dict)]
     opened = _open_files({now.pid for _, now in rows if now.tool in ("codex", "agy", "grok")}) if verify else None
     for pane, now in rows:
-        found = _session(pane, now, opened)
+        found = _session(now, opened)
         if found:
             pane["profile"], pane["id"] = found
             if verify and "label" in pane:
@@ -102,7 +102,7 @@ def _program(ready, pane):
     return Program(field(pane, "tool"), pid, ready, field(pane, "cwd"))
 
 
-def _session(pane, now, opened):
+def _session(now, opened):
     """`opened` are the files that the processes have open, or None without a look at them."""
     if now.tool == "claude":
         return _claude(now.accounts, now.pid, now.cwd)
