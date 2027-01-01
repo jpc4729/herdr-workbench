@@ -4,7 +4,9 @@ import hashlib
 import os
 
 PROOF = ".packed"  # the hash of the other files, so a folder that was copied by hand has it too
-FROM_HERDR = {"gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json"}  # its types for editors, only directly in the folder of a mod
+# What Herdr writes for editors: its types beside each module that it loads, and the settings only in the folder of the mod.
+TYPES = {"gpui-kit.d.ts", "herdr.d.ts"}
+SETTINGS = "jsconfig.json"
 
 
 def seal(mod):
@@ -28,7 +30,7 @@ def digest(mod):
             place = os.path.relpath(path, mod)
             if os.path.islink(path):
                 raise ValueError(f"Unexpected link: {path}")
-            if place in FROM_HERDR or place == PROOF or name == ".DS_Store":
+            if name in TYPES or place in (SETTINGS, PROOF) or name == ".DS_Store":
                 continue
             with open(path, "rb") as file:
                 found.update(f"{place}\0{os.stat(path).st_mode & 0o100}\0{os.fstat(file.fileno()).st_size}\0".encode())

@@ -169,6 +169,7 @@ def update(folder):
     (old / "gone.js").touch()
     mods.seal(old)
     (old / "jsconfig.json").touch()
+    (old / "view/gpui-kit.d.ts").touch()
     shutil.copytree(old, gone)
     own = folder / "mods/workbench-own/main.js"
     own.parent.mkdir()
