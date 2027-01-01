@@ -12,8 +12,8 @@ test("a key names the real path and the machine", () => {
 
 test("names with outer spaces, and what a person reads", () => {
   // Herdr trims a pane's name.
-  for (const path of ["/a/ b ", "/a/b\n"]) assert.deepEqual([fileKey(path).trim(), isKey(fileKey(path))], [fileKey(path), true]);
-  const place = (...file) => keyPlace(fileKey(...file));
+  for (const path of ["/a/ b ", "/a/b\n", "/a/b"]) assert.deepEqual([fileKey(path).trim(), isKey(fileKey(path)), keyPath(fileKey(path, "vps"))], [fileKey(path), true, path]);
+  const place = (...file) => keyPlace(fileKey(...file), "/home/me");
   assert.deepEqual([place("/home/me/a/b"), place("/home/mel/b"), place("/a/ b"), place("/home/me/b", "vps")], ["~/a/b", "/home/mel/b", "/a/ b", "vps:/home/me/b"]);
 });
 
@@ -270,6 +270,19 @@ test("a file whose text is only in its editor shows where it is", async () => {
   app.shared[TROUBLE] = { [fileKey(PATH)]: "deleted" };
   await show({ path: PATH, space: undefined });
   assert.deepEqual([ran("tab.close"), ran("tab.select").length, opened()], [[], 1, 0]);
+});
+
+test("edits that come during the wait for another tab stay in their editor until a draft has them", async () => {
+  await global({ others: [] });
+  const { run } = app;
+  app.run = (command, args) => {
+    if (command !== "tab.new" || args.mod) return run(command, args);
+    app.commands.push([command, args]);
+    app.spaces[0].tabs.push({ id: "shell", active: false });
+    app.shared[TROUBLE] = { [fileKey(PATH)]: "pending" };
+  };
+  await show({ path: PATH, space: undefined });
+  assert.deepEqual([ran("tab.close"), opened(), app.shared["workbench-editor.moving"]], [[], 1, {}]);
 });
 
 test("a file that was deleted while its tab was hidden keeps the only editor with its text", async () => {

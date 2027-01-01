@@ -1,0 +1,47 @@
+#!/usr/bin/python3 -ISB
+"""A fake login and a session with one command for the Checks panel."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if args == ["auth", "login"]:
+    sys.exit()
+if args == ["auth", "status", "--json"]:
+    print('{"loggedIn":true,"email":"test@example.com"}')
+    sys.exit()
+if "--agent" in args:
+    print(args[args.index("--agent") + 1])
+    sys.exit()
+
+config = Path(os.environ["CLAUDE_CONFIG_DIR"])
+key = "7e30f002-7df4-428a-9220-f3ddaa112233"
+for flag in ("--session-id", "--resume"):
+    if flag in args:
+        key = args[args.index(flag) + 1]
+record = {"pid": os.getpid(), "sessionId": key, "cwd": os.getcwd(), "entrypoint": "cli"}
+path = config / f"projects/work/{key}.jsonl"
+if "--resume" in args:
+    assert path.is_file()
+else:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    records = [
+        {"type": "user", "message": {"role": "user", "content": "Check the example"}},
+        {"type": "custom-title", "customTitle": "Window test"},
+        {"type": "assistant", "message": {"role": "assistant", "model": "test", "content": [
+            {"type": "tool_use", "id": "one", "name": "Bash", "input": {"command": "echo ready"}}]}},
+        {"type": "user", "toolUseResult": {"stdout": "ready", "interrupted": False}, "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "one", "content": "ready"}]}},
+    ]
+    path.write_text("".join(json.dumps({**record, "timestamp": f"2026-01-01T00:00:0{i}Z", **row}, separators=(",", ":")) + "\n" for i, row in enumerate(records)))
+(config / "sessions").mkdir(exist_ok=True)
+(config / f"sessions/{os.getpid()}.json").write_text(json.dumps(record))
+if "FAKE_CLAUDE_TRIAL" in os.environ:
+    os.execv(sys.executable, [sys.executable, "-ISB", os.environ["FAKE_CLAUDE_TRIAL"], key])
+if sys.stdout.isatty():
+    print("\033[2J\033[HWindow test\n\n  $ echo ready\n  ready\n\n  1 check passed", flush=True)
+    input()
+else:
+    print(json.dumps({"id": key, "pid": os.getpid(), "flow": "--append-system-prompt-file" in args, "resume": "--resume" in args}))

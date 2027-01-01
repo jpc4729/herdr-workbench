@@ -1,7 +1,8 @@
 // The live agents and terminals: their states in words, their order, and which rows they become.
 
 import { childTitle, workbenchLabels } from "./place.js";
-import { countWords, stateDetail } from "./status.js";
+import { machineOf } from "../../paths.js";
+import { countWords, stateDetail } from "../../status.js";
 import { age } from "../../time.js";
 import { total } from "../../words.js";
 
@@ -84,7 +85,7 @@ export function readyRows(machines, spaces, panes, terminals, agents) {
   const tabs = new Set(stale.flatMap((s) => s.tabs.map((tab) => tab.id)));
   const hidden = new Set(panes.filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
   /** @param {string} address */
-  const available = (address) => !hidden.has(address) && !(address?.includes("/") && names.has(address.split("/")[0]));
+  const available = (address) => !hidden.has(address) && !names.has(machineOf(address ?? ""));
   return {
     offline,
     spaces: spaces.filter((s) => !ids.has(s.id)),
@@ -113,7 +114,7 @@ export const liveKids = (kids) => kids.filter((k) => !k.exited);
 // Each state's count of the live children, most urgent first, with no empty states:
 // [["done", 1], ["working", 2]] for one done and two working.
 /** @param {{status: Status | null, exited: boolean}[]} kids */
-export function counts(kids) {
+function counts(kids) {
   const live = liveKids(kids);
   return statusOrder.map((status) => /** @type {[Status | "unreported", number]} */ ([status ?? "unreported", live.filter((k) => (k.status ?? null) === status).length]))
     .filter(([, count]) => count > 0);

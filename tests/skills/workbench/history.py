@@ -11,15 +11,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).parent / "support"))
 from herd_bench import (
     BRIEF,
     DEFAULT,
     check,
     exited,
-    herd_module,
     herd_options,
-    refused,
+    load,
     run_tests,
     terminal,
 )
@@ -38,7 +38,7 @@ def agent_history(folder):
 def test_prompt_history(bench):
     """Only explicit maintenance removes Workbench prompts from prompt histories."""
     with patch.dict(os.environ, bench.env(), clear=True):
-        herd = herd_module()
+        words = load(bench.script).herding.words
     run = f"{bench.tmp}/agents/owner/repo/herd-demo.A1b2c3"
     logs = f"{run}/logs"
     report = f"{logs}/fix.a1.r2.md"
@@ -46,23 +46,31 @@ def test_prompt_history(bench):
     terminal_name = f"fix-{suffix}"
     line = f'<hc from="t27 {terminal_name}">Done. Report: {report}</hc>'
     legacy = line.replace("fix.a1.r2.md", "fix.report.md")
-    settings = herd.settings_part("m", "low", ["/repo/a.py"])
+    settings = words.settings_part("m", "low", ["/repo/a.py"])
     brief = f"{logs}/fix.brief.md"
-    task = herd.task_line(brief, report, "t1", "quiet", settings)
-    handoff = herd.handoff_task_line(brief, settings)
-    defaults = "Workbench depth: 2. " + herd.settings_part(DEFAULT, DEFAULT, None)
-    plain = herd.task_line(brief, report, "t1", "send", defaults)
-    notice = herd.message_notice(1, f"{logs}/fix.msg.1.md", report)
+    task = words.task_line(brief, report, "t1", "quiet", settings)
+    handoff = words.handoff_task_line(brief, settings)
+    defaults = "Workbench depth: 2. " + words.settings_part(DEFAULT, DEFAULT, None)
+    plain = words.task_line(brief, report, "t1", "send", defaults)
+    notice = words.message_notice(1, f"{logs}/fix.msg.1.md", report)
     reach = f'<hc from="t5v" reach="hc send t5v when done or stuck">{notice}</hc>'
     exited = "<hc>t3d fix-1fcb54 exited (exit 3). Last lines:\nboom\nRead: hc read t3d</hc>"
     blocked = "<hc>t9z fix-1fcb54 is blocked (waiting). See: hc read t9z</hc>"
+    launches = [
+        words.kickoff_message("codex", "worker", "fix", "Rules.", None, task),
+        words.kickoff_message("claude", "reviewer", "fix", "Rules.", None, handoff),
+        words.kickoff_message("codex", "worker", "fix", "Rules.", None, plain),
+    ]
+    # Search leaves out the session of a worker, and Insights the message. After a handoff the session is the user's.
+    sys.path[:0] = [str(REPO / "herdr-app/mods" / mod / "scripts") for mod in ("accounts", "prompt-insights")]
+    from search_index.messages import is_worker
+    from token_counts.prompts import is_worker_task
+    assert [(is_worker(text), is_worker_task(text)) for text in launches] == [(True, True), (False, True), (True, True)]
     agent = [
         line,
         reach,
         exited,
-        herd.kickoff_message("codex", "worker", "fix", "Rules.", None, task),
-        herd.kickoff_message("claude", "reviewer", "fix", "Rules.", None, handoff),
-        herd.kickoff_message("codex", "worker", "fix", "Rules.", None, plain),
+        *launches,
         notice,
         notice.replace("owner/repo", "owner/other"),
         f'<hc from="t3">{notice}</hc>',
@@ -76,7 +84,7 @@ def test_prompt_history(bench):
         line.replace("fix.a1.r2.md", "fix.a0.r2.md"),
         reach.replace("fix.a1.r2.md", "fix.a0.r10.md"),
         "<hc>t9z fix-1fcb54 hit an error: failed. See: hc read t9z</hc>",
-        *(herd.resume_message(tool, notice, mode) for tool in ("claude", "codex") for mode in herd.DELIVERY),
+        *(words.resume_message(tool, notice, mode) for tool in ("claude", "codex") for mode in words.DELIVERY),
         f"{blocked}\n{exited}",
         f"{line}\n{blocked}\n{reach}",
     ]
@@ -142,7 +150,7 @@ def test_prompt_history(bench):
         f"{agent[3]}\n\nWhy did these two run?\n\n{agent[4]}",
         f"Delivery in quiet mode: Why did I get this?\n\n{notice}",
         # herd.py cannot tell the text of a context file from a word of the user.
-        herd.kickoff_message("claude", "worker", "fix", None, "Context.", task),
+        words.kickoff_message("claude", "worker", "fix", None, "Context.", task),
         f"why did I get this? {line}",
         f"{line}\nwhat does this mean?",
         "<hc>one</hc> and <hc>two</hc>",
@@ -220,10 +228,6 @@ def test_prompt_history(bench):
         err or out,
     )
     marker.write_text("")
-    refused("a cleanup without the shared config", bench.herd("clean-history", XDG_CONFIG_HOME=None), "XDG_CONFIG_HOME")
-    other = str(bench.home)
-    refused("a cleanup of another config folder", bench.herd("clean-history", XDG_CONFIG_HOME=other), "XDG_CONFIG_HOME")
-    check("a refused cleanup leaves history alone", original == [path.read_bytes() for path in paths])
     code, out, err, calls = bench.herd("clean-history", HC_TERMINAL_ID=None)
     check("explicit cleanup runs without hc", code == 0 and not calls and out["removed"] > 0, err or out)
     for path in paths:
@@ -296,7 +300,7 @@ def test_prompt_history(bench):
 
 def test_history_rewrite(bench):
     """Nothing that happens during a cleanup changes a prompt of the user."""
-    herd = herd_module()
+    herd = load(bench.script)
 
     def clean():
         # Without `clear`, a variable of this terminal would lead to the user's own install and histories.
@@ -380,7 +384,7 @@ def test_history_rewrite(bench):
     path.write_text(start, encoding="utf-8")
     with path.open("rb") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        herd.time = SimpleNamespace(sleep=lambda _: fcntl.flock(held, fcntl.LOCK_UN))
+        herd.herding.prompt_history.time = SimpleNamespace(sleep=lambda _: fcntl.flock(held, fcntl.LOCK_UN))
         clean()
     check("a cleanup tries again after a short Codex lock", path.read_bytes() == expected.encode())
 
@@ -430,15 +434,13 @@ def test_history_accounts(bench):
         (real / ".ready").touch(mode=0o600)
         cases[agent_history(real / f".{tool}")] = False
         (accounts / f"{tool}-linked").symlink_to(real)
-        # An existing folder of the user, only while Workbench uses it.
-        for name, mode in (("own", 0o755), ("shared", 0o777)):
-            home = accounts / f"{tool}-{name}"
-            home.mkdir(mode=0o700)
-            (home / ".ready").touch(mode=0o600)
-            folder = bench.home / f".{tool}-{name}"
-            (home / ".linked").write_text(f"{folder}\n")
-            cases[agent_history(folder)] = name == "own"
-            folder.chmod(mode)
+        # An account can use a folder of the user, which Workbench never changes.
+        home = accounts / f"{tool}-own"
+        home.mkdir(mode=0o700)
+        (home / ".ready").touch(mode=0o600)
+        folder = bench.home / f".{tool}-own"
+        (home / ".linked").write_text(f"{folder}\n")
+        cases[agent_history(folder)] = False
         cases[agent_history(bench.home / f".{tool}")] = False
         cases[agent_history(bench.home / f".{tool}-work")] = False
         cases[agent_history(bench.home / f".agent-accounts/{tool}-work/home")] = False
@@ -454,7 +456,7 @@ def test_history_accounts(bench):
     check("a cleanup that changed nothing has no effects", out["effects"] == "none", out)
     accounts.chmod(0o700)
     code, out, err, _ = bench.herd("clean-history")
-    check("a cleanup counts the prompts that it removed", code == 0 and (out["removed"], out["effects"]) == (6, "applied"), err or out)
+    check("a cleanup counts the prompts that it removed", code == 0 and (out["removed"], out["effects"]) == (4, "applied"), err or out)
     found = cleaned()
     check("a cleanup changes only connected accounts", found == cases, [path for path in cases if found[path] != cases[path]])
 

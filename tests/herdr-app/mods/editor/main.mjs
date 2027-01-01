@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addTab, advance, app, draft, fileKey, handleLink, isPreview, opened, openFile, settle, show, start, storage, tabs, turn, waiting, DIRTY, FileEditor, GOTO, NOTE, PATH } from "../../support/hosts/editor.mjs";
-import { all, find, text as words } from "../../support/herdr.mjs";
+import { addTab, advance, app, draft, fileKey, handleLink, opened, openFile, settle, show, start, storage, tabs, turn, waiting, DIRTY, FileEditor, GOTO, NOTE, PATH } from "../../support/hosts/editor.mjs";
+import { all, counted, find, text as words } from "../../support/herdr.mjs";
 
 test("the editor shows the file with its font, language and indent", async () => {
   app.disk.set(PATH, "a {\n\tb {\n\t\tc\n");
@@ -12,7 +12,7 @@ test("the editor shows the file with its font, language and indent", async () =>
   assert.equal(ui.field.value(), "a {\n\tb {\n\t\tc\n");
   const { language, soft_wrap, readonly, tab_size, hard_tabs, syntax } = ui.field.options;
   assert.deepEqual({ language, soft_wrap, readonly, tab_size, hard_tabs }, { language: "go", soft_wrap: false, readonly: false, tab_size: 4, hard_tabs: true });
-  assert.deepEqual([syntax.keyword, syntax.variable, syntax.punctuation], ["#c586c0", "#d2a8ff", "#f"]);
+  assert.deepEqual([syntax.keyword, syntax.variable, syntax.punctuation], ["#c586c0", "#d2a8ff", "foreground"]);
   const box = all(ui.draw()).find((node) => node.$font_family);
   assert.deepEqual([box.$font_family, box.$text_size, box.$accessibility_label], ["Mono", 15, "Text of main.ts"]);
   assert.equal(ui.save.$accessibility_label, "Save. Write your edits to the file (⌘S)");
@@ -133,12 +133,12 @@ test("an inactive window gets one last pane poll without the focus, and an activ
   const ui = await start(), [pane] = app.panes;
   pane.focused = false;
   app.active = false;
-  app.paneReads = 0;
+  const first = counted("panes");
   await advance(500);
-  assert.ok(app.paneReads > 0, "the poll that sees the change");
-  app.paneReads = 0;
+  assert.ok(first() > 0, "the poll that sees the change");
+  const later = counted("panes");
   await advance(1000); // ends before the next disk poll, which looks for the pane too
-  assert.equal(app.paneReads, 0);
+  assert.equal(later(), 0);
   app.disk.set(PATH, "in another app");
   app.active = true;
   await advance(500);
@@ -189,7 +189,7 @@ test("a file that cannot show here offers its folder and its path, and a file th
   find(ui.draw(), "reveal").$on_click({}, cx);
   find(ui.draw(), "copy-path").$on_click({}, cx);
   await turn();
-  assert.deepEqual([ran, copied], [[["open", ["-R", PATH]]], [PATH]]);
+  assert.deepEqual([ran, copied], [[["/usr/bin/open", ["-R", PATH]]], [PATH]]);
   app.exec = exec;
   await ui.close();
   ui = await start({ on: "vps" });
@@ -271,10 +271,9 @@ test("a link in a terminal opens local text at its line, and passes on the rest"
   for (const path of [null, "/missing", "/home/me", "/big", "/bin", "/a.PNG", "/a.svg"]) assert.equal(await link({ path }), "pass", path);
   assert.equal(await handleLink({ link: { kind: "url", raw: "", url: "https://a.b" }, source }), "pass");
   assert.deepEqual([app.commands, app.notices], [[], []]);
-  const done = link({ path: PATH, line: 2, column: 1 });
-  await advance(1000);
-  assert.equal(await done, "handled");
-  assert.deepEqual([tabs(1), app.shared[GOTO].line, isPreview(fileKey(PATH))], [[PATH], 2, false]);
+  assert.equal(await link({ path: PATH, line: 2, column: 1 }), "handled");
+  const [[command], ...more] = app.commands;
+  assert.deepEqual([command.slice(0, 20), JSON.parse(command.slice(20)), more], ["workbench-tabs.open:", { path: PATH, space: "s2", line: 2, column: 1 }, []]);
   const { link_handlers: rules } = JSON.parse(readFileSync(new URL("../../../../herdr-app/mods/editor/mod.json", import.meta.url), "utf8"));
   assert.deepEqual(rules, [{ kind: "file", pattern: "." }]);
 });
@@ -303,9 +302,6 @@ test("Ctrl+G goes to a line, and Escape or a click elsewhere cancels", async () 
   await open();
   app.jump.emit("blur", app.cx);
   assert.equal(shown(), false);
-  await open();
-  await ui.close();
-  assert.equal(app.jump.released, true);
 });
 
 test("Markdown shows as it reads, with the unsaved text and without its HTML", async () => {

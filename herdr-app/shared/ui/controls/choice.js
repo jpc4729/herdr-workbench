@@ -1,6 +1,6 @@
 // A setting that is on or off, and the choice of one of some options with a line about each.
 import { div } from "gpui-kit";
-import { Radio, RadioGroup, Switch, h_flex, v_flex } from "gpui-base";
+import { Checkbox, Radio, RadioGroup, h_flex, v_flex } from "gpui-base";
 import { CLEAR, DIALOG_ROW, SMALL, focusRing } from "../look.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -8,11 +8,11 @@ import { CLEAR, DIALOG_ROW, SMALL, focusRing } from "../look.js";
 /** `label` is its name for a screen reader, and `text` what shows beside it. @typedef {{ id: string, on: boolean, label: string, about?: string, text?: string, note?: string, off?: boolean, ring?: boolean, change: (on: boolean, cx: Context) => void }} Toggle */
 /** `off` says why it cannot be chosen, in place of `about`. @template T @typedef {{ value: T, text: string, about: string, off?: string }} Option */
 
-/** A switch, which shows no tooltip and no focus of its own. @param {Toggle} toggle @param {Theme} t */
+/** A switch. Herdr gives the `Switch` of GPUI Kit no focus ring and no name for a screen reader, so this is a `Checkbox`. @param {Toggle} toggle @param {Theme} t */
 export function toggle({ id, on, label, about = "", text = "", note = "", off = false, ring = false, change }, t) {
   const track = div().w(28).h(16).p(2).flex().flex_none().rounded(8).bg(on ? off ? t.dim : t.accent : t.hover).when(on, (el) => el.justify_end())
     .child(div().size(12).rounded(6).bg(on ? t.accent_foreground : t.muted));
-  const control = focusRing(Switch.new(id), t, ring ? t.accent : CLEAR).checked(on).disabled(off).accessibility_label(note ? `${label}. ${note}` : label).flex().flex_row().flex_none().items_center().gap(8).p(3).rounded(12)
+  const control = focusRing(Checkbox.new(id).role("switch"), t, ring ? t.accent : CLEAR).checked(on).disabled(off).accessibility_label(note ? `${label}. ${note}` : label).flex().flex_row().flex_none().items_center().gap(8).p(3).rounded(12)
     .when(!off, (el) => el.cursor_pointer()).on_change((checked, cx) => change(checked, cx)).child(track)
     .when(Boolean(text), (el) => el.rounded(4).px(8).child(v_flex().line_height("18px").child(div().text_color(off ? t.dim : t.foreground).child(text))
       .when(Boolean(note), (part) => part.child(div().text_color(off ? t.dim : t.muted).child(note)))));

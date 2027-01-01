@@ -3,12 +3,16 @@ import { scratch } from "../../../support/scratch.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import { all, drawsAsHerdr, fakeHerdr, find, focusHandle, realExec, text } from "../../../support/herdr.mjs";
+import { all, Copy, fakeHerdr, find, focusHandle, realExec, text } from "../../../support/herdr.mjs";
 
 export const root = `${scratch}/Private Workbench`;
-export const command = `${root}/bin/workbench`;
-mkdirSync(`${root}/bin`, { recursive: true });
-writeFileSync(command, "");
+
+/** The scripts of the Accounts mod in a Herdr home, and what starts one. Claude Code has a shell that waits. */
+export const scriptsIn = (home) => `${home}/mods/workbench-accounts/scripts`;
+export const session = (...args) => ["/usr/bin/python3", "-ISB", `${scriptsIn(`${root}/herdr-app`)}/session.py`, ...args];
+export const startsClaude = (id) => ["/bin/zsh", "-dfim", `${scriptsIn(`${root}/herdr-app`)}/foreground.zsh`, "/usr/bin/python3", "start", id];
+mkdirSync(scriptsIn(`${root}/herdr-app`), { recursive: true });
+writeFileSync(session()[2], "");
 
 /** What Herdr has and what the popup did. `reset` starts again. */
 export const app = {};
@@ -40,14 +44,13 @@ export function context() {
   return cx;
 }
 
-export const { default: RepoStart } = await import("../../../../../herdr-app/mods/start/main.js");
-drawsAsHerdr(RepoStart);
+export const { default: Start } = await import("../../../../../herdr-app/mods/start/main.js");
 
 /** The popup that these props open, and what a user does with it. */
 export function open(props = {}, cx = context()) {
-  app.props = { overlay: "o1", agents: [{}], ...props };
-  const view = new RepoStart();
-  view.init({}, cx);
+  app.props = { overlay: "o1", ...props };
+  const view = new Start(), copy = new Copy(), own = copy.context(cx);
+  copy.run(() => view.init({}, own));
   const ui = {
     view, cx,
     draw: () => view.render(cx),
@@ -62,25 +65,23 @@ export function open(props = {}, cx = context()) {
     rows: () => all(ui.draw()).filter((el) => el.$role === "list_box_option").map((el) => el.$accessibility_label),
     /** The name of the row with the highlight, if one has it. */
     row: () => all(ui.draw()).find((el) => el.$role === "list_box_option" && el.$aria_selected)?.$accessibility_label,
-    click: (id) => ui.get(id).$on_click({}, cx),
+    click: (id) => { const el = ui.get(id); copy.run(() => el.$on_click({}, own)); },
     /** Clicks the row of the step whose name starts with `name`. */
     choose(name) {
       const row = all(ui.draw()).find((el) => el.$role === "list_box_option" && el.$accessibility_label.startsWith(name));
       assert.ok(row, `no row ${name}: ${ui.rows().join(" | ")}`);
-      if (row.$on_click) row.$on_click({}, cx);
-      else ui.get("rs-branches").$on_item_click(row.$id, cx);
+      copy.run(() => row.$on_click ? row.$on_click({}, own) : ui.get("rs-branches").$on_item_click(row.$id, own));
     },
     /** A key goes to what has the keyboard. A field takes its own Enter, letters and Space. */
     key(keystroke, is_held = false) {
       const root = ui.draw(), key = keystroke.split("-").at(-1), field = app.keyboard?.emit;
-      if (field && key === "enter" && keystroke === key) return app.keyboard.emit("submit", cx);
-      if (field && keystroke === "space") return undefined;
-      return root.$on_key_down({ key, keystroke, is_held, modifiers: {} }, cx);
+      if (field && keystroke === "space") return;
+      copy.run(() => field && keystroke === "enter" ? app.keyboard.emit("submit", own) : root.$on_key_down({ key, keystroke, is_held, modifiers: {} }, own));
     },
     /** Types over the text of the field that has the keyboard. */
     type(value) {
       ui.draw();
-      app.keyboard.type(value, cx);
+      copy.run(() => app.keyboard.type(value, own));
     },
     settle: () => cx.settle(),
   };

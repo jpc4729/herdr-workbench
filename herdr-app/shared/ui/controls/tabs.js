@@ -7,7 +7,7 @@ import { TEXT, focusRing } from "../look.js";
 /** @template T @typedef {{ id: string, label: string, options: [T, string][], current: T, choose: (value: T, cx: Context) => void }} Choice */
 
 /** The keys of a list of tabs, which starts again after its last one. @template T @param {[T, string][]} options @param {T} current @param {string} key */
-export function tabAfter(options, current, key) {
+function tabAfter(options, current, key) {
   const at = options.findIndex(([value]) => value === current), step = key === "right" ? 1 : key === "left" ? -1 : 0;
   return step ? options[(at + step + options.length) % options.length][0] : key === "home" ? options[0][0] : key === "end" ? options.at(-1)[0] : null;
 }

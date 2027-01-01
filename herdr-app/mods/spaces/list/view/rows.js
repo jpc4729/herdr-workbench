@@ -1,38 +1,29 @@
 // What the rows of Spaces and Sessions share: their first and last column, their buttons and their menu.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { countParts } from "./checkout.js";
-import { countTip } from "../../git/actions.js";
-import { iconButton } from "../../../../shared/ui/controls/button.js";
+import { countParts } from "../model/checkout.js";
+import { countTip } from "../../git/model/actions.js";
+import { LAST, iconButton } from "../../../../shared/ui/controls/button.js";
 import { ICON, chevron } from "../../../../shared/ui/icon.js";
-import { PANEL_ROW, SMALL, amber, faint } from "../../../../shared/ui/look.js";
-import { LAST, more, noMore, rowStop, reaches } from "../../../../shared/ui/lists/session-row.js";
+import { SMALL, amber, faint } from "../../../../shared/ui/look.js";
+import { more, noMore, rowStop, reaches } from "../../../../shared/sessions/live/session-row.js";
 import { logo, stateIcon, symbol } from "../../../../shared/ui/icons/status.js";
 
 /** @import { Context, Element } from "gpui-kit" */
-/** @import { Git } from "../../git/checkout/commands.js" */
-/** @import { Row } from "../model.js" */
-/** @import { Pick } from "../sessions/picked.js" */
-/** @import { HistoryScope } from "../sessions/sessions.js" */
-/** @import { RowFocus, RowKeys } from "../../../../shared/ui/lists/focus.js" */
+/** @import { Git } from "../../git/model/commands.js" */
+/** @import { Row } from "../../model/sidebar.js" */
+/** @import { List } from "./list.js" */
+/** @import { Pick } from "./picked.js" */
+/** @import { HistoryScope } from "../../state/history.js" */
 /** @import { Theme } from "../../../../shared/ui/look.js" */
-/** @import { RowMenu as Menu } from "../../../../shared/ui/lists/session-row.js" */
-/** @typedef {import("../../main.js").default} View */
+/** @import { RowMenu as Menu } from "../../../../shared/sessions/live/session-row.js" */
 /** @typedef {(cx: Context) => void} RowAction */
-/** `path` is the checkout whose stash the menu needs, and `history` says which closed sessions it lists. @typedef {Menu & { path?: string | null, history?: HistoryScope | null }} RowMenu */
+/** `path` is the checkout whose stash the menu needs, `history` says which closed sessions it lists, and `opened` loads the rest. @typedef {Menu & { path?: string | null, history?: HistoryScope | null, opened?: RowAction }} RowMenu */
 
 /** In px: a chevron and its gap, so that the text of a row starts below that of its parent. */
 const LEVEL = 17, ARROW = 11;
 /** @param {number} depth */
 export const pad = (depth) => 6 + LEVEL * depth;
-
-// Native lazy lists forbid handlers. Leave one cheap keyboard target for each row off the screen, so that native Tab
-// order and scroll_to_item indices never change.
-/** @param {RowFocus} focus @param {string} id @param {string} label @param {RowKeys} keys */
-export function offscreen(focus, id, label, keys, height = PANEL_ROW) {
-  const row = div().id(id).h(height).flex_none().role("button").accessibility_label(label);
-  return focus.tabStop(row, focus.handle(id), focus.picks(id, keys));
-}
 
 /** Folds or unfolds a row. Its 19 px target takes 4 px of what is at each side of the icon. @param {string} id @param {boolean} folded @param {RowAction} fold @param {Theme} t */
 export function foldButton(id, folded, fold, t) {
@@ -73,14 +64,14 @@ export function marks(x, t) {
 /** A sub-agent below its parent. @param {Theme} t */
 export const childMark = (t) => symbol("corner-down-right", 13).text_color(t.muted);
 
-/** @param {View} view @param {string} id @param {{ about: string, press: RowAction }} button @param {Theme} t */
+/** @param {List} view @param {string} id @param {{ about: string, press: RowAction }} button @param {Theme} t */
 export const addButton = (view, id, { about, press }, t) =>
   rowStop(view, "new", id, iconButton({ id: `new-${id}`, icon: ICON.add, about, size: LAST, glyph: 12, inRow: true, press }, t));
 
 /**
  * The last column of a session: “…” while the pointer, the keyboard or the open menu is on the row. While the checkboxes of all rows show, a row that nobody
  * points at has its state there.
- * @param {View} view @param {string} id @param {RowMenu | null} menu @param {Pick | null} pick @param {Element | null} state @param {Theme} t
+ * @param {List} view @param {string} id @param {RowMenu | null} menu @param {Pick | null} pick @param {Element | null} state @param {Theme} t
  */
 export function lastColumn(view, id, menu, pick, state, t) {
   if (menu && reaches(view, id)) return more(view, id, menu, t);

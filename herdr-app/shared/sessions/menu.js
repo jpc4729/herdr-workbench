@@ -1,13 +1,13 @@
 // The menu of a session or a sub-agent, the same in Spaces, Sessions and Agents, and the questions before one closes.
 import { agents, panes, run, spaces, terminals } from "herdr";
-import { askName, shortName } from "../window/ask.js";
-import { ask, endings, helpers } from "./close.js";
+import { askName } from "../window/ask.js";
+import { REOPENS } from "../tools.js";
+import { shortName, total } from "../words.js";
+import { ask, busyWith, endWords, endings, helpers, workIn } from "./close.js";
 import { chooseSession, sessionChoices } from "./fork.js";
 import { childTitle, isChild, renameCommand, rowName, withoutPlace } from "./live/place.js";
-import { ICON, chromeIcon } from "../ui/icon.js";
-import { spacesIcon } from "../paths.js";
+import { ICON, chromeIcon, spacesIcon } from "../ui/icon.js";
 import { openStart } from "../window/start.js";
-import { total } from "../words.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { PaneInfo } from "herdr" */
@@ -20,9 +20,6 @@ import { total } from "../words.js";
  * @typedef {{ opening?: () => void, start?: (props: ForkProps) => void, kids?: { shown: boolean, toggle: (cx: Context) => void } | null }} List
  */
 
-// The tools whose closed sessions “Resume a session…” lists.
-const RESUMED = new Set(["claude", "codex", "antigravity", "agy"]);
-
 /** What stops with a terminal and its sub-agents, in words. @param {string | null | undefined} status @param {{ agent: boolean, busy: boolean }[]} below */
 function stopping(status, below) {
   const kids = below.filter((t) => t.agent), busy = kids.filter((t) => t.busy).length, idle = kids.length - busy, works = status === "working";
@@ -33,23 +30,33 @@ function stopping(status, below) {
   ].filter(Boolean).join(" ");
 }
 
+/** What a question runs to end a terminal, with its `pane` if that closes. The tab bar gets it, and asks again about work that the question did not name. @param {string} terminal @param {PaneInfo | false} [pane] */
+export const endCommand = (terminal, pane = false) => ({ name: `workbench-tabs.end-now:${JSON.stringify({ terminal, named: busyWith(terminal), ...(pane ? { pane: pane.pane } : {}) })}` });
+
 /** A shell or a plain program has no state to tell. An idle shell closes at once, as in the tab bar. @param {PaneInfo} pane @param {string} title */
 function closeShell(pane, title) {
-  const ends = endings([pane], () => title), command = { name: "pane.close", args: { pane: pane.pane } };
-  if (!ends.length) return run(command.name, command.args);
-  ask({ title: `Close “${shortName(title)}”?`, detail: "This stops what runs there.", ends, verb: "Close session", command });
+  const ends = endings([pane], () => title);
+  if (!ends.length) return run("pane.close", { pane: pane.pane });
+  ask({ title: `Close “${shortName(title)}”?`, detail: "This stops what runs there.", ends, verb: "Close session", command: endCommand(pane.terminal, pane) });
 }
 
-/** Asks before a session closes with its pane, or a sub-agent ends. @param {string} address @param {string} title @param {boolean} session */
-function closeOne(address, title, session) {
-  const term = terminals().find((t) => t.address === address), pane = panes().find((p) => p.terminal === address);
+/** What a terminal is in the lists now. `session`: no other terminal there started it. @param {string} address */
+function rowOf(address) {
+  const all = /** @type {Terminal[]} */ (terminals()), term = all.find((t) => t.address === address), pane = panes().find((p) => p.terminal === address);
+  return term || pane ? { all, term, pane, session: !isChild(address, all, panes()), title: pane ? rowName(pane, spaces(), panes(), all) : childTitle(term) } : null;
+}
+
+/** Asks before a session closes with its pane, or a sub-agent ends. @param {string} address */
+export function askEnd(address) {
+  const row = rowOf(address);
+  if (!row) return;
+  const { term, pane, session, title } = row;
   if (session && pane && !pane.status && !pane.program?.agent) return closeShell(pane, title);
   const below = helpers(address), status = pane ? pane.status : term?.status === "error" ? "blocked" : term?.status;
-  const programs = below.filter((t) => !t.agent).map((t) => ({ line: `${shortName(t.name)} is running`, busy: true, terminal: t.terminal }));
-  const again = RESUMED.has((pane?.program ?? term?.program)?.key ?? "") && session && "“Resume a session…” can open it again.";
+  const programs = below.filter((t) => !t.agent).map((t) => ({ line: `${shortName(t.name)} is running`, busy: true, work: workIn(t.terminal) }));
+  const again = REOPENS[(pane?.program ?? term?.program)?.key] && session && "“Resume a session…” can open it again.";
   ask({
-    title: `${session ? "Close" : "End"} “${shortName(title)}”?`, detail: [stopping(status, below), again].filter(Boolean).join(" "), ends: programs, verb: session ? "Close session" : "End agent",
-    command: session && pane ? { name: "pane.close", args: { pane: pane.pane } } : { name: "terminal.kill", args: { terminal: address } },
+    title: `${session ? "Close" : "End"} “${shortName(title)}”?`, detail: [stopping(status, below), again].filter(Boolean).join(" "), ends: programs, verb: session ? "Close session" : "End agent", command: endCommand(address, session && pane),
   });
 }
 
@@ -64,14 +71,10 @@ export function closeSpace(id, title, session = true) {
   if (!ids.length) return run("space.close", { id }); // no tab for the tab bar to close
   const all = panes(), terms = /** @type {Terminal[]} */ (terminals());
   const ends = endings(all.filter((p) => ids.includes(p.tab)), (p) => withoutPlace(rowName(p, [space], all, terms), [p.branch]));
-  const detail = [
-    `The space “${space.name}” closes with its ${ids.length === 1 ? "only tab" : total(ids.length, "tab")}.`,
-    ends.some((x) => x.busy) && "This stops what runs there.",
-    ends.some((x) => !x.busy) && "“Resume a session…” can reopen an idle Claude Code, Codex or Antigravity agent.",
-  ].filter(Boolean).join(" ");
+  const detail = `The space “${space.name}” closes with its ${ids.length === 1 ? "only tab" : total(ids.length, "tab")}. ${endWords(ends)}`.trimEnd();
   ask({
     title: `Close the space ${session ? "of " : ""}“${shortName(title)}”?`, detail, ends, verb: "Close space",
-    command: { name: `workbench-tabs.close-now:${JSON.stringify({ ids, named: ends.filter((x) => x.busy).map((x) => x.terminal), space: id })}` },
+    command: { name: `workbench-tabs.close-now:${JSON.stringify({ ids, named: ends.filter((x) => x.busy).map((x) => x.work), space: id })}` },
   });
 }
 
@@ -90,9 +93,9 @@ export function renameSpace(id) {
 
 /** The groups of the menu of the session or sub-agent in this terminal, as they are now. @param {string} address @param {List} [list] @returns {Item[][]} */
 export function sessionMenu(address, { opening = () => {}, start = (props) => { opening(); openStart(props); }, kids = null } = {}) {
-  const all = /** @type {Terminal[]} */ (terminals()), term = all.find((t) => t.address === address), pane = panes().find((p) => p.terminal === address);
-  if (!term && !pane) return [];
-  const agent = agents().find((a) => a.address === address), session = !isChild(address, all, panes()), title = pane ? rowName(pane, spaces(), panes(), all) : childTitle(term);
+  const row = rowOf(address);
+  if (!row) return [];
+  const { all, term, pane, session, title } = row, agent = agents().find((a) => a.address === address);
   const space = pane && spaces().find((s) => s.tabs.some((tab) => tab.id === pane.tab)), parent = term?.parent && all.some((t) => t.address === term.parent);
   /** @param {string} label @param {string} icon @param {string} command @param {Record<string, unknown>} args @returns {Item} */
   const item = (label, icon, command, args) => ({ label, icon, run: () => run(command, args) });
@@ -113,14 +116,14 @@ export function sessionMenu(address, { opening = () => {}, start = (props) => { 
     pane ? [
       item("Split right", ICON.splitRight, "pane.split", { direction: "right", pane: pane.pane }),
       item("Split down", ICON.splitDown, "pane.split", { direction: "down", pane: pane.pane }),
-      ...(panes().some((p) => p !== pane && p.tab === pane.tab) ? [item("Move to its own tab", ICON.ownTab, `workbench-tabs.own-tab:${pane.pane}`, {})] : []),
+      ...(panes().some((p) => p.pane !== pane.pane && p.tab === pane.tab) ? [item("Move to its own tab", ICON.ownTab, `workbench-tabs.own-tab:${pane.pane}`, {})] : []),
       ...(parent ? [item("Send back to parent", ICON.toParent, "terminal.park", { terminal: address })] : []),
     ] : [],
     sessionChoices((pane?.program ?? term?.program)?.key, address.includes("/"))
       .map(/** @returns {Item} */ ({ action, label, icon }) => ({ label, icon, run: (cx) => chooseSession(cx, address, title, action, start) })),
     session && pane ? [
-      opens("Close session…", ICON.close, () => closeOne(address, title, true)),
+      opens("Close session…", ICON.close, () => askEnd(address)),
       ...(space ? [opens("Close space…", ICON.close, () => closeSpace(space.id, title))] : []),
-    ] : [opens("End agent…", ICON.stop, () => closeOne(address, title, false))],
+    ] : [opens("End agent…", ICON.stop, () => askEnd(address))],
   ].filter((group) => group.length);
 }

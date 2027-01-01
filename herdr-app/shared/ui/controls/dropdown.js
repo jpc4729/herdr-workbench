@@ -4,10 +4,11 @@ import { div } from "gpui-kit";
 import { InputState, Popup, v_flex } from "gpui-base";
 import { textField } from "./field.js";
 import { ICON } from "../icon.js";
+import { followTyping } from "../keyboard.js";
 import { SMALL } from "../look.js";
 import { MENU_WIDTH, Menu, idOf } from "../layout/menu.js";
 import { popupSize, surface } from "../layout/popup.js";
-import { noMatch } from "../layout/state.js";
+import { noMatch } from "../../words.js";
 
 /** @import { Context, Element, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../look.js" */
@@ -50,18 +51,11 @@ export class Dropdown {
       this.groups = this.find(this.query);
       cx.notify();
     });
-    this.input.on("focus", () => { this.typing = true; });
-    this.input.on("blur", () => { this.typing = false; });
+    followTyping(this.input, (typing) => { this.typing = typing; });
     this.input.on("submit", (_e, cx) => {
       const items = itemsOf(this.groups);
       if (this.open) this.menu.choose(items[this.menu.at(items)], cx);
     });
-  }
-
-  release() {
-    this.open = "";
-    this.input.release();
-    this.menu.scroll.release();
   }
 
   get query() {

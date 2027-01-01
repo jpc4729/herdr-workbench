@@ -26,4 +26,8 @@ jobs:
           passed=$(gh run list --workflow checks.yml --branch main --commit "$commit" --status success --json databaseId --jq length)
           ((passed)) || { echo "::error::The checks of $commit did not pass. When they pass, run this job again." && exit 1; }
       - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+        run: |
+          scripts/pack-layout --share "$RUNNER_TEMP/herdr-workbench"
+          (cd "$RUNNER_TEMP" && zip --quiet --recurse-paths herdr-workbench.zip herdr-workbench)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP/herdr-workbench.zip"

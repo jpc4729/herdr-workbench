@@ -7,15 +7,18 @@ import { spacer, textButton } from "../../../shared/ui/controls/button.js";
 import { toggle } from "../../../shared/ui/controls/choice.js";
 import { PAD, TEXT, font, textSize } from "../../../shared/ui/look.js";
 import { stateNote } from "../../../shared/ui/layout/state.js";
-import { AUTOSAVE, DIRTY, baseName } from "../../../shared/window/files/open.js";
-import { onMac, reveal, revealLabel } from "../../../shared/window/files/reveal.js";
-import { formatShortcut } from "../../../shared/window/shortcut.js";
+import { isDirty } from "../../../shared/window/files/editors.js";
+import { AUTOSAVE } from "../../../shared/window/files/shared-keys.js";
+import { baseName } from "../../../shared/paths.js";
+import { onMac, revealLabel } from "../../../shared/window/platform.js";
+import { reveal } from "../../../shared/window/files/outside.js";
+import { formatShortcut } from "../../../shared/ui/shortcut.js";
 
 /** @import { Context, FocusHandle } from "gpui-kit" */
 /** @import { State } from "../../../shared/ui/layout/state.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { OpenFile } from "../document/file.js" */
-/** `press` gives the keyboard back to the text and then does the work. @typedef {{ file: OpenFile, rendered: boolean, press: (work: (cx: Context) => unknown) => (cx: Context) => void, toggleRendered: (cx: Context) => void, toggleAutoSave: (cx: Context) => void }} Page */
+/** @import { OpenFile } from "../state/file.js" */
+/** `press` gives the keyboard back to the text and then does the work. @typedef {{ file: OpenFile, rendered: boolean, press: (work: (cx: Context) => unknown) => (cx: Context) => void, toggleRendered: (cx: Context) => void }} Page */
 
 /** @param {OpenFile} file */
 export const textPage = ({ editor, path }) => Editor.new(editor).accessibility_label(`Text of ${baseName(path)}`)
@@ -31,7 +34,7 @@ export const markdownPage = ({ editor, path }, handle) => v_flex().id("markdown"
 
 /** @param {OpenFile} file @param {State} failure @param {Theme} t */
 export function failurePage({ path, on, key }, failure, t) {
-  const kept = /** @type {Record<string, boolean>} */ (shared(DIRTY))?.[key] ? "Your unsaved edits are kept." : "";
+  const kept = isDirty(key) ? "Your unsaved edits are kept." : "";
   // Only a file that is there has a way out.
   const buttons = failure.text && path ? [
     ...(on ? [] : [textButton({ id: "reveal", text: revealLabel(), press: (cx) => { cx.spawn(() => reveal(path, path.slice(0, path.lastIndexOf("/")) || "/")); } }, t)]),
@@ -52,12 +55,12 @@ export const floatingButton = (page, t) => div().absolute().right(16).bottom(8).
 
 /** @param {Page} page @param {Theme} t */
 export function editorBar(page, t) {
-  const { file, press, toggleAutoSave } = page, { on, note, conflict, dirty, gone } = file;
+  const { file, press } = page, { on, note, conflict, dirty, gone } = file;
   return h_flex().id("editor-bar").flex_none().h(34).gap(8).px(10).items_center().border_t_1().border_color(t.border).child(spacer())
     .when(file.isMarkdown(), (el) => el.child(renderedButton(page, t)))
     .when(!on && !note, (el) => el.child(toggle({
       id: "autosave", on: Boolean(shared(AUTOSAVE)), label: "Auto save", text: "Auto save", about: "Save edits of all files 1 second after you stop typing",
-      change: (_on, cx) => press(toggleAutoSave)(cx),
+      change: (_on, cx) => press((cx) => file.auto.toggle(cx))(cx),
     }, t)))
     .when(!on, (el) => el.child(textButton({
       id: "save", text: "Save", about: `Write your edits to the file (${formatShortcut("cmd-s", onMac())})`, off: conflict || !(dirty || gone), press: press((cx) => cx.spawn((cx) => file.save(cx))),

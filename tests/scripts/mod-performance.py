@@ -6,8 +6,9 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr-app/support/performance"))
-from report import report
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from performance.report import report
+from performance.trace import instrument
 
 
 def check(runs, ticks):
@@ -19,7 +20,20 @@ def check(runs, ticks):
     return status, output.getvalue()
 
 
+def counted(mod):
+    """A mod calls each import by its own name, and the table counts it by that of Herdr."""
+    mod.mkdir()
+    (mod / "main.js").write_text("export default class {\n  render() {}\n}\n")
+    (mod / "data.js").write_text('import { exec as run, hc, setShared } from "herdr";\n')
+    instrument(mod)
+    first, *wrappers = (mod / "data.js").read_text().splitlines()
+    assert first == 'import { exec as _host_exec, hc as _host_hc, setShared as _host_setShared } from "herdr";'
+    assert [line.split("(", 1)[0] for line in wrappers if line] == [f"function {name}" for name in ("run", "hc", "setShared", "_measure")]
+    assert '_measure("exec", args[0]); return _host_exec(' in "".join(wrappers)
+
+
 with tempfile.TemporaryDirectory() as folder:
+    counted(Path(folder) / "workbench-test")
     windows = [Path(folder) / name for name in ("plain", "workbench")]
     events = [f" WBM {t} changes window false/true\n" for t in range(500, 3660000, 5050)]
     for window in windows:

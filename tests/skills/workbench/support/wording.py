@@ -67,7 +67,9 @@ class Trial:
         self.texts = texts
         self.transcript, self.cost = "", 0
         for source in (texts / "herdr-core/templates").glob("*.md"):
-            shutil.copy(source, self.bench.workbench / "config/herdr-core/templates" / source.name)
+            text = self.bench.installed(source.read_text(encoding="utf-8"))
+            (self.bench.workbench / "config/herdr-core/templates" / source.name).write_text(text, encoding="utf-8")
+        shutil.copytree(texts / "skills/workbench", self.bench.script.parents[1], dirs_exist_ok=True)
         (self.bench.bin / "scratch").symlink_to(REPO / "bin/scratch")
         self.repo = root / "site"
         self.repo.mkdir()
@@ -86,7 +88,7 @@ class Trial:
     def herd(self, *args):
         """Run herd.py of these texts and return its result."""
         done = sp.run(
-            [sys.executable, "-I", "-B", str(self.texts / "skills/workbench/scripts/herd.py"), *args],
+            [sys.executable, "-I", "-B", str(self.bench.script), *args],
             env=self.bench.env(), capture_output=True, text=True, timeout=60, check=False,
         )
         if done.returncode:
@@ -137,7 +139,7 @@ class Trial:
 
     def coordinate(self, request, news=""):
         """Give a session the skill as a user starts it, and then the news of a run."""
-        skill = self.texts / "skills/workbench"
+        skill = self.bench.script.parents[1]
         body = (skill / "SKILL.md").read_text().split("\n---\n", 1)[1]
         return self.claude(f"Base directory for this skill: {skill}\n\n{body}\n\nARGUMENTS: {request}\n{news}")
 
@@ -167,7 +169,7 @@ class Trial:
         """Run a worker as herd.py starts it, and return its report."""
         (self.bench.logs / "task.brief.md").write_text(brief)
         start = self.herd("start", "--run", str(self.run), "--name", "task", "--template", "claude-worker", "--cwd", str(self.repo), "--dry-run")
-        argv = start["argv"][start["argv"].index("herd") + 1 :]
+        argv = start["argv"][start["argv"].index("herd") + 2 :]  # after the account
         about, _, role = (self.texts / "roles/worker.md").read_text().partition("\n---\n")
         self.claude(argv[-1], "--agents", json.dumps({"worker": {"description": about.strip(), "prompt": role.strip()}}), *argv[:-1])
         report = self.bench.report("task")
@@ -309,5 +311,5 @@ def main():
 
 if __name__ == "__main__":
     # A Bench finds herd.py and the templates of this checkout. A Trial replaces both.
-    assert herd_bench.SCRIPT.exists()
+    assert herd_bench.SKILL.is_dir()
     sys.exit(main())

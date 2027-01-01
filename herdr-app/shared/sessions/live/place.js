@@ -1,4 +1,5 @@
 // Which folder a session belongs to, and what a row shows as its title and folder.
+import { baseName } from "../../paths.js";
 
 /** @import { PaneInfo, Program, SpaceInfo, TabInfo } from "herdr" */
 /** What the names need of a terminal. @typedef {{ address: string, state?: string, parent?: string, labels?: Record<string, string>, name?: string, title?: string, template?: string, program?: Program }} Titled */
@@ -46,7 +47,7 @@ export function placeOf(e, s, { src, home, roots }) {
     return { repo, name: parts[1], key: `repo:${repo}/${parts[2]}`, label: parts[2], path: `${src}${repo}/${parts[2]}`, machine: "" };
   }
   const root = s.named ? e.cwd : e.root ?? knownRoot(e.cwd, roots);
-  return { key: `dir:${root}:${e.branch ?? ""}`, label: root === home ? "~" : root.split("/").pop() || root, path: root, machine: "" };
+  return { key: `dir:${root}:${e.branch ?? ""}`, label: root === home ? "~" : baseName(root) || root, path: root, machine: "" };
 }
 
 // Drop the status glyph or spinner and the separator before a title.
@@ -66,7 +67,7 @@ export const hasAgent = (p) => Boolean(p.program?.agent || p.status);
 
 // A tab with one agent can carry its name. Two agents need a name each.
 /** @param {PaneInfo} pane @param {PaneInfo[]} panes */
-const alone = (pane, panes) => !panes.some((p) => p !== pane && p.tab === pane.tab && hasAgent(p));
+const alone = (pane, panes) => !panes.some((p) => p.pane !== pane.pane && p.tab === pane.tab && hasAgent(p));
 
 /** @param {PaneInfo} pane @param {SpaceInfo[]} spaces @returns {TabInfo | undefined} */
 function tabOf(pane, spaces) {

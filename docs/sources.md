@@ -19,7 +19,7 @@ The panel does not list the [settings for new accounts](accounts.md#start-with-y
 
 ## Switches
 
-The switch of a skill of Workbench or your profile, of the flow or of the rules of your profile turns it off for new sessions. It changes `<root>/setup.json` and no file of yours. The skills in other folders have no switch. A session that already runs keeps what it loaded, and the panel tells you to start it again. From a terminal, use `workbench --setup off skill NAME`, `workbench --setup off flow` or `workbench --setup off rules`, and `on` to take it back.
+The switch of a skill of Workbench or your profile, of the flow or of the rules of your profile turns it off for new sessions. It changes `<root>/setup.json` and no file of yours. The skills in other folders have no switch. A session that already runs keeps what it loaded, and the panel tells you to start it again. From a terminal, use `python3 -ISB ~/.config/herdr-app/mods/workbench-sources/scripts/sources.py off skill NAME`, or `off flow` or `off rules`, and `on` to take it back.
 
 ## Verify recipe
 

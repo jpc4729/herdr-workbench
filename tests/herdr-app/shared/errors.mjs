@@ -2,7 +2,7 @@
 // What the user reads after a failure.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorMessage, errorText } from "../../../herdr-app/shared/errors.js";
+import { errorMessage, errorText, failureOf } from "../../../herdr-app/shared/errors.js";
 
 test("errors say what to do, and others keep only their text", () => {
   const cases = [
@@ -20,4 +20,9 @@ test("a command keeps its own words, because the advice is for a file", () => {
   const push = "git@github.com: Permission denied (publickey).";
   assert.deepEqual([Error(push), { message: push }, "`herdr.exec`: No such file or directory (os error 2)", null].map(errorText), [push, push, "No such file or directory", "null"]);
   for (const ssh of [push, "Permission denied, please try again."]) assert.equal(errorMessage(Error(ssh)), ssh, "SSH does not speak of a file");
+});
+
+test("a program says why it failed in its last line", () => {
+  const cases = [["Traceback\n  File x\nKeyError: 1\n", "KeyError: 1"], ["workbench: A warning.\nworkbench: The reason.\n", "The reason."], ["\n", "It did not run."]];
+  for (const [stderr, reason] of cases) assert.equal(failureOf({ stderr }, "It did not run."), reason);
 });

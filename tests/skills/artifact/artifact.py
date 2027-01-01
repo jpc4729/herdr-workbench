@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import stat
 import struct
 import subprocess as sp
@@ -30,10 +31,10 @@ FILM = zlib.decompress(base64.b64decode(
     "Pnvn/iP02ngTnf78n2t33rr7L+yyRk8="))
 MP4 = b"\0\0\0\x18ftypmp42" + b"x" * 40
 
-READER = r'''
+SEARCH = r'''
 import json, sys
 from pathlib import Path
-plan = json.loads((Path(__file__).resolve().parents[1] / "plan").read_text())
+plan = json.loads((Path(__file__).resolve().parents[4] / "plan").read_text())
 print(json.dumps({"live": [{**json.loads(sys.argv[1])["live"][0], **plan}]}))
 '''
 # As snapshot.js: it writes what WebKit would and logs its arguments.
@@ -67,12 +68,15 @@ class Artifact(SessionCase):
     entry = "artifact/scripts/artifact.py"
     checkout = None
     kind = "artifacts"
-    programs: ClassVar[dict] = {"hc": HC, "workbench-search": READER, "osascript": OSASCRIPT}
+    programs: ClassVar[dict] = {"hc": HC, "osascript": OSASCRIPT}
+    readers: ClassVar[dict] = {"search.py": SEARCH}
 
     def setUp(self):
         super().setUp()
-        self.source = self.script.read_text()
-        self.script.write_text(self.source.replace('"/usr/bin/osascript"', repr(str(self.bin / "osascript"))))
+        self.parts = self.script.parent / "drawing"
+        self.webkit = self.parts / "webkit.py"
+        self.real = self.webkit.read_text()
+        self.webkit.write_text(self.real.replace('"/usr/bin/osascript"', repr(str(self.bin / "osascript"))))
         self.identity()
         (self.repo / "a.png").write_bytes(PNG)
         (self.repo / "a.mp4").write_bytes(MP4)
@@ -146,7 +150,7 @@ class Artifact(SessionCase):
         self.assertEqual(list(self.sets.glob(".work-*")), [])
 
     def test_a_document_over_the_limit_of_all_sets_is_refused(self):
-        helper = self.bin / "workbench-sets.py"
+        helper = self.saver / "common.py"
         helper.write_text(helper.read_text().replace("KEEP_BYTES = 500 * 1000 * 1000", "KEEP_BYTES = 2000"))
         done = self.run_skill("save", self.write("<p>x</p>"))
         self.assertEqual((done.returncode, done.stdout, self.saved()), (1, "", []))
@@ -224,7 +228,7 @@ class Artifact(SessionCase):
             done = self.run_skill("save", self.write("<p>x</p>"), **env)
             self.assertEqual(done.returncode, 0)
             self.assertRegex(done.stdout, "^Nothing saved: ")
-        (self.bin / "workbench-sets.py").unlink()  # a copy of the skill for another tool
+        shutil.rmtree(self.saver)  # a copy of the skill for another tool
         done = self.run_skill("save", self.write("<p>x</p>"))
         self.assertEqual((done.returncode, self.saved()), (0, []))
         self.assertRegex(done.stdout, "^Nothing saved: ")
@@ -273,14 +277,15 @@ class Artifact(SessionCase):
 
     def test_the_help_names_each_tag_and_class_of_the_style(self):
         text = self.run_skill("--help").stdout
-        source = self.source
+        source = "\n".join(path.read_text() for path in self.parts.glob("*.py"))
         tags = {tag for group in re.findall(r"^(?:LINE|BLOCK|SHAPES) = \{(.*?)\}", source, re.MULTILINE | re.DOTALL) for tag in re.findall(r'"(\w+)"', group)}
+        self.assertGreater(len(tags), 20)
         for tag in tags - {"b", "i", "span", "div", "figure", "figcaption"} | {"columns", "num", "box", "arrow", "dashed", "middle"}:
             self.assertRegex(text, rf"\b{tag}\b")
 
     @unittest.skipUnless(sys.platform == "darwin", "WebKit of macOS draws a page")
     def test_webkit_draws_the_page_and_names_what_cannot_be_read(self):
-        self.script.write_text(self.source)
+        self.webkit.write_text(self.real)
         svg = '<svg viewBox="0 0 900 60"><rect class="box" x="60" y="1" width="40" height="36"/><text class="middle" x="80" y="19">Much too long</text></svg>'
         (self.repo / "d.svg").write_text(svg)
         out = self.repo / "out.png"
@@ -299,7 +304,7 @@ class Artifact(SessionCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "WebKit of macOS draws a page")
     def test_webkit_gives_the_tiles_the_look_and_the_places_to_click(self):
-        self.script.write_text(self.source)
+        self.webkit.write_text(self.real)
         (self.repo / "a.png").write_bytes(png(30, 20, b"\0\0\xff"))
         (self.repo / "a.mp4").write_bytes(FILM)
         body = '<p>See <a href="https://example.com/a">the rules</a></p><img src="a.png" alt="A shot"><video src="a.mp4" aria-label="A film"></video>' + "<p>line</p>" * 60

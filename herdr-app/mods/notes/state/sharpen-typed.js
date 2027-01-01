@@ -1,0 +1,210 @@
+// “Sharpen what I typed”: the card beside the Sharpen button, and a hold of that
+// button. It takes the text in the input box of the last terminal, and the result
+// takes its place there.
+// sharpen.py of the Sharpen mod does both, so a run also ends well when the app closes.
+import { notify, setShared, shared } from "herdr";
+import { errorMessage } from "../../../shared/errors.js";
+import { shownTarget, targetKey } from "../../../shared/sessions/live/target.js";
+import { CHANGED, RECENT, choices, contentOf, entryId, readsOf } from "../../../shared/sharpen/model.js";
+import { RepoSource, SessionSource } from "../../../shared/sharpen/source.js";
+import { checkSession, helper, saveEntry } from "../../../shared/sharpen/programs.js";
+import { TOOL_OF, toolName } from "../../../shared/tools.js";
+import { giveKeyboardBack } from "../../../shared/ui/keyboard.js";
+
+/** @import { Context, Task } from "gpui-kit" */
+/** @import { Choice, Reads } from "../../../shared/sharpen/model.js" */
+/** @import { Target } from "../../../shared/sessions/live/target.js" */
+/** `says`: what the run gets, or why there is none. `text` is on the button. @typedef {{ says: string, text: string, off?: boolean, busy?: boolean, hint: string, press: (cx: Context) => void }} Card */
+
+/** The command that stops the run of the last terminal, or with `:` and its address of another one. */
+export const STOP = "sharpen-stop";
+const LOOK = 10_000; // ms: a run waits this long to know what it can read
+const HOLD = 1000; // ms: a press on the button this long is a hold, not a click
+const OPEN = { name: "workbench-notes.sharpen" };
+
+/** Why this terminal has no text to sharpen, or "". @param {Target | null} target */
+function refusal(target) {
+  if (!target || !TOOL_OF[target.live.tool]) return "The last terminal has no Claude Code, Codex, Grok or Antigravity.";
+  if (target.machine) return `This session is on ${target.machine}. Sharpen works only on this Mac.`;
+  if (target.status === "blocked") return `${target.program} waits for your answer.`;
+  return "";
+}
+
+/** Which tool a run uses, and what that gets. @param {Reads} reads @param {Choice} choice */
+function sends(reads, choice) {
+  const more = contentOf(reads);
+  return `Uses ${toolName(choice.tool)} with your text${more ? ` and ${more}` : " alone"}. The result takes the place of your text. Nothing presses Enter.`;
+}
+
+export class SharpenTyped {
+  session = new SessionSource(checkSession);
+  repo = new RepoSource();
+  near = false; // the pointer is on the button
+  /** The press on the button that is not a hold yet. @type {Task | null} */
+  pressed = null;
+  held = false; // the press was a hold, and its click has not come
+  /** The run of each terminal, "" until it has an ID. @type {Map<string, string>} */
+  running = new Map();
+
+  /** The button goes down. A hold sharpens the text while it is still down. @param {Context} cx */
+  press(cx) {
+    this.letGo();
+    this.held = false;
+    this.pressed = cx.timer.after(HOLD, (cx) => {
+      this.pressed = null;
+      this.held = true;
+      giveKeyboardBack(); // the press took it, and the next Enter is for the terminal
+      this.start(cx);
+    });
+  }
+
+  letGo() {
+    this.pressed?.cancel();
+    this.pressed = null;
+  }
+
+  /** The pointer leaves the button before the hold. The press took the keyboard, and no panel opens to use it. */
+  leave() {
+    if (!this.pressed) return;
+    this.letGo();
+    giveKeyboardBack();
+  }
+
+  /** The left button goes up. @param {boolean} inside whether the pointer is on the button */
+  lift(inside) {
+    if (inside) return this.letGo();
+    this.leave();
+    this.held = false; // no click comes
+  }
+
+  /** @param {boolean} near @param {Context} cx */
+  hover(near, cx) {
+    if (near && !this.reads().looking) this.reset(); // a run can wait for a look
+    this.near = near;
+    cx.notify();
+  }
+
+  /** Whether a click on the button only ends a hold. It says so once. */
+  endsHold() {
+    const { held } = this;
+    this.held = false;
+    return held;
+  }
+
+  /** What a run gets beside the text. */
+  reads() {
+    return readsOf(this.session.found, this.repo.found);
+  }
+
+  /** @param {Context} cx */
+  look(cx) {
+    this.session.now(cx);
+    this.repo.now(cx);
+  }
+
+  /** Look again at the next `look`, with nothing from before: the session can have its first reply now, or the folder a repo. */
+  reset() {
+    this.session.reset();
+    this.repo.reset();
+  }
+
+  /** What a click sends, before the user clicks. */
+  says() {
+    const reads = this.reads();
+    return reads.looking ? "Looking at this terminal…" : sends(reads, choices(shared(RECENT))[0]);
+  }
+
+  /** What a click sends, to compare: two sessions can have one name. */
+  key() {
+    const target = shownTarget(), { session, repo } = this.reads();
+    return JSON.stringify([target && targetKey(target), session?.profile, session?.id, repo?.path, choices(shared(RECENT))[0]]);
+  }
+
+  /** `seen`: the `key` of the card that the user clicked. The command and a hold have no card, so a notice says what they send. @param {Context} cx */
+  start(cx, seen = "") {
+    const target = shownTarget(), why = refusal(target);
+    if (target && this.running.has(target.terminal)) return this.active(target);
+    if (why) return void notify({ level: "warning", title: "Nothing to sharpen", body: why });
+    const { terminal } = target;
+    this.running.set(terminal, "");
+    if (!seen) this.reset();
+    this.look(cx);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.run(target, seen, cx);
+      } catch (e) {
+        notify({ level: "error", title: "Cannot sharpen your text", body: errorMessage(e) });
+      }
+      this.running.delete(terminal);
+      cx.notify();
+    });
+  }
+
+  /** The command again during a run. Stop it from here, because Sharpen can be closed. @param {Target} target */
+  active({ terminal, name }) {
+    const starts = !this.running.get(terminal);
+    notify({
+      level: "warning", title: `Sharpen already runs in “${name}”`,
+      body: starts ? "It reads your text now." : "Click to stop it, or choose “Sharpen: Stop” in the command palette.",
+      ...(starts ? {} : { action: { name: `workbench-notes.${STOP}:${terminal}` } }),
+    });
+  }
+
+  /** @param {Target} target @param {string} seen @param {Context} cx */
+  async run(target, seen, cx) {
+    const { terminal, live, name } = target;
+    for (let waited = 0; this.reads().looking && waited < LOOK; waited += 50) await cx.sleep(50);
+    if (shownTarget()?.terminal !== terminal) throw Error("You went to another terminal, so nothing was sent.");
+    const reads = this.reads(), { session, repo } = reads;
+    if (reads.looking) throw Error("Sharpen still looks at this terminal, so nothing was sent. Try again.");
+    if (session && !await this.session.confirm(session)) {
+      this.reset();
+      this.look(cx); // the pointer is on the card, so nothing else looks
+      throw Error("This terminal has another session now, so nothing was sent. Try again.");
+    }
+    const choice = choices(shared(RECENT))[0], { tool, model, name: called, effort } = choice, id = entryId(Date.now());
+    const draft = { terminal, tool: TOOL_OF[live.tool], pid: live.pid };
+    await helper("folder"); // the first run of all makes it
+    // The card can be from before a keyboard switch to this terminal.
+    if (seen && seen !== this.key()) throw Error("The card did not say what this terminal sends now, so nothing was sent. Read it again.");
+    await saveEntry(id, { state: "queued", prompt: "", tool, model, name: called, effort, session, repo, draft });
+    await helper("run", id); // it takes the text before it returns
+    this.running.set(terminal, id);
+    setShared(CHANGED, id); // this draws too
+    if (!seen) notify({ level: "info", title: `Sharpening your text with ${toolName(choice.tool)}`, body: sends(reads, choice) });
+    // `kept`: why the result did not take the place of the text.
+    const { state, error, kept, stopped } = await helper("wait", id).catch((e) => {
+      throw Error(`Sharpen does not answer, but the run can still end. Look in Sharpen. ${errorMessage(e)}`);
+    });
+    if (stopped) return;
+    if (state === "failed") notify({ level: "error", title: "Cannot sharpen your text", body: `${error} Your text stays in “${name}”.`, action: OPEN });
+    else if (kept) notify({ level: "warning", title: "The sharpened prompt is in Sharpen", body: kept, action: OPEN });
+    else if (shownTarget()?.terminal !== terminal) notify({ level: "success", title: "Your text is sharpened", body: `Read it in “${name}”, then press Enter.` });
+  }
+
+  /** @param {Context} cx @param {string} [terminal] @returns {void} */
+  stop(cx, terminal = shownTarget()?.terminal) {
+    const id = this.running.get(terminal);
+    if (!id) return void notify({ level: "warning", title: "Nothing to stop", body: id === "" ? "Sharpen still reads your text. Try again in a moment." : "Sharpen has no run in this terminal." });
+    cx.spawn(async () => {
+      try { await helper("stop", id); }
+      catch (e) { notify({ level: "error", title: "Cannot stop Sharpen", body: errorMessage(e) }); }
+    });
+  }
+
+  /** What the card says and does now. @returns {Card} */
+  card() {
+    const target = shownTarget(), id = target ? this.running.get(target.terminal) : undefined, why = id === undefined ? refusal(target) : "";
+    const hint = why ? "Click the icon to open Sharpen." : "Click the icon to open Sharpen, or hold it for a second to sharpen at once.";
+    /** A press on the card keeps the keyboard in the terminal, as a hold does. @param {(cx: Context) => void} act */
+    const press = (act) => (/** @type {Context} */ cx) => {
+      giveKeyboardBack();
+      act(cx);
+    };
+    if (id) return { says: this.says(), text: "Stop sharpening", hint, press: press((cx) => this.stop(cx, target.terminal)) };
+    if (id === "") return { says: this.says(), text: "Reading your text…", busy: true, hint, press() {} };
+    const seen = this.key();
+    return { says: why || this.says(), text: "Sharpen what I typed", off: Boolean(why) || this.reads().looking, hint, press: press((cx) => this.start(cx, seen)) };
+  }
+}

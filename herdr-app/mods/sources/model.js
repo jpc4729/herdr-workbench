@@ -1,5 +1,4 @@
-// What the Rules & skills panel says, without the native parts. workbench-sources.py finds the data.
-import { errorMessage } from "../../shared/errors.js";
+// What the Rules & skills panel says, without the native parts. sources.py finds the data.
 import { TOOLS, toolName } from "../../shared/tools.js";
 
 /** `on` is set only for what the setup of Workbench gives, and `switch` says if the user can turn it off. @typedef {{ kind: "flow" | "rules" | "skill" | "role" | "plugin" | "options" | "theme" | "branches", name: string, source: string, note: string, about: string, missing?: boolean, on?: boolean, switch?: boolean }} Item */
@@ -10,18 +9,11 @@ import { TOOLS, toolName } from "../../shared/tools.js";
 
 export const POLL = 10_000; // for changes of the files, as the Explorer and Git do
 
-/** Why a helper failed, in words. @param {unknown} error */
-export const message = (error) => errorMessage(error).replace(/^workbench: /, "");
-
 /** The tabs have little room. @type {[string, string][]} */
 export const TABS = TOOLS.map(({ tool, name }) => [tool, tool === "claude" ? "Claude" : name]);
 
-/** @param {string} id */
-export const isTool = (id) => TOOLS.some(({ tool }) => tool === id);
-
-const KINDS = ["flow", "rules", "options", "theme", "branches", "role", "skill", "plugin"];
-/** @type {Record<Item["kind"], string>} */
-export const KIND = { flow: "Flow", rules: "Rules", options: "Options", theme: "Theme", branches: "Branch names", role: "Role", skill: "Skill", plugin: "Plugin" };
+/** The kinds in their order: the flow and rules first, because a session always reads them. @type {Record<Item["kind"], string>} */
+const KIND = { flow: "Flow", rules: "Rules", options: "Options", theme: "Theme", branches: "Branch names", role: "Role", skill: "Skill", plugin: "Plugin" };
 /** What a row says of the kind of its item: nothing if that is also its name. @param {Item} item */
 export const kindOf = ({ kind, name }) => KIND[kind] === name ? "" : KIND[kind];
 
@@ -38,8 +30,8 @@ export function banner({ tool, state, stale }) {
 /** Whether the shown session has the parts that Workbench adds. @param {Sources} sources @param {Group} group */
 export const isLoaded = ({ state }, { id }) => !["workbench", "profile"].includes(id) || !["none", "not"].includes(state);
 
-/** The flow and rules first, because a session always reads them. @param {Group} group */
-export const ordered = ({ items }) => KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
+/** @param {Group} group */
+export const ordered = ({ items }) => Object.keys(KIND).flatMap((kind) => items.filter((item) => item.kind === kind));
 
 /** What the header of a group counts: only what a session loads. @param {Sources} sources @param {Group} group */
 export function count(sources, group) {
@@ -48,10 +40,10 @@ export function count(sources, group) {
   return loaded === group.items.length ? `${loaded}` : `${loaded} of ${group.items.length}`;
 }
 
-/** The arguments of `workbench` that turn an item on or off. @param {Item} item */
+/** The arguments of sources.py that turn an item on or off. @param {Item} item */
 export function switchArgs({ kind, name, on }) {
   const to = on ? "off" : "on";
-  return kind === "flow" || kind === "rules" ? ["--setup", to, kind] : ["--setup", to, "skill", name];
+  return kind === "flow" || kind === "rules" ? [to, kind] : [to, "skill", name];
 }
 
 /** What a switch does, in words. All rules have one switch. @param {Item} item */

@@ -1,12 +1,11 @@
 """The user's verify recipe of this repo, which the Rules & skills panel of Herdr shows and edits.
 
-python3 -I recipe.py show                               print the recipe, and its version on stderr
-python3 -I recipe.py save < recipe.md                   save a new recipe
-python3 -I recipe.py save --replace VERSION < recipe.md change the recipe that `show` gave
+python3 -ISB recipe.py show                               print the recipe, and its version on stderr
+python3 -ISB recipe.py save < recipe.md                   save a new recipe
+python3 -ISB recipe.py save --replace VERSION < recipe.md change the recipe that `show` gave
 
 Run it in a checkout of the repo. The file is outside the repo, in
-<app home>/data/verify-recipes/<repo>.md. The app home is the herdr-app folder of this Workbench
-installation. <repo> is the common Git folder, the same in each worktree, encoded as
+<data folder of Workbench>/herdr-app/data/verify-recipes/<repo>.md. <repo> is the common Git folder, the same in each worktree, encoded as
 encodeURIComponent does. The sources mod finds the file in the same way.
 """
 
@@ -18,7 +17,13 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
-ROOT = Path(__file__).resolve().parents[3]
+sys.dont_write_bytecode = True
+sys.path.append(str(Path(__file__).resolve().parents[3] / "scripts"))
+try:
+    from workbench_skills.paths import ROOT
+except ImportError:
+    sys.exit("Use this skill from an installed Workbench.")
+
 LIMIT = 64 * 1024
 
 
@@ -58,8 +63,6 @@ def version(text):
 def save(path, text, replaced):
     if not text.strip() or len(text.encode()) > LIMIT:
         sys.exit(f"Give the recipe on stdin, with at most {LIMIT // 1024} KB.")
-    if not (ROOT / "herdr-app").is_dir():
-        sys.exit("Not saved: the Herdr app has no folder here.")
     now = read(path)
     if now and not replaced:
         sys.exit("Not saved: this repo has a recipe. Use --replace only if the user asked to change it.")

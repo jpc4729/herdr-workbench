@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { all, drawsAsHerdr, fakeHerdr, find as findIn, text } from "../../support/herdr.mjs";
+import { all, fakeHerdr, find as findIn, text } from "../../support/herdr.mjs";
 import { savedSetClock, settle } from "../../support/hosts/saved-sets.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
-import { at, edited, work } from "../../support/hosts/session.mjs";
+import { at, edited, reads, step, work } from "../../support/hosts/session.mjs";
+import { SESSION, check, command, missing, picture, report, review } from "./support/report.mjs";
 
 const app = {};
 const colors = Object.fromEntries(["foreground", "muted", "border", "raised", "accent", "hover", "selected", "done", "blocked"].map((name) => [name, name]));
@@ -16,27 +17,11 @@ const herdr = fakeHerdr(app, {
   readTextFile: async (path) => { if (app.unreadable) throw Error("no"); return readFileSync(path, "utf8"); },
 });
 const { default: Panel } = await import("../../../../herdr-app/mods/checks/main.js");
-const { currentOf, readReport } = await import("../../../../herdr-app/mods/checks/report.js");
-const { changedText, summaryOf } = await import("../../../../herdr-app/mods/checks/view/words.js");
-const { linesOf } = await import("../../../../herdr-app/mods/checks/text.js");
-drawsAsHerdr(Panel);
-const store = globalThis[Symbol.for("workbench-checks.session.v1")];
+const { readReport } = await import("../../../../herdr-app/mods/checks/model/report.js");
+const store = globalThis[Symbol.for("workbench-checks.session.v2")];
 
 const { cx, pass } = savedSetClock(app);
 
-const SESSION = { tool: "claude", profile: "claude-default", id: "s" };
-const check = (what, more = {}) => ({ text: what, note: null, failed: false, picture: null, command: null, review: null, ...more });
-const command = (run, more = {}) => ({ text: run, step: "call-1", agent: "", at: at(20), end: at(21), folder: "/repo", here: true, exit: 0, ...more });
-const picture = (more = {}) => ({ image: "1.png", width: 1600, height: 800, at: at(20), source: "/tmp/a.png", ...more });
-const review = (more = {}) => ({ name: "Review it", at: at(30), ready: true, reason: "nothing open", report: "P2 A label was missing. Fixed.", ...more });
-const missing = (what, more = {}) => ({ text: what, why: "It can fail there.", blocks: false, ...more });
-const report = (more = {}) => ({
-  schema: 1, at: 1, session: SESSION, repo: null, checkout: null, branch: null, commit: null, rate: 8, verdict: "Ready. Try Safari first.", missing: [missing("Safari")],
-  groups: [
-    { name: "Orders export", checks: [check("The CSV is right", { picture: picture() }), check("A viewer cannot export", { note: "The address answers 403." })] },
-    { name: "Project", checks: [check("All tests pass", { command: command("npm test") }), check("The review is ready", { review: review() })] },
-  ], ...more,
-});
 const bad = report({ rate: 4, verdict: "Not ready.", missing: [missing("Safari"), missing("Two exports at once", { blocks: true })], groups: [
   { name: "Orders export", checks: [check("The CSV is right", { picture: picture() }), check("A large export is whole", { failed: true, note: "It stops.", command: command("npm run big", { exit: 1, step: "call-2" }) })] },
 ] });
@@ -51,12 +36,15 @@ function save(n, content, files = ["1.png"]) {
   return folder;
 }
 
+/** Where Herdr finds the copy of a picture of the first report. */
+const copyOf = (name) => `workbench-previews/checks-${idOf(1)}-${name}`;
+
 function setup(content, more = {}) {
   Object.assign(store, { key: "", work: null, tree: null, task: null, activity: "", changedAt: 0, readAt: 0, nextAt: 0, pollAt: 0, treeAt: 0, bare: false });
   globalThis[Symbol.for("workbench-files.terminals")]?.clear();
   Object.assign(app, {
     home: join(temp, `home ${++homes}`), now: at(59) + homes * 1_000_000, zoom: 1, dark: true, checking: false, visible: true, unreadable: false, keyboard: null, stopped: 0, redraws: 0, view: { width: 400, height: 9000 },
-    focused: null, timers: [], sleeps: [], calls: [], runs: [], notices: [], shared: {}, outputs: { "call-1": { text: "one\ntwo\n" }, "call-2": { text: "expected 2, got 1\n" } },
+    focused: null, timers: [], sleeps: [], calls: [], runs: [], notices: [], shared: {}, outputs: { "call-1": { text: "one\ntwo\n", cut: false }, "call-2": { text: "expected 2, got 1\n", cut: false } },
     layout: { id: "root", children: [{ id: "panel", children: [{ id: "checks" }] }] },
     spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
     panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: "/repo", title: "Work", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
@@ -65,11 +53,12 @@ function setup(content, more = {}) {
     exec: async (name, args) => {
       app.calls.push([name, args]);
       if (name === "/usr/bin/open") return { code: app.noOpen ? 1 : 0, stdout: "", stderr: "" };
-      if (!name.endsWith("workbench-search")) return { code: 1, stdout: "", stderr: "" };
-      const { output } = JSON.parse(args[0]);
+      if (args[1]?.endsWith("/preview.py")) return app.copy(args.at(-1));
+      if (!reads([name, args])) return { code: 1, stdout: "", stderr: "" };
+      const { output } = JSON.parse(args.at(-1));
       return { code: 0, stderr: "", stdout: JSON.stringify(output === undefined || app.reply.status !== "ok" ? app.reply : { status: "ok", session: app.other ?? app.reply.session, output: app.outputs[output] ?? null }) };
     },
-    noOpen: false, other: null, ...more,
+    copy: () => ({ code: 0 }), noOpen: false, other: null, ...more,
   });
   mkdirSync(app.home, { recursive: true });
   if (content) save(1, content);
@@ -86,7 +75,7 @@ const find = (view, id) => findIn(view.render(cx), id);
 const says = (view, id = "checks") => text(find(view, id));
 const click = async (view, id) => { find(view, id).$on_click({}, cx); view.render(cx); await settle(); };
 const press = (view, ...keys) => { for (const key of keys) { view.render(cx).$on_key_down({ key }, cx); view.render(cx); } };
-const outputs = () => app.calls.filter(([, args]) => args[0]?.includes('"output"')).map(([, args]) => JSON.parse(args[0]).output);
+const outputs = () => app.calls.filter(reads).map(([, args]) => JSON.parse(args.at(-1)).output).filter(Boolean);
 afterEach(async () => {
   app.visible = false; // the watch of the folder ends when nothing shows
   await pass(3);
@@ -162,7 +151,7 @@ test("a shared command retries only failed or missing output when either check r
   app.outputs["call-1"] = { text: "available" };
   app.exec = async (...args) => {
     const reply = await exec(...args);
-    if (args[1][0].includes('"output"')) await hold.promise;
+    if (args[1].at(-1).includes('"output"')) await hold.promise;
     return reply;
   };
   await reopen();
@@ -195,7 +184,7 @@ test("a full report reads a few outputs at once, skipping closed checks and stop
   const { exec } = app, waiting = [];
   app.exec = async (...args) => {
     const reply = await exec(...args);
-    return args[1][0].includes('"output"') ? new Promise(resolve => waiting.push(() => resolve(reply))) : reply;
+    return args[1].at(-1).includes('"output"') ? new Promise(resolve => waiting.push(() => resolve(reply))) : reply;
   };
   const view = new Panel();
   view.init({}, cx);
@@ -230,7 +219,7 @@ test("closing and reopening a proof drops the previous output request", async ()
   let finish;
   app.exec = async (...args) => {
     const reply = await exec(...args);
-    return args[1][0].includes('"output"') && !finish ? new Promise(resolve => { finish = () => resolve(reply); }) : reply;
+    return args[1].at(-1).includes('"output"') && !finish ? new Promise(resolve => { finish = () => resolve(reply); }) : reply;
   };
   await click(view, "check-1-0");
   await click(view, "check-1-0");
@@ -246,22 +235,25 @@ test("a check that goes out of sight before the next frame starts no read", asyn
   find(view, "check-1-0").$on_click({}, cx);
   view.render(cx);
   assert.deepEqual(outputs(), []);
+  const { $on_click: click } = find(view, "check-1-0");
   app.panes = [];
   await settle();
   assert.deepEqual(outputs(), []);
+  view.render(cx);
+  click({}, cx); // the report is gone too
 });
 
 test("only recent folds and the current report's output stay in memory", async () => {
   const view = await open(), shown = view.session.now(cx);
   for (let i = 0; i < 260; i++) {
     const item = check(`Run ${i}`, { command: command("run", { step: String(i) }) });
-    const current = readReport(idOf(i), JSON.stringify(report({ missing: [], groups: [{ name: "Runs", checks: [item] }] })), []);
-    view.report(current, shown, colors, cx)[0].stops[0].press(cx);
+    Object.assign(view.report, { shown, current: readReport(idOf(i), JSON.stringify(report({ missing: [], groups: [{ name: "Runs", checks: [item] }] })), []) });
+    view.report.fold(view.report.current.report.groups[0].checks[0], cx);
   }
   await settle();
   assert.deepEqual(outputs(), ["259"]);
-  assert.equal(view.outputs.known.size, 1);
-  assert.ok(view.folds.size > 0 && view.folds.size <= 200);
+  assert.equal(view.report.proofs.known.size, 1);
+  assert.ok(view.report.folds.size > 0 && view.report.folds.size <= 200);
 });
 
 test("a command that printed nothing says so", async () => {
@@ -308,33 +300,26 @@ test("a picture fits the panel and is never enlarged, and a click opens it in it
   view.render(cx).$on_size_change({ width: 800 }, cx);
   await pass(2, view);
   for (let i = 0; i < 4; i++) await click(view, `check-0-${i}`);
+  const { redraws } = app;
+  view.render(cx).$on_size_change({ width: 800, height: 9 }, cx);
+  assert.equal(app.redraws, redraws, "only another width changes a picture");
+  assert.equal(says(view, "picture-check-0-0"), "Open");
   const sizes = () => all(view.render(cx)).filter((node) => node.$image).map((node) => [node.$image, node.$w, node.$h]);
-  const at_ = (name) => `data/checks/${idOf(1)}/${name}`;
-  assert.deepEqual(sizes(), [[at_("1.png"), 752, 376], [at_("2.png"), 100, 50], [at_("3.png"), 240, 480]]);
+  assert.deepEqual(sizes(), [[copyOf("1.png"), 752, 376], [copyOf("2.png"), 100, 50], [copyOf("3.png"), 240, 480]]);
   app.zoom = 2;
   view.render(cx).$on_size_change({ width: 800 }, cx);
-  assert.deepEqual(sizes()[0], [at_("1.png"), 352, 176], "the size of the panel is in px of the screen");
+  assert.deepEqual(sizes()[0], [copyOf("1.png"), 352, 176], "the size of the panel is in px of the screen");
   assert.match(says(view, "proof-check-0-3"), /The picture is gone/);
   await click(view, "picture-check-0-0");
-  assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [`${app.home}/${at_("1.png")}`]]);
+  assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [`${app.home}/data/checks/${idOf(1)}/1.png`]], "the original, not the copy");
   app.noOpen = true;
   await click(view, "picture-check-0-0");
   assert.equal(app.notices[0].title, "Cannot open the picture");
 });
 
-test("normal Herdr waits for an open picture and retries a failed copy on the next opening", async () => {
-  setup(null);
-  const home = app.home, exec = app.exec;
-  app.home = join(home, ".local/share/herdr-workbench/herdr-app");
-  save(1, report());
-  app.home = join(home, ".config/herdr-app");
+test("only an open picture is copied, and a failed copy is tried again on the next opening", async () => {
   let copies = 0;
-  app.exec = async (name, args) => args[1]?.endsWith("/workbench-sets.py")
-    ? { code: ++copies === 1 ? 1 : 0 } : exec(name, args);
-  const view = new Panel();
-  view.init({}, cx);
-  view.render(cx);
-  await pass(2, view);
+  const view = await open(report(), { copy: () => ({ code: ++copies === 1 ? 1 : 0, stderr: "" }) });
   assert.equal(copies, 0, "closed proof");
   await click(view, "check-0-0");
   await pass(3, view);
@@ -342,32 +327,29 @@ test("normal Herdr waits for an open picture and retries a failed copy on the ne
   await click(view, "check-0-0");
   await click(view, "check-0-0");
   assert.equal(copies, 2);
-  assert.ok(all(view.render(cx)).some(node => node.$image === `workbench-previews/checks-${idOf(1)}-1.png`));
+  assert.ok(all(view.render(cx)).some((node) => node.$image === copyOf("1.png")));
 });
 
 test("a broken picture cannot hide a good one and a closed proof starts no copy", async () => {
-  setup(null);
-  const { home, exec } = app, copies = [];
-  app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+  const copies = [];
+  setup(null, { copy: (name) => { copies.push(name); return { code: name === "2.png" ? 1 : 0, stderr: "" }; } });
   const checks = [picture(), picture({ image: "2.png" })].map((one, i) => check(`pic ${i}`, { picture: one }));
   const folder = save(1, report({ groups: [{ name: "Screens", checks }] }));
   symlinkSync("gone", join(folder, "2.png"));
-  app.home = join(home, ".config/herdr-app");
-  app.exec = async (name, args) => {
-    if (!args[1]?.endsWith("/workbench-sets.py")) return exec(name, args);
-    copies.push(args.slice(4));
-    return { code: args.includes("2.png") ? 1 : 0 };
-  };
   const view = new Panel(), toggle = () => find(view, "check-0-0").$on_click({}, cx);
   view.init({}, cx);
   await pass(2, view);
   await click(view, "check-0-0");
   const shown = () => all(view.render(cx)).some(node => node.$image?.endsWith("-1.png"));
-  assert.deepEqual(copies, [["1.png"]]);
+  assert.deepEqual(copies, ["1.png"]);
   assert.ok(shown());
-  await click(view, "check-0-1");
+  assert.equal(says(view, "picture-check-0-0"), "Open");
+  find(view, "check-0-1").$on_click({}, cx);
+  assert.equal(says(view, "picture-check-0-1"), "Open", "while it is copied");
+  await settle();
   assert.ok(shown(), "still there when the second copy fails");
-  assert.ok(find(view, "picture-check-0-1"), "Open still works on the original");
+  assert.deepEqual([says(view, "picture-check-0-1"), find(view, "picture-check-0-1").$accessibility_label],
+    ["Preview failed. Open", "Picture of “pic 1”. Preview failed. Open it in its app"], "Open still works on the original");
   await click(view, "check-0-0");
   toggle();
   toggle();
@@ -377,25 +359,46 @@ test("a broken picture cannot hide a good one and a closed proof starts no copy"
   view.render(cx);
   app.visible = false;
   await settle();
-  assert.deepEqual(copies, [["1.png"], ["2.png"]]);
+  assert.deepEqual(copies, ["1.png", "2.png"]);
   app.visible = true;
   view.render(cx);
   await settle();
   assert.ok(shown());
 });
 
+test("Checks asks for changes since the first proof, also during a review", async () => {
+  const saved = report({ groups: [{ name: "g", checks: [
+    check("a", { command: command("test") }), check("b", { review: review({ start: at(5) }) }),
+  ] }] });
+  const view = await open(saved, { reply: work({ files: [edited("orders.js", 7), edited("early.js", 4)] }) });
+  await pass(12, view);
+  assert.equal(text(find(view, "checks-later")), "1 file changed after these checks: orders.js.");
+  assert.equal(JSON.parse(app.calls.filter(reads).at(-1)[1].at(-1)).since, at(5));
+});
+
+test("a short answer cannot show that nothing changed", async () => {
+  const view = await open(report(), { reply: { ...work({ files: [] }), cut: { agents: 0, steps: 3 } } });
+  assert.match(text(find(view, "checks-later")), /Some commands did not fit/);
+});
+
 test("files that the session changed after the checks are named", async () => {
   const view = await open(), later = () => find(view, "checks-later");
   assert.equal(later(), undefined);
   app.reply = work({ files: [edited("src/a.js", 100_000), edited("old.js", 1)] });
-  app.reply.session.end = at(61);
   app.agents = [{ address: "t1", since: 2, status: "idle" }];
   await pass(4, view);
   assert.equal(text(later()), "1 file changed after these checks: a.js.");
   assert.match(find(view, "checks-result").$accessibility_label, /a\.js\.$/);
-  assert.equal(changedText(["/r/a.js", "/r/b.js"]), "2 files changed after these checks: a.js and b.js.");
-  assert.equal(changedText(["/r/a.js", "/r/b.js", "/r/c.js", "/r/d.js"]), "4 files changed after these checks: a.js, b.js and 2 more.");
-  assert.equal(changedText([]), "");
+  // Each redraw draws the whole window, so only other words are news.
+  const edits = async (...files) => {
+    Object.assign(app, { redraws: 0, reply: work({ files, steps: [step(1, 2)] }), agents: [{ ...app.agents[0], since: app.now }] });
+    await pass(8);
+    const drew = app.redraws > 0;
+    view.render(cx);
+    return drew;
+  };
+  assert.equal(await edits(edited("src/a.js", 200_000), edited("other.js", 2)), false);
+  assert.equal(await edits(edited("src/a.js", 200_000), edited("other.js", 200_000)), true);
 });
 
 test("a new save shows at once, and keeps what the user opened", async () => {
@@ -410,9 +413,24 @@ test("a new save shows at once, and keeps what the user opened", async () => {
   assert.equal(says(view, "proof-check-1-1"), "The address answers 403.");
 });
 
+test("checks with the same words open one by one, also in a newer report", async () => {
+  const groups = ["Web", "App", "Web"].map((name, i) => ({ name, checks: [1, 2].map((n) => check("Smoke", { note: `${name} ${n + 2 * i}` })) }));
+  const view = await open(report({ groups })), notes = () => all(view.render(cx)).filter(({ $id }) => $id?.startsWith("proof-check-")).map(text).filter((words) => /^(Web|App|New)/.test(words));
+  for (const id of ["check-1-1", "check-2-0"]) await click(view, id);
+  assert.deepEqual(notes(), ["App 4", "Web 5"]);
+  rmSync(join(app.home, "data/checks", idOf(1)), { recursive: true });
+  save(2, report({ groups: [{ name: "New", checks: [check("Smoke", { note: "New 1" })] }, groups[0], groups[2], groups[1]] }));
+  app.change();
+  await pass(3, view);
+  assert.deepEqual(notes(), ["Web 5", "App 4"]);
+});
+
 test("the keys go through the lines, open a proof and go back to the terminal", async () => {
   const view = await open(), chosen = () => all(view.render(cx)).filter((node) => node.$bg === "selected").map(({ $id }) => $id);
-  view.handle.focus();
+  assert.deepEqual(chosen(), [], "the keyboard is elsewhere");
+  app.shared["workbench-checks.opened"] = app.now; // the user opens the panel
+  view.render(cx);
+  await settle();
   assert.deepEqual(chosen(), ["missing-0"]);
   press(view, "enter", "down", "enter");
   await settle();
@@ -425,15 +443,18 @@ test("the keys go through the lines, open a proof and go back to the terminal", 
   assert.deepEqual(chosen(), ["check-1-1"]);
   press(view, "home", "pagedown");
   assert.equal(chosen().length, 1);
+  press(view, "home", "down", "enter", "down");
+  assert.deepEqual(chosen(), ["check-0-1"], "the picture of a closed check is no line");
   const stopped = app.stopped;
   press(view, "x");
   assert.equal(app.stopped, stopped, "other keys are not for the panel");
   press(view, "escape");
+  assert.equal(app.stopped, stopped + 1);
   assert.deepEqual(app.runs.at(-1), ["pane.focus", { pane: "p" }]);
+  app.keyboard = null;
   app.send("focus");
   await settle();
   assert.equal(app.keyboard, view.handle);
-  view.close();
 });
 
 test("with no report, it says why and what to do", async () => {
@@ -443,6 +464,14 @@ test("with no report, it says why and what to do", async () => {
   app.change();
   await pass(3, view);
   assert.match(says(view), /No checks yet/, "never the report of another session");
+  save(2, "{");
+  app.change();
+  await pass(3, view);
+  assert.match(says(view), /No checks yet/, "nor one of which nobody can tell whose it is");
+  save(3, report({ rate: 11 }));
+  app.change();
+  await pass(3, view);
+  assert.match(says(view), /^Checks Cannot read these checks The saved file is damaged\./);
   view = await open(report(), { reply: { status: "unknown", reason: "unreadable" } });
   assert.match(says(view), /Cannot read the record of this session Try again$/);
   app.reply = work({ files: [] });
@@ -462,57 +491,22 @@ test("with no report, it says why and what to do", async () => {
   assert.match(says(view), /No session beside this/);
 });
 
-const TARGET = { machine: "" };
-const why = (sets, more = {}) => Object.values(currentOf({ sets, failed: false }, { target: TARGET, work: work({ files: [] }), ...more }, "~/checks").why).join(" ");
-test("each reason for no report", () => {
-  assert.match(why([], { target: { machine: "box" } }), /runs on box/);
-  assert.match(why(null), /Loading the checks…/);
-  assert.match(why([], { work: null }), /Loading the checks…/);
-  assert.match(currentOf({ sets: null, failed: true }, { target: TARGET, work: work({ files: [] }) }, "~/checks").why.text, /permissions of the folder ~\/checks\./);
-  const read = (json) => [readReport(idOf(1), typeof json === "string" ? json : JSON.stringify(json), ["1.png"])];
-  assert.match(why(read(report({ schema: 2, groups: "new" }))), /newer version/);
-  assert.match(why(read("{")), /No checks yet/, "nobody can tell whose it is");
-  for (const broken of [
-    { groups: [{ name: "A", checks: Array(40).fill(check("one")) }, { name: "B", checks: [check("extra")] }] },
-    { schema: 0 }, { rate: 11 }, { rate: "8" }, { verdict: "" }, { missing: null }, { groups: {} }, { groups: [{ name: "g", checks: [{ text: "a" }] }] },
-    { missing: [missing("a", { blocks: "no" })] }, { missing: Array(41).fill(missing("a")) }, { groups: [{ name: "g", checks: [check("a", { failed: 1 })] }] },
-    ...[{ image: "../../a.png" }, { image: "a.png" }, { width: 0 }, { height: 5000 }, { at: -1 }].map((more) => ({ groups: [{ name: "g", checks: [check("a", { picture: picture(more) })] }] })),
-    ...[{ exit: null }, { here: "yes" }, { text: "a".repeat(40_001) }, { step: 1 }].map((more) => ({ groups: [{ name: "g", checks: [check("a", { command: command("a", more) })] }] })),
-    { groups: [{ name: "g", checks: [check("a", { review: review({ ready: "yes" }) })] }] }, { groups: [{ name: "g", checks: [check("a", { command: command("a"), review: review() })] }] },
-  ]) assert.match(why(read(report(broken))), /damaged/, JSON.stringify(broken).slice(0, 200));
-  const long = { groups: [{ name: "g", checks: [check("a", { command: command("🧪".repeat(20_000)) })] }] };
-  assert.ok(read(report(long))[0].report, "the longest command that checks.py saves");
-  const intact = read(report())[0].report;
-  assert.equal(summaryOf(intact), "4 checks passed, 1 missing.");
-  assert.equal(summaryOf({ ...intact, groups: [] }), "Nothing checked, 1 missing.");
-  assert.equal(summaryOf({ ...intact, missing: [], groups: [{ name: "g", checks: [intact.groups[0].checks[0]] }] }), "1 check passed.");
+test("a report that cannot be read does not look like none, and is read again", async () => {
+  const view = await open(report(), { unreadable: true });
+  assert.equal(says(view), `Checks Cannot read some saved checks Check the permissions of the folder ${app.home}/data/checks.`);
+  app.unreadable = false;
+  await pass(6, view);
+  assert.match(says(view), /^Checks 8\/10/);
 });
 
-test("text of the session cannot control the panel", () => {
-  const [{ report: read }] = [readReport(idOf(1), JSON.stringify(report({ verdict: "a\u202eb\x1b[31mc" })), [])];
-  assert.equal(read.verdict, "a\uFFFDbc");
-  assert.deepEqual(linesOf("10%\r50%\r100%\n\tx\x07\n", 5), { hidden: 0, lines: ["100%", "    x\u2407"] });
-  assert.equal(linesOf("a".repeat(5000), 5).lines[0].length, 400);
-});
-
-test("the folder watch starts after render and ends when Checks closes", async () => {
+test("the folder watch starts after render", async (t) => {
   setup(report());
-  const { watchFolder } = herdr;
-  let watching = false;
-  herdr.watchFolder = () => {
-    watching = true;
-    return Object.assign(watchFolder(), { cancel() { watching = false; } });
-  };
-  try {
-    const view = new Panel();
-    view.init({}, cx);
-    view.render(cx);
-    assert.equal(watching, false);
-    await settle();
-    assert.equal(watching, true);
-    view.close();
-    assert.equal(watching, false);
-  } finally { herdr.watchFolder = watchFolder; }
+  const watch = t.mock.method(herdr, "watchFolder"), view = new Panel();
+  view.init({}, cx);
+  view.render(cx);
+  assert.equal(watch.mock.callCount(), 0);
+  await settle();
+  assert.equal(watch.mock.callCount(), 1);
 });
 
 test("a check of the mod starts nothing", () => {

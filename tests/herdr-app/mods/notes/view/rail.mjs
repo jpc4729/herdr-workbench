@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// The rail at the right edge: its buttons, what they open, and the commands of the palette, which it takes.
+// The rail at the right edge: its buttons and what they open.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { find, until } from "../../../support/herdr.mjs";
-import { COLORS, active, app, block, click, cx, fields, railButtons, railRow, settle } from "../support/host.mjs";
+import { COLORS, active, app, block, click, cx, railButtons, railRow, settle } from "../support/host.mjs";
 
 /** The icon has its file, and the ones of this repo are there. */
 function hasIcon(el, icon) {
@@ -22,11 +22,20 @@ test("the key, the palette and the microphone in the rail open the Voice card, a
     open();
     await until(() => mic().$selected);
     assert.deepEqual([opened.slice(before), mic().$accessibility_label], [[held], "Paste what you said"]);
+    app.redraws = 0;
+    app.send("voice"); // the key repeats while it is down
+    await Promise.resolve();
+    assert.equal(app.redraws, 0);
     voice.card = null; // the card closed
     voice.press.last = 0;
     await until(() => !mic().$selected);
     assert.equal(mic().$accessibility_label, "Talk to the agent");
   }
+  app.pane = { ...app.pane, terminal: null, mod: "other" };
+  app.redraws = 0;
+  app.send("talk");
+  await Promise.resolve();
+  assert.deepEqual([app.notices.map(({ title }) => title), app.redraws], [["No terminal for your words"], 0]);
 });
 
 test("the rail has the tools for the work at the top, and what a session loads and Insights at the bottom", () => {
@@ -73,14 +82,10 @@ test("the rail marks each open panel, also two at once", () => {
   assert.deepEqual(active(rail), ["panel-checks", "panel-sources"]);
   app.panel.children[1].active = "changes";
   assert.deepEqual(active(rail), ["panel-checks"], "Git has its button in the top bar");
-});
-
-test("the key of the old Files panel opens the Explorer in the sidebar", async () => {
-  block("rail");
-  app.sidebar = { id: "sidebar", hidden: true, size: { px: 268 }, children: [{ id: "sidebar-view", active: "spaces", children: [{ id: "spaces" }, { id: "files" }] }] };
-  app.send("files");
-  await Promise.resolve();
-  assert.deepEqual(app.runs, [["layout.select", { stack: "sidebar-view", child: "files" }], ["layout.show", { id: "sidebar" }]]);
+  const tooltip = () => find(rail.render(cx), "panel-sharpen").$tooltip;
+  assert.equal(tooltip(), undefined, "the card beside it says its name");
+  app.panel.children[1].active = "sharpen";
+  assert.equal(tooltip(), "Sharpen");
 });
 
 test("one active style marks a shown note and a shown Insights tab", () => {
@@ -89,30 +94,15 @@ test("one active style marks a shown note and a shown Insights tab", () => {
   const terminal = app.pane;
   app.pane = { pane: "e", terminal: null, mod: "workbench-editor", tab: "a", focused: true, cwd: null, name: `a.md · ${app.home}/herdr-app/notes/a.md` };
   assert.deepEqual(active(rail), ["notes"]);
-  app.pane = { ...app.pane, mod: "workbench-prompt-insights", name: null };
+  app.pane.focused = false;
+  app.others = [terminal];
+  assert.deepEqual(active(rail), [], "the user is in the terminal beside the note");
+  app.others = [];
+  app.pane = { ...app.pane, mod: "workbench-prompt-insights", name: null, focused: true };
   assert.deepEqual(active(rail), ["open-insights"]);
   app.pane = terminal;
   app.others = [{ pane: "i", terminal: null, mod: "workbench-prompt-insights", tab: "elsewhere", focused: true, cwd: null }];
   assert.deepEqual(active(rail), [], "a tab that is not shown marks nothing");
-});
-
-test("the palette has a command for each tool of the rail, which opens it beside the open panel", async () => {
-  const { palette } = JSON.parse(readFileSync(new URL("../../../../../herdr-app/mods/notes/mod.json", import.meta.url), "utf8"));
-  assert.deepEqual(palette.map((entry) => entry.command).toSorted(), ["artifacts", "changes", "checks", "connections", "insights", "new-sticky", "notes", "sharpen", "sharpen-stop", "sharpen-typed", "sources", "stickies", "talk"].map((name) => `workbench-notes.${name}`));
-  const send = async (command) => { app.send(command); await Promise.resolve(); };
-  const rail = block("rail");
-  Object.assign(app.panel, { hidden: false, children: [{ id: "checks", hidden: true }, ...app.panel.children] });
-  await send("checks");
-  assert.deepEqual(app.runs, [["layout.show", { id: "checks" }]]);
-  assert.ok(app.shared["workbench-checks.opened"] > 0, "and it takes the keyboard");
-  await send("insights");
-  assert.deepEqual(app.runs.at(-1), ["tab.new", { mod: "workbench-prompt-insights", props: {}, name: "Insights" }]);
-  await send("stickies");
-  assert.deepEqual(active(rail), ["toggle-stickies"]);
-  await send("notes");
-  await until(() => find(rail.render(cx), "recent-notes"));
-  assert.deepEqual(active(rail), ["notes", "toggle-stickies"]);
-  assert.equal(app.keyboard, fields(find(rail.render(cx), "recent-notes"))[0]);
 });
 
 test("Insights opens one tab, also for two quick clicks, and then selects it in any space", async () => {
@@ -154,7 +144,7 @@ test("Insights opens one tab, also for two quick clicks, and then selects it in 
 });
 
 test("the bar and the rail remember the last terminal for a file's tab, also in a remote space and while the panels are hidden", async () => {
-  const { location } = await import("../../../../../herdr-app/shared/sessions/live/last-terminal.js");
+  const { location } = await import("../../../../../herdr-app/shared/window/last-terminal.js");
   const terminal = app.pane;
   for (const part of ["tools", "rail"]) {
     const view = block(part);

@@ -5,10 +5,10 @@ import { test } from "node:test";
 import { app, Changes, cx, focus, reset } from "../../../support/hosts/changes.mjs";
 import { onClock } from "../../../support/clock.mjs";
 
-const { Checkouts } = await import("../../../../../herdr-app/mods/spaces/git/checkout/checkouts.js");
-const { autoFetch, AUTOFETCH_TICK } = await import("../../../../../herdr-app/mods/spaces/git/operations.js");
+const { Checkouts } = await import("../../../../../herdr-app/mods/spaces/git/state/checkouts.js");
+const { autoFetch, AUTOFETCH_TICK } = await import("../../../../../herdr-app/mods/spaces/git/state/operations.js");
 const { CONFIG_ARGS } = await import("../../../../../herdr-app/shared/git/config.js");
-const { ProjectTree } = await import("../../../../../herdr-app/mods/files/tree/project.js");
+const { ProjectTree } = await import("../../../../../herdr-app/mods/files/state/project.js");
 const { branchState, remoteHint, topOf } = await import("../../../../../herdr-app/shared/git/checkout/facts.js");
 const { default: Vitals } = await import("../../../../../herdr-app/mods/vitals/main.js");
 
@@ -46,7 +46,7 @@ test("a watched checkout at rest starts no program and requests no redraw for a 
     panel.render(cx);
     vitals.render(cx);
     assert.equal(spaces.git.get(root).branch, "main");
-    assert.equal(panel.root, root);
+    assert.equal(panel.checkout.root, root);
     calls.length = app.redraws = 0;
     await pass(60000);
     assert.equal(calls.length, 0);
@@ -54,7 +54,7 @@ test("a watched checkout at rest starts no program and requests no redraw for a 
     status = " M file\0";
     for (const signal of watches.get(root)) signal([root + "/file"]);
     await pass(3000);
-    assert.equal(panel.files[0].path, "file");
+    assert.equal(panel.checkout.files[0].path, "file");
     assert.equal(spaces.git.get(root).dirty, true);
     assert.equal(calls.filter(args => args.includes("status")).length, 1);
     // A HEAD event can land while the more limited status scan is waiting to start.
@@ -63,7 +63,7 @@ test("a watched checkout at rest starts no program and requests no redraw for a 
     branch = "work";
     for (const signal of watches.get(root)) signal([root + "/.git/HEAD"]);
     await pass(5000);
-    assert.equal(panel.branch.branch, "work");
+    assert.equal(panel.checkout.branch.branch, "work");
     assert.equal(spaces.git.get(root).branch, "work");
     app.active = false;
     calls.length = 0;
@@ -74,7 +74,6 @@ test("a watched checkout at rest starts no program and requests no redraw for a 
     await pass(3000);
     assert.ok(calls.some(args => args.includes("status")), "the window catches up");
     spaces.close();
-    panel.close();
   });
 });
 
@@ -98,11 +97,10 @@ test("a watched parent retries an unreadable repository and stops when its count
     const panel = new Changes();
     panel.init({}, cx);
     await pass(5000);
-    assert.equal(panel.repos.repos[0].files, null);
+    assert.equal(panel.checkout.repos.repos[0].files, null);
     await pass(61000);
-    assert.equal(panel.repos.repos[0].files, 1);
+    assert.equal(panel.checkout.repos.repos[0].files, 1);
     assert.equal(calls, 2);
-    panel.close();
   });
 });
 
@@ -143,12 +141,11 @@ test("the visible file diff retries a failed read and goes idle after recovery",
     panel.init({}, cx);
     panel.render(cx);
     await pass(5000);
-    assert.equal(panel.diff.said?.kind, "failed");
+    assert.equal(panel.diff.diff.said?.kind, "failed");
     await pass(61000);
-    assert.equal(panel.diff.said, null);
-    assert.match(panel.diff.text, /\+new/);
+    assert.equal(panel.diff.diff.said, null);
+    assert.match(panel.diff.diff.text, /\+new/);
     assert.equal(calls, 2);
-    panel.close();
   });
 });
 
@@ -171,11 +168,10 @@ test("Git rediscovers pull requests if origin could not be read on a branch with
     const panel = new Changes();
     panel.init({}, cx);
     await pass(61000);
-    assert.equal(panel.branch.publish.remote, "origin");
+    assert.equal(panel.checkout.branch.publish.remote, "origin");
     assert.deepEqual([urls, lists], [1, 0]);
     await pass(245000);
     assert.equal(lists, 1);
-    panel.close();
   });
 });
 

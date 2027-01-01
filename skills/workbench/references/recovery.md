@@ -32,5 +32,5 @@ Never run `hc server restart` or `hc server stop` unless the user asks. Both rea
 # Prompt history
 
 Claude Code and Codex save the text that hc types as user prompts. Only with the user's explicit approval, run `herd.py clean-history` to replace the Workbench prompts that it recognizes with spaces in `history.jsonl`. Ordinary messages and prompts with extra words stay. An exact copy of a notice can go too. Workbench leaves these files alone during runs.
-This covers the Claude and Codex accounts of a marked Workbench install. A linked account has its history in the user's own folder, such as `~/.claude/history.jsonl`, so name each such file when you ask for approval. It skips missing or invalid connection markers, pending sign-ins, removed accounts, histories that are links and backup profiles. Other folders, transcripts and the histories of Grok and agy stay as they are.
+This covers the Claude and Codex accounts of a marked Workbench install. It skips linked accounts, whose history is in the user's own folder, missing or invalid connection markers, pending sign-ins, removed accounts, histories that are links and backup profiles. Other folders, transcripts and the histories of Grok and agy stay as they are.
 An open session keeps its own copy. In Codex, a blank line can cost one more press of Up.

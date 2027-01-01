@@ -67,7 +67,7 @@ Short notes that stay on top of your terminals, in every project. They save as y
 - [Fork or hand over](docs/sessions.md#start-from-another-session) a session, also to another tool.
 - [Explorer](docs/files.md) shows the files of all repositories, and warns if two sessions edit the same file.
 - [Sharpen](docs/sharpen.md) turns a rough prompt into a short, direct one.
-- [Insights](docs/sessions.md#insights) shows usage and prompt patterns.
+- [Insights](docs/sessions.md#insights) shows usage, and your prompts and sessions.
 
 ## Workflow
 
@@ -92,43 +92,38 @@ You need macOS and:
 
 - [Herdr Desktop and its core](https://herdr.dev/), with `herdr-app` and `hc` on your PATH (check with `command -v herdr-app hc`)
 - the CLI of each agent that you want to use, such as Claude Code or Codex
-- [Homebrew](https://brew.sh) and [Rust](https://rustup.rs) 1.88 or later
+- Git and Python, which Apple gives you: run `xcode-select --install` and wait until its dialog is done
+- [ripgrep](https://github.com/BurntSushi/ripgrep#installation) for the search in files, such as with `brew install ripgrep`
 
-Get Git, Python and a C compiler from Apple. Wait until the dialog of this command is done:
-
-```sh
-xcode-select --install
-```
-
-Then install the other tools and Workbench. `-n` shows the files and installs nothing:
+Put the layout and its mods in the folder of Herdr. This changes nothing else there:
 
 ```sh
-brew install jq ripgrep fzf
 git clone https://github.com/jpc4729/herdr-workbench.git
 cd herdr-workbench
-./install.sh -n
+scripts/pack-layout ~/.config/herdr-app
 ```
 
-Read the list, then install:
+Open Herdr and choose the layout:
 
 ```sh
-./install.sh
+herdr-app do layout.switch '{"name":"workbench"}'
 ```
+
+`Ctrl Shift L` goes back to your other layout and to this one.
 
 > [!IMPORTANT]
 > Workbench adds no approval rules to a main session. Your own rules and the permission mode of the tool still apply, but they can allow a push to Git. [Set your own limits](docs/setup/profile.md#set-your-own-limits) before you start.
 
-1. Run the `--desktop` command that the installer prints. Use it each time to open Workbench.
-2. Click `+` in the sidebar, choose “Connect account” and sign in, or [use a login that you already have](docs/accounts.md#connect-an-account).
-3. Click `+` again, enter a project folder and choose the account.
+1. Click `+` in the sidebar, choose “Connect account” and sign in, or [use a login that you already have](docs/accounts.md#connect-an-account).
+2. Click `+` again, enter a project folder and choose the account.
 
-Workbench installs into one private folder. Your projects, shell and usual Herdr settings stay as they are. To update, run `git pull` and `./install.sh`. See [all requirements, options and removal](docs/install.md).
+To update, run `git pull` and `scripts/pack-layout ~/.config/herdr-app` again. See [all requirements, files and removal](docs/install.md).
 
 ## Documentation
 
 | Topic            | Pages                                                                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Start            | [Install, update and remove](docs/install.md) · [Accounts](docs/accounts.md) · [Project folders](docs/setup/projects.md) · [Picker](docs/guides/picker.md) |
+| Start            | [Install, update and remove](docs/install.md) · [Accounts](docs/accounts.md) · [Project folders](docs/setup/projects.md) |
 | Window           | [Sessions](docs/sessions.md) · [Tabs, search and keys](docs/guides/tabs.md) · [Explorer](docs/files.md) · [Git and worktrees](docs/git.md)     |
 | Panels and tools | [Artifacts](docs/artifacts.md) · [Checks](docs/checks.md) · [Connections](docs/connections.md) · [Rules & skills](docs/sources.md) · [Notes and Stickies](docs/notes.md) · [Sharpen](docs/sharpen.md) · [Voice](docs/guides/voice.md) |
 | Agents           | [Workflows](docs/guides/workflows.md) · [Profile](docs/setup/profile.md) · [Workers](docs/guides/workers.md)                                                |
@@ -136,4 +131,4 @@ Workbench installs into one private folder. Your projects, shell and usual Herdr
 
 ## License
 
-[MIT](LICENSE). The [tool logos and font](workbench-cli/assets/LICENSE-LobeHub.txt), [Lucide icons](herdr-app/mods/spaces/icons/LICENSE), [file icons](herdr-app/mods/files/icons/LICENSE) and [service logos](herdr-app/mods/connections/logos/LICENSES.md) have their own licenses. The mods that adapt Herdr code include their Apache License 2.0 files.
+[MIT](LICENSE). The [tool logos](herdr-app/mods/connections/logos/LICENSE-LobeHub.txt), [Lucide icons](herdr-app/mods/spaces/icons/LICENSE), [file icons](herdr-app/mods/files/icons/LICENSE) and [service logos](herdr-app/mods/connections/logos/LICENSES.md) have their own licenses. The mods that adapt Herdr code include their Apache License 2.0 files.

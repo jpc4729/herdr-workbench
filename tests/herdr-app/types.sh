@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The types of the mods, as their JSDoc gives them. Herdr writes the types of its own modules beside its app at each
-# start, so this needs a computer with Workbench installed, and `tsc`. Without them it says so and passes.
+# start, so this needs a computer with Herdr Desktop, started once, and `tsc`. Without them it says so and passes.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-types=${HERDR_TYPES:-$HOME/.local/share/herdr-workbench/herdr-app}
+types=${HERDR_TYPES:-$HOME/.config/herdr-app}
 if ! command -v tsc > /dev/null; then echo "skipped: no tsc" && exit 0; fi
 if [[ ! -f $types/herdr.d.ts || ! -f $types/gpui-kit.d.ts ]]; then echo "skipped: no Herdr types in $types" && exit 0; fi
 
@@ -17,7 +17,8 @@ cat > "$dir/tsconfig.json" << 'JSON'
   "compilerOptions": {
     "target": "ES2022", "module": "ES2022", "moduleResolution": "bundler", "lib": ["ES2023"], "types": [],
     "paths": { "herdr": ["./herdr.d.ts"] },
-    "checkJs": true, "allowJs": true, "strict": true, "strictNullChecks": false, "noEmit": true
+    "checkJs": true, "allowJs": true, "strict": true, "strictNullChecks": false, "noEmit": true,
+    "noUnusedLocals": true, "noUnusedParameters": true
   },
   "include": ["*.d.ts", "mods/**/*.js", "shared/**/*.js"]
 }

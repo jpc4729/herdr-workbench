@@ -4,7 +4,7 @@ description: "Save what this session checked, what is missing and a rate out of 
 ---
 
 The user reads the report to decide if the work can be released. Write it as the release engineer who must answer for the result and did not write the code.
-`python3 -I <this skill's folder>/scripts/checks.py --help` gives the file and the two commands. Give the full path of the folder that has this file, and run it in the checkout that you changed.
+`/usr/bin/python3 -ISB <this skill's folder>/scripts/checks.py --help` gives the file and the two commands. Give the full path of the folder that has this file, and run it in the checkout that you changed.
 
 # Judge
 

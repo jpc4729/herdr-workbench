@@ -7,14 +7,14 @@
 // it opened. A click leaves it on its pane.
 import { checking } from "herdr";
 import { giveKeyboardBack } from "../keyboard.js";
+import { CLEAR, PANEL_ROW } from "../look.js";
 import { div } from "gpui-kit";
 import { Popup } from "gpui-base";
 
-/** @import { Color, Context, Element, FocusHandle, KeyEvent } from "gpui-kit" */
+/** @import { Color, Context, Element, FocusHandle, KeyEvent, Role } from "gpui-kit" */
 /** @typedef {(cx: Context) => void} RowAction */
 /** @typedef {{activate: RowAction, menu?: RowAction, pick?: RowAction, fold?: (folded: boolean, cx: Context) => void, pointerMenu?: RowAction}} RowKeys */
 
-const NO_RING = "#00000000";
 // The keys that move the keyboard between rows: a focused row shows its ring
 // only after one of them, not after a click.
 const MOVE_KEYS = new Set(["tab", "shift-tab", "up", "down", "left", "right"]);
@@ -235,7 +235,7 @@ export class RowFocus {
         .child(Popup.new(`details-${id}`, div().size(1)).anchor("top_left").content(detail)));
     }
     return this.tabStop(row, handle, this.picks(id, actions))
-      .border_1().border_color(NO_RING).focus((s) => s.border_color(this.keyboard ? t.accent : NO_RING))
+      .border_1().border_color(CLEAR).focus((s) => s.border_color(this.keyboard ? t.accent : CLEAR))
       .on_mouse_down("left", (_e, cx) => this.pointerPressed(id, cx))
       .on_mouse_down("middle", (_e, cx) => this.pointerPressed(id, cx))
       .on_mouse_down("right", (_e, cx) => {
@@ -247,6 +247,13 @@ export class RowFocus {
   /** @param {string} id @param {RowKeys} actions @returns {RowKeys} */
   picks(id, { pick, ...actions }) {
     return pick ? { ...actions, pick: (cx) => { this.spaced = id; pick(cx); } } : actions;
+  }
+
+  // Native lazy lists forbid handlers. Leave one cheap keyboard target for each row off the screen, so that native Tab order
+  // and scroll_to_item indices never change.
+  /** @param {string} id @param {string} label @param {RowKeys} keys @param {{ height?: number, role?: Role }} [row] */
+  far(id, label, keys, { height = PANEL_ROW, role = "button" } = {}) {
+    return this.tabStop(div().id(id).h(height).flex_none().role(role).accessibility_label(label), this.handle(id), this.picks(id, keys));
   }
 
   // Preserve native traversal and immediate keyboard activation even if the

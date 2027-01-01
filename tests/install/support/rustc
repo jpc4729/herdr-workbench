@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-set -eu
-[[ $1 == -vV ]]
-[[ $BUILD != no-host ]] || exit 0
-echo 'host: aarch64-apple-darwin'

@@ -1,21 +1,19 @@
 // What an open check shows: what the agent did, and the command, the review or the picture that proves it.
 import { div, image } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
-import { appHome, exec, home, notify } from "herdr";
-import { picturePath } from "../../../shared/storage/previews.js";
-import { dataHome } from "../../../shared/paths.js";
-import { errorMessage } from "../../../shared/errors.js";
+import { home } from "herdr";
+import { picturePath } from "../../../shared/paths.js";
 import { ICON, icon } from "../../../shared/ui/icon.js";
 import { SMALL, focusRing, font, lineHeight, textSize } from "../../../shared/ui/look.js";
 import { clock } from "../../../shared/time.js";
 import { total } from "../../../shared/words.js";
-import { linesOf } from "../text.js";
-import { placeText } from "./words.js";
+import { linesOf } from "../model/text.js";
+import { placeText } from "../model/words.js";
 
 /** @import { Color, Element } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { Output } from "../outputs.js" */
-/** @import { Check, Command, Picture, Review } from "../report.js" */
+/** @import { Output } from "../data/proof.js" */
+/** @import { Check, Command, Review } from "../model/report.js" */
 
 const REPORT = 24, INPUT = 6; // lines of a review and of a command
 const TALLEST = 480; // px of a picture in the list
@@ -52,22 +50,13 @@ export function reviewProof({ at, ready, reason, report }, t) {
   ];
 }
 
-/** In the app home. @param {string} name that report.js checked @param {string} report its ID */
-const fileOf = (name, report) => `data/checks/${report}/${name}`;
-
-/** @param {Picture} picture @param {string} report its ID */
-export function openPicture({ image: name }, report) {
-  exec("/usr/bin/open", [`${dataHome(appHome())}/${fileOf(name, report)}`]).then(({ code, stderr }) => {
-    if (code !== 0) throw Error(stderr.trim() || "macOS did not open it.");
-  }).catch((e) => notify({ title: "Cannot open the picture", body: errorMessage(e), level: "error" }));
-}
-
-/** Never enlarged, and never higher than the list needs. @param {Check & { picture: Picture }} check @param {string} report its ID @param {number} width in px for the picture @param {boolean} chosen @param {Theme} t @returns {Element} */
-export function pictureProof({ id, text, picture }, report, width, chosen, t, ready = true) {
+/** Never enlarged, and never higher than the list needs. `width` is in px for the picture, and `state` is that of its copy, which Herdr can show.
+ * @param {Check} check @param {{ report: string, width: number, chosen: boolean, state?: Output["state"], press: () => void }} how @param {Theme} t @returns {Element} */
+export function pictureProof({ id, text, picture }, { report, width, chosen, state, press }, t) {
   if (!picture.image) return line("The picture is gone. To get a new one, ask in the session: “update the checks”.", t.muted);
-  const scale = Math.min(1, width / picture.width, TALLEST / picture.height);
+  const scale = Math.min(1, width / picture.width, TALLEST / picture.height), failed = state === "failed" ? "Preview failed. " : "";
   return focusRing(Button.new(`picture-${id}`), t, chosen ? t.accent : t.border).flex().flex_col().flex_none().items_start().p(0).rounded(4).overflow_hidden().cursor_pointer().hover((s) => s.border_color(t.muted))
-    .tooltip("Open the picture in its app").accessibility_label(`Picture of “${text}”. Open it in its app`).on_click(() => openPicture(picture, report))
-    .when(ready, el => el.child(image(picturePath("checks", report, picture.image)).w(picture.width * scale).h(picture.height * scale)))
-    .child(h_flex().px(8).h(22).gap(6).items_center().text_size(SMALL).text_color(t.muted).child(icon(ICON.outside)).child("Open"));
+    .tooltip("Open the picture in its app").accessibility_label(`Picture of “${text}”. ${failed}Open it in its app`).on_click(press)
+    .when(state === "done", (el) => el.child(image(picturePath("checks", report, picture.image)).w(picture.width * scale).h(picture.height * scale)))
+    .child(h_flex().px(8).h(22).gap(6).items_center().text_size(SMALL).text_color(t.muted).child(icon(ICON.outside)).child(`${failed}Open`));
 }

@@ -23,7 +23,7 @@ The Git panel shows the branch of the checkout at the top, and its [pull request
 - No commit runs while a file is under “Conflicts”, and “Commit changes…”, Pull and Push wait until the merge or the rebase is done. “Mark as resolved…” stages the file. It asks first, and says if the file still has conflict marks. The diff shows the marks in yellow.
 - The counts of lines include new files, except those that are not text or larger than 256 KB. The list shows up to 1,000 files, with conflicts and staged files first. The counts include all files. “Commit staged” includes every staged file, including those the list cannot show.
 - If `git status` fails, the panel keeps the last list, says that it can be out of date, and commits nothing until “Try again” or a later refresh works.
-- Discard asks first, because Git cannot bring the changes back. It moves a new file to the Trash. If a new file has a staged version and later edits, only the version in the folder goes to the Trash, and the staged version is lost. If the file changed after the question, Workbench discards nothing. Discard on a staged file also removes its later changes. It does not offer to discard a conflict or a submodule.
+- Discard asks first, because Git cannot bring the changes back. It moves a new file to the Trash. If a new file has a staged version and later edits, only the version in the folder goes to the Trash, and the staged version is lost. If the file or its staged version changed after the question, Workbench discards nothing. Discard on a staged file also removes its later changes. It does not offer to discard a conflict or a submodule.
 - The tab shows the diff with two sides if it is at least 900 pixels wide. Both sides scroll sideways together, also with the Left and Right keys. `Option F5` goes to the next change and `Shift Option F5` to the one before.
 - The buttons above the diff stage, unstage or discard only the change that you are at. If the change is not on the screen, the first press only shows it. If the file changed since the diff was read, Workbench changes nothing. This works for a file that Git already had. Discard of one change works only on this Mac, and not if Git stores the file in another form, such as with other line ends, or has a version that is not UTF-8 text.
 - The message and both buttons are at the bottom. “Commit staged” or “Commit all” commits at once and stays local. “Commit changes…” opens [the dialog](#review-push-and-open-a-pull-request) with your message, where you can also push or open a pull request.
@@ -67,7 +67,7 @@ Click “Commit changes…” at the bottom of the Git panel, in the `…` menu 
 
 If a hook or Git stops the commit, a message says that nothing was committed and shows the last lines of the output. The dialog has your message when you open it again for that checkout.
 
-In a small window, scroll the file list and the form separately. A commit review expires after ten minutes. Then “Review again” reads the branch again and keeps what you wrote. Actions in commit and worktree notifications are available once for one minute. Choose “Git: Show Git output” for errors and recovery steps. For two minutes after a failure this opens the last failed checkout’s log, even if you select another session. The log is at `<root>/herdr-app/git.log`.
+In a small window, scroll the file list and the form separately. A commit review expires after ten minutes. Then “Review again” reads the branch again and keeps what you wrote. Actions in commit and worktree notifications are available once for one minute. Choose “Git: Show Git output” for errors and recovery steps. For two minutes after a failure this opens the last failed checkout’s log, even if you select another session. The log is at `~/.config/herdr-app/git.log`.
 
 ## Manage worktrees
 
@@ -79,7 +79,7 @@ Open `…` on a repository in Spaces. See [Project folders](setup/projects.md) f
 
 ### A rule for branch names
 
-To keep the names of new branches in one form, put a `branches.json` in your [profile](setup/profile.md) and run `"$workbench" --setup`:
+To keep the names of new branches in one form, put a `branches.json` in your [profile](setup/profile.md):
 
 ```json
 {

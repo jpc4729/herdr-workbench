@@ -1,6 +1,7 @@
 // The checks before a worktree or a branch is removed: files, submodules, a stale record, and what is merged. Start
 // shows them, and Spaces repeats them before it removes.
 import { exec } from "herdr";
+import { PYTHON } from "../paths.js";
 import { gitError } from "./checkout/state.js";
 
 /** @import { ExecResult } from "herdr" */
@@ -92,10 +93,10 @@ sys.exit(1)`;
 export async function checkStaleWorktree(primary, path) {
   const root = await exec("git", ["-C", primary, "rev-parse", "--path-format=absolute", "--git-path", "worktrees"]);
   if (root.code !== 0) throw new Error("Cannot locate the worktree records");
-  const args = ["-IS", "-c", RECORD, root.stdout.replace(/\n$/, ""), path];
+  const args = ["-ISB", "-c", RECORD, root.stdout.replace(/\n$/, ""), path];
   /** @param {string} [branch] */
   async function inspect(branch) {
-    const result = await exec("python3", branch ? [...args, branch] : args);
+    const result = await exec(PYTHON, branch ? [...args, branch] : args);
     if (result.code === 2) throw new Error("The missing worktree retains submodule history. Recover it before removing the worktree.");
     if (result.code === 3) throw new Error("Cannot rule out staged changes. Recover the missing worktree before removing it.");
     if (result.code === 4) throw new Error("The worktree changed. Check the branch again.");
@@ -158,7 +159,7 @@ export async function unpushedSubmodules(path, gitDir, runGit, error) {
       if (keys.code !== 0 && !(keys.code === 1 && !keys.stderr.trim())) throw error(keys, "config");
       declared = submoduleNames(keys.stdout);
     }
-    const dirs = await exec("python3", ["-IS", "-c", MODULES, `${parentDir}/modules`]);
+    const dirs = await exec(PYTHON, ["-ISB", "-c", MODULES, `${parentDir}/modules`]);
     if (dirs.code !== 0) throw error(dirs, "list modules", declared.length === 1 ? prefix + declared[0] : undefined);
     for (const name of dirs.stdout.split("\0").filter(Boolean).sort()) {
       const dir = `${parentDir}/modules/${name}`;

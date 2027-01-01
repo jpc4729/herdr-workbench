@@ -1,6 +1,6 @@
 // The pane that shows the artifacts of a session, at the right of its terminal. Each tab has at most one.
 import { notify, panes, run, spaces } from "herdr";
-import { ARTIFACTS, keepTerminal, shownTerminal } from "../../sessions/live/last-terminal.js";
+import { ARTIFACTS, keepTerminal, shownTerminal } from "../last-terminal.js";
 
 /** The name of the pane while the session has no artifact. */
 export const NO_ARTIFACT = "Artifacts";

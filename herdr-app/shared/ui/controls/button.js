@@ -2,7 +2,7 @@
 // reader, takes the keyboard with Tab and shows it.
 import { div } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { icon as drawIcon, spinner } from "../icon.js";
+import { ICON, icon as drawIcon, spinner } from "../icon.js";
 import { CLEAR, EDGE_BUTTON, EDGE_ICON, SMALL, TEXT, focusRing, inkOn } from "../look.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
@@ -46,6 +46,11 @@ export function iconButton({ id, icon, about, size = 22, glyph = 13, on = false,
     })
     .child(busy ? spinner(t.muted, glyph) : drawIcon(icon, glyph));
 }
+
+/** In px: the last column of a row, which it keeps for its “…”. Nothing moves when the pointer comes. */
+export const LAST = 20;
+/** The “…” of a row, which opens its menu. @param {{ id: string, title: string, on?: boolean, busy?: boolean, press: (cx: Context) => void }} button @param {Theme} t */
+export const moreButton = ({ id, title, on, busy, press }, t) => iconButton({ id, icon: ICON.more, about: `Actions for ${title}`, size: LAST, glyph: 14, on, busy, inRow: true, press }, t);
 
 /**
  * A button of the bar at the left edge of the window or of the rail at the right one. `mark` is the color of a dot at its corner, and `down` runs at the press, before the click.

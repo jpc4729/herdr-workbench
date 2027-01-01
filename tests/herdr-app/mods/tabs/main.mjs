@@ -13,7 +13,7 @@ fakeHerdr(app, {
   ScrollHandle: { new: () => ({ offset: () => ({ x: 0 }), viewport_size: () => ({ width: app.view }), scroll_to_item() {} }) },
   // As in Herdr, each call gives new objects.
   spaces: () => app.spaces.map((s) => ({ ...s, tabs: s.tabs.map((t, i) => ({ ...t, index: i + 1 })) })), props: () => app.props,
-  theme: () => ({ foreground: "#f", muted: "#m" }), focused: () => app.pane, window: () => ({ platform: app.platform ?? "macos", visible: app.visible ?? true, titlebar: "system", buttons: false }), appHome: () => "/app", keys: () => app.keys ?? [],
+  focused: () => app.pane, window: () => ({ platform: app.platform ?? "macos", visible: app.visible ?? true, titlebar: "system", buttons: false }), appHome: () => "/app", keys: () => app.keys ?? [],
   run: (...args) => { app.log.push(args); app.onRun?.(...args); }, openOverlay: (spec) => `o${app.log.push(["overlay", spec])}`, closeOverlay: (id) => { app.log.push(["close", id]); },
   nextCommand: () => new Promise((resolve) => { app.listeners++; app.send = resolve; }),
   pickFiles: (options) => { app.picks.push(options); return new Promise((resolve, reject) => Object.assign(app, { pick: resolve, fail: reject })); },
@@ -30,10 +30,14 @@ fakeHerdr(app, {
   },
 });
 const { default: Tabs } = await import("../../../../herdr-app/mods/tabs/main.js");
-const { DIRTY, TROUBLE, fileKey, globalFiles, replaceTab, setGlobal } = await import("../../../../herdr-app/shared/window/files/open.js");
-const { label } = await import("../../../../herdr-app/shared/sessions/live/label.js");
-const { tabsWidth, textWidth } = await import("../../../../herdr-app/shared/window/layout/tabs.js");
+const { globalFiles, replaceTab, setGlobal } = await import("../../../../herdr-app/shared/window/files/editors.js");
+const { DIRTY, TROUBLE } = await import("../../../../herdr-app/shared/window/files/shared-keys.js");
+const { fileKey } = await import("../../../../herdr-app/shared/window/files/key.js");
+const { label } = await import("../../../../herdr-app/shared/window/layout/tab-names.js");
+const { tabsWidth } = await import("../../../../herdr-app/shared/window/layout/tabs.js");
+const { widthOf } = await import("../../../../herdr-app/shared/ui/text-width.js");
 const { ask } = await import("../../../../herdr-app/shared/sessions/close.js");
+const { endCommand } = await import("../../../../herdr-app/shared/sessions/menu.js");
 const { fileIcon } = await import("../../../../herdr-app/shared/ui/icons/file-icons.js");
 const { ICON } = await import("../../../../herdr-app/shared/ui/icon.js");
 
@@ -146,7 +150,7 @@ test("terminals with the same name show their folder, or the place of their tab 
 
 test("the toolbar reserves the size that each tab draws, with all its marks", () => {
   const drawn = (el) => {
-    if (typeof el === "string") return textWidth(el);
+    if (typeof el === "string") return widthOf(el);
     if ("$absolute" in el) return 0;
     if (el.$size) return el.$size;
     const inner = el.kids.reduce((sum, child) => sum + drawn(child), 0);
@@ -165,7 +169,7 @@ test("the toolbar reserves the size that each tab draws, with all its marks", ()
   let sum = 0;
   for (const { id } of app.tabs) sum += drawn(find(ui.draw(), `tab-slot-${id}`));
   assert.equal(tabsWidth(globalThis.fakeHerdr.spaces()[0].tabs, app.panes), sum);
-  assert.ok(textWidth("修复") >= 25, "wide letters");
+  assert.ok(widthOf("修复") >= 25, "wide letters");
 });
 
 // The layout as Herdr changes it, with the panel that the toolbar opened.
@@ -267,7 +271,7 @@ test("on the active tab the unsaved dot gives way to the × under the pointer", 
   assert.equal(close(ui.tab("a")).$accessibility_label, "Close tab");
   app.shared[DIRTY] = { [fileKey(TS)]: true };
   assert.deepEqual(pictures(close(ui.tab("a"))), []);
-  assert.deepEqual(dots(ui.tab("a")), ["#f"], "one dot, in the tab's ink");
+  assert.deepEqual(dots(ui.tab("a")), ["strong"], "one dot, in the tab's ink");
   assert.equal(close(ui.tab("a")).$accessibility_label, "Close tab, unsaved edits");
   const before = app.redraws;
   close(ui.tab("a")).$on_hover(true, cx);
@@ -275,7 +279,7 @@ test("on the active tab the unsaved dot gives way to the × under the pointer", 
   assert.deepEqual(pictures(close(ui.tab("a"))), [CLOSE]);
   assert.deepEqual(dots(ui.tab("a")), []);
   close(ui.tab("a")).$on_hover(false, cx);
-  assert.deepEqual(dots(ui.tab("a")), ["#f"]);
+  assert.deepEqual(dots(ui.tab("a")), ["strong"]);
   close(ui.tab("a")).$on_click({}, cx);
   assert.deepEqual(app.log.at(-1), ["tab.close", { id: "a", confirmed: true }]);
 });
@@ -287,13 +291,13 @@ test("a tab that hid under the pointer comes back with its dot", () => {
   const show = (id) => { for (const t of app.tabs) t.active = t.id === id; ui.draw(); };
   show("b");
   show("a");
-  assert.deepEqual(dots(ui.tab("a")), ["#f"]);
+  assert.deepEqual(dots(ui.tab("a")), ["strong"]);
 });
 
 test("other tabs have a muted dot at the right", () => {
   app.shared[DIRTY] = { [fileKey(MD)]: true };
   const ui = start(), el = ui.tab("c"), [mark] = el.kids.at(-1).kids;
-  assert.deepEqual([mark.$id, mark.$bg, mark.$accessibility_label, mark.$tooltip], ["unsaved-c", "#m", "Unsaved edits", "Unsaved edits"]);
+  assert.deepEqual([mark.$id, mark.$bg, mark.$accessibility_label, mark.$tooltip], ["unsaved-c", "muted", "Unsaved edits", "Unsaved edits"]);
   assert.deepEqual(["a", "b", "d"].flatMap((id) => dots(ui.tab(id))), []);
 });
 
@@ -483,6 +487,13 @@ test("open-file opens the picked file in the space of the command", async () => 
   assert.deepEqual(opened(), [{ mod: "workbench-editor", props: { path: TS }, name: "main.ts", space: "s1" }]);
 });
 
+test("open goes to the line and the space that the command names, as after a click on a link in a terminal", async () => {
+  startEmpty();
+  await send(`open:${JSON.stringify({ path: TS, space: "s2", line: 2, column: 1 })}`);
+  const { key, line, column } = app.shared["workbench-editor.goto"];
+  assert.deepEqual([opened(), key, line, column], [[{ mod: "workbench-editor", props: { path: TS }, name: "main.ts", space: "s2" }], fileKey(TS, null), 2, 1]);
+});
+
 test("a second open-file is ignored while the picker is open, and reopen-file still works", async () => {
   startEmpty();
   await send("open-file");
@@ -620,10 +631,36 @@ test("the close of one pane of a split asks for that pane only", async () => {
   start().draw();
   app.panes.push({ ...terminal("d", zsh), pane: "p-e", terminal: "t-e" });
   const { title, lines, command } = question(await did("close-pane:p-d")).props;
-  assert.deepEqual([title, lines, command], ["Close this pane?", ["Claude Code is working"], { name: "pane.close", args: { pane: "p-d" } }]);
+  assert.deepEqual([title, lines, command], ["Close this pane?", ["Claude Code is working"], { name: 'workbench-tabs.end-now:{"terminal":"t-d","named":["t-d:Claude Code"],"pane":"p-d"}' }]);
+  const answer = command.name.replace("workbench-tabs.", "");
+  app.terminals = [{ address: "s1", parent: "t-d", state: "live", status: "working" }];
+  assert.match(question(await did(answer)).props.detail, /Its 1 sub-agent is busy/, "work that the question did not name gets a new one");
+  app.terminals = [];
+  assert.deepEqual(await did(answer), [["pane.close", { pane: "p-d" }]]);
   assert.deepEqual(await did("close-pane:p-e"), [["pane.close", { pane: "p-e" }]], "a shell at its prompt has no work");
   app.panes[3].status = "idle";
   assert.deepEqual(await did("close-pane:p-d"), [["pane.close", { pane: "p-d" }]]);
+  // Another program in the same terminal is other work.
+  const run = (name, pid) => { app.panes[3].program = { key: name, name, shell: false }; app.panes[3].status = null; app.terminals = [{ address: "t-d", state: "live", foreground: { pid } }]; };
+  run("vim", 12);
+  const yes = question(await did("close-pane:p-d")).props.command.name.replace("workbench-tabs.", "");
+  for (const next of [["npm", 39], ["node", 12]]) {
+    run(...next);
+    assert.equal(question(await did(yes)).mod, "workbench-confirm", next.join());
+  }
+  run("vim", 12);
+  assert.deepEqual(await did(yes), [["pane.close", { pane: "p-d" }]]);
+});
+
+test("an idle helper without a pane that starts to work before the answer gets a new question", async () => {
+  start().draw();
+  const helper = (status) => { app.terminals = [{ address: "h1", name: "docs", parent: "t-d", state: "live", status, program: { key: "claude", name: "Claude Code", agent: true } }]; };
+  helper("idle");
+  const yes = endCommand("h1").name.replace("workbench-tabs.", "");
+  helper("working");
+  assert.match(question(await did(yes)).props.detail, /It is working/);
+  helper("idle");
+  assert.deepEqual(await did(yes), [["terminal.kill", { terminal: "h1" }]]);
 });
 
 test("the question grows with its text", () => {
@@ -1006,7 +1043,7 @@ test("paths go to the clipboard and Finder shows the file", async () => {
   await turn();
   assert.equal(app.copied, "main.ts");
   await did("reveal:a");
-  assert.deepEqual(app.execs.at(-1), ["open", "-R", TS]);
+  assert.deepEqual(app.execs.at(-1), ["/usr/bin/open", "-R", TS]);
 });
 
 test("Show in Explorer opens that view first, also in a closed sidebar", async () => {
@@ -1076,30 +1113,11 @@ test("Save, Go to line and Preview Markdown go to the editor of the shown tab, o
   for (const command of ["save", "go-to-line", "preview-markdown"]) assert.deepEqual(await told(command), [[], ["No file is open in this tab"]]);
 });
 
-const { KEYS, planKeys } = await import("../../../../herdr-app/mods/tabs/keys.js");
+const { KEYS, planKeys } = await import("../../../../herdr-app/mods/tabs/model/keys.js");
 const SHIPPED = { global: { "cmd-t": "tab.new", "cmd-p": "mod.open:picker", "cmd-w": "tab.close", "ctrl-tab": "tab.next", "ctrl-shift-tab": "tab.prev", "cmd-shift-w": "pane.close" }, terminal: { "alt-left": "send:\u001bb" } };
 
-test("the VS Code keys take only free keys and those as Herdr ships them", () => {
-  const all = planKeys(JSON.stringify(SHIPPED)), file = JSON.parse(all.text);
-  assert.deepEqual([all.added.length, all.kept], [KEYS.length, []]);
-  assert.deepEqual([file.terminal, file.global, file["layout:workbench"]["cmd-p"]], [SHIPPED.terminal, SHIPPED.global, "workbench-tabs.find"], "other layouts keep the keys of Herdr");
-  assert.deepEqual(planKeys(all.text).added, [], "a second time changes nothing");
-  // The user's own keys, also with the modifiers in another order, stay.
-  const own = planKeys(JSON.stringify({ global: { ...SHIPPED.global, "cmd-p": "app.palette", "shift-cmd-f": { command: "terminal.search" }, "cmd-k": "terminal.clear" } }));
-  assert.deepEqual(own.kept, ["cmd-p: app.palette", "shift-cmd-f: terminal.search", "cmd-k: terminal.clear"]);
-  assert.ok(!own.added.some((keys) => /^cmd-(p|k .*|shift-f)$/.test(keys)));
-  assert.equal(JSON.parse(own.text)["layout:workbench"]["cmd-shift-f"], undefined);
-  assert.deepEqual(planKeys(JSON.stringify({ global: { "cmd-T": "tab.new" }, "layout:workbench": { "cmd-w": "tab.close" } })).kept, ["cmd-w: tab.close", "cmd-T: tab.new"], "a capital letter is a key with Shift");
-  assert.deepEqual(planKeys(JSON.stringify({ global: SHIPPED.global, terminal: { "cmd-w": "send:x", "cmd-k": "terminal.clear" } })).kept.sort(), ["cmd-k: terminal.clear", "cmd-w: send:x"], "a key of the terminal wins there");
-  assert.throws(() => planKeys("// mine\n{}"));
-  // One press hides each two-step key that starts with it.
-  const steps = planKeys(JSON.stringify({ global: SHIPPED.global, terminal: { "shift-cmd-e x": "send:x" }, "layout:workbench": { "cmd-w y": "mine" } }));
-  assert.deepEqual(steps.kept, ["cmd-w y: mine", "shift-cmd-e x: send:x"]);
-  assert.ok(!steps.added.includes("cmd-shift-e") && !steps.added.includes("cmd-w") && steps.added.includes("cmd-shift-w"));
-});
-
 test("the menu shows the key of the Workbench layout, not the global one that it replaces", async () => {
-  const { shortcut } = await import("../../../../herdr-app/shared/window/shortcut.js");
+  const { shortcut } = await import("../../../../herdr-app/shared/ui/shortcut.js");
   const bind = (section, keys, action) => ({ section, keys, action });
   app.keys = [bind("global", "cmd-w", "tab.close"), bind("global", "cmd-t", "tab.new"), bind("layout:other", "cmd-j", "workbench-tabs.pin"), bind("layout:workbench", "cmd-w", "workbench-tabs.close")];
   assert.deepEqual(["workbench-tabs.close", "tab.close", "tab.new", "workbench-tabs.pin"].map(shortcut), ["⌘W", "", "⌘T", ""]);
@@ -1258,7 +1276,7 @@ test("a file of all spaces stands after the tabs of each space, with its marks",
   const drawn = ui.tab(ENTRY);
   assert.equal(text(drawn), "My plan");
   assert.equal(icon(drawn).path, fileIcon("plan.md", true).path);
-  assert.deepEqual(dots(drawn), ["#m"]);
+  assert.deepEqual(dots(drawn), ["muted"]);
   assert.match(drawn.$tooltip, /\nShows in all spaces\. Click to bring it to this one\.$/);
   app.shared[DIRTY] = {};
   assert.ok(pictures(ui.tab(ENTRY)).includes(ICON.spaces));
@@ -1274,7 +1292,7 @@ test("the toolbar leaves a file of all spaces its room", async () => {
   const { rowTabs } = await import("../../../../herdr-app/shared/window/files/global.js"), width = () => { const row = rowTabs(app.spaces[0]); return tabsWidth(row.tabs, row.panes); };
   const before = width();
   elsewhere();
-  assert.ok(width() > before + textWidth("plan.md"));
+  assert.ok(width() > before + widthOf("plan.md"));
 });
 
 test("a click brings a file of all spaces here, and it is not marked, dragged or renamed", async () => {
@@ -1429,4 +1447,16 @@ test("a file that comes to another space keeps its pin and the name of its tab",
   app.tabs.push(tab("n", "The plan"));
   ui.draw();
   assert.deepEqual([app.shared["workbench-tabs.pinned"], app.log.at(-1)], [{ n: true }, ["tab.move", { id: "n", index: 1 }]]);
+});
+
+test("a draw looks at each pane a few times, however many tabs there are", () => {
+  /** The looks at the tab of a pane, for each pane. */
+  const looks = (count) => {
+    let reads = 0;
+    app.tabs = app.spaces[0].tabs = Array.from({ length: count }, (_, i) => tab(`t${i}`, String(i + 1), { named: false, active: !i }));
+    app.panes = app.tabs.map(({ id }) => Object.defineProperty(terminal(id, zsh), "tab", { enumerable: true, get() { reads++; return id; } }));
+    start().draw();
+    return reads / count;
+  };
+  assert.deepEqual([10, 100].map((count) => looks(count) <= 20), [true, true], `${looks(10)} and ${looks(100)} looks`);
 });

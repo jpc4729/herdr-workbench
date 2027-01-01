@@ -10,18 +10,18 @@ const id = "00000000-0012-0034-0056-000000000001";
 
 /** What one choice in the menu of the terminal `address` does. */
 async function choose(action, { address = "t1", live = [{ id, profile: "codex-default" }], key = "codex", pane = true, layout = "ready", cwd = "/repo" } = {}) {
-  const done = { opened: [], notes: [], calls: [], copied: [], owner: undefined };
+  const done = { opened: [], notes: [], calls: [], copied: [] };
   const program = { key };
   Object.assign(herdr, {
     machines: () => [{ name: null, layout }, { name: "studio", layout }], appHome: () => "/my home/herdr-app", agents: () => [], run() {},
-    terminals: () => [{ address, program, cwd: cwd && "/start", foreground: { pid: 42 } }],
+    terminals: () => [{ address, program, cwd: cwd && "/start", foreground: { pid: 42 }, labels: { "workbench.session": `codex-default:${id}:43` } }],
     panes: () => (pane ? [{ terminal: address, program, cwd }] : []),
     notify: (note) => done.notes.push(note),
-    exec: async (command, args, { on }) => { done.calls.push({ command, on, ...JSON.parse(args[0]) }); return { code: 0, stdout: JSON.stringify({ live }) }; },
+    exec: async (command, args, { on }) => { done.calls.push({ command, on, ...JSON.parse(args.at(-1)) }); return { code: 0, stdout: JSON.stringify({ live }) }; },
   });
   let task;
   const late = { write_to_clipboard: (text) => done.copied.push(text) };
-  const cx = { spawn(body, options) { done.owner = options?.owner; task = body(late); } };
+  const cx = { spawn(body) { task = body(late); } };
   chooseSession(cx, address, "Fix login", action, (props) => done.opened.push(props));
   await task;
   return done;
@@ -38,10 +38,10 @@ test("only a session of the four tools has choices, and one on another machine o
 
 test("a fork and a summary open the start popup with the session of this moment", async () => {
   for (const step of ["fork", "summary"]) {
-    const { opened, calls, notes, owner } = await choose(step);
+    const { opened, calls, notes } = await choose(step);
     assert.deepEqual(opened, [{ step, folder: "/repo", session: { id, profile: "codex-default", title: "Fix login" } }]);
-    assert.deepEqual(calls, [{ command: "/my home/bin/workbench-search", on: null, op: "identify", live: [{ terminal: "t1", tool: "codex", pid: 42, cwd: "/repo" }] }]);
-    assert.deepEqual([notes, owner], [[], null], "the task outlives a menu popup");
+    assert.deepEqual(calls, [{ command: "/usr/bin/python3", on: null, op: "identify", live: [{ terminal: "t1", tool: "codex", pid: 42, cwd: "/repo", label: `codex-default:${id}:43` }] }], "the label names the process that has the session, such as below the one that made a new worktree");
+    assert.deepEqual(notes, []);
   }
   assert.equal((await choose("fork", { key: "antigravity", pane: false })).calls[0].live[0].tool, "agy", "a terminal with no pane, by the tool's name in Workbench");
 });

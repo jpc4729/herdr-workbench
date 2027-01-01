@@ -13,14 +13,16 @@ const STACK = "sidebar-view", LIST = "spaces", EXPLORER = "files", AGENTS = { id
 const VIEW = "workbench-spaces.view", FILES_FILTER = "workbench-files.filtering";
 /** Whether Sessions hid the Agents block, and not the user. */
 const HID = "workbench-spaces.hid-agents";
-/** The projects in the order of Spaces. The bar writes them, because it always shows. */
-export const PROJECTS = "workbench-spaces.projects";
+const PROJECTS = "workbench-spaces.projects";
 
-/** @returns {Project[]} */
+/** The projects in the order of Spaces. @returns {Project[]} */
 export function projectList() {
   const saved = shared(PROJECTS);
   return Array.isArray(saved) ? saved : [];
 }
+
+/** Spaces tells them, also from its bar, because the bar always shows. @param {Project[]} projects */
+export const shareProjects = (projects) => { if (JSON.stringify(projects) !== JSON.stringify(projectList())) setShared(PROJECTS, projects); };
 
 /** Whether Sessions takes the place of Spaces. */
 export const inSessions = () => shared(VIEW) === "sessions";

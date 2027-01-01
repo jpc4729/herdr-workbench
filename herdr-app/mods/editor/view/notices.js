@@ -1,35 +1,27 @@
 // What the person must know of the file, above its text: that the disk has other text, or that a save did not work.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { askFirst, shortName } from "../../../shared/window/ask.js";
 import { textButton } from "../../../shared/ui/controls/button.js";
 import { ICON, icon } from "../../../shared/ui/icon.js";
 import { GAP, PAD } from "../../../shared/ui/look.js";
-import { baseName } from "../../../shared/window/files/open.js";
-import { onMac } from "../../../shared/window/files/reveal.js";
-import { formatShortcut } from "../../../shared/window/shortcut.js";
+import { onMac } from "../../../shared/window/platform.js";
+import { formatShortcut } from "../../../shared/ui/shortcut.js";
 
 /** @import { AsyncContext } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { OpenFile } from "../document/file.js" */
+/** @import { OpenFile } from "../state/file.js" */
 /** `loses`: it destroys work. @typedef {{ id: string, text: string, about: string, loses?: boolean, run: (cx: AsyncContext) => unknown }} Action */
 /** @typedef {{ text: string, alert?: boolean, actions?: Action[] }} Notice */
 
 /** @param {OpenFile} file @returns {Action} */
 const discard = (file) => ({ id: "discard", text: "Discard my edits", about: `Load the text on disk. ${formatShortcut("secondary-z", onMac())} brings your edits back`, run: (cx) => file.reload(cx) });
 
-/** The yes comes back as a command, because the dialog is another mod. @param {OpenFile} file @returns {Action} */
-const overwrite = ({ key, path }) => ({
-  id: "overwrite", text: "Overwrite…", about: "Replace the text on disk with yours", loses: true,
-  run: () => askFirst({
-    title: "Replace the newer text on disk?", detail: `Another program changed “${shortName(baseName(path))}” after you opened it. Your text takes the place of that change.`,
-    verb: "Overwrite", destructive: true, command: { name: `workbench-editor.overwrite:${JSON.stringify(key)}` },
-  }),
-});
+/** @param {OpenFile} file @returns {Action} */
+const overwrite = (file) => ({ id: "overwrite", text: "Overwrite…", about: "Replace the text on disk with yours", loses: true, run: () => file.askOverwrite() });
 
 /** @param {OpenFile} file @returns {Notice[]} */
 export function noticesOf(file) {
-  const { on, note, conflict, restored, gone, locked, saveError, readError, drafts } = file, again = note && !locked ? "Your next edit creates it again." : "Save to create it again.";
+  const { on, note, conflict, restored, gone, locked, saveError, refused, readError, drafts } = file, again = note && !locked ? "Your next edit creates it again." : "Save to create it again.";
   if (!file.editor) return [];
   /** @type {(Notice | false)[]} */
   const all = [
@@ -39,7 +31,7 @@ export function noticesOf(file) {
     locked && !gone && { text: "This file is read-only. Save replaces it anyway.", alert: true },
     // A note saves its edits, so typing is enough.
     file.deleted() && { text: `This file was deleted on disk. ${again}`, alert: true },
-    Boolean(saveError) && !conflict && { text: `Not saved: ${saveError}`, alert: true },
+    Boolean(saveError) && (!conflict || refused) && { text: `Not saved: ${saveError}`, alert: true },
     Boolean(readError) && { text: `Cannot read the file on disk: ${readError}`, alert: true },
     Boolean(drafts.error) && { text: `No backup of your unsaved edits: ${drafts.error}`, alert: true },
   ];

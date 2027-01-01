@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { all, drawsAsHerdr, fakeHerdr, find, focusHandle, realExec, text, until } from "../../support/herdr.mjs";
+import { all, drawsNow, fakeHerdr, find, focusHandle, realExec, text, until } from "../../support/herdr.mjs";
 import { scratch } from "../../support/scratch.mjs";
 
 // The card with a fake program: `app.say(live)` writes what the program would, and `app.files` has the answers of the card.
@@ -13,15 +13,15 @@ const app = {};
 const herdr = fakeHerdr(app, {
   appHome: () => "/root/herdr-app",
   openOverlay: (spec) => { app.overlays.push(spec); return "o1"; },
-  exec: (command, args, options) => { app.started.push(args.slice(2)); app.options = options; return new Promise((resolve) => { app.end = (live, code = 0) => resolve({ code, stdout: code ? "" : `${JSON.stringify(live)}\n`, stderr: code ? "it broke" : "" }); }); },
+  exec: (command, args, options) => { assert.deepEqual([command, args[0]], ["/usr/bin/python3", "-ISB"]); app.started.push(args.slice(2)); app.options = options; return new Promise((resolve) => { app.end = (live, code = 0) => resolve({ code, stdout: code ? "" : `${JSON.stringify(live)}\n`, stderr: code ? "it broke" : "" }); }); },
   readTextFile: async () => app.live ? JSON.stringify(app.live) : null,
-  writeTextFile: async (path) => { app.log.push(path.split("/").at(-1)); app.files.push(path.split("/").at(-1)); },
-  run: (name, args) => { app.log.push(name); app.runs.push(name); if (name === "pane.focus" && app.focuses) app.focused = { pane: args.pane }; },
+  writeTextFile: async (path) => { if (app.full) throw Error("No space left on device"); app.log.push(path.split("/").at(-1)); app.files.push(path.split("/").at(-1)); },
+  exists: (path) => app.there ?? existsSync(path),
+  run: (name, args) => { app.log.push(name); app.runs.push(name); if (name === "pane.focus" && app.focuses) Object.assign(app, { focused: { pane: args.pane }, keyboard: null }); },
   keys: () => app.keys, theme: () => ({}),
 });
 const { default: Voice } = await import("../../../../herdr-app/mods/voice/main.js");
 const { listening, press, voice } = await import("../../../../herdr-app/shared/window/voice.js");
-drawsAsHerdr(Voice);
 Date.now = () => app.now; // only `later` lets time go by
 const later = (ms) => { app.now += ms; };
 
@@ -46,7 +46,7 @@ async function open(held = true, live = HEARD) {
   card.init(app.props, cx);
   cards.push(card);
   app.live = live;
-  if (live) await until(() => card.live.state === live.state);
+  if (live) await until(() => card.dictation.live.state === live.state);
   return card;
 }
 const drawn = (card) => card.render(cx);
@@ -60,6 +60,8 @@ const lend = (text = "Run the tests.") => { app.clipboard = `${text} `; app.live
 /** The user talked for longer than a tap. */
 const talked = () => later(400);
 const release = (card) => up(card, "space");
+/** The card looks at the recording some times. */
+const looks = async () => { for (let i = 0; i < 9; i++) await cx.sleep(); };
 // Use the same clock as cx.sleep. A real timer can miss all 150 checks of the held key.
 const waitForKeyChecks = () => until(() => app.log.filter((step) => step === 20).length > 3, "the card waits for key release", nextTurn);
 
@@ -68,7 +70,7 @@ afterEach(async () => { for (const card of cards.splice(0)) await card.close(); 
 beforeEach(() => {
   Object.assign(voice, { card: null, press: { from: 0, last: 0, gap: 0, used: false }, recording: null });
   Object.assign(app, {
-    now: 1e12, log: [], clipboard: "mine", started: [], files: [], runs: [], overlays: [], closed: [], notices: [], shared: {}, live: null, active: true, focuses: true, zoom: 1, keyboard: null, keys: [],
+    full: false, there: undefined, now: 1e12, log: [], clipboard: "mine", started: [], files: [], runs: [], overlays: [], closed: [], notices: [], shared: {}, live: null, active: true, focuses: true, zoom: 1, keyboard: null, keys: [],
     spaces: [{ id: "s", active: true, tabs: [{ id: "t", active: true, name: "api", named: true }] }],
     panes: terminals(), focused: { pane: "p", terminal: "t1" },
   });
@@ -82,6 +84,8 @@ test("a hold shows the words live, and the release pastes them without Enter", a
   await again();
   assert.match(text(drawn(card)), /Release to paste/);
   talked();
+  up(card, "control");
+  assert.equal(card.dictation.ending, false, "another key");
   release(card);
   await until(() => app.files.includes("stop"));
   app.log = [];
@@ -89,6 +93,8 @@ test("a hold shows the words live, and the release pastes them without Enter", a
   await until(() => app.files.includes("pasted"));
   const steps = app.log.slice(app.log.indexOf("terminal.paste"), app.log.indexOf("pasted")).filter((step) => step !== 60);
   assert.ok(steps[1] >= 250, `the terminal reads the clipboard before it changes back: ${steps}`);
+  app.live = { ...app.live, level: 0 };
+  await looks();
   assert.deepEqual(app.runs, ["pane.focus", "terminal.paste"], "nothing presses Enter");
   app.end({ ...HEARD, state: "done", text: "Run the tests." });
   await until(() => app.closed.length);
@@ -111,9 +117,9 @@ test("a key that repeats opens one card, and the next press ends a tap", async (
   await until(() => app.files.includes("stop"));
 });
 
-test("Enter and a second click also end the recording, and Escape drops it", async () => {
-  for (const end of [(card) => key(card, "enter"), () => again(false)]) {
-    const card = await open(false);
+test("Enter, Space and a click on the icon also end the recording, and Escape drops it", async () => {
+  for (const [held, end] of [[false, (card) => key(card, "enter")], [false, (card) => key(card, "space")], [true, () => again(false)]]) {
+    const card = await open(held);
     end(card);
     await until(() => app.files.includes("stop"));
     app.files = [];
@@ -226,6 +232,9 @@ test("a click elsewhere says how to go on, and another app ends a hold", async (
   assert.match(text(drawn(card)), /(⌃|Ctrl.?)Space pastes/i);
   app.keys = [];
   assert.deepEqual(app.files, []);
+  app.end({ ...HEARD, state: "failed", error: "It broke." });
+  await until(() => card.dictation.problem);
+  assert.equal(app.keyboard, null, "an error does not take the keyboard from the terminal");
   await card.close();
   const other = await open();
   app.files = [];
@@ -236,12 +245,12 @@ test("a click elsewhere says how to go on, and another app ends a hold", async (
 
 test("an error during a hold is still there after the release, with the words so far", async () => {
   const card = await open();
-  app.end({ ...HEARD, state: "failed", error: "The microphone went away." });
-  await until(() => card.problem);
+  app.end({ ...SILENT, state: "failed", error: "The microphone went away." });
+  await until(() => card.dictation.problem);
   talked();
   release(card);
   assert.deepEqual(app.closed, []);
-  assert.match(text(drawn(card)), /Voice stopped .*The microphone went away\. run the tests Enter copies your words · Esc drops them/);
+  assert.match(text(drawn(card)), /^Voice stopped The microphone went away\. run the tests Enter copies your words · Esc drops them/);
   find(drawn(card), "voice-copy").$on_click({}, cx);
   await until(() => app.closed.length);
   assert.equal(app.clipboard, "run the tests");
@@ -249,11 +258,11 @@ test("an error during a hold is still there after the release, with the words so
 
 test("no key and no click drops the words of a card with a problem, except Escape and Close", async () => {
   const enter = (card) => key(card, "enter"), click = () => again(false), hold = () => again();
-  for (const [end, kept] of [[enter, true], [click, true], [hold, true], [(card) => key(card, "escape"), false], [(card) => find(drawn(card), "voice-close").$on_click({}, cx), false]]) {
+  for (const [end, kept, live] of [[enter, true], [click, true], [hold, true], [(card) => key(card, "escape"), false], [(card) => find(drawn(card), "voice-close").$on_click({}, cx), false], [enter, false, SILENT]]) {
     Object.assign(app, { closed: [], notices: [], clipboard: "mine" });
-    const card = await open(false);
-    app.end({ ...HEARD, state: "failed", error: "It broke." });
-    await until(() => card.problem);
+    const card = await open(false, live);
+    app.end({ ...SILENT, state: "failed", error: "It broke." });
+    await until(() => card.dictation.problem);
     assert.equal(find(drawn(card), "voice-language"), undefined, "it would drop them too");
     await end(card);
     await until(() => app.closed.length);
@@ -267,7 +276,7 @@ test("the key that ended the recording does not close the card that then shows a
   await again();
   down(card, "enter", { is_held: true });
   app.end({ ...HEARD, state: "failed", error: "It broke." });
-  await until(() => card.problem);
+  await until(() => card.dictation.problem);
   for (let i = 0; i < 5; i++) {
     later(100);
     await again();
@@ -295,13 +304,23 @@ test("Enter must be up before the terminal gets the keyboard, else it sends the 
   assert.deepEqual(app.runs, ["pane.focus", "terminal.paste"]);
 });
 
+test("a key that goes up outside the card does not keep the words from the terminal", async () => {
+  const card = await open(false);
+  down(card, "enter");
+  app.keyboard = null;
+  await until(() => !card.typing);
+  app.keyboard = card.handle;
+  lend();
+  await until(() => app.files.includes("pasted"));
+});
+
 test("no end of the card gives the terminal a key that is still down", async () => {
   for (const [name, live] of [["escape", null], ["enter", { ...HEARD, state: "done", text: "" }], ["enter", { ...HEARD, state: "failed", error: "It broke." }]]) {
     Object.assign(app, { runs: [], closed: [], log: [], notices: [] });
     const card = await open(false);
     if (live?.state === "failed") {
       app.end(live);
-      await until(() => card.problem);
+      await until(() => card.dictation.problem);
     }
     down(card, name);
     if (live) app.end(live);
@@ -357,6 +376,135 @@ test("Escape while Enter is still down pastes nothing", async () => {
   assert.ok(!app.runs.includes("terminal.paste") && app.clipboard === "Run the tests. " && !app.files.includes("keep"), "the program gives the clipboard back");
 });
 
+test("Cancel while the terminal gets the keyboard pastes nothing", async () => {
+  const card = await open(false);
+  Object.assign(app, { focuses: false, focused: { pane: "other" } });
+  lend();
+  await until(() => app.runs.includes("pane.focus"), "the card asks for the terminal", nextTurn);
+  find(drawn(card), "voice-cancel").$on_click({}, cx);
+  app.focused = { pane: "p" }; // the focus came just after the click
+  await until(() => app.closed.length);
+  assert.ok(!app.runs.includes("terminal.paste") && !app.notices.length && !app.files.includes("keep"));
+});
+
+test("the card stays until each key is up, also after a long hold, and a release that got lost does not keep it", async () => {
+  const card = await open(false);
+  for (const name of ["enter", "escape"]) down(card, name);
+  up(card, "escape");
+  await waitForKeyChecks();
+  assert.deepEqual(app.closed, [], "Enter would send the text");
+  for (let i = 0; i < 400; i++) { // more than twice as long as it waits for a release
+    down(card, "enter", { is_held: true });
+    await cx.sleep();
+  }
+  assert.deepEqual(app.closed, [], "it repeats");
+  up(card, "enter");
+  await until(() => app.closed.length);
+  await card.close();
+  const other = await open(false);
+  app.closed = [];
+  down(other, "escape");
+  await until(() => app.closed.length);
+});
+
+test("Space that ends a recording must be up before the terminal gets the keyboard", async () => {
+  const card = await open(false);
+  down(card, "space");
+  lend();
+  await waitForKeyChecks();
+  assert.deepEqual(app.runs, []);
+  up(card, "space");
+  await until(() => app.runs.includes("terminal.paste"));
+});
+
+test("only the words as the program put them on the clipboard go in", async () => {
+  for (const [clipboard, answer] of [["Run the tests. ", "pasted"], ["Run the tests.\n", "keep"], ["Run the tests.  ", "keep"]]) {
+    Object.assign(app, { live: null, files: [], runs: [] });
+    voice.recording = null;
+    const card = await open(false);
+    lend();
+    app.clipboard = clipboard;
+    await until(() => app.files.length);
+    assert.deepEqual([app.files, app.runs.includes("terminal.paste")], [[answer], answer === "pasted"], JSON.stringify(clipboard));
+    await card.close();
+  }
+});
+
+test("a cancel that fails says that Voice still listens and pastes nothing, and the card closes once it has ended", async () => {
+  const again = (card) => { app.full = false; key(card, "escape"); }, button = (card) => { app.full = false; find(drawn(card), "voice-close").$on_click({}, cx); };
+  for (const [live, ends] of [[SILENT, again], [HEARD, button], [HEARD, () => app.end({ ...HEARD, state: "done" })]]) {
+    Object.assign(app, { live: null, closed: [], files: [], notices: [], full: true });
+    voice.recording = null;
+    const card = await open(false, live);
+    key(card, "escape");
+    await until(() => card.dictation.problem);
+    assert.match(text(drawn(card)), /^Voice still listens The microphone can still be on\. No space left on device/);
+    assert.equal(find(drawn(card), "voice-problem").$role, "alert");
+    lend();
+    await looks();
+    assert.deepEqual([app.closed, app.runs.includes("terminal.paste"), app.clipboard], [[], false, "Run the tests. "]);
+    ends(card);
+    await until(() => app.closed.length);
+    assert.deepEqual([app.files.includes("cancel"), app.notices], [!app.full, []]);
+    await card.close();
+  }
+  for (const [there, said] of [[true, []], [false, [["error", "Voice still listens"]]]]) {
+    Object.assign(app, { live: null, full: true, there });
+    voice.recording = null;
+    await (await open(false)).close(); // such as by a reload
+    assert.deepEqual(app.notices.map(({ level, title }) => [level, title]), said, there ? "the same answer is there already" : "it fails");
+  }
+});
+
+test("a new recording starts only once the one before is told to end, because two would listen", async () => {
+  const card = await open(false, SILENT);
+  app.full = true;
+  languages(card)[1].$on_click({}, cx);
+  await until(() => card.dictation.problem);
+  assert.deepEqual([app.started.length, text(drawn(card)).startsWith("Voice still listens")], [1, true]);
+  lend();
+  await looks();
+  assert.deepEqual(app.runs, [], "nothing of the one before goes in");
+  Object.assign(app, { full: false, live: SILENT });
+  find(drawn(card), "voice-again").$on_click({}, cx);
+  await until(() => app.started.length === 2);
+  assert.deepEqual([app.files, app.started[1][2]], [["cancel"], "es-US"]);
+  await until(() => /^Listening/.test(text(drawn(card))));
+});
+
+test("an answer that fails says so: the card listens on, or keeps the words that leave the clipboard", async () => {
+  const card = await open(false);
+  app.full = true;
+  key(card, "enter");
+  await until(() => app.notices.length);
+  assert.deepEqual([app.notices[0].title, app.notices[0].body], ["Voice still listens", "No space left on device"]);
+  assert.match(text(drawn(card)), /^Listening/);
+  app.full = false;
+  key(card, "enter");
+  await until(() => app.files.includes("stop"));
+  app.full = true;
+  app.panes[1].status = "blocked";
+  lend();
+  await until(() => app.notices.length === 2);
+  app.end({ ...HEARD, state: "done", text: "Run the tests." });
+  await until(() => card.dictation.problem);
+  assert.match(text(drawn(card)), /^Voice stopped .*Your words are only here\. Run the tests\./);
+});
+
+test("words after a stop that failed go to no terminal by themselves", async () => {
+  const card = await open(false);
+  app.full = true;
+  key(card, "enter");
+  await until(() => app.notices.length);
+  app.full = false;
+  lend("Run the tests. What is for lunch?"); // such as after five minutes
+  await until(() => app.files.includes("pasted"));
+  app.end({ ...HEARD, state: "done", text: "Run the tests. What is for lunch?" });
+  await until(() => card.dictation.problem);
+  assert.match(text(drawn(card)), /^Voice stopped .*nothing was pasted\. Read your words first\. Run the tests\. What is for lunch\?/);
+  assert.deepEqual(app.runs, []);
+});
+
 test("the question about the key opens after the card has closed", async () => {
   const card = await open(false, { ...HEARD, text: "" });
   find(drawn(card), "voice-key").$on_click({}, cx);
@@ -383,13 +531,27 @@ test("a hold that began before the card counts from its start", async () => {
   await until(() => app.files.includes("stop"));
 });
 
-test("the keyboard stays in the card when the button that has it goes away", async () => {
-  const card = await open(false, { ...HEARD, text: "" });
-  app.keyboard = find(drawn(card), "voice-key").$track_focus;
-  app.live = { ...HEARD, text: "run" };
-  await until(() => card.live.text === "run");
+test("a button keeps the keyboard while it shows, and then the card has it", async () => {
+  for (const [name, stays] of [["cancel", true], ["key", false]]) {
+    const card = await open(false, SILENT), { $track_focus: button } = find(drawn(card), `voice-${name}`);
+    app.keyboard = button;
+    app.live = { ...HEARD, text: "run" };
+    await until(() => card.dictation.live.text === "run");
+    drawn(card);
+    await looks();
+    assert.equal(app.keyboard, stays ? button : card.handle, name);
+    await card.close();
+  }
+});
+
+test("the card is drawn again only for something new", async () => {
+  const card = await open();
+  await looks();
   drawn(card);
-  await until(() => app.keyboard === card.handle);
+  await looks();
+  assert.equal(drawsNow(card), false);
+  app.keyboard = null;
+  await until(() => drawsNow(card));
 });
 
 test("bars follow the voice, and a spinner shows all other work", async () => {
@@ -398,7 +560,7 @@ test("bars follow the voice, and a spinner shows all other work", async () => {
   key(card, "enter");
   assert.deepEqual(moves(), [false, true]);
   app.end({ ...HEARD, state: "failed", error: "It broke." });
-  await until(() => card.problem);
+  await until(() => card.dictation.problem);
   assert.deepEqual(moves(), [false, false]);
 });
 
@@ -413,7 +575,6 @@ test("the card says before the end that a terminal that waits gets no text", asy
   const card = await open();
   assert.match(text(drawn(card)), /→ api/);
   app.panes[1].status = "blocked";
-  await until(() => card.blocked);
   assert.match(text(drawn(card)), /→ the clipboard, because api waits for you/);
 });
 
@@ -422,7 +583,7 @@ test("a screen reader gets the problem and the words", async () => {
   assert.match(drawn(card).$accessibility_label, /^Voice\. Listening\. to api\. Release/);
   assert.equal(find(drawn(card), "voice-words").$accessibility_label, "Your words: run the tests");
   app.end({ ...HEARD, state: "failed", error: "It broke." });
-  await until(() => card.problem);
+  await until(() => card.dictation.problem);
   assert.match(drawn(card).$accessibility_label, /^Voice\. It broke\./);
 });
 
@@ -430,7 +591,7 @@ test("a failure stays on the card until the user closes it", async () => {
   for (const [live, code, why] of [[{ ...HEARD, state: "failed", error: "Allow the microphone." }, 0, /Allow the microphone/], [null, 1, /it broke/]]) {
     const card = await open();
     app.end(live, code);
-    await until(() => card.problem);
+    await until(() => card.dictation.problem);
     assert.match(text(drawn(card)), why);
     assert.deepEqual(app.closed, []);
     key(card, "escape");
@@ -455,13 +616,13 @@ test("another language starts again and is the choice from then on", async () =>
   assert.equal(app.started.length, 1, "the language that it has changes nothing");
   app.live = null; // the new recording has its own folder
   languages(card)[1].$on_click({}, cx);
-  assert.deepEqual([app.started.length, app.started[1][2], app.shared["workbench-voice.language"]], [2, "es-US", "es-US"]);
-  await until(() => app.files.includes("cancel"));
+  await until(() => app.started.length === 2);
+  assert.deepEqual([app.files, app.started[1][2], app.shared["workbench-voice.language"]], [["cancel"], "es-US", "es-US"]);
   endFirst({ ...SILENT, state: "done" });
   await cx.sleep();
   assert.deepEqual([app.closed, app.notices], [[], []], "the end of the first recording is nothing to the card");
   app.live = { ...SILENT, state: "downloading" };
-  await until(() => card.live.state === "downloading");
+  await until(() => card.dictation.live.state === "downloading");
   key(card, "enter");
   app.end({ ...SILENT, state: "done" });
   await until(() => app.notices.length);
@@ -471,18 +632,25 @@ test("another language starts again and is the choice from then on", async () =>
 test("no change of the language drops a word", async () => {
   const card = await open(false, SILENT), [, spanish] = languages(card);
   app.live = HEARD;
-  await until(() => card.live.text);
+  await until(() => card.dictation.live.text);
   await until(() => !card.choosing);
   spanish.$on_click({}, cx); // the click came with the first word
   const button = find(drawn(card), "voice-language");
-  assert.deepEqual([app.started.length, card.live.text, button.$disabled, app.keyboard], [1, "run the tests", true, card.handle]);
+  assert.deepEqual([app.started.length, card.dictation.live.text, button.$disabled, app.keyboard], [1, "run the tests", true, card.handle]);
   assert.match(button.$tooltip, /only before your first word/);
 });
 
-test("Escape closes the list of languages, and the card only when it is pressed again", async () => {
-  const card = await open(false, SILENT);
+test("the keys choose a language, and Escape closes the list and then the card", async () => {
+  const card = await open(false, { ...SILENT, language: "es-US" }), menu = (name) => find(drawn(card), "popup-menu").$on_key_down({ key: name, keystroke: name }, cx);
+  assert.match(text(drawn(card)), /Say something…/);
   languages(card);
-  find(drawn(card), "popup-menu").$on_key_down({ key: "escape", keystroke: "escape" }, cx);
+  await looks();
+  assert.equal(app.keyboard, card.menu.handle);
+  assert.match(text(drawn(card)), /^Listening → api Spanish English Spanish Voice starts again in the language that you choose/);
+  menu("enter");
+  assert.equal(app.started.length, 1, "the list begins at the language that it has");
+  languages(card);
+  menu("escape");
   assert.equal(card.choosing, false);
   down(card, "escape", { is_held: true });
   up(card, "escape");
@@ -516,7 +684,7 @@ test("the first word closes the list of languages, and a terminal that the user 
     if (clicked) app.keyboard = { is_focused: () => true };
     const { keyboard } = app;
     app.live = HEARD;
-    await until(() => card.live.text && !card.choosing);
+    await until(() => card.dictation.live.text && !card.choosing);
     assert.equal(app.keyboard, clicked ? keyboard : card.handle);
     await card.close();
   }
@@ -528,43 +696,48 @@ test("the language can change while the key is down, and the hold goes on", asyn
   const click = (el) => el.$on_mouse_down.right({}, { ...cx, stop_propagation() { stopped++; } }); // with Control down
   click(find(drawn(card), "voice-language"));
   click(all(drawn(card)).filter((el) => el.$role === "menu_item")[1]);
-  assert.deepEqual([stopped, card.down, app.started.length], [2, true, 2]);
+  await until(() => app.started.length === 2);
+  assert.deepEqual([stopped, card.down, app.files], [2, true, ["cancel"]]);
   assert.equal(app.keyboard, card.handle, "the release still comes to the card");
-  await until(() => app.files.includes("cancel"));
-  assert.ok(!app.files.includes("stop"));
 });
 
 test("the buttons do what the keys do, and Paste waits until the card listens", async () => {
   const card = await open(false, { ...SILENT, state: "starting" }), button = (name) => find(drawn(card), `voice-${name}`);
   assert.deepEqual([button("paste").$disabled, button("cancel").$disabled], [true, false]);
+  button("paste").$on_mouse_down.right({}, cx); // a click with Control down
+  assert.equal(card.dictation.ending, false);
   app.live = HEARD;
-  await until(() => card.live.text);
+  await until(() => card.dictation.live.text);
   assert.deepEqual([button("paste").$tooltip, button("cancel").$tooltip], ["Puts your words into api (Enter)", "Drops your words (Esc)"]);
   button("paste").$on_click({}, cx);
   await until(() => app.files.includes("stop"));
   assert.equal(button("paste"), undefined);
+  assert.match(text(drawn(card)), /^Writing your words… → api run the tests Esc cancels/);
   button("cancel").$on_click({}, cx);
   await until(() => app.closed.length);
   assert.ok(!app.runs.includes("terminal.paste"));
 });
 
 test("after an error the user can talk again, if that drops no words", async () => {
-  const card = await open(), fail = async (end) => { app.end({ ...end, state: "failed", error: "It broke." }); await until(() => card.problem); };
+  const card = await open(), fail = async (end) => { app.end({ ...end, state: "failed", error: "It broke." }); await until(() => card.dictation.problem); };
   key(card, "enter"); // the recording ended, and then it failed
   await fail(SILENT);
-  card.live.text = "";
+  card.dictation.live.text = "";
   app.live = null;
   find(drawn(card), "voice-again").$on_click({}, cx);
-  assert.deepEqual([app.started.length, card.problem, card.ending], [2, "", false]);
+  assert.match(text(drawn(card)), /^Starting… → api .*Not listening yet · Esc cancels/, "no key is down");
+  await cx.sleep();
+  assert.deepEqual([app.started.length, card.dictation.problem, card.dictation.ending], [2, "", false]);
   app.live = HEARD;
-  await until(() => card.live.text);
+  await until(() => card.dictation.live.text);
   await fail(HEARD);
   assert.deepEqual([find(drawn(card), "voice-again"), text(find(drawn(card), "voice-close"))], [undefined, "Drop words"]);
 });
 
 test("the card stays in the window and offers the key only while there is none", async () => {
   Object.assign(app, { zoom: 2, viewport: { width: 1000, height: 700 } });
-  const card = await open(true, { ...HEARD, text: "" });
+  const card = await open(true, { ...SILENT, languages: ["en-US"] });
+  assert.equal(find(drawn(card), "voice-language"), undefined, "there is one language");
   const { kind, width, at } = app.overlays[0], height = 156; // with four lines of words
   assert.equal(kind, "window", "a click beside it does not close it");
   assert.ok(at.x >= 0 && at.x + width * 2 <= 1000 && at.y >= 0 && at.y + height * 2 <= 700, JSON.stringify(app.overlays[0]));
@@ -572,7 +745,7 @@ test("the card stays in the window and offers the key only while there is none",
   app.keys = [{ section: "layout:workbench", keys: "ctrl-space", action: "workbench-notes.voice" }];
   assert.equal(find(drawn(card), "voice-key"), undefined);
   app.keys = [];
-  card.live.text = "run";
+  card.dictation.live.text = "run";
   assert.equal(find(drawn(card), "voice-key"), undefined, "it closes the card, and with it the words");
 });
 
@@ -638,14 +811,14 @@ test("another copy during the paste keeps the words in the card", async () => {
   lend();
   app.clipboard = "a password";
   await until(() => app.files.includes("keep"));
-  app.end({ ...HEARD, state: "done", text: "Run the tests." });
-  await until(() => card.problem);
+  app.end({ ...HEARD, state: "done", text: "Run all the tests." });
+  await until(() => card.dictation.problem);
   assert.equal(app.keyboard, card.handle, "Escape comes to the card, not to the agent");
   assert.ok(!app.runs.includes("terminal.paste"));
-  assert.match(text(drawn(card)), /The clipboard changed.* Run the tests\./);
+  assert.match(text(drawn(card)), /The clipboard changed.* Run all the tests\./);
   assert.deepEqual([app.clipboard, app.closed, find(drawn(card), "voice-problem").$role], ["a password", [], "alert"]);
   find(drawn(card), "voice-copy").$on_click({}, cx);
-  assert.equal(app.clipboard, "Run the tests.");
+  assert.equal(app.clipboard, "Run all the tests.");
 });
 
 test("a slow key repeat is still the same press, and a click is always a new one", async () => {
@@ -669,7 +842,7 @@ test("another copy keeps the words in the card also if the terminal cannot take 
   app.clipboard = "a password";
   await until(() => app.files.includes("keep"));
   app.end({ ...HEARD, state: "done", text: "Run the tests." });
-  await until(() => card.problem);
+  await until(() => card.dictation.problem);
   assert.deepEqual([app.notices, app.closed], [[], []]);
 });
 
@@ -729,13 +902,13 @@ chmod +x "$2"
   });
   try {
     const card = await open(false, null);
-    await until(() => card.live.state === "listening");
+    await until(() => card.dictation.live.state === "listening");
     assert.match(text(drawn(card)), /run the/);
     app.clipboard = "Run the tests. ";
     key(card, "enter");
     drawn(card).$on_key_up({ key: "enter" }, cx);
-    await until(() => app.closed.length || card.problem);
-    assert.deepEqual([card.problem, app.runs.slice(0, 2), app.notices], ["", ["pane.focus", "terminal.paste"], []]);
+    await until(() => app.closed.length || card.dictation.problem);
+    assert.deepEqual([card.dictation.problem, app.runs.slice(0, 2), app.notices], ["", ["pane.focus", "terminal.paste"], []]);
     assert.deepEqual(readdirSync(join(root, "cache/voice")).filter((name) => !name.startsWith("program-")), [], "the text is gone");
   } finally {
     Object.assign(herdr, before);

@@ -10,7 +10,6 @@ from herd_bench import (
     COORDINATOR,
     MINUTE_MS,
     NOW_MS,
-    SCRIPT,
     check,
     coordinator,
     exited,
@@ -143,7 +142,7 @@ def test_wait_lock(bench):
     bench.can("events", snapshot(bench))
     bench.can("wait", {"reason": "timeout", "children": []})
     bench.pause("wait", 25)
-    command = [sys.executable, "-I", "-B", str(SCRIPT), "wait", "--run", run, "--timeout", "1"]
+    command = [sys.executable, "-I", "-B", str(bench.script), "wait", "--run", run, "--timeout", "1"]
 
     def start_wait(**env):
         wait = sp.Popen(command, env=bench.env(**env), stdout=sp.PIPE, stderr=sp.PIPE, text=True)

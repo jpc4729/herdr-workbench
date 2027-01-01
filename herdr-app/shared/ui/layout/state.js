@@ -32,6 +32,3 @@ export const stateLine = ({ action, ...state }, t, left = PAD) => ({
   stops: action ? [{ id: action.id, press: action.press }] : [],
   draw: (chosen) => div().flex_none().pl(left).pr(PAD).py(9).child(stateNote({ ...state, action: action && { ...action, ring: chosen === action.id } }, t)),
 });
-
-/** What a list says when nothing in it matches. @param {string} query */
-export const noMatch = (query) => `Nothing here has “${query}”.`;

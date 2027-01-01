@@ -44,11 +44,10 @@ class Runs(unittest.TestCase):
         return process
 
     def test_separate_environment(self):
-        with mock.patch.dict(os.environ, {"HC_TERMINAL_ID": "t1", "WORKBENCH_ROOT": "/another"}):
+        with mock.patch.dict(os.environ, {"HC_TERMINAL_ID": "t1", "XDG_DATA_HOME": "/another"}):
             env = herdr_run.environment(self.run_folder)
         self.assertNotIn("HC_TERMINAL_ID", env)
-        self.assertEqual(Path(env["HERDR_APP_HOME"]).parent, Path(env["WORKBENCH_ROOT"]))
-        for key in ("HOME", "TMPDIR", "WORKBENCH_ROOT", "HERDR_APP_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        for key in ("HOME", "TMPDIR", "HERDR_APP_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
             self.assertTrue(Path(env[key]).is_relative_to(self.run_folder))
 
     @unittest.skipUnless(sys.platform == "darwin", "process ownership uses macOS sysctl")

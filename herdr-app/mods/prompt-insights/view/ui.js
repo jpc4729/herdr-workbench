@@ -1,13 +1,15 @@
 // The keyboard of the Insights tab: one place for all its rows, buttons, fields and tabs, which shared/ui draws.
 import { div } from "gpui-kit";
-import { EditorState, h_flex } from "gpui-base";
-import { theme } from "herdr";
+import { h_flex } from "gpui-base";
+import { focused, theme } from "herdr";
 import { iconButton, linkButton, textButton } from "../../../shared/ui/controls/button.js";
 import { textField } from "../../../shared/ui/controls/field.js";
-import { ICON, chromeIcon, icon as drawIcon } from "../../../shared/ui/icon.js";
-import { CLEAR, TEXT } from "../../../shared/ui/look.js";
+import { chromeIcon, icon as drawIcon } from "../../../shared/ui/icon.js";
+import { followTyping } from "../../../shared/ui/keyboard.js";
+import { CLEAR, spoken } from "../../../shared/ui/look.js";
 import { stateNote } from "../../../shared/ui/layout/state.js";
 import { viewTabs } from "../../../shared/ui/controls/tabs.js";
+import { insightsPane } from "../../../shared/window/insights.js";
 
 /** @import { Context, Element, FocusHandle, KeyEvent, Role } from "gpui-kit" */
 /** @import { InputState } from "gpui-base" */
@@ -15,17 +17,14 @@ import { viewTabs } from "../../../shared/ui/controls/tabs.js";
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { State } from "../../../shared/ui/layout/state.js" */
 /** @typedef {(cx: Context) => void} Action */
-/** `input` has a keyboard of its own. The arrows move in a `group`. `reveal` scrolls to it. @typedef {{ tooltip?: string, disabled?: boolean, role?: Role, input?: Pick<InputState, "focus" | "on">, group?: string, reveal?: () => void }} Options */
-/** @typedef {{ tooltip?: string, primary?: boolean, disabled?: boolean, busy?: boolean, icon?: string, reveal?: () => void }} ButtonOptions */
-/** A list of tabs has the keyboard itself, for ← and →. @typedef {Options & { action: Action, tabs?: FocusHandle }} Control */
+/** What can be typed in or selected, which has a keyboard of its own. @typedef {Pick<InputState, "focus" | "on">} Field */
+/** The arrows move in a `group`. `reveal` scrolls to it. @typedef {{ tooltip?: string, role?: Role, group?: string, reveal?: () => void }} Options */
+/** @typedef {{ tooltip?: string, primary?: boolean, disabled?: boolean, reveal?: () => void }} ButtonOptions */
+/** What Enter does, or else what takes the keyboard itself: a field, or a list of tabs for ← and →. @typedef {Options & { action?: Action, input?: Field, tabs?: FocusHandle }} Control */
 /** The IDs of the lists of tabs. @typedef {typeof TABS[number]} TabList */
 
 // The handle of a list cannot start during render, so each list has a name here.
 const TABS = /** @type {const} */ (["places", "views", "by", "work"]);
-
-export function readerState(value = "") {
-  return EditorState.new({ value, readonly: true, soft_wrap: true, line_numbers: false, folding: false, font_size: TEXT });
-}
 
 // One focus path for the tab. Keep a stable control ID across reflow and
 // give native text fields their own keyboard while they are active.
@@ -36,13 +35,16 @@ export class UI {
     this.lists = /** @type {Record<TabList, FocusHandle>} */ (Object.fromEntries(TABS.map((id) => [id, cx.focus_handle()])));
   }
 
-  focused = "";
-  // Draw the focus ring only while the keyboard is in use. Text fields always show it.
+  focused = "places";
+  // The ring shows only while the keys are in use, and the frame of a field whenever it has the keyboard.
   keyboard = false;
+  /** The field with the keyboard. @type {Field | null} */
+  typing = null;
   fields = new WeakSet();
   /** @type {Map<string, Control>} */
   controls = new Map();
 
+  /** Before the controls of a frame. */
   begin() {
     this.t = /** @type {Theme} */ (theme());
     this.controls.clear();
@@ -52,14 +54,33 @@ export class UI {
   focus(id) {
     this.focused = id;
     const control = this.controls.get(id);
+    this.typing = control?.input ?? null;
     (control?.input ?? control?.tabs ?? this.handle).focus();
     control?.reveal?.();
   }
 
-  /** After a frame, so that the keyboard goes on to the control that has the focus path now, but never comes here from elsewhere. @param {Context} cx */
-  follow(cx) {
+  /**
+   * After the controls of a frame. `next` takes the place of a control that is gone. The keyboard goes on to the control that has the focus path now,
+   * but never comes here from elsewhere. A draw cannot move it, so that waits for the end of the frame.
+   * @param {Context} cx @param {string} next
+   */
+  end(cx, next) {
+    const gone = !this.controls.has(this.focused);
+    if (gone) this.focused = next;
     const control = this.controls.get(this.focused), mine = [this.handle, ...Object.values(this.lists)].find((handle) => handle.is_focused());
-    if (control && mine && mine !== (control.input ?? control.tabs ?? this.handle)) cx.spawn(async () => this.focus(this.focused));
+    // A field that is not there any more took the keyboard with it.
+    const moves = mine ? mine !== (control.input ?? control.tabs ?? this.handle) : this.typing && ![...this.controls.values()].some(({ input }) => input === this.typing);
+    if (gone || moves) cx.timer.after(0, (cx) => {
+      // By then the user can be in another pane.
+      if (moves && (mine ? mine.is_focused() : focused()?.pane === insightsPane()?.pane)) this.focus(this.focused);
+      cx.notify();
+    });
+  }
+
+  /** The keyboard comes here with a command. */
+  enter() {
+    this.keyboard = true;
+    this.focus(this.focused);
   }
 
   /** Whether the control shows that it has the keyboard. @param {string} id */
@@ -69,13 +90,12 @@ export class UI {
 
   /** @param {string} id @param {Action} action @param {Context} cx */
   press(id, action, cx) {
-    if (!this.controls.has(id)) return;
     this.focus(id);
     action(cx);
     cx.notify();
   }
 
-  /** A press of the pointer hides the ring, also on a control that is off. @template {Element} E @param {string} id @param {E} element @returns {E} */
+  /** A press of the pointer hides the ring, also on a control that is off, and beside the controls, where no `id` is. @template {Element} E @param {string} id @param {E} element @returns {E} */
   pointed(id, element) {
     return element.on_mouse_down("left", (_e, cx) => {
       cx.stop_propagation();
@@ -85,30 +105,24 @@ export class UI {
     });
   }
 
-  /** Remembers a field, so that a click in it moves the focus path there. @param {string} id @param {Options["input"]} input */
+  /** Follows the keyboard in a field, so that a click in it moves the focus path there. @param {string} id @param {Field} input */
   field(id, input) {
+    this.controls.set(id, { input });
     if (this.fields.has(input)) return;
     this.fields.add(input);
-    input.on("focus", (_e, cx) => {
-      if (this.controls.get(id)?.input !== input || this.focused === id) return;
-      this.focused = id;
-      cx.notify();
+    followTyping(input, (typing) => {
+      if (typing) {
+        this.typing = input;
+        this.focused = id;
+      } else if (this.typing === input) this.typing = null;
     });
   }
 
-  /** A row or a text area. @param {string} id @param {Element} element @param {Action} action @param {Options} [options] */
-  bind(id, element, action, options = {}) {
-    const { t } = this, { input, disabled, tooltip, role } = options;
-    const ring = !disabled && (this.ring(id) || !!input && this.focused === id);
-    this.pointed(id, element.id(id)).border_1().border_color(ring ? t.accent : input ? t.input : CLEAR);
-    if (tooltip) element.accessibility_label(tooltip).tooltip(tooltip);
-    if (!input) element.role(role ?? "button");
-    if (disabled) return element.text_color(t.muted);
+  /** A row. @param {string} id @param {Element} element @param {Action} action @param {Options} options */
+  bind(id, element, action, options) {
+    const { t } = this, { tooltip, role = "button" } = options;
     this.controls.set(id, { ...options, action });
-    if (input) {
-      this.field(id, input);
-      return element;
-    }
+    this.pointed(id, element.id(id)).border_1().border_color(this.ring(id) ? t.accent : CLEAR).role(role).accessibility_label(tooltip).tooltip(tooltip);
     if (id === this.focused) element.aria_active_descendant();
     return element.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
       cx.stop_propagation();
@@ -118,7 +132,7 @@ export class UI {
 
   /**
    * A shared button is not a plain element, so the part around it tells a screen reader that it has the keyboard, and native Tab skips it.
-   * @param {string} id @param {string} label @param {Element} button @param {Action} action @param {Pick<Options, "disabled" | "reveal">} options
+   * @param {string} id @param {string} label @param {Element} button @param {Action} action @param {Pick<ButtonOptions, "disabled" | "reveal">} options
    */
   stop(id, label, button, action, { disabled, reveal }) {
     if (!disabled) this.controls.set(id, { action, reveal });
@@ -127,16 +141,15 @@ export class UI {
   }
 
   /** @param {string} id @param {string} label @param {Action} action @param {ButtonOptions} [options] */
-  button(id, label, action, { tooltip = "", primary = false, disabled = false, busy = false, icon, reveal } = {}) {
-    return this.stop(id, tooltip || label, textButton({
-      id, text: label, about: tooltip === label ? "" : tooltip, kind: primary ? "primary" : "secondary", icon, off: disabled, busy, ring: this.ring(id), press: (cx) => this.press(id, action, cx),
-    }, this.t), action, { disabled: disabled || busy, reveal });
+  button(id, label, action, { tooltip = "", primary = false, disabled = false, reveal } = {}) {
+    return this.stop(id, spoken(label, tooltip), textButton({
+      id, text: label, about: tooltip, kind: primary ? "primary" : "secondary", off: disabled, ring: this.ring(id), press: (cx) => this.press(id, action, cx),
+    }, this.t), action, { disabled, reveal });
   }
 
-  /** @param {string} id @param {string} icon @param {string} about @param {Action} action @param {Pick<ButtonOptions, "disabled" | "busy" | "reveal">} [options] */
-  iconButton(id, icon, about, action, { disabled = false, busy = false, reveal } = {}) {
-    const off = disabled || busy;
-    return this.stop(id, about, iconButton({ id, icon, about, off, busy, ring: this.ring(id), press: (cx) => this.press(id, action, cx) }, this.t), action, { disabled: off, reveal });
+  /** @param {string} id @param {string} icon @param {string} about @param {Action} action @param {boolean} [busy] */
+  iconButton(id, icon, about, action, busy = false) {
+    return this.stop(id, about, iconButton({ id, icon, about, off: busy, busy, ring: this.ring(id), press: (cx) => this.press(id, action, cx) }, this.t), action, { disabled: busy });
   }
 
   /** @param {string} id @param {string} text @param {Action} action @param {Pick<ButtonOptions, "tooltip" | "reveal">} [options] */
@@ -151,36 +164,38 @@ export class UI {
       .child(div().min_w(0).truncate().child(text)).child(drawIcon(chromeIcon("chevron-down")).text_color(t.muted)), action, { tooltip: about });
   }
 
-  /** @param {string} id @param {InputState} input @param {string} label @param {Action} action @param {{ icon?: string, clear?: Action }} [more] */
-  input(id, input, label, action, { icon, clear } = {}) {
-    this.controls.set(id, { input, action });
+  /** An area with a text that can be selected. @param {string} id @param {Element} element @param {Field} input */
+  text(id, element, input) {
     this.field(id, input);
-    return this.pointed(id, textField({ id, input, label, typing: this.focused === id, icon, clear }, this.t));
+    return this.pointed(id, element.id(id)).border_1().border_color(this.typing === input ? this.t.accent : this.t.input);
   }
 
-  /** @param {string} id @param {InputState} input @param {string} label @param {Action} submit @param {Action} clear */
-  search(id, input, label, submit, clear) {
-    return this.input(id, input, label, submit, { icon: ICON.search, clear: input.value() ? clear : undefined });
+  /** @param {string} id @param {InputState} input @param {string} label @param {{ icon?: string, clear?: Action }} [more] */
+  input(id, input, label, { icon, clear } = {}) {
+    this.field(id, input);
+    return this.pointed(id, textField({ id, input, label, typing: this.typing === input, icon, clear }, this.t));
   }
 
   /** One stop for Tab. @template {string} T @param {{ id: TabList, label: string, options: [T, string][], current: T, choose: (value: T, cx: Context) => void, reveal?: () => void }} tabs */
   tabs({ id, label, options, current, choose, reveal }) {
     const handle = this.lists[id];
-    this.controls.set(id, { tabs: handle, action: () => {}, reveal });
+    this.controls.set(id, { tabs: handle, reveal });
     return viewTabs({ id, label, options, current, handle, choose: (value, cx) => this.press(id, (cx) => choose(value, cx), cx) }, this.t);
   }
 
   /** What a view shows in place of its rows. @param {Omit<State, "action"> & { action?: TextButton, reveal?: () => void }} note */
   note({ action, reveal, ...note }) {
     if (!action) return stateNote(note, this.t);
-    const { id, off = false, press } = action;
-    if (!off) this.controls.set(id, { action: press, reveal });
-    return this.pointed(id, div().flex_none()).child(stateNote({ ...note, action: { ...action, ring: this.ring(id), press: (cx) => this.press(id, press, cx) } }, this.t));
+    const { id, text, about, press } = action;
+    return stateNote({
+      ...note, action: { ...action, ring: this.ring(id), press: (cx) => this.press(id, press, cx) }, own: (button) => this.stop(id, spoken(text, about), button, press, { reveal }),
+    }, this.t);
   }
 
-  /** @param {KeyEvent} event @param {Context} cx */
+  /** Whether it used the key. @param {KeyEvent} event @param {Context} cx */
   key(event, cx) {
     const { key } = event, active = this.controls.get(this.focused);
+    this.keyboard = true;
     if (!active) return false;
     let ids = [...this.controls.keys()], step;
     if (key === "tab") {

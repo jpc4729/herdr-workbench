@@ -1,3 +1,16 @@
+import { exec } from "herdr";
+
+/** @import { ExecResult } from "herdr" */
+
+/** Why `gh` failed: its first line says it, where `failureOf` takes the last one. @param {ExecResult} result */
+export const ghError = ({ code, stderr }) => stderr.trim() || `gh exited with ${code}`;
+
+/** Opens a page about a pull request in the browser. @param {string} repo @param {string[]} args of `gh pr` @param {string} cwd */
+export async function openOnGitHub(repo, args, cwd) {
+  const result = await exec("gh", ["pr", ...args, "--web", "--repo", `github.com/${repo}`], { cwd, timeout: 20_000 });
+  if (result.code !== 0) throw Error(ghError(result));
+}
+
 // Keep only the GitHub owner and repo, never credentials in the URL.
 /** @param {string} url */
 export function githubRepo(url) {

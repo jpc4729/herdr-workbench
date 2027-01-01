@@ -1,0 +1,216 @@
+#!/usr/bin/python3 -ISB
+"""Copy Workbench window data into normal Herdr. Show the changes first, without writing."""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+from itertools import count
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from app_home.places import APP, DATA, choices, folder, hold
+from workbench.records import Fields, check_json, info
+
+OLD = DATA / "herdr-app"
+MAC_OLD = Path("Library/Application Support/herdr-workbench/herdr-app")  # where a folder that moved to DATA can have been
+BACKUP = APP / ".before-workbench"
+TABLES = {"keys.json", "shared.json", "settings.json"}
+STAGE = ".workbench-copy-"
+
+
+def files(home):
+    """Only the files the window reads. All saved sets keep their original location."""
+    for name in (*sorted(TABLES), "layouts/workbench.json", "layouts/.state/workbench.json"):
+        path = Path(name)
+        if folder(home, OLD / path.parent) and info(home / OLD / path):
+            yield path
+    for name, suffixes in (("notes", (".md", ".markdown")), ("themes", (".json",))):
+        if folder(home, OLD / name):
+            for item in sorted((home / OLD / name).iterdir()):
+                if not item.name.startswith(".") and item.suffix.lower() in suffixes:
+                    yield item.relative_to(home / OLD)
+    if folder(home, OLD / "data"):
+        for mod in sorted((home / OLD / "data").glob("workbench-*")):
+            if folder(home, OLD / "data" / mod.name):
+                for item in sorted(mod.iterdir()):
+                    if not item.name.startswith("."):
+                        yield item.relative_to(home / OLD)
+
+
+def regular(path, links=1):
+    entry = info(path)
+    if entry and (not stat.S_ISREG(entry.st_mode) or entry.st_nlink != links
+                  or entry.st_uid != os.geteuid() or entry.st_mode & 0o022):
+        raise ValueError("unsafe file")
+    return entry
+
+
+def unchanged(now, before):
+    return now and os.path.samestat(now, before) and now.st_ctime_ns == before.st_ctime_ns
+
+
+def opened(path, expected):
+    file = os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+    if not unchanged(os.fstat(file.fileno()), expected):
+        file.close()
+        raise ValueError("file changed during the copy")
+    return file
+
+
+def table(path, entry):
+    def unique(pairs):
+        fields = Fields(pairs)
+        if fields.repeated:
+            raise ValueError("duplicate setting")
+        return fields
+
+    with opened(path, entry) as file:
+        data = json.loads(file.read().decode(), object_pairs_hook=unique)
+    check_json(data)
+    if not isinstance(data, dict):
+        raise ValueError("invalid settings")
+    return data
+
+
+def additions(home, name, source, target):
+    """Keep the user's choices. Leave other layouts, shortcuts and mods alone."""
+    if name == "shared.json":
+        found = {k: v for k, v in source.items() if k.startswith("workbench-") and k not in target}
+        # A note that shows in all spaces has its path in a key, after its name, and after its machine if that is another one.
+        places = "|".join(re.escape(str(home / old)) for old in (OLD, MAC_OLD))
+        note = re.compile(rf"\A([^/]*)(?<!:)(?:{places})/notes/(?=[^./][^/]*\.(?i:md|markdown)\Z)")
+        return {name: {note.sub(lambda m: f"{m[1]}{home / APP}/notes/", key): value for key, value in entry.items()}
+                if isinstance(entry, dict) else entry for name, entry in found.items()}
+    if name == "keys.json":
+        if not target:
+            return source
+        if "layout:workbench" in source and "layout:workbench" not in target:
+            return {"layout:workbench": source["layout:workbench"]}
+        return {}
+    old, new = source.get("layouts", {}), target.get("layouts", {})
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        raise ValueError("invalid layout settings")
+    if "workbench" in old and "workbench" not in new:
+        return {"layouts": {**new, "workbench": old["workbench"]}}
+    return {}
+
+
+def write(home, path, source, before, data=None, current=None):
+    """Publish a complete private file. A file that appeared during the copy wins."""
+    folder(home, path.parent, create=True)
+    target = home / path
+    temp = tempfile.NamedTemporaryFile(dir=target.parent, prefix=STAGE, delete=False)
+    stage = Path(temp.name)
+    try:
+        with temp as out:
+            if data is None:
+                with opened(source, before) as file:
+                    shutil.copyfileobj(file, out)
+            else:
+                out.write(data)
+        if not unchanged(regular(source), before):
+            raise ValueError("source changed during the copy")
+        if data is None or current is None:
+            os.utime(stage, ns=(before.st_atime_ns, before.st_mtime_ns))
+        if current is None:
+            os.link(stage, target)
+        elif unchanged(regular(target), current):
+            stage.replace(target)
+        else:
+            raise ValueError("destination changed during the copy")
+    finally:
+        stage.unlink(missing_ok=True)
+
+
+def published(home, path, apply):
+    """The entry of a copy here, or None. A copy that was killed can leave its stage as a second name of the same file."""
+    if not folder(home, path.parent) or not (entry := info(home / path)):
+        return None
+    if entry.st_nlink == 1:
+        return regular(home / path)
+    left = [other for other in (home / path.parent).glob(STAGE + "*") if os.path.samestat(other.lstat(), entry)]
+    if apply:
+        for other in left:
+            other.unlink()
+    return regular(home / path, 1 if apply else 1 + len(left))
+
+
+def copy_one(home, path, apply):
+    source, target = home / OLD / path, home / APP / path
+    before = regular(source)
+    if not before:
+        raise ValueError("source disappeared")
+    current = published(home, APP / path, apply)
+    # Of a table, only what is missing is added, so its time says nothing.
+    if current and str(path) not in TABLES and current.st_mtime_ns >= before.st_mtime_ns:
+        same = target.read_bytes() == source.read_bytes()
+        return "Kept (same content)" if same else "Kept (the newer one here has other content)"
+    data = None
+    if str(path) in TABLES:
+        old = table(source, before)
+        new = table(target, current) if current else {}
+        added = additions(home, path.name, old, new)
+        if not added:
+            return "Kept (no new settings)"
+        data = (json.dumps({**new, **added}, ensure_ascii=False, indent=2) + "\n").encode()
+    if current:
+        for number in count():
+            backup = BACKUP / (f"{path}.{number}" if number else path)
+            saved = published(home, backup, apply)
+            # One with the same content is as good, such as that of a copy that stopped.
+            if not saved or (home / backup).read_bytes() == target.read_bytes():
+                break
+        if apply and not saved:
+            write(home, backup, target, current)
+    if apply:
+        write(home, APP / path, source, before, data, current)
+    return ("Copied" if apply else "Would copy") + (" (with backup)" if current else "")
+
+
+def copy(home, apply):
+    if ".." in home.parts or not folder(home, OLD):
+        raise ValueError("Give the home folder that has .local/share/herdr-workbench/herdr-app.")
+    folder(home, APP, create=apply)
+    if apply:
+        hold(home / APP)  # pack-layout writes there too.
+    selected = choices(home).get("projects")
+    print("Kept in place: accounts, pins, plans, session history, search, setup, artifacts, checks and recipes.")
+    if selected:
+        print("Kept setup.json.projects. Run scripts/pack-layout on the normal app home to use it.")
+    skipped, found = 0, list(files(home))
+    for path in found:
+        try:
+            action = copy_one(home, path, apply)
+        except (OSError, ValueError, RecursionError, OverflowError) as error:
+            reason = error.strerror if isinstance(error, OSError) else "unsafe, changed or invalid file"
+            action = f"Skipped ({reason})"
+            skipped += 1
+        print(f"{action} {str(path)!r}")
+    for name in ("notes", "themes"):
+        if folder(home, OLD / name):
+            for item in sorted((home / OLD / name).iterdir()):
+                path = item.relative_to(home / OLD)
+                if not item.name.startswith(".") and path not in found:
+                    print(f"Left out {str(path)!r}")
+    print("Left out: window options of settings.json, other layouts, programs, backups and files of other mods.")
+    if skipped:
+        sys.exit("Check the skipped files before you start Herdr.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("home", type=Path, help="the user's home folder, not the app home")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="copy the files")
+    mode.add_argument("--dry-run", action="store_true", help="only show the changes (default)")
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        copy(args.home.absolute(), args.apply)
+    except (OSError, ValueError) as error:
+        sys.exit(f"Cannot copy Workbench data. {error}")

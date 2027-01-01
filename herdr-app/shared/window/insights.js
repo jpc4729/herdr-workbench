@@ -4,7 +4,7 @@ import { openStart } from "./start.js";
 
 const INSIGHTS = "workbench-prompt-insights";
 // Shared: what the tab shows next. The tab reads it once.
-const REQUEST = "workbench-prompt-insights.open";
+export const REQUEST = "workbench-prompt-insights.open";
 // Shared: until when a new tab is on its way, so that a second click waits for it.
 const OPENING = "workbench-prompt-insights.opening";
 const OPEN_LIMIT = 5000;

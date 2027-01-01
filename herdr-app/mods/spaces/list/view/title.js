@@ -1,11 +1,10 @@
 // The title row above the sidebar: the name of the view, and the buttons of what it offers.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { layout, run, settings, window } from "herdr";
+import { layout, run, window } from "herdr";
 import { iconButton } from "../../../../shared/ui/controls/button.js";
-import { ICON, chromeIcon } from "../../../../shared/ui/icon.js";
-import { TEXT } from "../../../../shared/ui/look.js";
-import { spacesIcon } from "../../../../shared/paths.js";
+import { ICON, chromeIcon, spacesIcon } from "../../../../shared/ui/icon.js";
+import { TEXT, zoom } from "../../../../shared/ui/look.js";
 import { barWidth, toggleSidebar } from "../../../../shared/window/layout/sidebar.js";
 import { VIEW_NAMES, currentView, filesFiltered } from "../../../../shared/window/layout/views.js";
 
@@ -33,7 +32,7 @@ const LIGHTS = 64;
 export function titleRow(t) {
   const root = /** @type {{ traffic_lights?: number[] } | null} */ (layout()), win = window(), view = currentView(root);
   const lights = win?.platform === "macos" && win.titlebar === "none" && !win.fullscreen ? root?.traffic_lights : null;
-  const left = lights ? Math.max(0, (lights[0] + LIGHTS) / (Number(settings().zoom) || 1) - barWidth(root)) : 0;
+  const left = lights ? Math.max(0, (lights[0] + LIGHTS) / zoom() - barWidth(root)) : 0;
   const size = { size: 26, glyph: 15, inRow: true };
   return h_flex().size_full().pt(8).pl(Math.max(16, left + 10)).pr(8).gap(2).items_center()
     .child(div().flex_1().min_w(0).truncate().text_size(TEXT).font_semibold().text_color(t.foreground).child(VIEW_NAMES[view]))

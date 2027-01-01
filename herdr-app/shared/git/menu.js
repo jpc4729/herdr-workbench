@@ -1,7 +1,6 @@
 // The Git actions of a checkout. Each has one name, icon and place, in the menu of a row in Spaces, in “…” of the Git
 // panel, in the messages about it and in the palette (mods/spaces/mod.json has the same words after “Git: ”).
-import { spacesIcon } from "../paths.js";
-import { ICON, chromeIcon } from "../ui/icon.js";
+import { ICON, chromeIcon, spacesIcon } from "../ui/icon.js";
 import { total } from "../words.js";
 
 /** @import { Context } from "gpui-kit" */

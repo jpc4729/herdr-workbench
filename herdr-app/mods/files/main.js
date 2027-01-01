@@ -2,41 +2,45 @@
 // looks like VS Code's explorer. A clone of Herdr 0.1.21's files mod, under the
 // Apache License 2.0 in LICENSE. Its preview is gone: a file opens in its own tab.
 import { View, div } from "gpui-kit";
-import { Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
-import { checking, nextCommand, notify, panes, props, settings, spaces, theme } from "herdr";
+import { Scrollbar, v_flex, v_virtual_list } from "gpui-base";
+import { checking, nextCommand, notify, openOverlay, props, settings, theme } from "herdr";
 import { copyText } from "../../shared/window/copy.js";
 import { errorMessage } from "../../shared/errors.js";
-import { location } from "../../shared/sessions/live/last-terminal.js";
+import { location } from "../../shared/window/last-terminal.js";
 import { RING, giveKeyboardBack, RingWatch } from "../../shared/ui/keyboard.js";
 import { CLEAR, TEXT } from "../../shared/ui/look.js";
-import { PopupMenu } from "../../shared/ui/layout/menu.js";
+import { PopupMenu, menuSize } from "../../shared/ui/layout/menu.js";
 import { stateNote } from "../../shared/ui/layout/state.js";
-import { EDITOR, fileKey, keyPath, openFile } from "../../shared/window/files/open.js";
-import { reveal } from "../../shared/window/files/reveal.js";
+import { baseName } from "../../shared/paths.js";
+import { openFile } from "../../shared/window/files/open.js";
+import { reveal } from "../../shared/window/files/outside.js";
 import { shareFilesFilter } from "../../shared/window/layout/views.js";
-import { FileActions } from "./actions.js";
-import { FileFilter } from "./tree/filter.js";
-import { LiveEdits } from "./tree/live-edits.js";
-import { folderOf, menuItems } from "./view/menu.js";
-import { NameDialog } from "./view/name.js";
-import { Pointer } from "./view/pointer.js";
-import { holds } from "./tree/project.js";
-import { Projects } from "./tree/projects.js";
-import { DARK, INSET, LIGHT, ROW, drawRow } from "./view/rows.js";
-import { trash, under } from "./work.js";
+import { folderOf, under } from "./model/paths.js";
+import { FileActions } from "./state/actions.js";
+import { FileFilter } from "./state/filter.js";
+import { FileList } from "./state/rows.js";
+import { LiveEdits } from "./state/live-edits.js";
+import { NameDialog } from "./state/name.js";
+import { INSET, Pointer, ROW } from "./state/pointer.js";
+import { Projects } from "./state/projects.js";
+import { liveEdits } from "./view/live-edits.js";
+import { menuItems } from "./view/menu.js";
+import { nameDialog } from "./view/name.js";
+import { DARK, LIGHT, drawRow, nothing, overButtons } from "./view/rows.js";
 
 /** @import { AsyncContext, Color, Context, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { File } from "./view/menu.js" */
-/** @import { Made } from "./view/name.js" */
-/** @import { ProjectTree, Row } from "./tree/project.js" */
+/** @import { File } from "./model/paths.js" */
+/** @import { ShownFile } from "./state/rows.js" */
+/** @import { Made } from "./state/name.js" */
+/** @import { Row } from "./state/project.js" */
+/** @import { MenuProps } from "./view/menu.js" */
 /** @import { Scene } from "./view/rows.js" */
-/** A file with its real path. `on` is undefined if no project is on its machine. @typedef {{ path: string, on: string | null | undefined }} ShownFile */
 
 /** The title of a notice when a command fails. @type {Record<string, string>} */
 const FAILED = { "trash-now": "Cannot move it to the Trash", "reveal-in-finder": "Cannot show it in the file manager", "made": "Cannot show the new file" };
 
-export default class RepoFiles extends View {
+export default class Files extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
     const { menu, checkouts, caption, ask } = props() ?? {};
@@ -48,15 +52,15 @@ export default class RepoFiles extends View {
       this.dialog = new NameDialog();
       return;
     }
-    this.projects = new Projects(this);
-    this.actions = new FileActions(this);
-    this.scroll = VirtualListScrollHandle.new();
-    /** The rows of the last render. @type {Row[]} */
-    this.rows = [];
-    /** The row that the keyboard is on. The path of the project itself is "". */
-    this.cursor = { project: "", path: "" };
-    this.pointer = new Pointer(this);
-    this.live = new LiveEdits({ projectAt: (path) => this.projects.nameAt(path), pointer: this.pointer });
+    this.projects = new Projects({ changed: /** @returns {boolean} */ () => this.files.changed() });
+    this.filter = new FileFilter({
+      back: () => this.focus?.focus(), found: () => this.chooseFound(),
+      press: (cx) => { const row = this.files.rows[this.files.cursorRow()]; if (row) this.activate(row, cx); },
+    });
+    this.files = new FileList(this.projects, this.filter);
+    this.actions = new FileActions({ projects: this.projects, list: this.files, opens: () => { this.overlayKeys = this.hasKeyboard(); } });
+    this.pointer = new Pointer(this.files);
+    this.live = new LiveEdits();
     this.keyboard = false; // the keyboard moved last, not the pointer: only then its row has a ring
     this.ringWatch = new RingWatch();
     /** @type {FocusHandle | null} */
@@ -65,10 +69,6 @@ export default class RepoFiles extends View {
     this.overlayKeys = null;
     /** What the last press of the pointer asks of a click. */
     this.press = { beside: false, preview: true };
-    this.filter = new FileFilter({
-      back: () => this.focus?.focus(), found: () => this.chooseFound(),
-      press: (cx) => { const row = this.rows[this.cursorRow()]; if (row) this.activate(row, cx); },
-    });
     if (checking()) return;
     shareFilesFilter(false); // an earlier copy of this panel can have ended with an open one
     this.focus = cx.focus_handle();
@@ -85,28 +85,13 @@ export default class RepoFiles extends View {
     });
   }
 
-  close() {
-    this.filter?.release();
-    this.dialog?.input.release();
-  }
-
-  // Each redraw draws the whole window, and most refreshes find nothing new.
-  changed() {
-    const rows = this.filter.rows(this.projects);
-    return rows.length !== this.rows.length || rows.some((row, i) => {
-      const old = this.rows[i];
-      return row.key !== old.key || row.state !== old.state || row.dir !== old.dir || row.gone !== old.gone || row.real !== old.real || row.label !== old.label
-        || row.open !== old.open || row.count !== old.count || row.branch !== old.branch || row.about !== old.about;
-    });
-  }
-
   /** @param {string} command a name, and for a row of the menu a colon and its JSON @param {AsyncContext} cx */
   command(command, cx) {
     const [, name, arg = "null"] = /^([a-z-]+)(?::(.*))?$/s.exec(command) ?? [], { actions, projects } = this;
     /** @type {Record<string, (arg: any, cx: AsyncContext) => unknown>} */
     const commands = {
       "focus": (_arg, cx) => this.focusCommand(cx),
-      "reveal": (_arg, cx) => this.revealShown(cx),
+      "reveal": (_arg, cx) => this.files.revealShown(cx),
       "collapse-all": (_arg, cx) => this.foldAll(cx),
       "filter": (_arg, cx) => this.filter.open ? this.filter.hide(cx) : this.filter.show(cx),
       "checkout": (choice, cx) => projects.choose(choice, cx),
@@ -118,7 +103,7 @@ export default class RepoFiles extends View {
       "copy-relative-path": (/** @type {File} */ { relative }, cx) => copyText(cx, "path", relative),
       "reveal-in-finder": (/** @type {File} */ file) => reveal(file.path, folderOf(file)),
       "trash": (/** @type {File} */ file) => actions.askTrash(file),
-      "trash-now": (/** @type {File} */ file) => trash(file),
+      "trash-now": (/** @type {File} */ file) => actions.trash(file),
     };
     if (!name || !Object.hasOwn(commands, name)) return;
     // Each one in its own task: a slow one stops no later command.
@@ -131,121 +116,32 @@ export default class RepoFiles extends View {
   /** Closes all folders and all projects. @param {Context} cx */
   foldAll(cx) {
     this.projects.foldAll();
-    this.scroll.scroll_to_item(0);
+    this.files.scroll.scroll_to_item(0);
     cx.notify();
-  }
-
-  /** The file of the active tab. @returns {ShownFile | null} */
-  shownFile() {
-    const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active);
-    const editors = panes().filter((p) => p.mod === EDITOR && p.name && p.tab === tab?.id);
-    const name = (editors.find((p) => p.focused) ?? editors[0])?.name;
-    if (!name) return null;
-    const path = keyPath(name);
-    return { path, on: this.projects.list.map(({ tree }) => tree.on).find((on) => name === fileKey(path, on)) };
-  }
-
-  /** Whether the row is that of the file. @param {Row} row @param {ShownFile | null} file */
-  shows(row, file) {
-    return Boolean(file) && !row.dir && !row.kind && row.real === file.path && row.tree.on === file.on;
-  }
-
-  /** The place of the file in the active tab, or -1. */
-  shownRow() {
-    const shown = this.shownFile();
-    return shown ? this.rows.findIndex((row) => this.shows(row, shown)) : -1;
-  }
-
-  // The place of the row that the keyboard is on. If that row is gone, the
-  // folder that held it, else its project, the shown file or the current project.
-  cursorRow() {
-    const { project, path } = this.cursor;
-    /** @param {string} project @param {string} path */
-    const find = (project, path) => this.rows.findIndex((row) => row.tree.project === project && holds(row, path));
-    if (project) for (let at = path; ; at = at.slice(0, Math.max(0, at.lastIndexOf("/")))) {
-      const found = find(project, at);
-      if (found >= 0) return found;
-      if (!at) break;
-    }
-    const shown = this.shownRow();
-    return shown >= 0 ? shown : Math.max(0, find(this.projects.current, ""));
-  }
-
-  /** @param {Row} row */
-  putCursor({ tree, path }) {
-    this.cursor = { project: tree.project, path };
   }
 
   /** @param {number} at @param {Context} cx */
   moveTo(at, cx) {
     this.keyboard = true;
-    this.pointer.row = null; // the rows can scroll away from it
-    if (this.rows[at]) {
-      this.putCursor(this.rows[at]);
-      this.scroll.scroll_to_item(at); // only as far as needed
-    }
+    this.pointer.goTo(null, cx); // the rows can scroll away from it
+    this.files.goTo(at);
     cx.notify();
   }
 
-  // Pane navigation gave this panel the keyboard, or its popup closed. After a
-  // popup that the pointer opened, the keyboard stays where it was.
-  /** @param {Context} cx */
+  /** Pane navigation gave this panel the keyboard, or its popup closed. After a popup that the pointer opened, the keyboard stays where it was. @param {Context} cx */
   focusCommand(cx) {
-    const had = this.overlayKeys, shown = had ? -1 : this.shownRow();
+    const had = this.overlayKeys, shown = had ? -1 : this.files.shownRow();
     this.overlayKeys = null;
     if (had === false) return;
     this.focus.focus();
-    this.moveTo(shown >= 0 ? shown : this.cursorRow(), cx);
-  }
-
-  /** Before a popup or dialog of this panel. @param {boolean} keys */
-  overlayOpens(keys) {
-    this.overlayKeys = keys;
-  }
-
-  /** @param {{ height: number }} size */
-  below({ height }) {
-    return this.pointer.below(this.cursorRow(), height);
-  }
-
-  /** Shows the file of the active tab in its project. The keyboard stays where it is. @param {AsyncContext} cx @returns {Promise<void>} */
-  async revealShown(cx) {
-    const { projects } = this, file = this.shownFile(), here = projects.here();
-    if (!file) return void notify({ title: "No open file to show in the Explorer", body: "Go to the tab of a file first.", timeout: 4000 });
-    // The first list says where the folder really is.
-    if (here?.open) await here.listed(here.context, cx);
-    // Below a link, only an open row says where the file is.
-    const row = projects.rows(false).find((row) => this.shows(row, file)), found = row ? null : projects.find(file.path, file.on);
-    const tree = row?.tree ?? found?.tree;
-    if (!tree) return void notify({ title: "No project has this file", body: file.path, timeout: 4000 });
-    await projects.open(tree, cx);
-    const { context } = tree;
-    if (!await this.reveal(tree, row?.path ?? file.path.slice(under(found.root, "").length), cx) && tree.current(context)) notify({ title: "The Explorer does not list this file", body: "Its folder has too many entries, or it is no longer there.", timeout: 4000 });
-  }
-
-  /** Opens the folders above a path and goes to its row. `fresh`: list them again. @param {ProjectTree} tree @param {string} path @param {AsyncContext} cx @param {boolean} [fresh] @returns {Promise<boolean>} whether it has a row */
-  async reveal(tree, path, cx, fresh = false) {
-    this.filter.makeWay(cx);
-    if (!await tree.openTo(path, cx, fresh)) return false;
-    this.rows = this.filter.rows(this.projects);
-    const at = this.rows.findIndex((row) => row.tree === tree && holds(row, path));
-    if (at >= 0) {
-      this.putCursor(this.rows[at]);
-      this.scroll.scroll_to_item(at, "center");
-    }
-    cx.notify();
-    return at >= 0;
+    this.moveTo(shown >= 0 ? shown : this.files.cursorRow(), cx);
   }
 
   // The words of the filter changed: go to the first row that has them.
   chooseFound() {
     if (!this.filter.query()) return;
-    this.rows = this.filter.rows(this.projects);
-    const at = this.rows.findIndex((row) => this.filter.matches(row.label));
     this.keyboard = true;
-    if (at < 0) return;
-    this.putCursor(this.rows[at]);
-    this.scroll.scroll_to_item(at);
+    this.files.goToFound();
   }
 
   hasKeyboard() {
@@ -260,19 +156,17 @@ export default class RepoFiles extends View {
     else if (!used) this.keyPressed(e, cx);
   }
 
-  // As in VS Code: ← folds or goes to the folder above and then to the project, → unfolds or goes in.
-  // Enter opens a file to stay, and Space opens a preview.
-  /** @param {KeyEvent} e @param {Context} cx */
+  /** As in VS Code: ← folds or goes to the folder above and then to the project, → unfolds or goes in. Enter opens a file to stay, and Space opens a preview. @param {KeyEvent} e @param {Context} cx */
   keyPressed(e, cx) {
-    const { rows } = this, at = this.cursorRow(), row = rows[at];
+    const { rows, scroll } = this.files, at = this.files.cursorRow(), row = rows[at];
     if (!row) return;
     if (["menu", "shift-f10"].includes(e.keystroke)) {
       cx.stop_propagation();
       this.moveTo(at, cx); // first, because the menu opens at the row
-      return this.actions.openMenu(row, true);
+      return this.openMenu(row, true);
     }
     const open = this.isOpen(row);
-    const page = Math.max(1, Math.floor(this.scroll.viewport_size().height / ROW) - 1);
+    const page = Math.max(1, Math.floor(scroll.viewport_size().height / ROW) - 1);
     let next = at;
     switch (e.keystroke) {
       case "up": next = Math.max(0, at - 1); break;
@@ -303,11 +197,10 @@ export default class RepoFiles extends View {
     return kind === "project" ? tree.open : dir && tree.folders.has(path);
   }
 
-  // A click leaves the keyboard in the terminal, as in Spaces. GPUI moves it
-  // to the panel, so give it back once the press is over.
-  /** @param {Context} cx */
+  /** A click leaves the keyboard in the terminal, as in Spaces. GPUI moves it to the panel, so give it back once the press is over. @param {Context} cx */
   pointerPressed(cx) {
     this.keyboard = false;
+    cx.notify();
     cx.timer.after(0, () => { if (this.focus?.is_focused()) giveKeyboardBack(); });
   }
 
@@ -332,70 +225,80 @@ export default class RepoFiles extends View {
     }
   }
 
-  /** A click on a button over a row. @param {Row} row @param {"menu" | "checkouts"} what @param {boolean} keys */
-  chosen(row, what, keys) {
-    this.putCursor(row);
-    if (what === "menu") this.actions.openMenu(row, keys);
-    else this.actions.openCheckouts(row, keys);
+  /** `keys`: the keyboard asks for it. Such a menu is at its row, and names it. @param {MenuProps} what @param {string} title @param {boolean} keys */
+  openPopup(what, title, keys) {
+    const props = keys ? { ...what, caption: title } : what, size = menuSize(menuItems(props), props.caption), at = keys ? this.pointer.below(this.files.cursorRow(), size.height) : null;
+    this.overlayKeys = keys;
+    openOverlay({ mod: "workbench-files", kind: "popup", ...size, ...(at ? { at } : {}), props });
   }
 
-  // The list draws only the rows on screen, and takes the clicks for them.
-  /** @param {Row} row @param {Scene} scene @param {ShownFile | null} shown @param {boolean} current */
+  /** The menu of a row, or of its project if it is no file. @param {Row} row @param {boolean} keys */
+  openMenu(row, keys) {
+    const { tree, kind } = row, checkouts = kind ? this.projects.checkouts(tree.project) : undefined;
+    this.openPopup({ menu: kind ? tree.rootFile() : tree.fileOf(row), ...(checkouts ? { checkouts } : {}) }, kind ? this.projects.get(tree.project).name : baseName(row.path), keys);
+  }
+
+  /** A click on a row puts the cursor there. @param {string} key @param {Context} cx @param {(row: Row) => void} act */
+  pick(key, cx, act) {
+    const row = this.files.rows.find((row) => row.key === key);
+    if (!row) return;
+    this.files.put(row);
+    cx.notify();
+    act(row);
+  }
+
+  /** And so does one on a button over it. @param {Row} row @param {"menu" | "checkouts"} what @param {boolean} keys @param {Context} cx */
+  choose(row, what, keys, cx) {
+    this.files.put(row);
+    cx.notify();
+    if (what === "menu") this.openMenu(row, keys);
+    else this.openPopup({ checkouts: this.projects.checkouts(row.tree.project) }, row.label, keys);
+  }
+
+  /** The list draws only the rows on screen, and takes the clicks for them. @param {Row} row @param {Scene} scene @param {ShownFile | null} shown @param {boolean} current */
   row(row, scene, shown, current) {
-    return drawRow(row, scene, { selected: this.shows(row, shown), current });
+    return drawRow(row, scene, { selected: this.files.shows(row, shown), current });
   }
 
   /** @param {Scene} scene */
   list(scene) {
-    const { rows } = this, shown = this.shownFile(), current = this.cursorRow();
+    const { rows, scroll } = this.files, shown = this.files.shownFile(), current = this.files.cursorRow();
     return v_virtual_list("files-rows", rows.length, ROW, (i) => rows[i].key, ({ start, end }) => rows.slice(start, end).map((row, i) => this.row(row, scene, shown, start + i === current)))
-      .size_full().track_scroll(this.scroll)
-      .on_item_click((key, cx) => {
-        const row = this.rows.find((row) => row.key === key);
-        if (!row) return;
-        this.putCursor(row);
-        this.activate(row, cx, this.press);
-      })
-      .on_item_secondary_click((key) => {
-        const row = this.rows.find((row) => row.key === key);
-        if (!row) return;
-        this.putCursor(row);
-        this.actions.openMenu(row, false);
-      });
+      .size_full().track_scroll(scroll)
+      .on_item_click((key, cx) => this.pick(key, cx, (row) => this.activate(row, cx, this.press)))
+      .on_item_secondary_click((key, _e, cx) => this.pick(key, cx, (row) => this.openMenu(row, false)));
   }
 
   /** Without rows. It has the ring of the keyboard. @param {Theme} t @param {Color | null} ring */
   empty(t, ring) {
-    return div().size_full().p(INSET * 2 - RING).rounded(4).border_1().border_color(ring ?? CLEAR).child(stateNote(this.filter.empty(), t));
+    return div().size_full().p(INSET * 2 - RING).rounded(4).border_1().border_color(ring ?? CLEAR).child(stateNote(nothing(this.filter), t));
   }
 
   /** @param {Context} cx */
   render(cx) {
+    const t = /** @type {Theme} */ (theme());
     if (this.menu) return this.menu.render();
-    if (this.dialog) return this.dialog.render();
-    const { projects, filter } = this;
+    if (this.dialog) return nameDialog(this.dialog, t);
+    const { projects, filter, files, pointer } = this;
     projects.readFirst(cx);
-    const rows = this.rows = filter.rows(projects), t = /** @type {Theme} */ (theme()), look = settings().dark ? DARK : LIGHT, ring = this.ring(t, cx);
-    if (projects.goTo) {
-      const at = rows.findIndex((row) => row.kind === "project" && row.tree.project === projects.goTo);
-      if (at >= 0) this.scroll.scroll_to_item(at);
-      projects.goTo = "";
-    }
-    const live = this.live.draw(t, look.dark);
+    const rows = files.read(), look = settings().dark ? DARK : LIGHT, ring = this.ring(t, cx);
+    const arrived = projects.arrived(), at = arrived ? rows.findIndex((row) => row.kind === "project" && row.tree.project === arrived) : -1;
+    if (at >= 0) files.scroll.scroll_to_item(at);
+    const live = liveEdits(this.live, { pointer, projectAt: (path) => projects.nameAt(path), t, dark: look.dark }), over = pointer.over();
     /** @type {Scene} */
-    const scene = { t, look, ring, hovered: this.pointer.row, live: this.live, several: ({ tree }) => projects.get(tree.project).places.length > 1 };
+    const scene = { t, look, ring, hovered: pointer.row, live: this.live, several: ({ tree }) => projects.get(tree.project).places.length > 1 };
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(TEXT)
       // After a press that ended outside its button, a key such as Tab comes before the next click from the keyboard.
-      .on_key_up(() => { this.pointer.pressed = false; })
+      .on_key_up(() => { pointer.release(); })
       .when(filter.open, (el) => el.child(div().id("files-filter").flex_none().on_key_down((e, cx) => this.anyKey(e, cx)).child(filter.field(t).mx(INSET))))
       .when(Boolean(live), (el) => el.child(live))
       .child(div().id("files-tree").role("tree").accessibility_label("Explorer. Shift F10 opens the menu of a row").relative().flex_1().min_h(0).overflow_hidden()
         .when(Boolean(this.focus), (el) => el.track_focus(this.focus)).tab_index(0)
         .on_key_down((e, cx) => this.anyKey(e, cx))
-        .on_window_mouse_move((e, cx) => this.pointer.moved(e, cx))
-        .on_scroll_wheel((_e, cx) => this.pointer.goTo(null, cx))
+        .on_window_mouse_move((e, cx) => pointer.moved(e, cx))
+        .on_scroll_wheel((_e, cx) => pointer.goTo(null, cx))
         // The key down for Tab into this panel went to the previous view.
-        .on_key_up((e, cx) => { if (e.keystroke === "tab" || e.keystroke === "shift-tab") this.moveTo(this.cursorRow(), cx); })
+        .on_key_up((e, cx) => { if (e.keystroke === "tab" || e.keystroke === "shift-tab") this.moveTo(files.cursorRow(), cx); })
         .on_mouse_down("left", (e, cx) => {
           this.overlayKeys = null;
           // As in VS Code, a double-click keeps the file open and Option opens it beside the terminal.
@@ -404,7 +307,10 @@ export default class RepoFiles extends View {
         })
         .on_mouse_down("right", (_e, cx) => this.pointerPressed(cx))
         .child(rows.length ? this.list(scene) : this.empty(t, ring))
-        .children(this.pointer.buttons(scene))
+        .children(over ? overButtons(over, scene, {
+          down: (cx) => { pointer.press(); this.pointerPressed(cx); },
+          choose: (row, what, cx) => this.choose(row, what, pointer.byKeyboard(), cx),
+        }) : [])
         .child(Scrollbar.vertical("files-rows").viewport_from_layout().absolute().inset_0()));
   }
 }

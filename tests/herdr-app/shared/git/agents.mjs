@@ -2,11 +2,7 @@
 // Which agents can change the files of a checkout, for the questions of the Git panel and of Spaces.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holds, within } from "../../../../herdr-app/shared/git/agents.js";
-
-test("a folder is within itself and those above it, and not within one whose name only starts the same", () => {
-  assert.deepEqual([within("/r/a", "/r/a"), within("/r/a/src", "/r/a/"), within("/r/ab", "/r/a"), within(null, "/r"), within("/r", undefined)], [true, true, false, false, false]);
-});
+import { holds } from "../../../../herdr-app/shared/git/agents.js";
 
 test("an agent above a checkout holds it only below the folder of the terminal", () => {
   const paths = ["/real/a", "/work/group/a"];

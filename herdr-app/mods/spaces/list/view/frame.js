@@ -2,23 +2,22 @@
 // screen are drawn in full, see RowViewport.
 import { div } from "gpui-kit";
 import { setAgentOrder } from "herdr";
-import { hitHeight, searchResult } from "./hits.js";
-import { sessionCounts, sessionsIn } from "../model.js";
-import { agentOrder, groupsOf, orderedRows, resultId, searchRows, sessionRows } from "./outline.js";
-import { pickable } from "../sessions/picked.js";
-import { groupHeading, lineHeight, sessionResult } from "./results.js";
+import { hitHeight, searchResult } from "./search.js";
+import { pickable } from "../../model/places.js";
+import { sessionCounts, sessionsIn } from "../../model/waiting.js";
+import { agentOrder, groupsOf, orderedRows, searchRows, sessionRows } from "../state/rows.js";
+import { groupHeading, lineHeight, sessionResult } from "./sessions.js";
 import { kidRow, machineRow, placeRow, repoRow, sessionRow } from "./spaces.js";
 import { byCheckout } from "../../../../shared/sessions/live/groups.js";
 
 /** @import { Context, Element } from "gpui-kit" */
-/** @import { SessionItem } from "../model.js" */
-/** @import { Line, Offline, Result } from "./outline.js" */
-/** @import { View } from "./rows.js" */
-/** @import { sidebar } from "../../host.js" */
+/** @import { SessionCounts, SessionItem } from "../../model/waiting.js" */
+/** @import { Line, Offline, Result } from "../state/rows.js" */
+/** @import { List } from "./list.js" */
+/** @import { State } from "../../state/sidebar.js" */
 /** @import { Theme } from "../../../../shared/ui/look.js" */
-/** @import { RowViewport } from "../../../../shared/ui/lists/viewport.js" */
-/** @typedef {ReturnType<typeof sidebar>} State */
-/** `counts` are those of the filter, and `choices` all rows of Sessions. @typedef {{ lines: (Line | Offline | Result)[], activeAt: number, counts: ReturnType<typeof sessionCounts> | null, choices: SessionItem[] }} Shown */
+/** @import { ListViewport } from "../state/viewport.js" */
+/** `counts` are those of the filter, and `choices` all rows of Sessions. @typedef {{ lines: (Line | Offline | Result)[], activeAt: number, counts: SessionCounts | null, choices: SessionItem[] }} Shown */
 
 /** What comes before the ID of the row in the ID of a tab stop inside it. */
 const ROW_PART = /^(summary|button-[a-z]+)-/;
@@ -26,10 +25,10 @@ const ROW_PART = /^(summary|button-[a-z]+)-/;
 /** The groups of Sessions. @param {State} state */
 export const groupsIn = ({ items, reports }) => groupsOf(sessionsIn(items), new Set(reports.filter((a) => a.pinned).map((a) => a.address)));
 
-/** What the list has now. Agents is hidden while Sessions shows, so this sets the order of agent.next and agent.prev as it does. @param {View} view @param {State} state @param {string | null} target @param {Context} cx @returns {Shown} */
+/** What the list has now. Agents is hidden while Sessions shows, so this sets the order of agent.next and agent.prev as it does. @param {List} view @param {State} state @param {string | null} target @param {Context} cx @returns {Shown} */
 export function shownLines(view, state, target, cx) {
-  if (!view.sessionsView) {
-    const { out: lines, activeAt } = orderedRows(state.items, view, target, state.offline);
+  if (!view.chosen.sessionsView) {
+    const { out: lines, activeAt } = orderedRows(state.items, view.folds, target, state.offline);
     return { lines, activeAt, counts: null, choices: [] };
   }
   const groups = groupsIn(state), choices = groups.flatMap(({ members }) => members), { results, viewport } = view.search;
@@ -40,8 +39,8 @@ export function shownLines(view, state, target, cx) {
     const { out: lines, activeAt } = searchRows(results);
     return { lines, activeAt, counts: results.counts, choices };
   }
-  const headings = view.sessionFilter === "all" || byCheckout();
-  const { out: lines, activeAt } = sessionRows(groups, { folded: view.foldedGroups, target, matches: view.matchesFilter, headings });
+  const headings = view.chosen.filter === "all" || byCheckout();
+  const { out: lines, activeAt } = sessionRows(groups, { folded: view.folds.groups, target, matches: view.chosen.matches, headings });
   view.sessionViewport.setHeights(lines.map(lineHeight));
   return { lines, activeAt, counts: sessionCounts(choices), choices };
 }
@@ -52,48 +51,32 @@ export const pickableLines = (lines) => lines.flatMap((line) => {
   return row && pickable(row, place) ? [row.terminal] : [];
 });
 
-/** GPUI drops the keyboard when its row leaves the list. The filter gets it, unless the user moved to another view or control in the meantime. @param {View} view @param {string} id @param {Context} cx */
+/** GPUI drops the keyboard when its row leaves the list. The filter gets it, unless the user moved to another view or control in the meantime. @param {List} view @param {string} id @param {Context} cx */
 function rowLeft(view, id, cx) {
-  view.sessionViewport.lastFocus = null;
-  view.resumedId = id;
+  view.sessionViewport.rowLeft();
+  view.chosen.left(id);
   cx.timer.after(0, () => {
-    if (!view.sessionsView || view.search.results.active || !view.focus.keyboard || view.focus.listed.some((key) => view.isFocused(key))) return;
+    if (!view.chosen.sessionsView || view.search.results.active || !view.focus.keyboard || view.focus.listed.some((key) => view.isFocused(key))) return;
     view.filterFocus.focus();
   });
 }
 
-/** The line to bring into view, or -1: the active one if it changed, the row that has the keyboard since now, or the first one that is checked. @param {View} view @param {Shown} shown @param {string | null} activeId @param {RowViewport} viewport @param {Context} cx */
+/** The line to bring into view, or -1: the active one if it changed, the row that has the keyboard since now, or the first one that is checked. @param {List} view @param {Shown} shown @param {string | null} activeId @param {ListViewport} viewport @param {Context} cx */
 export function lineToReveal(view, { lines, activeAt }, activeId, viewport, cx) {
-  const { search } = view, finding = view.sessionsView && search.results.active, selected = activeAt < 0 ? null : activeId;
+  const { search, chosen: { sessionsView } } = view, finding = sessionsView && search.results.active, selected = activeAt < 0 ? null : activeId;
   // Loading saved rows above the active pane must not steal the user's scroll.
-  let reveal = selected !== viewport.revealed ? activeAt : -1;
+  let reveal = viewport.activate(activeId, selected) ? activeAt : -1;
   search.checkRestore();
   if (finding && search.restoring && !search.results.loading) reveal = search.restoreRow(activeAt);
-  // The active pane can enter or leave a filter without changing the keyboard row.
-  if (activeId !== viewport.activeId) viewport.lastFocus = null;
-  viewport.activeId = activeId;
-  viewport.revealed = selected;
   const focused = view.focus.keyboard && view.focus.listed.find((id) => view.isFocused(id));
   const id = focused ? focused.replace(ROW_PART, "") : null, at = id ? lines.findIndex((line) => line.id === id) : -1;
-  if (view.sessionsView && !finding && at < 0 && id?.startsWith("result-")) rowLeft(view, id, cx);
-  if (at >= 0 && id !== viewport.focusedRow) {
-    reveal = at;
-    viewport.lastFocus = focused.startsWith("button-") ? id : focused; // a row's buttons go away with the keyboard
-  }
-  viewport.focusedRow = id;
-  const covered = lines.findIndex((line) => line.id === view.picked.covered);
-  view.picked.covered = null;
+  if (sessionsView && !finding && at < 0 && id?.startsWith("result-")) rowLeft(view, id, cx);
+  if (viewport.keyboardOn(id, at < 0 ? "" : focused)) reveal = at;
+  const cover = view.chosen.uncover(), covered = cover ? lines.findIndex((line) => line.id === cover) : -1;
   return covered < 0 ? reveal : covered;
 }
 
-/** The session that left the filter because it works again. @param {View} view @param {SessionItem[]} choices */
-export function resumedOf(view, choices) {
-  const item = view.search.results.active ? null : choices.find((x) => x.state === "running" && resultId(x) === view.resumedId);
-  if (!item) view.resumedId = null;
-  return item ?? null;
-}
-
-/** @param {View} view @param {Shown["lines"][number]} line @param {string | null} target @param {Theme} t @param {boolean} visible */
+/** @param {List} view @param {Shown["lines"][number]} line @param {string | null} target @param {Theme} t @param {boolean} visible */
 function drawLine(view, line, target, t, visible) {
   switch (line.kind) {
     case "group": return groupHeading(view, line, t, visible);
@@ -109,7 +92,7 @@ function drawLine(view, line, target, t, visible) {
 
 // The count has its own Tab stop but scrolls with its parent. Keep menu
 // anchors and a drag's endpoints mounted until the interaction finishes.
-/** @param {View} view @param {Shown["lines"]} lines @param {Map<string, string[]>} siblings @param {string | null} target @param {RowViewport} viewport @param {number} reveal @param {Theme} t @returns {Element[]} */
+/** @param {List} view @param {Shown["lines"]} lines @param {Map<string, string[]>} siblings @param {string | null} target @param {ListViewport} viewport @param {number} reveal @param {Theme} t @returns {Element[]} */
 export function drawLines(view, lines, siblings, target, viewport, reveal, t) {
   const { drag, menu } = view;
   const out = lines.map((line, index) => {

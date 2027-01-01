@@ -7,15 +7,27 @@ import { textButton } from "../../../shared/ui/controls/button.js";
 import { chromeIcon, icon } from "../../../shared/ui/icon.js";
 import { CLEAR, PAD, SMALL, TEXT, faint, focusRing, font, inkOn, spoken } from "../../../shared/ui/look.js";
 import { sectionTitle } from "../../../shared/ui/layout/panel.js";
-import { logo } from "../brands.js";
-import { commandOf } from "../model.js";
+import { logo } from "./logo.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { TextButton } from "../../../shared/ui/controls/button.js" */
 /** @import { Line } from "../../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { State } from "../../../shared/ui/layout/state.js" */
-/** @import { Group, Mark } from "../model.js" */
+/** @import { Failure, Group, Mark } from "../model/server.js" */
+/** @import { Filter } from "../../../shared/ui/lists/filter.js" */
+/** @import { Changes } from "../state/changes.js" */
+/** @import { Checks } from "../state/checks.js" */
+/** @import { Form } from "../state/form.js" */
+/** @import { Reads } from "../state/reads.js" */
+/**
+ * What the views read of the panel, and what they ask of it. `open` is the account that shows its details, and `expanded` the part of the list that shows more.
+ * @typedef {{
+ *   width: number, open: string, expanded: string, reads: Reads, checks: Checks, changes: Changes, form: Form, filter: Filter,
+ *   go: (key: string, cx: Context, open?: string) => void, fold: (id: string, cx: Context) => void, expand: (part: string, cx: Context) => void,
+ *   readAgain: (cx: Context) => void, back: (cx: Context) => void,
+ * }} Panel
+ */
 /** What opens something: a row, a tile. `about` has its facts, and `tip` other ones for the tooltip. @typedef {{ id: string, about: string[], tip?: string[], press: (cx: Context) => void }} Opener */
 
 /** In px: from the edge of the panel to a button or a switch, as in the header. */
@@ -75,13 +87,13 @@ export const buttons = (list, t, { before = "", inset = PAD } = {}) => ({
 /** A line of the shared kit, with its text below the name of an account. @param {Line} line @param {number} inset @returns {Line} */
 export const indented = ({ draw, ...line }, inset) => ({ ...line, draw: (chosen) => div().flex_none().pl(inset - PAD).child(draw(chosen)) });
 
-/** Copies the command of an error, if it names one. @param {string} id @param {string} text @returns {TextButton | undefined} */
-export const copyCommand = (id, text) => commandOf(text) ? {
-  id: `copy-${id}`, text: "Copy command", about: "Paste it in a terminal to read why the tool failed", press: (cx) => copyText(cx, "command", commandOf(text)),
+/** Copies the command that shows why a tool failed, if there is one. @param {string} id @param {Failure} error @returns {TextButton | undefined} */
+export const copyCommand = (id, { command }) => command ? {
+  id: `copy-${id}`, text: "Copy command", about: "Paste it in a terminal to read why the tool failed", press: (cx) => copyText(cx, "command", command),
 } : undefined;
 
 /** @type {TextButton} */
-export const openAccounts = { id: "open-accounts", text: "Open Accounts", about: "Connect an account of a tool", kind: "primary", press: () => { run("workbench-spaces.accounts"); } };
+export const accountsButton = { id: "open-accounts", text: "Open Accounts", about: "Connect an account of a tool", kind: "primary", press: () => { run("workbench-spaces.accounts"); } };
 
 /** @type {State} */
-export const noAccounts = { title: "No connected accounts", text: "Connect an account of a tool to see its servers.", action: openAccounts };
+export const noAccounts = { title: "No connected accounts", text: "Connect an account of a tool to see its servers.", action: accountsButton };

@@ -2,10 +2,9 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings, theme } from "herdr";
-import { spacesIcon } from "../../paths.js";
-import { stateWords } from "../../sessions/live/status.js";
-import { spinner } from "../icon.js";
-import { SMALL } from "../look.js";
+import { stateWords } from "../../status.js";
+import { spacesIcon, spinner } from "../icon.js";
+import { MARK, SMALL } from "../look.js";
 
 /** @import { Program, Status } from "herdr" */
 /** @typedef {Record<string, import("gpui-kit").Color>} Palette */
@@ -34,8 +33,8 @@ export function logo(program, tint, size = 13) {
   return program.tint ? svg(program.icon).size(size).flex_none().text_color(tint) : image(program.icon).size(size).flex_none();
 }
 
-// A narrower sidebar keeps the name of a worker in place of its note.
-export const NOTE_WIDTH = 250;
+/** For a menu, which gives a logo of one color its color. @param {Program} program */
+export const menuLogo = (program) => program.tint ? program.icon : logo(program, null, MARK);
 
 /** The state of an agent on its tab or in its pane, or null if it says nothing new. `ink` is for the background of a program, and with `words` an agent that waits says so. @param {string} id @param {Status | null} status @param {{ ink?: import("gpui-kit").Color, words?: boolean }} [more] */
 export function stateMark(id, status, { ink = colors()[status], words = false } = {}) {

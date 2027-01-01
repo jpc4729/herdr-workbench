@@ -4,13 +4,13 @@ Uses the repo's template commands, fake tools and a temp HOME. Starts no termina
 """
 
 import argparse
-import base64
 import hashlib
 import importlib.util
 import itertools
 import json
 import os
 import re
+import shlex
 import subprocess as sp
 import sys
 import tempfile
@@ -22,7 +22,10 @@ from pathlib import Path
 import tomllib
 
 REPO = Path(__file__).resolve().parents[4]
-SCRIPT = REPO / "skills/workbench/scripts/herd.py"
+sys.path.append(str(REPO / "tests/skills/support"))
+from installed import install
+
+SKILL = REPO / "skills/workbench"
 TEMPLATE_DIR = REPO / "herdr-core/templates"
 COORDINATOR = "t1"
 # Quotes and `$` in the body and in the run path must reach the agent unchanged.
@@ -135,7 +138,9 @@ print(json.dumps({{"argv": sys.argv, "worker": os.environ.get("HERD_WORKER"),
                   "codex": os.environ.get("CODEX_HOME")}}))
 """
 
-CORE_ROOT = ["exec", "--json", "--", "workbench", "--root"]
+# The command of a worker is python3 -ISB session.py herd ACCOUNT FLAGS.
+ACCOUNT = 4
+FLAGS = ACCOUNT + 1
 
 # The task line's model or effort when the start gives none.
 DEFAULT = "template default"
@@ -145,9 +150,9 @@ RULES_FLAGS = {"claude": "--append-system-prompt", "codex": "-c", "grok": "--rul
 TASK_LEAD = "Your task line, also after a compaction:"
 # The delivery step of each report mode, and the first report step of the template.
 QUIET_STEP = "send nothing to the coordinator and do not use `hc send`"
-SEND_STEP = "`XDG_CONFIG_HOME=\"$WORKBENCH_HERD_CONFIG\" XDG_STATE_HOME=\"${WORKBENCH_HERD_CONFIG%/*}/state\" hc send <coordinator> '<head>. Report: <report file>'`"
+SEND_STEP = "`XDG_CONFIG_HOME=\"$WORKBENCH_HERD_CONFIG\" XDG_STATE_HOME=\"$WORKBENCH_HERD_STATE\" hc send <coordinator> '<head>. Report: <report file>'`"
 REPORT_STEP = "Write your report to `<report file>.tmp`"
-# The start of the task line that workbench-sessions.zsh and workbench-search match.
+# The start of the task line that workbench-search matches.
 TASK_LINE = re.compile(r"Brief: .+?\. Report: .+?\. Coordinator: t[a-z0-9]+\. Mode: (quiet|send)\.")
 EFFECTS = ("none", "unknown", "applied")
 # The hc version that the contract check passed on.
@@ -194,6 +199,7 @@ class Bench:
     def __init__(self, root, tools):
         self.root = root
         self.home = root / "home"
+        self.home.mkdir(mode=0o700)
         self.bin = root / "bin"
         self.hc = root / "hc"
         self.run_folder = root / 'it\'s a $HOME "place"' / "herd-demo"
@@ -208,8 +214,11 @@ class Bench:
         templates = self.workbench / "config/herdr-core/templates"
         for folder in (templates, self.bin, self.hc, self.logs):
             folder.mkdir(parents=True)
+        app = self.workbench / "herdr-app"
+        self.script = install(app, "workbench") / "skills/workbench/scripts/herd.py"
+        self.scripts = app / "mods/workbench-accounts/scripts"
         for name in TEMPLATES:
-            header = rendered(name).split("\n---\n", 1)[0]
+            header = self.template(name).split("\n---\n", 1)[0]
             (templates / f"{name}.md").write_text(
                 f"{header}\n---\n{BODY}\n\n{REPORT_STEPS}\n", encoding="utf-8"
             )
@@ -220,13 +229,7 @@ class Bench:
         for name in ("hc", *DIRECT_ARGS):
             (self.bin / name).hardlink_to(tools / name)
         self.can("events", {"terminals": []})
-        # herd.py starts the installed launcher, and hc starts the one on PATH.
-        own = self.workbench / "bin"
-        own.mkdir()
-        for folder in (self.bin, own):
-            (folder / "workbench").symlink_to(REPO / "workbench-cli/target/release/workbench")
-        (own / "workbench-sources.py").write_text((REPO / "workbench-cli/helpers/panels/workbench-sources.py").read_text())
-        # workbench-cli/tests/helpers/setup/workbench-setup.py checks the options that a real setup adds.
+        # tests/herdr-app/mods/sources/scripts/build.py checks the options that a real setup adds.
         setup = self.workbench / "setup"
         setup.mkdir(mode=0o700)
         empty = json.dumps({"args": [], "rules": {"args": [], "env": {}}, "needs": []})
@@ -234,8 +237,6 @@ class Bench:
             self.account(f"{tool}-default")
             (setup / f"{tool}.json").write_text(empty)
         (setup / "models.json").write_text(json.dumps(dict.fromkeys(("worker", "reviewer"), "gpt-6.3-astra")))
-        self.core_root = printed(f"{self.workbench}\n")
-        self.can("exec", self.core_root)
         self.can("caller", coordinator("claude-code"))
         self.can("--version", f"hc {HC_TESTED}")
 
@@ -267,18 +268,32 @@ class Bench:
         elif tool == "grok":
             (config / "auth.json").write_text(json.dumps({"https://x.ai": {"user_id": user}}))
 
-    def launcher(self, *args, cwd=None):
-        """Run the launcher of this install, for example to choose the account of a project."""
-        return sp.run([self.workbench / "bin/workbench", *args], env=self.env(), cwd=cwd or self.root,
-                      check=True, capture_output=True, text=True, timeout=30).stdout
+    def program(self, name):
+        return ["/usr/bin/python3", "-ISB", str(self.scripts / name)]
+
+    def template(self, name):
+        return self.installed(rendered(name))
+
+    def installed(self, text):
+        """A template as Sources installs it."""
+        text = text.replace("command: session.py ", f"command: {shlex.join(self.program('session.py'))} ", 1)
+        return text.replace("<setup>", str(self.workbench / "setup"))
+
+    def use_in_project(self, account, folder):
+        """Choose the account of a project."""
+        sp.run([*self.program("accounts.py"), "project", folder, "use", account], env=self.env(), check=True, capture_output=True, timeout=30)
+
+    def worker_command(self, account):
+        """The start of the command of each worker. The arguments of its tool follow."""
+        return [*self.program("session.py"), "herd", account]
 
     def check_command(self, template, argv, expected, account=None):
         """Run the template with the real Workbench and fake provider tools."""
         tool = template.split("-")[0]
         account = account or f"{tool}-default"
-        prefix = ["workbench", "--account-helper", account, "herd"]
+        prefix = self.worker_command(account)
         check(
-            f"{template} uses the managed launcher", argv == [*prefix, *expected], argv
+            f"{template} starts through Workbench", argv == [*prefix, *expected], argv
         )
         result = sp.run(
             argv,
@@ -320,7 +335,6 @@ class Bench:
         env = {
             "HOME": str(self.home),
             "TMPDIR": str(self.tmp),
-            "WORKBENCH_ROOT": str(self.workbench),
             "XDG_CONFIG_HOME": str(self.workbench / "config"),
             "XDG_STATE_HOME": str(self.workbench / "state"),
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
@@ -369,7 +383,7 @@ class Bench:
         # The app can start `view` with the old Python of macOS.
         old = args[:1] == ("view",) and sys.platform == "darwin"
         done = sp.run(
-            ["/usr/bin/python3" if old else sys.executable, "-I", "-B", str(SCRIPT), *args],
+            ["/usr/bin/python3" if old else sys.executable, "-I", "-B", str(self.script), *args],
             check=False,
             env=self.env(**env),
             capture_output=True,
@@ -412,11 +426,6 @@ def parse(text):
         return json.loads(text)
     except ValueError:
         return text
-
-
-def printed(text):
-    """The answer of `hc exec --json` to a program that printed this text. hc gives it in Base64."""
-    return {"code": 0, "stdout": base64.b64encode(text.encode()).decode()}
 
 
 def record(address, **more):
@@ -490,7 +499,7 @@ def value(options, flag):
 
 def kickoff(argv):
     """The rules and the first message of a launch. agy gets the rules in its first message."""
-    tool, message = argv[2].partition("-")[0], argv[-1]
+    tool, message = argv[ACCOUNT].partition("-")[0], argv[-1]
     if tool == "agy":
         return message.partition("\n\n")[2], message
     if tool == "codex":
@@ -506,7 +515,7 @@ def first_message(argv, task):
     rules, message = kickoff(argv)
     return (
         rules.startswith(f"{BODY}\n\n")
-        and (argv[2].startswith("agy-") or rules.endswith(f"\n\n{TASK_LEAD}\n\n{task}"))
+        and (argv[ACCOUNT].startswith("agy-") or rules.endswith(f"\n\n{TASK_LEAD}\n\n{task}"))
         and re.match(r"Workbench (worker|reviewer) task: [a-z0-9_-]+\.\n\n", message)
         and message.endswith(f"\n\n{task}")
     )
@@ -557,10 +566,26 @@ def timed(bench, *args, **env):
 
 
 def herd_module():
-    spec = importlib.util.spec_from_file_location("herd", SCRIPT)
+    """herd.py for a test that needs only its words and options. `herding` has its parts."""
+    with tempfile.TemporaryDirectory() as folder:
+        return load(install(Path(folder).resolve() / "herdr-app", "workbench") / "skills/workbench/scripts/herd.py")
+
+
+def load(script):
+    """herd.py as a module that uses the accounts and the setup of its own install."""
+    for name in list(sys.modules):
+        # The same process can hold the modules of the install of an earlier test.
+        if name.split(".")[0] in ("herding", "workbench_skills", "workbench"):
+            del sys.modules[name]
+    spec = importlib.util.spec_from_file_location("herd", script)
     herd = importlib.util.module_from_spec(spec)
     sys.dont_write_bytecode = True
-    spec.loader.exec_module(herd)
+    paths = [*sys.path]
+    try:
+        spec.loader.exec_module(herd)
+    finally:
+        sys.path[:] = paths
+    herd.herding = sys.modules["herding"]
     return herd
 
 
@@ -576,6 +601,8 @@ def herd_options():
 
 def run_test(test, tools):
     """Run one test with a Bench of its own. Return its error, or None."""
+    # Workbench writes each file of its folder for its owner only.
+    os.umask(0o077)
     try:
         with tempfile.TemporaryDirectory() as folder:
             test(Bench(Path(folder).resolve(), tools))

@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, Scrollbar, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, theme } from "herdr";
-import { shortcut } from "../../window/shortcut.js";
+import { shortcut } from "../shortcut.js";
 import { chromeIcon, icon as drawIcon, spinner } from "../icon.js";
 import { SMALL, TEXT, faint } from "../look.js";
 import { popupSize } from "./popup.js";
@@ -20,7 +20,7 @@ import { popupSize } from "./popup.js";
 /** As a menu draws it, with null for the line between two groups. @typedef {Group[number] | null} Line */
 
 const ROW = 24, LINE = 9, PADDING = 10, BAR = 10; // BAR is the room of the scrollbar beside the rows
-const NARROW = 260, WIDE = 320; // a menu with a caption or with hints needs the second, also in NEW_MENU_SIZE
+const NARROW = 260, WIDE = 320; // a menu with a caption or with hints needs the second, also the + menu of the tabs
 export const MENU_WIDTH = NARROW;
 
 /** @param {Group[]} groups @param {string} [caption] */

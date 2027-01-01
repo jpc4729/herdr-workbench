@@ -1,7 +1,9 @@
 // The files that show in all spaces, as the row of tabs has them. The space with the editor of such a file has its tab. In
 // each other space the row draws an entry in its place, and a click on it brings the file there.
 import { panes, run } from "herdr";
-import { EDITOR, editorOf, globalFiles, isGlobal, isOpening } from "./open.js";
+import { EDITOR } from "./key.js";
+import { editorOf, globalFiles, isGlobal } from "./editors.js";
+import { isOpening } from "./open.js";
 
 /** @import { PaneInfo, SpaceInfo, TabInfo } from "herdr" */
 

@@ -11,7 +11,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 from herd_bench import (
     COORDINATOR,
-    SCRIPT,
     check,
     coordinator,
     exited,
@@ -122,7 +121,7 @@ def test_simultaneous_starts(bench):
     starts = []
     for name in ("first", "second"):
         # Coordinators can run different copies of the same script.
-        script = shutil.copyfile(SCRIPT, bench.root / f"{name}.py")
+        script = shutil.copyfile(bench.script, bench.script.with_name(f"{name}.py"))
         folder = bench.root / f"race-{name}"
         (folder / "logs").mkdir(parents=True)
         (folder / "logs" / f"{name}.brief.md").write_text("Do it.\n")

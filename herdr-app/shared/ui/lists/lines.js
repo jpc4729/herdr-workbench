@@ -1,7 +1,7 @@
 // A list that scrolls, with one keyboard behavior in all tabs and panels.
 import { div } from "gpui-kit";
 import { ScrollHandle, v_flex } from "gpui-base";
-import { settings } from "herdr";
+import { zoom } from "../look.js";
 import { RowViewport } from "./viewport.js";
 
 /** @import { Context, Element } from "gpui-kit" */
@@ -9,7 +9,7 @@ import { RowViewport } from "./viewport.js";
 /** One line of a list. `draw` gets the ID of the stop that the keys chose, and `height` is in px, if it is known. @typedef {{ draw: (chosen: string) => Element, stops?: Stop[], height?: number }} Line */
 
 const UNIT = 20; // the px of one row of a RowViewport, for lines of different heights
-const PAGE = 10; // the stops of a screen, if no height is known
+const KEPT = 40; // the px of a screen that stay after Page Up and Page Down
 const GUESS = 40; // the px of a line that no frame has measured
 
 /** The place of the last item that starts at or before `at`, or 0. @template T @param {T[]} items in their order @param {number} at @param {(item: T) => number} start */
@@ -44,21 +44,17 @@ export class Lines {
     this.lines = [];
     /** @type {(Stop & { line: number })[]} */
     this.stops = [];
-    /** Where each line starts, and the end of the last one. Empty if no height is known. @type {number[]} */
+    /** Where each line starts, and the end of the last one. @type {number[]} */
     this.tops = [];
     /** The measured height of each line without a known one, by its place. @type {number[]} */
     this.sizes = [];
-    /** Where to scroll in the next frame: the line of a stop, or the number of a line. @type {string | number | null} */
+    /** Where to scroll in the next frame: the line of a stop, the number of a line, or a place in px. @type {string | number | { top: number } | null} */
     this.target = null;
-    /** The target of the last frame, until the lines before it are measured. @type {string | number | null} */
+    /** The target of the last frame, until the lines before it are measured. @type {Lines["target"]} */
     this.aim = null;
+    /** Where the last scroll went. @type {number | { top: number }} */
     this.shown = 0;
     this.moves = 0;
-  }
-
-  release() {
-    this.viewport.pause();
-    this.scroll.release();
   }
 
   index() {
@@ -100,11 +96,10 @@ export class Lines {
     return placeOf(this.tops, y, (top) => top);
   }
 
-  /** Scroll by a screen, or go on by some stops if no height is known. @param {-1 | 1} by @param {Context} cx */
+  /** Scroll by a screen, also in a line that is higher than it. The choice stays. @param {-1 | 1} by @param {Context} cx */
   page(by, cx) {
-    if (!this.tops.length) return this.moveTo(this.index() + by * PAGE, cx);
-    const { height } = this.scroll.viewport_size(), top = this.scroll.offset().y;
-    this.target = Math.min(this.lines.length - 1, this.lineAt(by < 0 ? top - height : top + 2 * height - 1));
+    const { height } = this.scroll.viewport_size();
+    this.target = { top: this.scroll.offset().y + by * Math.max(height / 2, height - KEPT) };
     cx.notify();
   }
 
@@ -117,7 +112,6 @@ export class Lines {
 
   measure() {
     this.tops = [];
-    if (!this.lines.some(({ height }) => height)) return;
     let top = 0;
     for (const [i, { height }] of this.lines.entries()) {
       this.tops.push(top);
@@ -129,7 +123,7 @@ export class Lines {
   /** A line with no known height, which says how high it is after the frame. @param {number} i @param {string} chosen */
   measured(i, chosen) {
     return v_flex().id(`line-${i}`).flex_none().on_size_change(({ height }, cx) => {
-      const size = height / (Number(settings().zoom) || 1);
+      const size = height / zoom();
       if (size === this.sizes[i]) return;
       this.sizes[i] = size;
       this.measure();
@@ -163,20 +157,15 @@ export class Lines {
     this.chosen = this.stops[this.index()]?.id ?? "";
     const chosen = focused ? this.chosen : "", { scroll, viewport, tops, target } = this, moving = target !== null;
     const list = v_flex().id(id).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(scroll);
-    if (moving) this.shown = typeof target === "number" ? target : this.stops.find(({ id }) => id === target)?.line ?? 0;
+    if (moving) this.shown = typeof target === "string" ? this.stops.find(({ id }) => id === target)?.line ?? 0 : target;
     this.target = null;
     this.aim = target;
-    if (!tops.length) {
-      if (moving) scroll.scroll_to_item(this.shown);
-      return list.pb(12).children(lines.map(({ draw }) => draw(chosen)));
-    }
-    const height = tops.at(-1), rows = Math.ceil(height / UNIT);
+    const { shown } = this, paged = typeof shown === "object", height = tops.at(-1), rows = Math.ceil(height / UNIT);
     // A line can stand for what belongs to the chosen one above it. Of a part higher than the list, the start shows.
-    const top = tops[Math.min(this.shown, typeof target === "string" ? this.stops[this.index()]?.line ?? 0 : this.shown)] ?? 0;
-    const end = Math.min(tops[this.shown + 1] ?? top + 1, top + (scroll.viewport_size().height || height));
+    const top = paged ? Math.max(0, Math.min(shown.top, height - 1)) : tops[Math.min(shown, typeof target === "string" ? this.stops[this.index()]?.line ?? 0 : shown)] ?? 0;
+    const end = Math.min(paged ? height : tops[shown + 1] ?? top + 1, top + (scroll.viewport_size().height || height));
     if (moving) this.reveal(top, end);
-    if (rows !== viewport.count) viewport.watch(scroll, cx);
-    viewport.count = rows;
+    viewport.shows(rows, false, scroll, cx);
     const parts = [];
     for (let i = 0, end = 0; i < lines.length; i = end) {
       while (lines[end]?.height) end++;

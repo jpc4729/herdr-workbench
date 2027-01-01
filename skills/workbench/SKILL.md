@@ -9,7 +9,7 @@ metadata:
 
 Use this skill only when the user asks for it. Else you can only suggest it. When the user asks, start the workers without another question.
 Only the main session uses Workbench. Workers and reviewers cannot delegate to native agents or Workbench.
-`herd.py` is `python3 -I "<skill directory>/scripts/herd.py"`. Use `--help` for the commands and tools, and follow the `next` step in each result.
+`herd.py` is `/usr/bin/python3 -ISB "<skill directory>/scripts/herd.py"`. Use `--help` for the commands and tools, and follow the `next` step in each result.
 
 # Safety
 

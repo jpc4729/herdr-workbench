@@ -2,21 +2,21 @@
 import { div } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
 import { spaces } from "herdr";
-import { PREVIEW_WORD } from "../../../shared/sessions/live/label.js";
+import { PREVIEW_WORD } from "../../../shared/window/layout/tab-names.js";
 import { ICON, chromeIcon, icon } from "../../../shared/ui/icon.js";
 import { SMALL, faint, focusRing } from "../../../shared/ui/look.js";
 import { PopupMenu } from "../../../shared/ui/layout/menu.js";
 import { selectTab } from "../../../shared/window/files/global.js";
 import { stateMark } from "../../../shared/ui/icons/status.js";
 import { total } from "../../../shared/words.js";
-import { rowFacts } from "../facts.js";
+import { rowFacts } from "../state/facts.js";
 import { COUNT } from "./sizes.js";
 import { tabIcon, unsavedMark } from "./tab.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { Item } from "../../../shared/ui/layout/menu.js" */
-/** @import { Facts } from "../facts.js" */
+/** @import { Facts } from "../state/facts.js" */
 /** @import { End } from "./strip.js" */
 
 /** How many tabs are off that end. @param {End} end @param {number} count @param {(cx: Context) => void} press @param {Theme} t */

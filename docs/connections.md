@@ -34,9 +34,9 @@ Choose the filter button, or start to type, to filter the list by a name, an acc
 
 Each server, service and account shows the logo of its brand. For a server on the internet, only the address counts, so a server that calls itself “sentry” gets no Sentry logo from another address. For a local program, the package counts, and then the name. A connector of claude.ai without its own logo has the one of Claude. A plug means that Workbench does not know the service.
 
-A [check](#checks) also looks for the icon of an unknown service on its website, such as `acme.com` for `mcp.acme.com`, if the server is on. A connector of claude.ai has no address here, so for some of them, such as Typeform, the name gives the website. Workbench sends no sign-in and no other part of the address. It takes only a PNG or ICO picture (on Linux, only PNG) and keeps it in `herdr-app/data/workbench-connections/` of its folder. To get an icon again, delete its file there, open the panel again and run a check.
+A [check](#checks) also looks for the icon of an unknown service on its website, such as `acme.com` for `mcp.acme.com`, if the server is on. A connector of claude.ai has no address here, so for some of them, such as Typeform, the name gives the website. Workbench sends no sign-in and no other part of the address. It takes only a PNG or ICO picture (on Linux, only PNG) and keeps it in `~/.config/herdr-app/data/workbench-connections/`. To get an icon again, delete its file there, open the panel again and run a check.
 
-To add a logo, put a square SVG with `width="16"` and `height="16"` in `herdr-app/mods/connections/logos/`, name it in `brands.js` and `herdr-app/package.sh`, and add it to its source in `LICENSES.md`.
+To add a logo, put a square SVG with `width="16"` and `height="16"` in `herdr-app/mods/connections/logos/`, name it in `model/brands.js`, and add it to its source in `LICENSES.md`.
 
 ## Checks
 

@@ -6,17 +6,21 @@ import { panelShown } from "../../window/layout/panels.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @typedef {{ root: string, pending?: import("herdr").FolderWatch, refs?: import("herdr").FolderWatch, cancel(): void }} Watch */
-/** One stay in a folder. `catchUp`: refresh now, without a pause. @typedef {{ on: string | null, dirtyAt: number, watchAt?: number, pollAt?: number, catchUp?: boolean, retry?: boolean, watch?: Watch | null }} Visit */
-/** What this module uses of a view. It sets the last two. @typedef {{ context: Visit | null, loading?: boolean, busy?: boolean, refreshIfDue(cx: Context): void, windowActive?: boolean, hiddenUntil?: number, error?: unknown, unread?: unknown }} Panel */
+/** One stay in a folder. `catchUp`: refresh now, without a pause. `away`: the window was not active. `hiddenUntil`: no look at the layout before then. @typedef {{ on: string | null, dirtyAt: number, watchAt?: number, pollAt?: number, lastStatus?: number, catchUp?: boolean, retry?: boolean, watch?: Watch | null, away?: boolean, hiddenUntil?: number }} Visit */
+/** What this module uses of the owner of a visit. It changes only the visit. @typedef {{ context: Visit | null, loading?: boolean, busy?: boolean, refreshIfDue(cx: Context): void, error?: unknown, unread?: unknown }} Panel */
+/** What a look at Git asks of a scan: one that began at `after` or later. @typedef {{ after: number, visiting: boolean, urgent: boolean, allowInactive: boolean }} Request */
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 /** @typedef {{ task?: import("gpui-kit").Task, started?: number, status?: import("herdr").ExecResult, error?: unknown, watchAt?: number, pollAt?: number }} Scan */
 /** Herdr's own mods use this map too, so keep its key and its records. @type {Map<string, Scan>} */
 const scans = (/** @type {any} */ (globalThis))[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
 
+/** How often a panel looks again without a change, in ms. */
+export const POLL = 10_000;
+
 /**
  * @param {string} root @param {string | null} on
- * @param {{ after: number, visiting: boolean, urgent: boolean, allowInactive: boolean }} request
+ * @param {Request} request
  * @param {Context} cx @param {(waiting?: boolean) => boolean} current @returns {Promise<Scan | null>}
  */
 export async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, cx, current) {
@@ -45,7 +49,7 @@ export async function repoStatus(root, on, { after, visiting, urgent, allowInact
           const finished = Date.now(), duration = finished - next.started;
           const delay = duration < 500 ? 0 : Math.min(60000, 5 * duration);
           next.watchAt = finished + delay;
-          next.pollAt = finished + Math.max(10000, delay);
+          next.pollAt = finished + Math.max(POLL, delay);
           if (next.status?.code !== 0 && scans.get(repo) === next) scans.delete(repo);
         }
       });
@@ -62,8 +66,7 @@ export async function repoStatus(root, on, { after, visiting, urgent, allowInact
   return null;
 }
 
-// Spaces needs only the tracked files. Reuse a scan that covers this event, never an older one.
-/** @param {string} root @param {number} after */
+/** Spaces needs only the tracked files. Reuse a scan that covers this event, never an older one. @param {string} root @param {number} after */
 export function trackedChanges(root, after) {
   const scan = scans.get(JSON.stringify([null, root]));
   if (scan?.status?.code !== 0 || !(scan.started >= after) || Date.now() >= scan.pollAt) return null;
@@ -79,12 +82,21 @@ export function pause(context) {
   context.pollAt = Math.max(context.pollAt, next);
 }
 
+/** The request of a look that begins now, which the visit notes. `visiting`: the first look of the visit. `force`: the user or a write asks for it. @param {Visit} context @param {boolean} visiting @param {boolean} [force] @returns {Request} */
+export function nextLook(context, visiting, force = false) {
+  const now = Date.now(), urgent = force || visiting || context.catchUp;
+  if (force || (context.catchUp && !context.dirtyAt)) context.dirtyAt = now + 1;
+  context.catchUp = false;
+  context.pollAt = context.watchAt = now + POLL;
+  return { after: visiting ? now + 1 : context.dirtyAt || (context.lastStatus ?? -1) + 1, visiting, urgent, allowInactive: force || visiting };
+}
+
 /** Whether the panel must refresh now. Call it often: it also notes a return to the window and when a hidden panel was last looked at. @param {Panel} panel @param {string} id the panel's block in the layout */
 export function refreshDue(panel, id) {
   const active = window()?.active !== false, { context } = panel;
-  const refocused = active && panel.windowActive === false;
-  panel.windowActive = active;
   if (!context) return false;
+  const refocused = active && context.away;
+  context.away = !active;
   if (refocused && (context.dirtyAt || !context.watch)) context.catchUp = true;
   if (!active || panel.loading || panel.busy) return false;
   // Keep polling remote folders, failed reads and folders for which Herdr refused a watch.
@@ -92,9 +104,9 @@ export function refreshDue(panel, id) {
   const now = Date.now();
   if (!context.catchUp && !(context.dirtyAt && now >= context.watchAt) && now < context.pollAt) return false;
   // panelShown() reads the whole layout, so call it last and seldom.
-  if (now < panel.hiddenUntil) return false;
+  if (now < context.hiddenUntil) return false;
   const shown = panelShown(id);
-  if (!shown) panel.hiddenUntil = now + PAUSE;
+  if (!shown) context.hiddenUntil = now + PAUSE;
   return shown;
 }
 

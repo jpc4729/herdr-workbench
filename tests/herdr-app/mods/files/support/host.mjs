@@ -5,16 +5,18 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { refreshes } from "../../../support/clock.mjs";
 import { all, fakeHerdr, find, realExec, until } from "../../../support/herdr.mjs";
+import { listsCheckouts } from "../../../support/projects.mjs";
 import { scratch } from "../../../support/scratch.mjs";
 
 /** The theme's color of text. */
-export const TEXT = "#text";
+export const TEXT = "foreground";
 export const app = {};
-fakeHerdr(app, { theme: () => ({ accent: "#ring", foreground: TEXT, selected: "#chosen", blocked: "#blocked" }), layout: () => { app.reads++; return app.layout; },
+fakeHerdr(app, {
   // The list of all repos is no command of a tree, so `calls` does not have it.
-  exec: (command, args, options) => args[0] === "--list" ? app.repos(command, args) : app.exec(command, args, options) });
-export const { default: RepoFiles } = await import("../../../../../herdr-app/mods/files/main.js");
-export const { fileKey } = await import("../../../../../herdr-app/shared/window/files/open.js");
+  appHome: () => `${scratch}/herdr-app`, readTextFile: async () => null,
+  exec: (command, args, options) => listsCheckouts(command, args) ? app.repos(args.at(-1)) : app.exec(command, args, options) });
+export const { default: Files } = await import("../../../../../herdr-app/mods/files/main.js");
+export const { fileKey } = await import("../../../../../herdr-app/shared/window/files/key.js");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const cx = {
@@ -37,8 +39,10 @@ export function write(root, ...paths) {
   }
 }
 let repos = 0;
-export function repository(...paths) {
-  const root = join(scratch, `repo${++repos}`);
+export const repository = (...paths) => repositoryAt(`repo${++repos}`, ...paths);
+/** One in this folder below the scratch folder. */
+export function repositoryAt(folder, ...paths) {
+  const root = join(scratch, folder);
   write(root, ...paths);
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
@@ -52,7 +56,7 @@ export function reset(cwd, machine = null) {
   // A command of an older view can end later, and does not count here.
   const running = new Set();
   Object.assign(app, {
-    dark: true, active: true, layout: null, props: {}, overlays: [], closed: [], copied: [], reads: 0, view: { width: 200, height: 72 }, stopped: 0, screen: null, running, crash: null, redraws: 0, keys: null, runs: [], notices: [], shared: {}, calls: [], repos: async () => ({ code: 1, stdout: "", stderr: "" }), exec: (command, args, options) => {
+    dark: true, active: true, layout: null, props: {}, overlays: [], closed: [], copied: [], view: { width: 200, height: 72 }, stopped: 0, screen: null, running, crash: null, redraws: 0, keys: null, runs: [], notices: [], shared: {}, calls: [], repos: async () => ({ code: 1, stdout: "", stderr: "" }), exec: (command, args, options) => {
       app.calls.push([command, args, options]);
       const work = shell(command, args, options).finally(() => { running.delete(work); });
       running.add(work);
@@ -78,7 +82,7 @@ export async function settle() {
   if (app.crash) throw app.crash;
 }
 export function open() {
-  const view = new RepoFiles();
+  const view = new Files();
   view.init({}, cx);
   app.loads = () => view.projects.readingRepos || [...view.projects.trees.values()].some((tree) => tree.loading || tree.scanning || tree.pending.size > 0);
   const ui = {
@@ -94,7 +98,7 @@ export function open() {
     /** The tree of the project with the focused terminal. */
     here: () => view.projects.here(),
     /** The key of the first row with this path, or of a project by its name. */
-    key: (path, project) => (ui.draw(), view.rows.find((row) => project ? row.kind === "project" && row.label === project : row.path === path && !row.kind)?.key),
+    key: (path, project) => (ui.draw(), view.files.rows.find((row) => project ? row.kind === "project" && row.label === project : row.path === path && !row.kind)?.key),
     tree: () => find(ui.draw(), "files-tree"),
     row: (path) => ui.rows().find((row) => row.$id === `file-${path}`),
     names: () => ui.rows().map((row) => row.$id.slice(5)),
@@ -116,7 +120,7 @@ export function open() {
     menu(path, project) {
       ui.list().$on_item_secondary_click(ui.key(path, project), {}, cx);
       app.props = { ...app.overlays.pop().props, overlay: "o1" };
-      const popup = new RepoFiles();
+      const popup = new Files();
       popup.init({}, cx);
       const items = all(popup.render(cx)).filter((node) => node.$role === "menu_item");
       app.props = {};

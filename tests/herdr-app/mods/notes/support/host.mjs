@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
-import { all, drawsAsHerdr, element, fakeHerdr, fakeStorage, find, focusHandle, until } from "../../../support/herdr.mjs";
+import { all, element, fakeHerdr, fakeStorage, find, focusHandle, until } from "../../../support/herdr.mjs";
 import { scratch } from "../../../support/scratch.mjs";
 
 export const app = {};
@@ -29,20 +29,19 @@ export const COLORS = { selected: "#sel", accent: "#acc", blocked: "#c0392b", fo
 fakeHerdr(app, {
   TextView: { markdown: (id, source) => element(id).child(source.replaceAll("\\", "")) },
   theme: () => COLORS, home: () => app.home, appHome: () => `${app.home}/herdr-app`, focused: () => app.pane,
-  window: () => ({ visible: true, platform: "macos", titlebar: "none", fullscreen: Boolean(app.fullscreen) }),
+  window: () => ({ visible: true, active: app.active, platform: "macos", titlebar: "none", fullscreen: Boolean(app.fullscreen) }),
   layout: () => ({ traffic_lights: [12, 13], children: [{ id: "workbench-bar", size: { px: EDGE } }, app.sidebar, app.panel, app.tools, { id: "rail", size: { px: EDGE } }] }),
   openOverlay: (spec) => { if (!app.openOverlay) throw Error("Nothing here opens an overlay"); return app.openOverlay(spec); },
   spaces: () => [{ id: app.space, active: true, machine: app.machine, tabs: app.tabs }], panes: () => [app.pane, ...app.others],
 });
 const { default: Notes } = await import("../../../../../herdr-app/mods/notes/main.js");
-drawsAsHerdr(Notes);
 
 const tasks = [];
 export const cx = {
   notify() { app.redraws++; }, stop_propagation() {}, spawn(fn) { tasks.push(fn(cx)); },
-  sleep: async () => app.sleep?.(),
+  sleep: async (ms) => app.sleep?.(ms),
   focus_handle: () => focusHandle(app),
-  timer: { after(ms, run) { const timer = { ms, run, cancel() { app.timers.delete(timer); } }; app.timers.add(timer); return timer; } },
+  timer: { after(ms, run) { const timer = { ms, run, cancel() { app.timers.delete(timer); } }; app.timers.add(timer); return timer; }, every() {} }, // only a Sharpen panel has `every`
 };
 export const nextTask = () => tasks.shift();
 export async function settle() {
@@ -74,7 +73,10 @@ export function click(row, id) {
   button.$on_click({}, cx);
 }
 export const fields = (row) => all(row).flatMap(({ $state }) => $state ? [$state] : []);
-export const values = (row) => fields(row).map((input) => input.value());
+export const values = (row) => fields(row).map((input) => {
+  assert.ok(!input.released, "a field on screen is not free");
+  return input.value();
+});
 
 /** The buttons of the rail, and the gap between its two groups as null. */
 export const railRow = (view) => find(view.render(cx), "rail").kids.map((el) => all(el).find((one) => one.$accessibility_label) ?? null);
@@ -97,6 +99,7 @@ export function addNote(name, text, at) {
 }
 
 // The commands for the notes folder run for real.
+const MOD = join(import.meta.dirname, "../../../../../herdr-app/mods/notes");
 const command = (name, args) => new Promise((resolve) => {
   const env = { PATH: process.env.PATH, HOME: app.home };
   execFile(name, args, { env, cwd: app.home }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) || 1 : 0, stdout, stderr }));
@@ -118,7 +121,7 @@ beforeEach(() => {
   Object.assign(app, {
     home, read,
     exec: async (cmd, args, { cwd } = {}) => {
-      if (cmd !== "env") return command(cmd, args);
+      if (cmd !== "env") return command(cmd, args.map((arg) => arg.replace(`${home}/herdr-app/mods/workbench-notes`, MOD)));
       assert.deepEqual([cmd, args], ["env", ["LC_ALL=C", "git", "rev-parse", "--show-toplevel"]]);
       return { code: 0, stdout: cwd.replace(/\/src$/, "") + "\n" };
     },

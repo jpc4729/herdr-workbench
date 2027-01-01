@@ -1,23 +1,27 @@
-// Edits one file in its own tab. The view: what shows, the keys, the commands and the pane. The file is in document/file.js.
+// Edits one file in its own tab. The view: what shows, the keys, the commands and the pane. The file is in state/file.js.
 // Unsaved edits are also a draft in localStorage, which outlives the tab.
 // A note in the app's notes folder saves by itself, and other files do if the person chose it.
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { checking, nextCommand, props, setShared, shared, theme, window as appWindow } from "herdr";
 import { TEXT } from "../../shared/ui/look.js";
-import { AUTOSAVE, GOTO, RENDERED, SAVE_ALL, isMoving, keptForMove, saveAll } from "../../shared/window/files/open.js";
-import { BUSY_DELAY } from "./document/auto-save.js";
-import { OpenFile } from "./document/file.js";
-import { GoToLine } from "./view/go-to-line.js";
-import { TabTitle, keepPaneName, shownPane, takesCommands } from "./names.js";
+import { saveAll } from "../../shared/window/files/editors.js";
+import { GOTO, RENDERED, SAVE_ALL } from "../../shared/window/files/shared-keys.js";
+import { isMoving, keptForMove } from "../../shared/window/files/move.js";
+import { setEntry, tableOf } from "../../shared/table.js";
+import { offsetOf } from "./model/text.js";
+import { BUSY_DELAY } from "./state/auto-save.js";
+import { OpenFile } from "./state/file.js";
+import { GoToLine } from "./state/go-to-line.js";
+import { TabTitle, keepPaneName, shownPane, takesCommands } from "./state/names.js";
+import { lineField } from "./view/go-to-line.js";
 import { noticeList, noticesOf } from "./view/notices.js";
 import { editorBar, failurePage, floatingButton, markdownPage, textPage } from "./view/pages.js";
-import { offsetOf } from "./document/text.js";
 
 /** @import { AsyncContext, Context, FocusHandle, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 /** @import { State } from "../../shared/ui/layout/state.js" */
-/** @import { Goto } from "../../shared/window/files/open.js" */
+/** @import { Goto } from "../../shared/window/files/shared-keys.js" */
 /** @import { Action } from "./view/notices.js" */
 /** @import { Page } from "./view/pages.js" */
 
@@ -42,21 +46,13 @@ export default class FileEditor extends View {
   init(_props, cx) {
     /** @type {{ path?: string, on?: string | null } | null} */
     const p = props();
-    const file = this.file = new OpenFile(p?.path ?? "", p?.on ?? null, this);
+    const file = this.file = new OpenFile(p?.path ?? "", p?.on ?? null, { paint: (cx) => this.paint(cx), opened: () => this.opened() });
     this.title = new TabTitle(file.key, file.path);
     this.jump = new GoToLine((line, column, cx) => this.goTo(line, column, cx));
     this.handle = cx.focus_handle();
     this.asked = shared(SAVE_ALL);
-    if (checking()) {
-      // Let the check draw the native editor and the buttons.
-      file.edit("");
-      file.dirty = file.conflict = file.restored = true;
-      return;
-    }
-    if (!file.path) {
-      file.failure = { title: "No file", text: "Open a file from the Explorer." };
-      return;
-    }
+    if (checking()) return file.sample();
+    if (!file.path) return;
     cx.spawn((cx) => file.refresh(cx));
     cx.timer.every(file.on ? REMOTE_POLL : POLL, (cx) => {
       if (shownPane(file.key) && appWindow()?.active) cx.spawn((cx) => file.refresh(cx));
@@ -84,7 +80,7 @@ export default class FileEditor extends View {
     const { file } = this, [, name, arg] = /^([a-z-]+)(?::(.*))?$/s.exec(command) ?? [];
     if (name === "focus") return this.focusText();
     // The answer to the question of a notice.
-    if (name === "overwrite" && arg === JSON.stringify(file.key)) cx.spawn((cx) => file.save(cx, file.conflict));
+    if (name === "overwrite" && arg === JSON.stringify(file.key)) cx.spawn((cx) => file.overwrite(cx));
     if (!takesCommands(file.key)) return;
     if (name === "save") cx.spawn((cx) => file.save(cx));
     if (name === "go-to-line") this.askLine(cx);
@@ -94,11 +90,10 @@ export default class FileEditor extends View {
   /** The text is there for the first time. */
   opened() {
     this.watched = true; // it is new
-    this.title.opened = this.file.title;
-    const { [this.file.key]: rendered, ...others } = /** @type {Record<string, boolean>} */ (shared(RENDERED)) ?? {};
-    if (!rendered) return;
+    this.title.open(this.file.title);
+    if (!tableOf(RENDERED)[this.file.key]) return;
     this.rendered = this.file.isMarkdown();
-    setShared(RENDERED, others);
+    setEntry(RENDERED, this.file.key, null);
   }
 
   /** A field over the text keeps the keyboard. */
@@ -108,10 +103,12 @@ export default class FileEditor extends View {
     else this.file.editor?.focus();
   }
 
-  // Herdr does not always give the keyboard back to the text of a tab that
-  // shows again, so take it when this pane becomes the focused one. Read the
-  // disk too: an edit of older text would be a conflict.
-  /** @param {Context} cx */
+  /**
+   * Herdr does not always give the keyboard back to the text of a tab that
+   * shows again, so take it when this pane becomes the focused one. Read the
+   * disk too: an edit of older text would be a conflict.
+   * @param {Context} cx
+   */
   followPane(cx) {
     const { file } = this;
     if (!file.editor) return;
@@ -121,15 +118,11 @@ export default class FileEditor extends View {
       this.focusText();
     });
     if (pane && /** @type {Goto | null} */ (shared(GOTO))?.key === file.key) cx.spawn((cx) => this.followGoto(cx));
-    if (watched && !this.watched) {
-      file.modeKnown = false;
-      cx.spawn((cx) => file.refresh(cx));
-    }
+    if (watched && !this.watched) cx.spawn((cx) => file.visit(cx));
     Object.assign(this, { focused, watched });
   }
 
-  // Another mod, or a link in a terminal, asks for a line of this file.
-  /** @param {AsyncContext} cx */
+  /** Another mod, or a link in a terminal, asks for a line of this file. @param {AsyncContext} cx */
   async followGoto(cx) {
     await cx.sleep(0); // a task starts inside the draw, where the cursor cannot move
     const goto = /** @type {Goto | null} */ (shared(GOTO)), { key, editor, closed } = this.file;
@@ -161,17 +154,7 @@ export default class FileEditor extends View {
     cx.notify();
   }
 
-  /** @param {Context} cx */
-  toggleAutoSave(cx) {
-    const { file } = this;
-    setShared(AUTOSAVE, !shared(AUTOSAVE));
-    file.auto.touched = file.dirty;
-    file.auto.later(cx);
-    cx.notify();
-  }
-
-  // Someone chose Save All, here or in another tab.
-  /** @param {Context} cx */
+  /** Someone chose Save All, here or in another tab. @param {Context} cx */
   followSaveAll(cx) {
     const { file } = this, asked = shared(SAVE_ALL);
     if (asked === this.asked) return;
@@ -183,9 +166,7 @@ export default class FileEditor extends View {
     });
   }
 
-  // The native editor repaints its own text. A redraw of this view redraws
-  // the whole window, so ask for one only when something around it changed.
-  /** @param {Context} cx */
+  /** The native editor repaints its own text. A redraw of this view redraws the whole window, so ask for one only when something around it changed. @param {Context} cx */
   paint(cx) {
     const { file } = this, notices = noticesOf(file);
     // A note shows unsaved edits only when they cannot save.
@@ -199,13 +180,8 @@ export default class FileEditor extends View {
 
   /** @param {AsyncContext} cx */
   async close(cx) {
-    this.jump.release();
-    if (this.rendered && isMoving(this.file.key)) setShared(RENDERED, { .../** @type {Record<string, boolean>} */ (shared(RENDERED)), [this.file.key]: true });
-    try {
-      await this.file.close(cx);
-    } finally {
-      keptForMove(this.file.key);
-    }
+    if (this.rendered && isMoving(this.file.key)) setEntry(RENDERED, this.file.key, true);
+    if (await this.file.close(cx)) keptForMove(this.file.key);
   }
 
   /** @param {KeyEvent} e @param {Context} cx */
@@ -228,7 +204,7 @@ export default class FileEditor extends View {
   /** @returns {Page} */
   page() {
     return {
-      file: this.file, rendered: this.rendered, toggleRendered: (cx) => this.toggleRendered(cx), toggleAutoSave: (cx) => this.toggleAutoSave(cx),
+      file: this.file, rendered: this.rendered, toggleRendered: (cx) => this.toggleRendered(cx),
       // The button can go or turn off. Give the keyboard back to the text.
       press: (work) => (cx) => {
         this.focusText();
@@ -252,7 +228,7 @@ export default class FileEditor extends View {
       // What floats is over the text, not over the notices.
       .child(v_flex().relative().flex_1().min_h(0).child(this.rendered ? markdownPage(file, this.handle) : textPage(file))
         .when(!bar, (el) => el.child(floatingButton(page, t)))
-        .when(Boolean(this.jump.input), (el) => el.child(this.jump.render(t))))
+        .when(Boolean(this.jump.input), (el) => el.child(lineField(this.jump, t))))
       .when(bar, (el) => el.child(editorBar(page, t)));
   }
 }

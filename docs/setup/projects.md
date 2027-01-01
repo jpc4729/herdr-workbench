@@ -1,15 +1,13 @@
 # Project folders
 
-Set `workbench` to the installed launcher path in the [install page](../install.md#install-on-macos). Keep your current projects in place. Click `+` in the sidebar header, enter a folder such as `~/work/api`, press Enter and pick an account. You can also run `"$workbench" --here` in that folder. Neither option needs a Git repository.
-
-Run `"$workbench" --root` to find the [Workbench folder](storage.md).
+Keep your current projects in place. Click `+` in the sidebar header, enter a folder such as `~/work/api`, press Enter and pick an account. The folder needs no Git repository.
 
 ## Optional repository tree
 
-For automatic discovery by owner, repository and branch, put new checkouts in the Workbench projects folder. Keep the primary clone on its default branch. Use a separate worktree for each other branch so a running session always has the same working folder.
+For automatic discovery by owner, repository and branch, put new checkouts in the projects folder, `~/.local/share/herdr-workbench/projects`. You can [choose another one](../install.md#choose-your-own-folders). Keep the primary clone on its default branch. Use a separate worktree for each other branch so a running session always has the same working folder.
 
 ```text
-<root>/projects/
+projects/
   <owner>/                   GitHub user or org, as in the remote URL
     <repo>/                  repo name, as in the remote URL
       main/                  primary clone, always on the default branch
@@ -25,8 +23,7 @@ Choose “New worktree…” in the repository menu. This needs [Worktrunk 0.81 
 For a repo with `main` as its default branch, this example creates the layout above. Replace `acme` and `api` with your owner and repository.
 
 ```sh
-root=$("$workbench" --root)
-repo="$root/projects/acme/api"
+repo=~/.local/share/herdr-workbench/projects/acme/api
 git clone https://github.com/acme/api.git "$repo/main"
 cd "$repo/main"
 wt switch -c feat/oauth-refresh --path "$repo/feat-oauth-refresh"
@@ -37,8 +34,7 @@ Each worktree has its own untracked files. The example sets only the folder path
 
 ## Use the checkouts
 
-- Run `"$workbench" --list repos` to check which repositories the sidebar can find.
-- Run `"$workbench" --list pins` to see only pinned repositories with an available checkout. The columns give the repository key, name, checkout path and pin flag. This command skips session discovery.
-- Run `"$workbench"` to select a checkout. Use the right arrow to expand a repo or checkout. Ctrl-T opens a shell in the selected folder. Run `exit` to return. To change your current folder, use the optional [Zsh function](../sessions.md#use-the-zsh-integration).
+- Start and Files list each repository that has a checkout. A linked or hidden folder is not in the list. A repository opens in its primary clone, or in its first checkout if it has no clone.
+- Pin a repository in Start to keep it at the top and in the sidebar of Spaces.
 - If you use a VS Code workspace, add each `<owner>/<repo>` folder once. Its worktrees appear together.
 - To remove a finished worktree and keep the branch, first check for unsaved work and stop its sessions. Run `wt remove --no-delete-branch` from that worktree. Let Worktrunk remove its folder.

@@ -1,0 +1,100 @@
+#!/usr/bin/python3 -ISB
+"""The editor of the sessions that Workbench starts, for “Sharpen what I typed”.
+
+An agent CLI opens $VISUAL or $EDITOR to edit its draft. If Sharpen asked for the draft of
+this terminal, this gives Sharpen the text, or puts the result in its place, and
+ends at once. For any other file it becomes the user's own editor.
+"""
+
+import sys
+
+# scripts/pack-layout names the folder of a mod workbench-NAME. A path can come through a link.
+MODS, MOD, FOLDER, NAME = __file__.rsplit("/", 3)
+sys.path.append(f"{MODS}/{MOD.replace('sharpen', 'accounts')}/{FOLDER}")
+from workbench.cache import ROOT, use_bytecode
+
+use_bytecode()
+import json
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+
+DRAFTS = Path(ROOT, "state/workbench/drafts")
+TERMINAL = re.compile(r"t[a-z0-9]{1,20}")
+DRAFT = (".md", ".txt")  # the drafts of all four tools; the messages of Git have no suffix
+WAIT = {"code": "code --wait", "subl": "subl --wait"}  # as Claude Code does. Else the tool reads the draft too early.
+LATE = 10  # seconds in which a tool that was slow still gets no editor of the user
+
+
+def claim(path):
+    """The request for this terminal, or None. A request serves only one editor. The other `editors` that can still come end at once."""
+    terminal = os.environ.get("HC_TERMINAL_ID", "")
+    if not TERMINAL.fullmatch(terminal) or path.suffix not in DRAFT:
+        return None
+    source = DRAFTS / f"{terminal}.json"
+    try:
+        request = json.loads(source.read_text(encoding="utf-8"))
+        more = request.get("editors", 1) - 1
+        if more > 0:  # in one step, because the next editor can open before Sharpen sees the answer of this one
+            save(source, json.dumps({"until": min(request["until"], time.time()), "editors": more, "answered": request.get("answered", False)}))
+        else:
+            source.unlink()
+        return request if time.time() < request["until"] + LATE else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def save(path, text):
+    fd, temp = tempfile.mkstemp(prefix=".", dir=path.parent)  # mkstemp makes it 0600
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
+        file.write(text)
+    os.replace(temp, path)
+
+
+def serve(request, path):
+    if "key" not in request or time.time() > request["until"]:
+        return  # another editor served it or Sharpen has given up, so the draft stays
+    text = path.read_bytes().decode()
+    answer = {"text": text}
+    if "new" in request:
+        same = text.strip() == request["old"]
+        if same:
+            path.write_bytes(request["new"].encode())  # the same file, which the tool reads again
+        answer = {"replaced": same}
+    save(DRAFTS / f"{request['key']}.answer", json.dumps(answer))
+
+
+def own_editor(args):
+    """The editor that the user had before Workbench set this one in $VISUAL or $EDITOR."""
+    own, others = [], []
+    for name in ("VISUAL", "EDITOR"):
+        value, ours = os.environ.get(name, ""), False
+        if os.path.basename(value) == NAME:  # also the one of another Workbench, and the old path in bin/
+            ours, value = True, os.environ.pop(f"WORKBENCH_USER_{name}", "")
+            del os.environ[name]
+            if value:
+                os.environ[name] = value
+        (own if ours else others).append(value)
+    draft = bool(args) and Path(args[-1]).suffix in DRAFT
+    if not draft and not any(own) and not os.environ.get("EDITOR") and os.environ.get("TERM", "dumb") == "dumb":
+        sys.exit("Terminal is dumb, but EDITOR unset")  # as Git says; vi would wait for keys that never come
+    editor = next(filter(None, own + others), "vi")
+    if not draft:
+        os.execvp("sh", ["sh", "-c", f'{editor} "$@"', "editor", *args])
+    # As Git does: the value is a command of the shell, which can have arguments. The shell stays
+    # until the editor ends, and its name shows Sharpen that the user has the draft open.
+    os.execvp("sh", ["sh", "-c", f'{WAIT.get(editor, editor)} "$@"; exit $?', "workbench-draft-editor", *args])
+
+
+def main(args):
+    os.umask(0o077)
+    request = claim(Path(args[-1])) if args else None
+    if request is None:
+        own_editor(args)
+    serve(request, Path(args[-1]))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

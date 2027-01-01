@@ -2,209 +2,85 @@
 // what the user writes in it changes only that prompt, and a run gets no other thread.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { checking, nextCommand, run, shared, theme } from "herdr";
-import { errorMessage } from "../../shared/errors.js";
-import { shownTerminal } from "../../shared/sessions/live/last-terminal.js";
-import { CHANGED as RUNS, entryId } from "../../shared/sharpen/model.js";
+import { checking, nextCommand, theme, window } from "herdr";
+import { focusTerminal, shownTerminal } from "../../shared/window/last-terminal.js";
 import { Filter } from "../../shared/ui/lists/filter.js";
 import { Lines } from "../../shared/ui/lists/lines.js";
 import { PAD, TEXT } from "../../shared/ui/look.js";
 import { panelHeader } from "../../shared/ui/layout/panel.js";
-import { stateNote, tryAgain } from "../../shared/ui/layout/state.js";
-import { Opening } from "../../shared/window/layout/panels.js";
-import { thousands } from "../../shared/words.js";
-import { modelName } from "./model/choice.js";
-import { Composer } from "./composer.js";
+import { stateNote } from "../../shared/ui/layout/state.js";
+import { Opening, panelShown } from "../../shared/window/layout/panels.js";
+import { fieldOf, isLive, rowOf } from "./model/threads.js";
+import { Composer } from "./state/composer.js";
+import { Fields } from "./state/fields.js";
+import { History } from "./state/history.js";
+import { Models } from "./state/models.js";
+import { Removal } from "./state/removal.js";
+import { Runs } from "./state/runs.js";
+import { Threads } from "./state/threads.js";
 import { KEYS, newPrompt } from "./view/composer.js";
-import { UNDO, deletedLine, fieldOf, rowOf, threadEnd, threadRow, turn } from "./view/thread.js";
-import { Fields } from "./fields.js";
-import { History } from "./history/history.js";
-import { Models } from "./model/models.js";
-import { ModelPicker } from "./view/picker.js";
-import { Removal } from "./history/removal.js";
-import { PROMPT_CHARACTERS, isLive, preview } from "./history/thread.js";
-import { Threads } from "./history/threads.js";
+import { UNDO, deletedLine, nothing, threadEnd, threadRow, turn } from "./view/threads.js";
+import { ModelPicker } from "./view/models.js";
 
 /** @import { Context, Element, KeyEvent } from "gpui-kit" */
-/** @import { Choice, Entry } from "../../shared/sharpen/model.js" */
-/** @import { Reads } from "../../shared/sharpen/source.js" */
 /** @import { Line } from "../../shared/ui/lists/lines.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { State } from "../../shared/ui/layout/state.js" */
-/** @import { Thread } from "./history/thread.js" */
-/** Where a text comes from: the new prompt, with no thread, or the field of a thread. `check`: only if the shown terminal still has the session. @typedef {{ thread?: string | null, typed?: boolean, check?: boolean }} From */
+/** @import { Thread } from "./model/threads.js" */
 
 export default class Sharpen extends View {
+  /** The threads whose end is in the list, with what went wrong in them. @type {Set<string>} */
+  ends = new Set();
+  /** The field that had the keyboard when the model menu opened. @type {ReturnType<Fields["last"]>} */
+  back = null;
+
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
-    this.closed = false;
     this.handle = cx.focus_handle();
     this.opening = new Opening("sharpen");
-    this.runs = shared(RUNS); // the last run of “Sharpen what I typed” that this read
-    /** Why the last text was not sent, in its thread or with none. @type {{ text: string, thread: string | null } | null} */
-    this.problem = null;
-    /** The line to show in the next frame, and the run whose end shows it. */
-    this.goal = this.awaited = "";
-    /** The threads whose end is in the list, with what went wrong in them. @type {Set<string>} */
-    this.ends = new Set();
-    /** The field that had the keyboard when the model menu opened. @type {ReturnType<Fields["last"]>} */
-    this.back = null;
-    this.history = new History(() => this.settle());
     this.models = new Models();
+    this.history = new History(() => this.runs.settle());
     /** @type {Fields} */
-    this.fields = new Fields(() => {
-      const over = Boolean(this.problem); // the user goes on
-      this.problem = null;
-      return over || this.composer.recalls() !== this.composer.free;
-    });
+    this.fields = new Fields(() => this.runs.clear());
     this.threads = new Threads(this.fields, {
-      send: (id, text, cx) => this.goOn(id, text, cx),
+      send: (id, text, cx) => this.runs.goOn(id, text, cx),
       lost: () => this.handle.focus(), // GPUI would drop the keyboard
-      orphan: (text, typing) => {
-        this.composer.add(text);
-        if (typing) this.composer.focus();
-        this.problem = { text: "The thread of your text was deleted elsewhere. The text is in this field now.", thread: null };
-      },
+      orphan: (text, typing) => this.runs.orphan(text, typing),
     });
     /** @type {Composer} */
-    this.composer = new Composer(this.fields, { send: (text, cx) => this.submit(text, cx), earlier: () => this.history.threads().map(({ all }) => all[0].prompt) });
-    this.removal = new Removal(this.history, this.threads, { back: (id) => this.lines.choose(rowOf(id)), failed: (text, cx, thread) => this.refuse(text, cx, thread) });
+    this.composer = new Composer(this.fields, {
+      send: (text, cx) => {
+        if (this.runs.submit(text, cx) && this.filter.query()) this.filter.input.set_value(""); // else the new prompt can be hidden
+      },
+      earlier: () => [...new Set(this.history.threads().map(({ all }) => all[0].prompt))],
+    });
+    /** @type {Runs} */
+    this.runs = new Runs({ history: this.history, models: this.models, fields: this.fields, composer: this.composer, threads: this.threads });
+    this.removal = new Removal(this.history, this.threads, { back: (id) => this.lines.choose(rowOf(id)), failed: (text, cx, thread) => this.runs.refuse(text, cx, thread) });
     this.lines = new Lines();
     this.filter = new Filter({ name: "sharpened prompts", lines: this.lines, back: () => this.handle.focus(), fixed: true });
     this.picker = new ModelPicker(cx, this.models, {
       opened: (cx) => {
         this.back = this.fields.last();
-        this.loadModels(cx);
+        this.models.load(cx);
       },
       closed: () => ([...this.ends].some((id) => this.threads.open.get(id) === this.back) ? this.back : this.composer.field).input.focus(),
     });
     if (checking()) return;
     cx.bind_keys(KEYS);
-    this.refresh(cx);
-    this.loadModels(cx);
+    this.models.load(cx);
+    cx.timer.every(1000, (cx) => { if (this.history.all.some(isLive) && window()?.visible && panelShown("sharpen")) cx.notify(); }); // the time of a run
     cx.spawn(async () => {
       for (;;) if (await nextCommand() === "focus") this.composer.focus();
     });
   }
 
-  close() {
-    this.closed = this.history.closed = true;
-    for (const part of [this.picker, this.filter, this.composer, this.threads, this.lines, this.handle]) part.release();
-  }
-
-  /** @param {Context} cx */
-  loadModels(cx) {
-    cx.spawn(async (cx) => {
-      await this.models.load();
-      if (!this.closed) cx.notify();
-    });
-  }
-
-  /** @param {Context} cx */
-  refresh(cx) {
-    cx.spawn(async (cx) => {
-      await this.history.read(cx);
-      this.history.poll(cx);
-    });
-  }
-
-  /** After each read of the history. */
-  settle() {
-    const { history, threads, fields } = this, awaited = history.entries.find(({ id }) => id === this.awaited);
-    if (awaited && !isLive(awaited)) {
-      // It does not move the list under a thread where the user writes now.
-      if ([null, this.composer.field, threads.open.get(awaited.thread ?? awaited.id)].includes(fields.typing)) this.goal = awaited.id;
-      this.awaited = "";
-    }
-    threads.settle(history.threads().map(({ id }) => id));
-  }
-
-  /** @param {string} text @param {Context} cx @param {string | null} [thread] */
-  refuse(text, cx, thread = null) {
-    if (this.closed) return;
-    this.problem = { text, thread };
-    cx.notify();
-  }
-
-  /** For a button that goes away with its click: GPUI would drop the keyboard. @param {(cx: Context) => void} press @returns {(cx: Context) => void} */
+  /** For a button that goes away with its click: GPUI would drop the keyboard. It draws what the click changed. @param {(cx: Context) => void} press @returns {(cx: Context) => void} */
   leaving(press) {
     return (cx) => {
       this.handle.focus();
       press(cx);
-    };
-  }
-
-  // ---- A run -----------------------------------------------------------------
-
-  /** Start a thread. @param {string} text @param {Context} cx */
-  submit(text, cx) {
-    if (!text.trim()) return;
-    const { composer, filter } = this, refusal = composer.refusal(cx);
-    composer.field.set(text); // without the line break of Enter
-    if (refusal) {
-      if (composer.away) composer.follow();
-      return this.refuse(refusal, cx);
-    }
-    if (!this.send(text, this.models.choice, composer.reads(), cx, { typed: true, check: true })) return;
-    composer.field.set("");
-    if (filter.query()) filter.input.set_value(""); // else the new prompt can be hidden
-  }
-
-  /** Go on in a thread, with the session or the repo that it had. @param {string} id @param {string} text @param {Context} cx */
-  goOn(id, text, cx) {
-    const field = this.threads.open.get(id), thread = this.history.thread(id);
-    if (!field || !thread || !text.trim()) return;
-    field.set(text);
-    if (isLive(thread.last)) return this.refuse("Wait for the result of this prompt first. Nothing was sent.", cx, id);
-    if (this.send(text, this.models.choice, this.threads.reads(id, thread.last), cx, { thread: id, typed: true })) field.set("");
-  }
-
-  /** @param {string} text @param {Choice} choice @param {Reads} reads @param {Context} cx @param {From} [from] @returns {boolean} false if the text is too long */
-  send(text, choice, { session = null, repo = null }, cx, { thread = null, typed = false, check = false } = {}) {
-    const { history, threads, composer } = this, { space } = composer, prompt = text.trim();
-    if (prompt.length > PROMPT_CHARACTERS) {
-      this.refuse(`Shorten the prompt to ${thousands(PROMPT_CHARACTERS)} characters.`, cx, thread);
-      return false;
-    }
-    const at = Date.now(), id = entryId(at), { tool, model, effort } = choice;
-    const request = { state: /** @type {const} */ ("queued"), prompt, tool, model, name: modelName(choice, this.models.groups), effort, session, repo, thread };
-    history.sent.set(id, { ...request, id, at });
-    this.problem = null;
-    threads.show(thread ?? id);
-    threads.known?.add(thread ?? id);
-    this.awaited = id;
-    // With no result yet, a thread has no field.
-    this.goal = thread && history.thread(thread)?.results ? fieldOf(thread) : rowOf(thread ?? id);
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const { saved, error } = await history.start(id, request, () => composer.check(check ? session : null)), entry = history.sent.get(id);
-      if (saved && typed && !thread) composer.without = ""; // it was for this prompt only
-      if (!error) await history.read(cx);
-      else if (!saved && typed && this.giveBack(text, thread, space)) {
-        history.sent.delete(id);
-        this.settle();
-        this.refuse(`“${preview(prompt, 40)}” was not sent. ${errorMessage(error)}`, cx, thread);
-      } else if (entry) history.sent.set(id, { ...entry, state: "failed", unsaved: !saved, error: `Sharpen could not start: ${errorMessage(error)}` });
-      else this.refuse(errorMessage(error), cx, thread);
-      if (this.closed) return;
       cx.notify();
-      history.poll(cx);
-    });
-    return true;
-  }
-
-  /** Give a text that was not sent back to its field. @param {string} text @param {string | null} thread @param {string} space @returns {boolean} false if other text is there now */
-  giveBack(text, thread, space) {
-    return !this.closed && (thread ? this.threads.giveBack(thread, text) : this.composer.giveBack(text, space));
-  }
-
-  /** Run a failed entry again, with a choice that stays. One that was never saved gives its place to the new one. @param {Entry} entry @param {Choice} choice @param {Context} cx */
-  again(entry, choice, cx) {
-    const { id, unsaved, prompt, thread } = entry;
-    if (choice !== entry) this.models.set(choice);
-    if (unsaved) this.history.sent.delete(id);
-    this.send(prompt, choice, this.threads.reads(thread ?? id, entry), cx, { thread: thread ?? (unsaved ? null : id), check: unsaved && !thread });
-    this.settle();
+    };
   }
 
   /** @param {Thread} thread @param {Context} cx */
@@ -213,21 +89,11 @@ export default class Sharpen extends View {
     this.lines.choose(UNDO);
   }
 
-  /** @param {Entry} entry @param {Context} cx */
-  stop({ id, thread }, cx) {
-    if (this.history.stopping.has(id)) return;
-    cx.spawn(async (cx) => {
-      try { await this.history.stop(id); }
-      catch (e) { this.refuse(errorMessage(e), cx, thread ?? id); }
-    });
-    cx.notify();
-  }
-
   // ---- The panel -------------------------------------------------------------
 
   /** The threads that the search finds, and the last deleted one in its place. @param {Thread[]} threads @param {Theme} t @returns {Line[]} */
   list(threads, t) {
-    const { filter, goal, problem, removal: { last: removed } } = this, to = shownTerminal();
+    const { filter, runs: { problem }, removal: { last: removed } } = this, goal = this.runs.takeGoal(), to = shownTerminal();
     const shown = threads.filter(({ title, all }) => filter.matches(title, ...all.flatMap(({ prompt, result, repo, session }) => [prompt, result, repo?.name, session?.name])));
     /** @type {Line[]} */
     const lines = [];
@@ -237,7 +103,6 @@ export default class Sharpen extends View {
       lines.push(line);
     };
     const gone = removed?.thread.last.at ?? Infinity, place = shown.findIndex(({ last }) => last.at < gone);
-    this.goal = "";
     this.ends.clear();
     for (const [i, thread] of shown.entries()) {
       const { id, turns, results, last } = thread;
@@ -253,21 +118,13 @@ export default class Sharpen extends View {
     return lines;
   }
 
-  /** What shows in place of the list, or above an old one. @param {Thread[]} threads @returns {State | null} */
-  state(threads) {
-    const { unread } = this.history;
-    if (unread) return { kind: "failed", title: "Cannot read your prompts", text: unread, action: tryAgain("Read the history again", this.leaving((cx) => this.refresh(cx))) };
-    if (threads.length || this.removal.last) return null;
-    return this.threads.known ? { title: "No prompts yet", text: "Write a rough prompt above. The result shows here." } : { kind: "loading", title: "Loading prompts…" };
-  }
-
   /** Another space has its own text. @param {Context} cx */
   follow(cx) {
     if (!this.composer.away) return;
     cx.timer.after(0, (cx) => {
-      if (this.closed || !this.composer.away) return;
+      if (!this.composer.away) return;
       this.composer.follow();
-      this.problem = null;
+      this.runs.clear();
       cx.notify();
     });
   }
@@ -279,30 +136,28 @@ export default class Sharpen extends View {
     const used = typing ? "" : this.filter.key(event, focused, cx);
     if (used === "text") return;
     if (key === "escape" && !used) {
-      const beside = shownTerminal();
-      if (beside) run("pane.focus", { pane: beside.pane.pane });
-      else typing?.input.blur();
+      if (!focusTerminal()) typing?.input.blur();
     } else if (!used && !this.lines.key(key, focused, cx)) return;
     cx.stop_propagation();
   }
 
   /** @param {Context} cx */
   render(cx) {
-    const t = /** @type {Theme} */ (theme()), { composer, filter, problem } = this;
-    this.opening.now(cx, (cx) => {
-      this.problem = this.removal.last = null;
+    const t = /** @type {Theme} */ (theme()), { composer, filter, runs: { problem } } = this;
+    const opened = this.opening.now(cx, (cx) => {
+      this.runs.clear();
+      this.removal.forget();
       composer.focus();
-      composer.forget();
-      this.refresh(cx);
       cx.notify();
     });
+    if (opened) { // this frame reads all of it again
+      composer.forget();
+      this.history.refresh(cx);
+    }
     composer.look(cx);
     this.follow(cx);
-    if (this.runs !== shared(RUNS)) {
-      this.runs = shared(RUNS);
-      cx.timer.after(0, (cx) => { if (!this.closed) this.refresh(cx); });
-    }
-    const threads = this.history.threads(), lines = this.list(threads, t), state = this.state(threads), keys = !checking() && (filter.typing || this.handle.is_focused());
+    this.history.now(cx);
+    const threads = this.history.threads(), lines = this.list(threads, t), state = nothing(this, threads), keys = !checking() && (filter.typing || this.handle.is_focused());
     /** @param {Element} el */
     const note = (el) => div().flex_none().px(PAD).pt(4).pb(10).child(el);
     return v_flex().id("sharpen").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(TEXT).line_height("20px")

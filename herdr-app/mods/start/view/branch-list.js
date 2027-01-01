@@ -1,19 +1,18 @@
 // The virtual list of the branch step, and the actions that stay below a long list.
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, v_flex, v_virtual_list } from "gpui-base";
-import { settings } from "herdr";
-import { DIALOG_ROW } from "../../../shared/ui/look.js";
-import { hasActions, lineAt, listLines } from "../model.js";
-import { ACTIONS_LANE, ROW_PAD, SECTION_HEIGHT, rowKey, sectionHeader } from "./rows.js";
+import { DIALOG_ROW, zoom } from "../../../shared/ui/look.js";
+import { SECTION_HEIGHT, hasActions, lineAt, listLines, rowKey } from "../model/rows.js";
+import { ACTIONS_LANE, ROW_PAD, sectionHeader } from "./rows.js";
 
 /** @import { Context, Element, MouseButtonEvent, MouseMoveEvent } from "gpui-kit" */
-/** @import { ListLine, Row } from "../model.js" */
+/** @import { ListLine, Row } from "../model/rows.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 
 // Window px of an event position or bounds in the px a script writes, as
 // sizes and scroll offsets are.
 /** @param {number} px */
-const scriptPx = (px) => px / (Number(settings().zoom) || 1);
+const scriptPx = (px) => px / zoom();
 
 /** In px: between a list and its actions, with the line. */
 const DIVIDER = 9;
@@ -41,14 +40,14 @@ function branchLayout(rows, pin, scrollWarning) {
   const height = Math.min(11 * DIALOG_ROW, sizes.reduce((sum, size) => sum + size, 0));
   const pinned = [];
   for (let i = positions.length; i < rows.length; i++) pinned.push(i);
-  return { lines, sizes, height, positions, pinned, pin, scrollWarning };
+  return { rows, lines, sizes, height, positions, pinned, pin, scrollWarning };
 }
 
 // The virtual list of the branch step: where its lines are, its scroll, and the row whose "…" shows.
 export class BranchList {
   scroll = VirtualListScrollHandle.new();
   /** @type {ReturnType<typeof branchLayout> | null} */
-  layout = null; // null in every other step and after the rows change
+  layout = null;
   /** @type {number | null} */
   hovered = null; // the row under the pointer, in every step, for its button
   laneHit = false; // the last press was on a row's "…"
@@ -60,9 +59,8 @@ export class BranchList {
     const actions = rows[rows.length - 2]?.action ? 2 : 1;
     const pin = pinsActions(actions, height - (note ? DIALOG_ROW : 0));
     const scrollWarning = note && height < 2 * DIALOG_ROW;
-    if (this.layout?.pin !== pin || this.layout.scrollWarning !== scrollWarning) {
-      this.layout = branchLayout(rows, pin, scrollWarning);
-    }
+    if (this.layout?.rows !== rows || this.layout.pin !== pin || this.layout.scrollWarning !== scrollWarning) this.layout = branchLayout(rows, pin, scrollWarning);
+    return this.layout;
   }
 
   // Draws the lines that `arrange` laid out, with `note` above them. `row(id, i)` draws the row `i`,
@@ -129,6 +127,11 @@ export class BranchList {
   trackHover(e, sizes, lines, cx) {
     const line = e?.local_position ? lines[lineAt(sizes, scriptPx(e.local_position.y) + this.scroll.offset().y)] : null;
     this.hover(line?.at ?? null, cx);
+  }
+
+  /** The pointer is on no row of a new list, until it moves. */
+  leave() {
+    this.hovered = null;
   }
 
   /** @param {number | null} row @param {Context} cx */

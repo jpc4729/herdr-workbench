@@ -1,8 +1,9 @@
 // What `herd.py view` knows about the Workbench workers on this computer: what a
 // report needs, the owned paths, the time in a state and the workers that exited.
 // Herdr gives a mod no finished terminal, and its `status_ms` can be old.
-import { appHome, exec, terminals, window } from "herdr";
-import { workbenchRoot } from "../../paths.js";
+import { appHome, terminals, window } from "herdr";
+import { skillPath } from "../../paths.js";
+import { runPython } from "../../scripts.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { Terminal } from "./agents.js" */
@@ -33,13 +34,12 @@ function parse(out) {
 }
 
 async function read() {
-  const root = workbenchRoot(appHome());
   try {
-    const { code, stdout } = await exec("env", [`WORKBENCH_MAIN_CONFIG=${root}/config`,
-      "python3", "-I", `${root}/skills/workbench/scripts/herd.py`, "view"], { timeout: TIMEOUT });
-    if (code === 0) return { out: stdout, workers: parse(stdout) };
-  } catch {}
-  return { out: /** @type {null} */ (null), workers: new Map() }; // the rows then show only what Herdr reports
+    const out = await runPython(skillPath(appHome(), "workbench/scripts/herd.py"), ["view"], TIMEOUT);
+    return { out, workers: parse(out) };
+  } catch {
+    return { out: /** @type {null} */ (null), workers: new Map() }; // the rows then show only what Herdr reports
+  }
 }
 
 /** @param {Context} cx */

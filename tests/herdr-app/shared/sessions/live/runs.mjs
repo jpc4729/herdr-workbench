@@ -6,7 +6,7 @@ import { fakeHerdr } from "../../../support/herdr.mjs";
 import { onClock } from "../../../support/clock.mjs";
 
 const app = {};
-fakeHerdr(app);
+fakeHerdr(app, { appHome: () => "/home/me/.config/herdr-app" });
 const { followRuns, workers } = await import("../../../../../herdr-app/shared/sessions/live/runs.js");
 const store = globalThis[Symbol.for("workbench.runs.v1")];
 
@@ -51,7 +51,7 @@ test("one process serves both copies, after a change and each 30 s while the win
   app.terminals = [worker()];
   await pass(2000);
   assert.equal(app.calls.length, 1);
-  assert.deepEqual(app.calls[0].slice(0, 2), ["env", ["WORKBENCH_MAIN_CONFIG=/root dir/config", "python3", "-I", "/root dir/skills/workbench/scripts/herd.py", "view"]]);
+  assert.deepEqual(app.calls[0].slice(0, 2), ["/usr/bin/python3", ["-ISB", "/home/me/.config/herdr-app/mods/workbench-sources/skills/workbench/scripts/herd.py", "view"]]);
   assert.deepEqual([workers().get("t2").state, app.draws], ["live", 2]);
   app.terminals = [worker("done")];
   await pass(2000);
@@ -109,7 +109,7 @@ test("a failed read after the last exit is tried again, so the row comes back", 
 test("herd.py ends a silent hc itself before its own time is up", async () => {
   const { readFile } = await import("node:fs/promises");
   const read = (path) => readFile(new URL(`../../../../../${path}`, import.meta.url), "utf8");
-  const snapshot = Number(/^SNAPSHOT_SECONDS = (\d+)/m.exec(await read("skills/workbench/scripts/herd.py"))[1]);
+  const snapshot = Number(/^SNAPSHOT_SECONDS = (\d+)/m.exec(await read("skills/workbench/scripts/herding/terminals.py"))[1]);
   await copies(async (pass) => {
     app.terminals = [worker()];
     await pass(2000);

@@ -6,15 +6,27 @@ import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmS
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build } from "../../../../herdr-app/mods/spaces/list/model.js";
+import { build } from "../../../../herdr-app/mods/spaces/model/sidebar.js";
 import { seedRemote } from "../git.mjs";
-import { fakeHerdr, realExec } from "../herdr.mjs";
+import { SIGNED_OUT, draw, fakeHerdr, handler, hear, realExec } from "../herdr.mjs";
 
 export const home = "/Users/me";
-export const root = "/Volumes/Test Disk/Private Workbench";
+const disk = realpathSync(mkdtempSync(join(tmpdir(), "workbench test disk-")));
+process.on("exit", () => rmSync(disk, { recursive: true, force: true }));
+const root = `${disk}/Private Workbench`;
 export const appDir = `${root}/herdr-app`;
 export const src = `${root}/projects/`;
-export const bin = `${root}/bin/workbench`;
+/** Another Workbench, with accounts. Only there the terminals get a look for their sessions. */
+export const accountsApp = `${disk}/With accounts/herdr-app`;
+mkdirSync(`${disk}/With accounts/accounts`, { recursive: true });
+for (const home of [appDir, accountsApp]) {
+  mkdirSync(`${home}/mods/workbench-accounts/scripts`, { recursive: true });
+  writeFileSync(`${home}/mods/workbench-accounts/scripts/session.py`, "");
+}
+/** The ID of a session that can reopen. @param {number} n */
+export const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/** What starts a closed session again. */
+export const reopened = ({ id, profile }, home = appDir) => ["/usr/bin/python3", "-ISB", `${home}/mods/workbench-accounts/scripts/session.py`, "resume", profile, id];
 export const aspen = `${src}kit/aspen`;
 export const main = `${aspen}/main`;
 export const feat = `${aspen}/feat-x`;
@@ -32,7 +44,7 @@ export function space(id, tabList, { activeTab = 0, ...props } = {}) {
       const n = ps.length;
       ps.push({
         tab, pane: `${id}-p${n}`, terminal: `${id}-t${n}`, status: null,
-        program: { agent, name: agent ? "Claude Code" : "zsh" },
+        program: agent ? { agent, name: "Claude Code" } : { name: "zsh", shell: true },
         ...pane,
       });
     }
@@ -55,9 +67,24 @@ export const codexIn = (id, cwd, terminal, props = {}) =>
 
 // A recently closed record of the session `id`, closed at `at`.
 export const closedRec = (id, at, { repo = "kit/aspen", path = main } = {}) => ({
-  id, kind: "r", target: `${root}/accounts/claude-default/.claude/projects/x/${id}.jsonl`, tool: "claude", profile: "claude-default",
+  id, tool: "claude", profile: "claude-default",
   title: id, folder: path, path, repo, checkout: path.split("/").pop(), at,
 });
+
+/** A saved session, as the session search gives it. */
+export const savedRow = (profile, id, name, cwd = feat) => ({ key: `${profile}:${id}`, tool: profile.split("-")[0], profile, id, cwd, name, time: 1 });
+/** Whether the arguments of a command ask the session search. */
+export const asksIndex = (args) => args[1]?.endsWith("/search.py");
+/** What the session search answers if only `rows` are saved and ended. */
+export function indexAnswer(args, rows) {
+  const { op, keys, key, live } = JSON.parse(args.at(-1)), row = rows.find((one) => one.key === key);
+  const answer = op === "refresh" ? { changed: false, more: false, warnings: [] }
+    : op === "identify" ? { live }
+    : op !== "validate" ? { rows: rows.filter((one) => keys.includes(one.key)) }
+    : row ? { row, argv: ["/usr/bin/python3", "-ISB", args[1].replace("search.py", "session.py"), "resume", row.profile, row.id] }
+    : { error: "Check the session, its owner and folder. It may already be open." };
+  return { code: 0, stdout: JSON.stringify(answer), stderr: "" };
+}
 
 export const sidebar = (list, ts = [], order, pins, workers) => build(list.map((x) => x.s), list.flatMap((x) => x.ps), ts, home, appDir, order, pins, [], workers);
 export const run = (list, ts) => sidebar(list, ts).items;
@@ -74,13 +101,18 @@ globalThis.window = { viewport_size: () => app.viewport ?? { width: 1200, height
 // An element is an array of its children, with the values that these tests read.
 const div = () => new Proxy([], {
   // Without `then`, a test can await an element.
-  get: (row, key, self) => key in row || key === "then" ? row[key] : (arg, handler) => {
-    if (key === "when" && arg) return handler(self);
+  get: (row, key, self) => key in row || key === "then" ? row[key] : (arg, fn) => {
+    if (key === "when" && arg) return fn(self);
+    if (/^on_/.test(String(key))) typeof fn === "function" ? fn = handler(fn) : arg = handler(arg);
+    // What the user sees of it: a native state paints itself.
+    if (key === "toJSON") return { ...row, focusHandle: undefined, scroll: undefined, state: undefined };
     if (key === "id") row.id = arg;
     if (key === "child" || key === "trigger") row.push(arg);
     if (key === "on_click") row.click = arg;
+    if (key === "on_change") row.change = arg;
     if (key === "tooltip") row.tip = arg;
     if (key === "accessibility_label") row.label = arg;
+    if (key === "role") row.role = arg;
     if (key === "on_key_down") row.keyDown = arg;
     if (key === "on_key_up") row.keyUp = arg;
     if (key === "on_scroll_wheel") row.wheel = arg;
@@ -104,27 +136,20 @@ const div = () => new Proxy([], {
     if (key === "overflow_y_scroll" || key === "overflow_y_scrollbar") row.overflow = key;
     if (key === "track_scroll") row.scroll = arg;
     if (key === "bg") row.fillColor = arg;
-    if (key === "on_mouse_down") row.presses = { ...row.presses, [arg]: [...(row.presses?.[arg] ?? []), handler] };
+    if (key === "on_mouse_down") row.presses = { ...row.presses, [arg]: [...(row.presses?.[arg] ?? []), fn] };
     return self;
   },
 });
 const image = (file) => Object.assign(div(), { file }), button = { new: (id) => div().id(id) };
 
 globalThis.herdrStandIn = fakeHerdr(app, {
-  div, image, svg: image, Button: button, Tabs: button, Tab: button, RadioGroup: button, Radio: button, Switch: button, HoverCard: button,
+  div, image, svg: image, Button: button, Tabs: button, Tab: button, RadioGroup: button, Radio: button, Checkbox: button, HoverCard: button,
   Popup: { new: (id, trigger) => div().id(id).child(trigger) }, Input: { new: (state) => Object.assign(div(), { state }) },
   Scrollbar: { vertical: (id) => div().id(`bar-${id}`) },
   ScrollHandle: { new: () => ({
     scroll_to_item(index) { this.at = index; }, release() { this.released = true; },
     offset() { return { y: this.y ?? 0 }; }, viewport_size() { return { height: 96 }; },
   }) },
-  InputState: { new: () => ({
-    text: "", handlers: {}, on(event, fn) { this.handlers[event] = fn; },
-    value() { return this.text; }, set_value(text) { this.text = text; },
-    edit(text, cx) { this.text = text; this.handlers.change({}, cx); },
-    focus() { this.focused = true; }, release() { this.released = true; },
-  }) },
-  theme: () => ({ selected: "selected", working: "gray", idle: "gray" }),
   keys: () => [{ section: "global", action: "app.palette", keys: "cmd-shift-p" }],
   exec: realExec(app),
   readTextFile: (path) => readFile(path, "utf8").catch((e) => (e.code === "ENOENT" || e.code === "ENOTDIR" ? null : Promise.reject(e))),
@@ -144,7 +169,7 @@ globalThis.herdrStandIn = fakeHerdr(app, {
   run: (command, args) => { app.runs.push([command, args]); },
   setAgentOrder: (list) => { app.order = list; },
   home: () => app.home,
-  appHome: () => app.home && app.home !== home ? join(app.home, "herdr-app") : `${root}/test-app`,
+  appHome: () => app.home && app.home !== home ? join(app.home, "herdr-app") : appDir,
   layout: () => layoutTree(),
   shared: (key) => KEPT.includes(key) ? JSON.parse(storage.get(key) ?? "null") : app.requests?.[key],
   setShared: (key, value) => { if (KEPT.includes(key)) storage.set(key, JSON.stringify(value)); else app.requests[key] = value; },
@@ -166,16 +191,17 @@ const KEPT = ["workbench-spaces.order", "workbench-spaces.closed", "workbench-sp
 
 globalThis.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)), removeItem: (key) => storage.delete(key) };
 
-export const { GitEngine } = await import("../../../../herdr-app/mods/spaces/git/engine.js");
-export const { SessionHistory } = await import("../../../../herdr-app/mods/spaces/list/sessions/sessions.js");
-export const { default: RepoSpaces } = await import("../../../../herdr-app/mods/spaces/main.js");
+export const { GitEngine } = await import("../../../../herdr-app/mods/spaces/git/state/engine.js");
+export const { SessionHistory } = await import("../../../../herdr-app/mods/spaces/state/history.js");
+export const { default: Spaces } = await import("../../../../herdr-app/mods/spaces/main.js");
+const { List } = await import("../../../../herdr-app/mods/spaces/list/view/list.js");
 
 // The view's cx as the engine uses it; settle waits until every task, also
 // those that tasks started, has ended, and throws the first failure.
 export function context() {
   const tasks = [];
-  const cx = {
-    notify() {},
+  const cx = hear({
+    notify() {}, timer: { after() {} },
     spawn(fn) {
       const task = Promise.resolve().then(() => fn(cx));
       tasks.push(task);
@@ -186,7 +212,7 @@ export function context() {
     async settle() {
       while (tasks.length) for (const r of await Promise.allSettled(tasks.splice(0))) if (r.status === "rejected") throw r.reason;
     },
-  };
+  });
   return cx;
 }
 
@@ -206,13 +232,14 @@ let lastPanel = null;
 export function panelOf(copyId = "c1") {
   if (lastPanel) {
     lastPanel.host.engine = { close() {}, confirmations: [], notifications: [] }; // a test can have put less there
-    lastPanel.host.leave(lastPanel);
+    lastPanel.host.leave(lastPanel.part);
   }
-  const panel = lastPanel = new RepoSpaces();
-  panel.init({}, {
+  const view = new Spaces();
+  view.init({}, {
     focus_handle: () => ({ focus() {}, is_focused: () => false, release() { this.released = true; } }),
     timer: { every() {} }, spawn() {},
   });
+  const panel = lastPanel = view.part;
   panel.host.sessions = new SessionHistory(copyId);
   return panel;
 }
@@ -220,11 +247,16 @@ export function panelOf(copyId = "c1") {
 export function drawPanel() {
   const panel = panelOf();
   Object.assign(panel.host, { startData: { pins: [], refreshPins() {} }, engine: { git: new Map(), show() {} } });
+  Object.assign(panel.folds, { folded: new Set(), herds: new Set() });
   return Object.assign(panel, {
-    folded: new Set(), herds: new Set(),
     scroll: { scroll_to_item() {}, offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }) },
   });
 }
+
+/** A list with only a Git engine, for its menus. */
+export const listOn = (engine) => Object.assign(Object.create(List.prototype), { host: { engine, sessions: { history: null } }, stash: { known: null } });
+
+export const drawn = (panel, cx) => draw(panel, cx, () => panel.render(cx, globalThis.herdrStandIn.theme()), app);
 
 export function* nodes(row) {
   if (!Array.isArray(row)) return;
@@ -248,19 +280,19 @@ export const getRow = (tree, id) => [...nodes(tree)].find((r) => r.id === id);
 // The cx of a press, whose 0 ms timers run when the test calls `cx.timers.run()`.
 export function pressContext() {
   const timers = [];
-  return { notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => timers.push(fn) }, timers: { run: () => timers.splice(0).forEach((fn) => fn()) } };
+  return hear({ notify() {}, stop_propagation() {}, timer: { after: (_ms, fn) => timers.push(fn) }, timers: { run: () => timers.splice(0).forEach((fn) => fn()) } });
 }
 
 export function frameContext(events) {
   const timers = new Set();
-  const cx = {
+  const cx = hear({
     ...events,
     timer: { after(ms, fn) {
       const task = { ms, fn, cancel: () => timers.delete(task) };
       timers.add(task);
       return task;
     } },
-  };
+  });
   const tick = (ms = Infinity) => {
     for (const task of [...timers]) if (task.ms <= ms && timers.delete(task)) task.fn(cx);
   };
@@ -283,7 +315,7 @@ function scratchRepos(dir, git) {
     process.on("exit", () => rmSync(made, { recursive: true, force: true }));
     const repos = join(made, "repos");
     mkdirSync(repos);
-    writeFileSync(join(made, "gh"), '#!/bin/sh\necho "$*" >> "$HOME/gh-args"\n[ -f "$HOME/prs.json" ] || { echo "To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; }\ncat "$HOME/prs.json"\n', { mode: 0o755 });
+    writeFileSync(join(made, "gh"), '#!/bin/sh\necho "$*" >> "$HOME/gh-args"\n[ -f "$HOME/prs.json" ] || { printf "%s" "' + SIGNED_OUT + '" >&2; exit 4; }\ncat "$HOME/prs.json"\n', { mode: 0o755 });
     seedRemote(git, repos, "a", { "f": "1\n" }, "1");
     git(repos, ["clone", "-q", "remote.git", "b"]);
   }

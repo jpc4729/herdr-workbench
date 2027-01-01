@@ -4,7 +4,7 @@ description: "Make an artifact: a document with diagrams, tables, screenshots or
 ---
 
 The user opens it with the Artifacts button. It continues the terminal: same font, size and colors, and one style that you cannot change. So your work is the content.
-`python3 -I <this skill's folder>/scripts/artifact.py --help` gives the HTML, the diagrams and the two commands. Give the full path of the folder that has this file. The document stays on this computer.
+`/usr/bin/python3 -ISB <this skill's folder>/scripts/artifact.py --help` gives the HTML, the diagrams and the two commands. Give the full path of the folder that has this file. The document stays on this computer.
 Never include secrets or personal data, also not in a picture or a video.
 
 # Write

@@ -1,55 +1,53 @@
-// A made-up repository for the tests of the popup: what Git, Worktrunk, GitHub and the launcher say of it.
+// A made-up repository for the tests of the popup: what Git, Worktrunk, GitHub and the accounts say of it.
 import assert from "node:assert/strict";
-import { app, command, context, open, popupTest } from "./host.mjs";
+import { accountsScript, startable } from "../../../support/accounts.mjs";
+import { checkouts, listsCheckouts } from "../../../support/projects.mjs";
+import { app, context, open, popupTest, root } from "./host.mjs";
 
-/** The accounts that the launcher lists. */
-export const ACCOUNTS = "claude-low\tLow\tclaude\t10\t20\t3h\t1\nclaude-team\tTeam\tclaude\t60\t30\t3h\t0\ncodex-team\tTeam\tcodex\t40\t5\t3h\t0\n";
+/** The accounts that can start. */
+export const ACCOUNTS = [startable("claude-low", 10, 20, "3h"), startable("claude-team", 60, 30, "3h"), startable("codex-team", 40, 5, "3h")];
 
 /** Lets each read that is ready go on, while others still wait. */
 export const turn = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * A test on such a repository. `replies` takes the place of an answer by its name, also with a promise, `calls` has the reads of Git and its tools, and
- * `count` how many of each there were. `launched` has what the launcher was asked, and `launch` its answers. `advance` moves the clock.
+ * `count` how many of each there were. `launched` has what the scripts of the accounts were asked, `launch` their answers and the repos, and `pins` the file of the pins. `advance` moves the clock.
  */
 export const repoTest = (name, run) => popupTest(name, async () => {
   const { now } = Date, storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage"), writes = [];
-  const calls = [], launched = [], replies = {}, timers = new Set(), cx = context();
-  const launch = { profiles: ACCOUNTS, repos: "", project: { code: 0, stdout: "", stderr: "" }, write: { code: 0, stdout: "", stderr: "" } };
+  const calls = [], launched = [], replies = {}, cx = context();
+  const launch = { accounts: ACCOUNTS, repos: checkouts(), project: [], write: "", check: "" };
+  const pins = { text: "kit/aspen\n", writes: [], full: false };
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: () => null, setItem: (k) => writes.push(k), removeItem: (k) => writes.push(k),
   } });
   let time = now();
   Date.now = () => time;
-  cx.timer.after = (ms, fn, options) => {
-    const timer = { due: time + ms, fn, owner: options?.owner, cancel: () => timers.delete(timer) };
-    timers.add(timer);
-    return timer;
-  };
-  const advance = (ms) => {
-    time += ms;
-    for (const timer of timers) if (timer.due <= time) {
-      timer.cancel();
-      if (timer.owner === null) timer.fn(cx);
-    }
-  };
-  /** The launcher: a list, or a choice that it writes. @returns {Promise<object>} */
-  const launcher = async (args, cwd) => {
-    launched.push([args.join(" "), cwd]);
-    const list = args[0] === "--list" ? args[1] : null, reply = await (list === "project-accounts" ? launch.project : list ? launch[list] : launch.write);
-    return typeof reply === "string" ? { code: 0, stdout: reply, stderr: "" } : reply;
+  const advance = (ms) => { time += ms; };
+  const result = (reply) => typeof reply === "string" ? { code: 0, stdout: reply, stderr: "" } : reply;
+  app.read = async (path) => path === `${root}/pins` ? pins.text : null;
+  app.write = async (_path, text) => {
+    if (pins.full) throw Error("the disk is full");
+    pins.writes.push(pins.text = text);
   };
   app.exec = async (cmd, args, options) => {
-    if (cmd === command) return launcher(args, options?.cwd);
-    if (cmd === "python3" && args.at(-1).endsWith("/modules")) return { code: 0, stdout: "", stderr: "" };
+    if (listsCheckouts(cmd, args)) return launch.repos;
+    if (cmd === "/usr/bin/python3" && args.at(-1).endsWith("/modules")) return { code: 0, stdout: "", stderr: "" };
+    if (cmd === "/usr/bin/python3") {
+      const asked = args.slice(2);
+      launched.push([asked.join(" "), options?.cwd]);
+      if (args[1].endsWith("/accounts.py")) return accountsScript(asked, launch);
+      return result(await (asked[0] === "check-start" ? launch.check : launch.write));
+    }
     if (cmd === "/bin/test") return { code: await (replies.folder ?? 0), stdout: "", stderr: "" };
     if (cmd === "test") return { code: 1, stdout: "", stderr: "" }; // the folder of a new worktree is free
-    const path = options?.cwd ?? args[1], root = path.replace(/\/(linked|main)$/, "");
+    const path = options?.cwd ?? args[1], repo = path.replace(/\/(linked|main)$/, "");
     const op = cmd === "gh" ? (args[1] !== "list" ? "browse" : args.includes("--head") ? "head" : "prs")
       : cmd === "env" ? "url" : cmd === "wt" ? (args.includes("prune") ? "prune" : args[2] === "list" ? "wt" : "default") : args[2];
     calls.push({ op, path, args });
     const stdout = {
-      worktree: `worktree ${root}/main\nbranch refs/heads/main\n\nworktree ${root}/linked\nbranch refs/heads/feat/x\n`,
+      worktree: `worktree ${repo}/main\nbranch refs/heads/main\n\nworktree ${repo}/linked\nbranch refs/heads/feat/x\n`,
       "for-each-ref": "refs/heads/feat/x\t\t\t\tabc123\n", remote: "origin\n", config: "false\n",
       url: "git@github.com:kit/aspen.git\n", default: "main\n", "rev-list": "0\n", "rev-parse": `${path}/.git\n`,
       status: "", wt: '{"items":[{"branch":"feat/x","display":{"state":"integrated"},"worktree":{"changes":{"modified":true}}}]}',
@@ -58,7 +56,7 @@ export const repoTest = (name, run) => popupTest(name, async () => {
     };
     if (args[0] === "--git-dir") return { code: 1, stdout: "", stderr: "" };
     const reply = await (replies[op] ?? stdout[op]);
-    return typeof reply === "string" ? { code: 0, stdout: reply, stderr: "" } : reply;
+    return result(reply);
   };
   const count = (...ops) => ops.map((op) => calls.filter((c) => c.op === op).length);
   /** The popup at a step of the repo `repo`, which is also its folder. */
@@ -66,7 +64,7 @@ export const repoTest = (name, run) => popupTest(name, async () => {
   /** The popup with the accounts for the folder /w. */
   const accounts = (more = {}) => open({ folder: "/w", label: "w", ...more }, cx);
   try {
-    await run({ at, accounts, cx, count, replies, calls, launched, launch, advance });
+    await run({ at, accounts, cx, count, replies, calls, launched, launch, pins, advance });
     assert.deepEqual(writes, [], "opening a popup never writes hints to storage");
   } finally {
     if (storage) Object.defineProperty(globalThis, "localStorage", storage);

@@ -1,5 +1,4 @@
-// The data of CPU, RAM and disk, with no UI and no herdr import, so that node can
-// test it.
+// The command that reads CPU, RAM and disk, what its output says, and how the numbers show.
 
 // One cheap command for all three: the cores and RAM size, the page counts,
 // each process's recent CPU share, and the Data volume's space, in sections
@@ -94,3 +93,7 @@ export function details(v) {
 // The same for the tooltip, one line each.
 /** @param {Reading} v */
 export const tip = (v) => details(v).map(({ label, value, of }) => `${label} ${value} ${of}`).join("\n");
+
+/** Whether both have the same numbers. @param {Reading | null} a @param {Reading | null} b */
+export const sameReading = (a, b) => a === b || Boolean(a && b && a.cpu === b.cpu && a.cores === b.cores
+  && a.ram.used === b.ram.used && a.ram.total === b.ram.total && a.disk.free === b.disk.free && a.disk.total === b.disk.total);

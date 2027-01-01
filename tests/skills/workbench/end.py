@@ -10,7 +10,6 @@ from herd_bench import (
     BRIEF,
     COORDINATOR,
     check,
-    printed,
     record,
     refused,
     run_tests,
@@ -218,7 +217,6 @@ def test_hc_timeouts(bench):
 
 def test_task_list(bench):
     """A start keeps the task list that the coordinator wrote, and clean still removes the run."""
-    bench.can("exec", printed(f"{bench.workbench}\n"))
     folder = bench.tmp / "agents/owner/repo/herd-tasks.a1B2c3"
     (folder / "logs").mkdir(parents=True)
     text = "Decided: 10 requests a minute (user)\n- docs: waits for client\n"
@@ -459,7 +457,7 @@ def clean_cases(bench, scratch):
     for name in (
         "build.a1.r1.md", "build.msg.1.md", "build.progress.md", "build.rounds.json",
         "build.turns.json", "build.a1.r2.unconfirmed", "build.a1.last-stall",
-        "build.a1.resume", "build.a1.interrupt-ignored", "build.a1.owns.json",
+        "build.a1.resume", "build.a1.interrupt-ignored", "build.a1.owns.json", "build.a1.reviewer.json",
         "build.a1.silent-start", "build.a1.brief-told",
         "handled.json", "failed-starts.json", "acked-work.json",
     ):

@@ -24,17 +24,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y zsh ripgrep jq zstd lsof
-          curl -fsSLo fzf.tar.gz https://github.com/junegunn/fzf/releases/download/v0.77.0/fzf-0.77.0-linux_amd64.tar.gz
-          echo '20d43040c0e5f188a0c7b24590dd77b7a8ad511dadd37407312ecbdeb7a28831  fzf.tar.gz' | sha256sum -c
-          sudo tar -xzf fzf.tar.gz -C /usr/local/bin fzf
-          rm fzf.tar.gz
           git config --global user.name Test
           git config --global user.email test@example.org
-      - name: Build
-        run: cd workbench-cli && cargo build --locked --release --target-dir target
-      - name: Lint
-        run: |
-          cargo fmt --check --manifest-path workbench-cli/Cargo.toml
-          cargo clippy --locked --all-targets --manifest-path workbench-cli/Cargo.toml -- -D warnings
       - name: Tests
         run: tests/run

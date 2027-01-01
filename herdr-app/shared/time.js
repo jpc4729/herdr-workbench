@@ -2,8 +2,10 @@
 
 const MINUTE = 60_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** @param {number} value */
-const two = (value) => String(value).padStart(2, "0");
+/** A number with two digits. @param {number} value */
+export const two = (value) => String(value).padStart(2, "0");
+/** Such as “09:05”. @param {Date} date */
+export const timeOfDay = (date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
 
 /** The count and the unit, "m", "h" or "d", of the time since `at`, or null in the first minute. @param {number} at @param {number} now @returns {[number, string] | null} */
 function since(at, now) {
@@ -36,14 +38,14 @@ export function stamp(at, now) {
   if (Math.abs(now - at) < MINUTE) return "now";
   const then = new Date(at), today = new Date(now);
   const midnight = (/** @type {number} */ back) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
-  if (at >= midnight(0) && at < midnight(-1)) return `${two(then.getHours())}:${two(then.getMinutes())}`;
+  if (at >= midnight(0) && at < midnight(-1)) return timeOfDay(then);
   if (at >= midnight(1) && at < midnight(0)) return "yesterday";
   return day(at, now);
 }
 
 /** The time of an event in a sentence: "14:05" today, else "14:05 on 3 Dec", with the year if it is another one. @param {number} at @param {number} now */
 export function clock(at, now) {
-  const date = new Date(at), time = `${two(date.getHours())}:${two(date.getMinutes())}`;
+  const date = new Date(at), time = timeOfDay(date);
   return date.toDateString() === new Date(now).toDateString() ? time : `${time} on ${day(at, now)}`;
 }
 

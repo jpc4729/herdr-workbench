@@ -4,7 +4,7 @@ import { contrast as contrastRatio, rgb } from "./support/contrast.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { all, fakeHerdr, find, focusHandle, text } from "../../support/herdr.mjs";
+import { all, element, fakeHerdr, find, focusHandle, text } from "../../support/herdr.mjs";
 
 const app = {};
 fakeHerdr(app);
@@ -13,7 +13,7 @@ const { textButton, iconButton } = await import("../../../../herdr-app/shared/ui
 const { faint, inkOn } = await import("../../../../herdr-app/shared/ui/look.js");
 const { PopupMenu, menuHeight } = await import("../../../../herdr-app/shared/ui/layout/menu.js");
 const { stateNote, tryAgain } = await import("../../../../herdr-app/shared/ui/layout/state.js");
-const { tabAfter, viewTabs } = await import("../../../../herdr-app/shared/ui/controls/tabs.js");
+const { viewTabs } = await import("../../../../herdr-app/shared/ui/controls/tabs.js");
 const { radioRows, toggle } = await import("../../../../herdr-app/shared/ui/controls/choice.js");
 const { question } = await import("../../../../herdr-app/shared/window/ask.js");
 const { accountName, effortName, toolName } = await import("../../../../herdr-app/shared/tools.js");
@@ -71,17 +71,22 @@ test("a failure is an alert with a way on, and an empty view is not", () => {
 
 test("the arrows go around the tabs, and a click gives them the keyboard", () => {
   const options = [["a", "A"], ["b", "B"], ["c", "C"]], chosen = [], handle = focusHandle(app);
-  assert.deepEqual(["right", "left", "end", "x"].map((key) => tabAfter(options, "a", key)), ["b", "c", "c", null]);
   const tabs = viewTabs({ id: "v", label: "Views", options, current: "a", choose: (value) => chosen.push(value), handle }, t);
-  for (const keystroke of ["home", "right", "cmd-right"]) tabs.$on_key_down({ key: "right", keystroke }, cx);
-  find(tabs, "v-2").$on_click({}, cx);
-  assert.deepEqual([chosen, handle.is_focused()], [["b", "c"], true]);
+  for (const keystroke of ["home", "right", "cmd-right", "x", "end", "right", "left"]) tabs.$on_key_down({ keystroke }, cx);
+  assert.deepEqual([chosen.join(" "), handle.is_focused()], ["b c a c", false]);
+  find(tabs, "v-1").$on_click({}, cx);
+  assert.deepEqual([chosen.at(-1), handle.is_focused()], ["b", true]);
 });
 
 test("an option that cannot be chosen says why", () => {
   const rows = radioRows({ id: "r", label: "What", current: "a", options: [{ value: "a", text: "All", about: "3 files" }, { value: "b", text: "Staged", about: "0 files", off: "Nothing is staged" }], choose() {} }, t);
   assert.deepEqual([find(rows, "r-1").$accessibility_label, find(rows, "r-1").$on_change, typeof find(rows, "r-0").$on_change], ["Staged. Nothing is staged", undefined, "function"]);
-  assert.equal(all(toggle({ id: "s", on: true, label: "Auto save", change() {} }, t)).find((one) => one.$id === "s").$checked, true);
+});
+
+test("a switch says its name, that it is a switch and whether it is on, and shows the keyboard", () => {
+  const drawn = (more) => find(toggle({ id: "s", on: true, label: "Auto save", change() {}, ...more }, t), "s"), own = drawn({ note: "For all files" }), of = (el) => el.$border_color;
+  assert.deepEqual([own.$role, own.$accessibility_label, own.$checked], ["switch", "Auto save. For all files", true]);
+  assert.deepEqual([of(own), of(own.$focus(element())), of(drawn({ ring: true }))], ["#00000000", t.accent, t.accent]);
 });
 
 test("a question grows with its title, its text and its lines, and only a loss is destructive", () => {

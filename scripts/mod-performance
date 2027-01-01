@@ -16,10 +16,10 @@ from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "skills/run-herdr-app/scripts"), str(ROOT / "tests/herdr-app/support/performance")]
+sys.path.insert(0, str(ROOT / "skills/run-herdr-app/scripts"))
 from herdr_run import Failed
-from report import report
-from windows import open_window, sessions, stage, status
+from performance.report import report
+from performance.windows import open_window, sessions, stage, status
 
 
 def sample(pid):

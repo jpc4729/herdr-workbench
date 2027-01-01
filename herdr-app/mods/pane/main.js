@@ -2,13 +2,14 @@
 // pointer is on it, so that nothing moves. From Herdr 0.1.21's sheet-pane mod, under the Apache License 2.0 in LICENSE.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, spaces, theme } from "herdr";
-import { shortFolder } from "../../shared/sessions/live/label.js";
-import { ARTIFACTS } from "../../shared/sessions/live/last-terminal.js";
+import { home, panes, props, run, spaces, theme } from "herdr";
+import { shortFolder } from "../../shared/window/layout/tab-names.js";
+import { ARTIFACTS } from "../../shared/window/last-terminal.js";
 import { NO_ARTIFACT } from "../../shared/window/layout/artifact-pane.js";
-import { EDITOR, baseName, isKey, keyPath, keyPlace } from "../../shared/window/files/open.js";
+import { EDITOR, isKey, keyPath, keyPlace } from "../../shared/window/files/key.js";
+import { baseName } from "../../shared/paths.js";
 import { hasAgent, sessionName } from "../../shared/sessions/live/place.js";
-import { withKey } from "../../shared/window/shortcut.js";
+import { withKey } from "../../shared/ui/shortcut.js";
 import { iconButton } from "../../shared/ui/controls/button.js";
 import { fileGlyph } from "../../shared/ui/icons/file-icons.js";
 import { ICON, icon } from "../../shared/ui/icon.js";
@@ -36,7 +37,7 @@ function programInk(t, background) {
 
 /** As in VS Code, a file shows its folders. @param {string} key @returns {Subject} */
 function fileOf(key) {
-  const place = keyPlace(key), folders = place.split("/").slice(0, -1).filter(Boolean), name = baseName(keyPath(key));
+  const place = keyPlace(key, home()), folders = place.split("/").slice(0, -1).filter(Boolean), name = baseName(keyPath(key));
   return { name, about: place, mark: fileGlyph(name), path: [...(folders.length ? folders : ["/"]), ""].join(" › ").trimEnd() };
 }
 
@@ -79,9 +80,9 @@ export default class Pane extends View {
   }
 
   render() {
-    const all = panes(), p = all.find(({ pane }) => pane === props()?.pane);
+    const all = panes(), pane = props()?.pane, p = all.find((one) => one.pane === pane);
     if (!p) return div();
-    const { pane, program_background: painted } = p, base = /** @type {Theme} */ (theme()), t = painted ? programInk(base, /** @type {Color} */ (painted)) : base;
+    const { program_background: painted } = p, base = /** @type {Theme} */ (theme()), t = painted ? programInk(base, /** @type {Color} */ (painted)) : base;
     const { name, about, mark, path, place } = subjectOf(p, all, t), state = stateMark(`ph-state-${pane}`, p.status, { words: true, ink: painted ? t.foreground : undefined });
     const count = all.filter((other) => other.tab === p.tab).length, named = count > 1 || !TITLED.has(p.mod), document = p.mod === ARTIFACTS;
     return h_flex().id(`pane-head-${pane}`).relative().size_full().px(PAD).gap(GAP).items_center().text_size(TEXT).when(!painted, (el) => el.bg(t.background))

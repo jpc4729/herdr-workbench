@@ -1,12 +1,13 @@
 // The icons of the window. One thing or action has one icon, and one icon has one meaning, so a mod takes the icon of a
 // meaning from ICON and adds a new meaning there. An icon with a plain name, such as a chevron, comes from `chromeIcon`.
 import { svg } from "gpui-kit";
-import { spacesIcon } from "../paths.js";
 
 /** @import { Color } from "gpui-kit" */
 
 /** An icon of Herdr's own. The path is relative to the Herdr home. @param {string} name */
 export const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
+/** An icon of Workbench. The Spaces mod has them for all mods. @param {string} name */
+export const spacesIcon = (name) => `mods/workbench-spaces/icons/${name}.svg`;
 /** @param {string} name */
 const paneIcon = (name) => `mods/pane/${name}.svg`;
 

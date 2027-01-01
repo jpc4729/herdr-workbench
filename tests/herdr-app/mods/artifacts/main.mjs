@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { all, drawsAsHerdr, fakeHerdr, fakeStorage, find as findIn, picture, text } from "../../support/herdr.mjs";
+import { Copy, all, fakeHerdr, fakeStorage, find as findIn, picture, text } from "../../support/herdr.mjs";
 import { savedSetClock, settle } from "../../support/hosts/saved-sets.mjs";
+import { reads } from "../../support/hosts/session.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
 const app = {};
@@ -26,12 +27,12 @@ const herdr = fakeHerdr(app, {
 });
 fakeStorage();
 const { default: Pane } = await import("../../../../herdr-app/mods/artifacts/main.js");
-const { SavedArtifacts, artifactsOf, readArtifact } = await import("../../../../herdr-app/mods/artifacts/store.js");
+const { readArtifact } = await import("../../../../herdr-app/mods/artifacts/model.js");
+const { savedSets } = await import("../../../../herdr-app/shared/storage/saved-sets.js");
 const { artifactPane, toggleArtifacts } = await import("../../../../herdr-app/shared/window/layout/artifact-pane.js");
-const { shownTerminal } = await import("../../../../herdr-app/shared/sessions/live/last-terminal.js");
-drawsAsHerdr(Pane);
+const { shownTerminal } = await import("../../../../herdr-app/shared/window/last-terminal.js");
 
-const store = globalThis[Symbol.for("workbench-checks.session.v1")], terminals = globalThis[Symbol.for("workbench-files.terminals")];
+const store = globalThis[Symbol.for("workbench-checks.session.v2")], terminals = globalThis[Symbol.for("workbench-files.terminals")];
 const SESSION = { tool: "claude", profile: "claude-work", id: "s" };
 /** A higher `n` is newer. */
 const idOf = (n) => `${1700000000000 + n}-${"ab".repeat(8)}`;
@@ -53,6 +54,8 @@ const draw = (view) => { const drawn = view.render(cx); return Object.assign(all
 const find = (view, id) => findIn(draw(view).root, id);
 const click = (view, id) => find(view, id).$on_click({}, cx);
 const says = (view, id) => text(id ? find(view, id) : draw(view).root);
+/** Where Herdr finds the copy of a picture. */
+const copyOf = (n, name) => `workbench-previews/artifacts-${idOf(n)}-${name}`;
 const pictures = (view) => draw(view).map(({ $image }) => $image).filter(Boolean);
 /** The sign on the video. */
 const sign = (view) => all(find(view, spot("video"))).map(picture).find((path) => path?.endsWith(".svg"))?.split("/").at(-1);
@@ -84,14 +87,14 @@ describe("the pane", () => {
       spaces: [{ id: "s", active: true, machine: null, tabs: [{ id: "t", active: true, name: "1", named: false }] }],
       panes: [{ pane: "p", terminal: "t1", tab: "t", focused: true, cwd: "/repo", title: "Work", name: null, status: "idle", program: { key: "claude", name: "Claude Code", shell: false } }],
       terminals: [{ address: "t1", foreground: { pid: 72 } }], agents: [{ address: "t1", since: 1, status: "idle" }],
-      reply: { status: "ok", session: { ...SESSION, start: 1, end: 2 }, steps: [], agents: [], files: [], checkouts: [], cut: { steps: 0, files: 0 } },
+      reply: { status: "ok", session: { ...SESSION, start: 1, end: 2 }, steps: [], agents: [], files: [], cut: { agents: 0, steps: 0 } },
       exec: async (command, args) => {
         app.calls.push([command, args]);
         const said = (value) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
-        if (command.endsWith("workbench-search")) return said(app.reply);
+        if (reads([command, args])) return said(app.reply);
         if (command === "/usr/bin/osascript") return { code: 0, stdout: "/Applications/Fox.app\n", stderr: "" };
         if (command === "/usr/bin/open") return { code: 0, stdout: "", stderr: "" };
-        if (command !== "python3") return { code: 1, stdout: "", stderr: "" };
+        if (!command.endsWith("python3")) return { code: 1, stdout: "", stderr: "" };
         if (app.failure) return { code: 1, stdout: "", stderr: `x\n${app.failure}\n` };
         if (args[2] === "clip") return said({ clip: app.clip });
         const width = Number(args[4]);
@@ -186,6 +189,8 @@ describe("the pane", () => {
     app.panes = [c, pane];
     assert.equal(shownTerminal(), null, "no session of another tab");
     assert.match(says(view), /No session beside this/);
+    app.panes = [c];
+    new Pane().init({}, cx); // out of sight, as after a new version of the mod
   });
 
   test("a zoomed terminal hides the pane, which then does nothing", async () => {
@@ -199,14 +204,18 @@ describe("the pane", () => {
     await pass(5, view);
     assert.deepEqual(app.calls, []);
     app.panes[0].zoomed = false;
+    await pass(1, view);
+    assert.equal(drawn().length, 1, "a save can have removed the pictures");
     app.panes[1].zoomed = true;
     assert.equal(artifactPane().pane, "v");
+    app.panes[1] = { ...app.panes[1], pane: "w" }; // that of another tab
+    assert.equal(view.documents.visible(), false);
   });
 
   test("a document whose read failed is read again, later and later, and then once", async () => {
     save(31, content("plan"));
     const view = await open({ unreadable: true }), tries = () => app.files.length;
-    assert.match(says(view), /No artifacts yet/);
+    assert.match(says(view), /Cannot read some saved artifacts/);
     assert.equal(tries(), 1);
     await pass(120, view);
     assert.ok(tries() >= 4 && tries() <= 6, `${tries()} reads in 2 minutes`);
@@ -223,7 +232,7 @@ describe("the pane", () => {
   test("a successful retry while hidden replaces the failed read when the pane returns", async () => {
     save(44, content("report"));
     const view = await open({ unreadable: true }), hold = Promise.withResolvers();
-    assert.match(says(view), /No artifacts yet/);
+    assert.match(says(view), /Cannot read some saved artifacts/);
     app.unreadable = false;
     app.holdFile = hold.promise;
     await pass(6, view);
@@ -235,8 +244,33 @@ describe("the pane", () => {
     await pass(3, view);
     app.change();
     await pass(3, view);
-    assert.deepEqual(view.artifacts.map(one => one.title), ["The report"]);
+    assert.deepEqual(view.documents.list.map(one => one.title), ["The report"]);
     assert.equal(app.files.length, 2);
+  });
+
+  test("a document that cannot be read does not look like none, and one that is damaged or gone is none", async (t) => {
+    const { readTextFile } = herdr, hold = Promise.withResolvers();
+    let held = false;
+    t.after(() => { herdr.readTextFile = readTextFile; });
+    herdr.readTextFile = async (path) => {
+      if (path.includes(idOf(51))) throw held ? await hold.promise : Error("Permission denied");
+      return readTextFile(path);
+    };
+    save(50, "{");
+    save(51, content("plan"));
+    const view = await open();
+    assert.match(says(view), /^Cannot read some saved artifacts Check the permissions of their folder\./);
+    save(49, content("report"));
+    app.change();
+    await pass(3, view);
+    assert.match(find(view, "artifact").$accessibility_label, /^The report/, "what it can read shows");
+    rmSync(folder(idOf(49)), { recursive: true });
+    held = true;
+    await pass(12, view);
+    rmSync(folder(idOf(51)), { recursive: true }); // while the next try runs
+    hold.resolve(Error("gone"));
+    await pass(6, view);
+    assert.match(says(view), /^No artifacts yet/);
   });
 
   test("the saved folder loads a few sets at once and leaves the rest until it shows again", async () => {
@@ -258,7 +292,7 @@ describe("the pane", () => {
     app.visible = true;
     await pass(3, view);
     assert.match(find(view, "artifact").$accessibility_label, /^The page 15/);
-    assert.equal(view.artifacts.length, 15);
+    assert.equal(view.documents.list.length, 15);
     assert.equal(app.files.length, 15);
   });
 
@@ -279,7 +313,7 @@ describe("the pane", () => {
       return json;
     };
     let first = true;
-    const a = new SavedArtifacts(() => first), b = new SavedArtifacts(() => !first);
+    const Saved = savedSets("artifacts", readArtifact), a = new Saved(() => first), b = new Saved(() => !first);
     a.now(cx);
     await settle();
     assert.equal(app.files.length, 200);
@@ -298,18 +332,17 @@ describe("the pane", () => {
     const saved = b.now(cx);
     assert.equal(app.change, watch, "the removed ID cannot cause retries");
     assert.equal(saved.sets.length, 200);
-    assert.deepEqual(artifactsOf(saved, { target: { machine: "" }, work: app.reply }).artifacts.map(one => one.title), ["The page 200"]);
+    assert.deepEqual(saved.sets.filter(({ owner }) => owner.id === SESSION.id).map(one => one.title), ["The page 200"]);
     assert.equal(app.files.length, 201);
   });
 
   test("two visible panes share the reads and both learn when the documents are ready", async () => {
     for (let i = 1; i <= 12; i++) save(1500 + i, content(`page ${i}`));
-    const hold = Promise.withResolvers(), panes = [new SavedArtifacts(() => true), new SavedArtifacts(() => true)];
+    const Saved = savedSets("artifacts", readArtifact), hold = Promise.withResolvers(), panes = [new Saved(() => true), new Saved(() => true)];
     app.holdFile = hold.promise;
-    const notices = [0, 0];
+    const notices = [0, 0], copies = panes.map(() => new Copy());
     panes.forEach((pane, i) => {
-      const own = { ...cx, notify() { notices[i]++; }, spawn(fn) { return cx.spawn(() => fn(own)); },
-        timer: { after(ms, fn) { return cx.timer.after(ms, () => fn(own)); } } };
+      const own = copies[i].context({ ...cx, notify() { notices[i]++; }, timer: { after: (ms, fn) => cx.timer.after(ms, () => fn(own)) } });
       pane.now(own);
     });
     await settle();
@@ -326,7 +359,7 @@ describe("the pane", () => {
     await pass(5);
     assert.ok(notices.every(count => count > 0));
     assert.equal(app.files.length, 13);
-    panes[0].close();
+    copies[0].close();
     save(1514, content("latest"));
     await pass(3);
     assert.equal(panes[1].now(cx).sets[0].title, "The latest");
@@ -348,16 +381,11 @@ describe("the pane", () => {
     assert.match(find(view, "artifact").$accessibility_label, /^The plan/);
   });
 
-  test("a late drawing or video cannot copy pictures or open another document's video", async () => {
-    const { home, exec } = app, copies = [], waiting = [];
-    app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+  test("a late drawing or video shows nothing and opens no video of another document", async () => {
+    const { exec } = app, waiting = [];
     save(1, content("plan"));
     save(2, content("report", { videos: ["2.mp4"] }));
-    const view = await open({ home: join(home, ".config/herdr-app"), clip: null, exec: async (cmd, args) => {
-      if (args[1]?.endsWith("/workbench-sets.py")) {
-        copies.push(args[3]);
-        return { code: 0 };
-      }
+    const view = await open({ clip: null, exec: async (cmd, args) => {
       const reply = await exec(cmd, args);
       if (args[2] === "clip" || args[2] === "draw" && args[4] === "600") {
         return new Promise(resolve => waiting.push(() => resolve(reply)));
@@ -373,15 +401,34 @@ describe("the pane", () => {
     view.render(cx);
     waiting.forEach(finish => finish());
     await pass(1, view);
-    assert.deepEqual(copies, [idOf(2), idOf(1)]);
-    assert.equal(app.calls.some(([command]) => command === "/usr/bin/open"), false);
+    assert.deepEqual([pictures(view)[0], app.calls.some(([command]) => command === "/usr/bin/open")], [copyOf(1, "view-500-1.png"), false]);
   });
 
-  test("a terminal switch before the next frame prevents stale media and display copies", async () => {
-    const { home, exec } = app, hold = Promise.withResolvers();
-    app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+  test("a result that nobody waits for any more starts no copy of its pictures", async () => {
+    const { exec } = app, waiting = [], copies = () => app.calls.filter(([, args]) => args[1]?.endsWith("/preview.py")).length;
+    save(1, content("plan"));
+    save(2, content("report", { videos: ["2.mp4"] }));
+    const view = await open();
+    app.exec = async (cmd, args) => {
+      const reply = await exec(cmd, args);
+      return ["clip", "draw"].includes(args[2]) ? new Promise((resolve) => waiting.push(() => resolve(reply))) : reply;
+    };
+    click(view, spot("video"));
+    measure(view, 600);
+    await pass(1, view);
+    assert.equal(waiting.length, 2);
+    const before = copies();
+    click(view, "artifact-plan.html");
+    app.panes[0].zoomed = true;
+    waiting.forEach((finish) => finish());
+    await pass(1, view);
+    assert.equal(copies(), before);
+  });
+
+  test("a terminal switch before the next frame opens nothing of the page before", async () => {
+    const { exec } = app, hold = Promise.withResolvers();
     save(1, content("plan", { videos: ["2.mp4"] }));
-    const view = await open({ home: join(home, ".config/herdr-app") });
+    const view = await open();
     click(view, spot("video"));
     await settle();
     const outside = find(view, "artifact-open-2").$on_click, picture = find(view, spot("image")).$on_click;
@@ -406,7 +453,7 @@ describe("the pane", () => {
     outside({}, cx);
     picture({}, cx);
     await settle();
-    assert.deepEqual(app.calls.filter(([cmd, args]) => cmd === "/usr/bin/open" || args[1]?.endsWith("/workbench-sets.py")), []);
+    assert.deepEqual(app.calls.filter(([cmd]) => cmd === "/usr/bin/open"), []);
   });
 
   test("a drawing that comes after a newer one was asked for is dropped", async () => {
@@ -425,16 +472,22 @@ describe("the pane", () => {
     await settle();
     waiting[0]();
     await settle();
-    assert.equal(pictures(view)[0], `data/artifacts/${idOf(1)}/view-700-1.png`);
+    assert.equal(pictures(view)[0], copyOf(1, "view-700-1.png"));
   });
 
-  test("it reads the session, and never its checkout or GitHub", async () => {
+  test("it reads only which session it is, and never its checkout or GitHub", async () => {
     app.panes[0].status = "working";
-    const file = { path: "/repo/a.js", checkout: "/repo", added: 1, removed: 0, edits: 1, last: 2 };
-    Object.assign(app.reply, { files: [file], checkouts: [{ path: "/repo", files: 1, added: 1, removed: 0, last: 2 }] });
+    const file = { path: "/repo/a.js", checkout: "/repo", last: 2 }, known = app.reply;
+    // A new session has no ID before its first record.
+    app.reply = { status: "unknown", reason: "session" };
     const view = await open();
-    await pass(30, view);
-    assert.ok(app.calls.filter(([command]) => command.endsWith("workbench-search")).length > 5);
+    await pass(10, view);
+    assert.ok(app.calls.filter(reads).length > 3);
+    app.reply = { ...known, files: [file] };
+    await pass(3, view);
+    app.calls = [];
+    await pass(60, view);
+    assert.equal(app.calls.filter(reads).length, 0, "its work changes, and not which session it is");
     assert.deepEqual(app.calls.filter(([command]) => /git$|gh$/.test(command)), []);
   });
 
@@ -442,9 +495,9 @@ describe("the pane", () => {
     save(1, content("plan", { videos: ["2.mp4"] }));
     const view = await open();
     const [, args] = drawn()[0];
-    assert.deepEqual(args.slice(0, 5), ["-I", join(temp, "skills/artifact/scripts/artifact.py"), "draw", idOf(1), "500"]);
+    assert.deepEqual(args.slice(0, 5), ["-ISB", join(app.home, "mods/workbench-sources/skills/artifact/scripts/artifact.py"), "draw", idOf(1), "500"]);
     assert.deepEqual(JSON.parse(args[5]), { font: "Menlo", size: 11, line: 1, scale: 2, colors: { background: "background", foreground: "terminal_foreground", muted: "muted", border: "border", raised: "raised", accent: "accent", green: "ansi2", red: "ansi9", yellow: "ansi3" } });
-    assert.deepEqual(pictures(view), ["view-500-1.png", "view-500-2.png"].map((name) => `data/artifacts/${idOf(1)}/${name}`));
+    assert.deepEqual(pictures(view), ["view-500-1.png", "view-500-2.png"].map((name) => copyOf(1, name)));
     assert.deepEqual([says(view), sign(view)], ["", "play.svg"], "only the mark of the video is no part of the page");
     assert.equal(find(view, "artifact").$accessibility_label, "The plan. The plan\nAll words");
     assert.equal(app.panes.find(({ pane }) => pane === "v").name, "The plan");
@@ -456,7 +509,7 @@ describe("the pane", () => {
     save(1, content("plan"));
     const view = await open();
     for (const width of [520, 560, 600]) measure(view, width), view.render(cx);
-    assert.deepEqual(pictures(view)[0], `data/artifacts/${idOf(1)}/view-500-1.png`);
+    assert.deepEqual(pictures(view)[0], copyOf(1, "view-500-1.png"));
     assert.equal(find(view, "artifact").$w, 600);
     await pass(1, view);
     assert.deepEqual(drawn().map(([, args]) => args[4]), ["500", "600"]);
@@ -487,6 +540,7 @@ describe("the pane", () => {
     await pass(3, view);
     assert.deepEqual([find(view, "artifact").$accessibility_label.slice(0, 12), app.revealed], ["The new plan", null], "it keeps the place");
     save(3, content("report"));
+    save(4, content("broken", { title: "" }));
     app.change();
     await pass(3, view);
     assert.deepEqual([app.panes.find(({ pane }) => pane === "v").name, app.revealed], ["The report", 1]);
@@ -497,7 +551,7 @@ describe("the pane", () => {
     view.keyPressed({ key: "left" }, cx);
     await pass(1, view);
     assert.match(find(view, "artifact").$accessibility_label, /^The report/);
-    view.command("next", cx);
+    for (let i = 0; i < 2; i++) view.command("next", cx); // nothing comes after the last one
     await pass(1, view);
     assert.match(find(view, "artifact").$accessibility_label, /^The new plan/, "as the menu does");
     view.command("menu", cx);
@@ -517,7 +571,7 @@ describe("the pane", () => {
     for (const id of ["artifact-spot-0", "artifact-spot-1"]) click(view, id);
     await settle();
     assert.equal(app.calls.filter(([command]) => command === "/usr/bin/open").length, 2);
-    assert.equal(app.notices.length, 2);
+    assert.deepEqual(app.notices.map(({ title }) => title), ["Cannot open the link", "Cannot open the picture"]);
   });
 
   test("a video plays in the pane, a second click stops it, and a long one opens in its app", async () => {
@@ -528,6 +582,7 @@ describe("the pane", () => {
     await settle();
     const clip = draw(view).find(({ $image }) => $image?.endsWith("clip-2.gif"));
     assert.equal(clip.$id, "artifact-clip-2", "Herdr plays only a picture with an ID");
+    assert.ok(app.calls.some(([, args]) => args[1].endsWith("/preview.py") && args.at(-1) === "clip-2.gif"), "and it reads only its own copy");
     assert.equal(sign(view), undefined);
     find(view, "artifact-place-2").$on_hover(true, cx);
     assert.equal(sign(view), "circle-stop.svg", "it says how to stop");
@@ -541,9 +596,35 @@ describe("the pane", () => {
     click(view, spot("video"));
     assert.equal(sign(view), "play.svg");
     app.clip = null;
+    app.calls = [];
+    for (let i = 0; i < 2; i++) click(view, spot("video")); // the second click stops it, before the answer
+    await settle();
     click(view, spot("video"));
     await settle();
-    assert.deepEqual(app.calls.at(-1), ["/usr/bin/open", [join(folder(idOf(1)), "2.mp4")]]);
+    assert.deepEqual(app.calls.map(([, args]) => args[2] ?? args[0]), ["clip", "clip", join(folder(idOf(1)), "2.mp4")]);
+    assert.equal(sign(view), "play.svg");
+    const { exec } = app;
+    app.failure = "The video is damaged.";
+    click(view, spot("video"));
+    await settle();
+    assert.equal(sign(view), "play.svg");
+    app.failure = "";
+    app.exec = async (command, args) => command === "/usr/bin/open" ? { code: 1, stdout: "", stderr: "No application knows how to open it.\n" } : exec(command, args);
+    click(view, spot("video"));
+    await settle();
+    assert.deepEqual(app.notices.map(({ title, body }) => [title, body]), [["Cannot play the video", "The video is damaged."], ["Cannot open the video", "No application knows how to open it."]]);
+  });
+
+  test("a video stops when its document goes", async () => {
+    save(1, content("plan"));
+    save(2, content("report", { videos: ["2.mp4"] }));
+    const view = await open();
+    click(view, spot("video"));
+    await settle();
+    for (const name of ["plan", "report"]) {
+      click(view, `artifact-${name}.html`);
+      await pass(1, view);
+    }
     assert.equal(sign(view), "play.svg");
   });
 
@@ -555,13 +636,14 @@ describe("the pane", () => {
     press("down");
     assert.equal(app.revealed, 2);
     press("end");
-    const last = app.revealed;
-    assert.ok(last > 20);
+    assert.equal(app.revealed, 24, "the last of the stops, which are 40 px from each other");
     press("home");
     assert.equal(app.revealed, 1);
+    press("pagedown");
+    assert.equal(app.revealed, 15, "a line of the page before stays");
     app.scrolled = 900;
     press("pageup");
-    assert.ok(app.revealed > 1 && app.revealed < last);
+    assert.equal(app.revealed, 10);
     press("c");
     assert.equal(app.copied, "");
     press("c", { modifiers: { platform: true } });
@@ -574,6 +656,21 @@ describe("the pane", () => {
     const { stopped } = app;
     press("x");
     assert.equal(app.stopped, stopped);
+    press("end");
+    assert.equal(app.stopped, stopped + 1, "a key that it uses goes no further");
+  });
+
+  test("Page Down skips nothing, also in a page that is so long that its stops are far from each other", async () => {
+    save(1, content("plan"));
+    const view = await open({ visible: true }), { scroll } = view;
+    for (const height of [1500, 40_480]) {
+      scroll.room = { width: 500, height: 480 };
+      scroll.show({ artifact: view.documents.chosen(), drawing: { width: 500, height, tiles: [], spots: [] }, target: "" }, true);
+      app.scrolled = 0;
+      scroll.key("pagedown");
+      const moved = scroll.stops[app.revealed - 1];
+      assert.ok(moved > 240 && moved <= 480, `${moved} px`);
+    }
   });
 
   test("the menu copies the text and opens the page in the browser", async () => {
@@ -581,13 +678,14 @@ describe("the pane", () => {
     const view = await open();
     find(view, "artifact-room").$on_mouse_down.right({}, cx);
     const { props } = app.overlays[0], { send } = app;
-    app.props = { ...props, overlay: "o" };
-    const menu = new Pane();
-    menu.init({}, cx);
-    const labels = () => all(menu.render(cx)).filter(({ $role }) => $role === "menu_item").map(({ $accessibility_label }) => $accessibility_label);
+    const labels = (more) => {
+      app.props = { ...props, ...more, overlay: "o" };
+      const menu = new Pane();
+      menu.init({}, cx);
+      return all(menu.render(cx)).filter(({ $role }) => $role === "menu_item").map(({ $accessibility_label }) => $accessibility_label);
+    };
     assert.deepEqual(labels(), ["Copy the text, ⌘C", "Open in the browser, ⌘O"]);
-    app.props = { ...app.props, several: true };
-    assert.deepEqual(labels().slice(2), ["Previous artifact, ←", "Next artifact, →"]);
+    assert.deepEqual(labels({ several: true }).slice(2), ["Previous artifact, ←", "Next artifact, →"]);
     send("copy");
     await settle();
     assert.equal(app.copied, "The plan\nAll words");
@@ -597,18 +695,14 @@ describe("the pane", () => {
   });
 
   test("a failed display copy cannot leave another document or its links under the new title", async () => {
-    const home = app.home, exec = app.exec;
-    app.home = join(home, ".local/share/herdr-workbench/herdr-app");
+    const { exec } = app;
     save(1, content("plan"));
     save(2, content("report"));
-    const view = await open({ home: join(home, ".config/herdr-app"), exec: async (cmd, args) => {
-      if (args[1]?.endsWith("/workbench-sets.py")) return { code: args[3] === idOf(1) ? 1 : 0 };
-      return exec(cmd, args);
-    } });
+    const view = await open({ exec: (cmd, args) => args[1]?.endsWith("/preview.py") && args[3] === idOf(1) ? { code: 1, stderr: "Cannot prepare these pictures for Herdr.\n" } : exec(cmd, args) });
     assert.match(find(view, "artifact").$accessibility_label, /^The report/);
     click(view, "artifact-plan.html");
     await pass(1, view);
-    assert.match(says(view), /Cannot load these pictures/);
+    assert.match(says(view), /Cannot prepare these pictures/);
     assert.equal(Boolean(find(view, "artifact")), false);
     assert.equal(Boolean(find(view, spot("link"))), false);
     view.command("copy", cx);
@@ -619,12 +713,17 @@ describe("the pane", () => {
     save(1, content("plan"));
     const view = await open({ failure: "macOS could not draw the page." });
     assert.equal(says(view), "Cannot draw the page macOS could not draw the page. Try again");
+    app.revealed = null;
+    view.keyPressed({ key: "end" }, cx);
+    assert.equal(app.revealed, null, "there is nothing to scroll");
     find(view, "artifact-room").$on_mouse_down.right({}, cx);
     assert.equal(app.overlays.length, 1);
     view.keyPressed({ key: "c", modifiers: { platform: true } }, cx);
     assert.equal(app.copied, "The plan\nAll words", "the text is still there");
     app.failure = "";
+    app.keyboard = null; // the button is gone with the next draw
     click(view, "artifact-retry");
+    assert.equal(app.keyboard, view.handle);
     await pass(1, view);
     assert.equal(pictures(view).length, 2);
   });
@@ -654,6 +753,12 @@ describe("the pane", () => {
     assert.equal(pictures(view).length, 0);
     assert.match(says(view), /No artifacts yet/);
     assert.equal(app.panes.find(({ pane }) => pane === "v").name, "Artifacts");
+  });
+
+  test("a session of another tool or account with the same ID has no part in it", async () => {
+    save(1, content("plan", { session: { ...SESSION, tool: "codex" } }));
+    save(2, content("report", { session: { ...SESSION, profile: "claude-home" } }));
+    assert.match(says(await open()), /No artifacts yet/);
   });
 
   test("the page comes back where it was after another session or a chosen document", async () => {
@@ -692,11 +797,12 @@ describe("the pane", () => {
     const view = await open();
     for (let i = 0; i < 260; i++) {
       const page = readArtifact(idOf(i), JSON.stringify(content("plan", { session: { ...SESSION, id: String(i) } })));
-      view.artifacts = [page];
-      view.keepPlace(view.chosen());
+      view.documents.list = [page];
+      view.scroll.show({ artifact: view.documents.chosen(), drawing: { width: 500, height: 900, tiles: [], spots: [] }, target: "" }, true);
     }
-    assert.ok(view.choices.size > 0 && view.choices.size <= 200);
-    assert.ok(view.places.size > 0 && view.places.size <= 200);
+    const { documents: { choices }, scroll: { places } } = view;
+    assert.ok(choices.size > 0 && choices.size <= 200);
+    assert.ok(places.size > 0 && places.size <= 200);
   });
 
   test("Herdr gives it the keyboard with a command", async () => {
@@ -705,6 +811,8 @@ describe("the pane", () => {
     app.send("focus");
     await settle();
     assert.equal(app.keyboard, view.handle, "also with no page");
+    find(view, "artifact-room").$on_mouse_down.right({}, cx);
+    assert.deepEqual(app.overlays, [], "there is nothing to copy");
   });
 
   test("elsewhere than on macOS it says what is missing", async () => {
@@ -712,17 +820,4 @@ describe("the pane", () => {
     assert.match(says(view), /need macOS/);
     assert.equal(drawn().length, 0);
   });
-});
-
-test("why a session has no document", () => {
-  const target = { machine: "" }, work = { status: "ok", session: SESSION }, why = (sets, shown = { target, work }, failed = false) => Object.values(artifactsOf({ sets, failed }, shown).why).join(" ");
-  assert.match(why([], { target: null, work: null }), /No session beside this/);
-  assert.match(why([], { target: { machine: "box" }, work }), /runs on box/);
-  assert.match(why(null), /Reading/);
-  assert.match(why(null, undefined, true), /Cannot read the saved artifacts/);
-  assert.match(why([], { target, work: { status: "unknown", reason: "Gone." } }), /Gone/);
-  assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { schema: 2 })))]), /newer version/);
-  assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { title: "" })))]), /damaged/);
-  for (const other of [{ tool: "codex" }, { profile: "x" }, { id: "x" }]) assert.match(why([readArtifact(idOf(1), JSON.stringify(content("a", { session: { ...SESSION, ...other } })))]), /No artifacts yet/);
-  for (const bad of ["", "[]", "null", "{}"]) assert.equal(readArtifact(idOf(1), bad).owner, null);
 });

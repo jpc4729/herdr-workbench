@@ -1,6 +1,9 @@
 // A checkout's branch, upstream and counts from Git's output, and in words why Git failed.
 /** @import { ExecResult } from "herdr" */
 
+/** A read that writes nothing under .git: no index refresh, no lock and no cookie of fsmonitor. The folder watch would see it, and every refresh would start the next one. */
+export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+
 // Read the upstream, counts, and exact source and destination for Push in
 // one pass. A short upstream name need not split into remote and branch.
 /** @param {string} ref */

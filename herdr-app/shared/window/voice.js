@@ -1,6 +1,7 @@
 // The Voice card and the button that opens it, which are in two mods. All mods share one memory of the open card.
-import { closeOverlay, notify, openOverlay, run, settings } from "herdr";
-import { shownTerminal } from "../sessions/live/last-terminal.js";
+import { closeOverlay, notify, openOverlay, run } from "herdr";
+import { shownTerminal } from "./last-terminal.js";
+import { zoom } from "../ui/look.js";
 
 /** `given`: a terminal or the user has the words. `pasting`: the terminal got the keyboard for them.
  * @typedef {{ folder: string, over: boolean, given: boolean, pasting: boolean }} Recording */
@@ -45,9 +46,9 @@ export function press(held) {
     voice.press.used = true; // one message for one press
     return void notify({ level: "warning", title: "No terminal for your words", body: "Click in a terminal first, then talk." });
   }
-  const zoom = Number(settings().zoom) || 1, view = window.viewport_size();
-  const width = Math.min(SIZE.width, view.width / zoom - 16);
-  const at = { x: (view.width - width * zoom) / 2, y: Math.max(0, view.height - (SIZE.height + ABOVE) * zoom) };
+  const by = zoom(), view = window.viewport_size();
+  const width = Math.min(SIZE.width, view.width / by - 16);
+  const at = { x: (view.width - width * by) / 2, y: Math.max(0, view.height - (SIZE.height + ABOVE) * by) };
   // A window and no popup: a click beside it must not end the recording.
   voice.card = { id: "", at: now, ready: false };
   voice.card.id = openOverlay({ mod: MOD, kind: "window", frame: "none", width, at, props: { held, pane: to.pane.pane, name: to.name } });

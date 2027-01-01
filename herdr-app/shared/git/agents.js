@@ -1,10 +1,5 @@
 // Which agents can change the files of a checkout.
-
-/** @param {string} dir */
-const slash = (dir) => dir.endsWith("/") ? dir : `${dir}/`;
-
-/** Whether a folder is another one or below it. @param {string | null | undefined} dir @param {string | null | undefined} top */
-export const within = (dir, top) => Boolean(dir && top) && slash(dir).startsWith(slash(top));
+import { within } from "../paths.js";
 
 /**
  * Whether an agent in `dir` is above a checkout and can edit it. `above` is the folder of the terminal, if the checkout is only below it, and `paths` are the ways to the checkout:

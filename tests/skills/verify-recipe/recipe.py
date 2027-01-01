@@ -59,16 +59,13 @@ class Recipe(SkillCase):
         self.output("save", text="x", cwd=self.home, code=1)
         self.output("delete", code=1)
         self.assertFalse((self.app / "data").exists())
-        self.app.rmdir()
-        self.assertEqual(self.output("show"), NONE)
-        self.assertIn("no folder here", self.output("save", text="x", code=1))
 
     def test_a_link_cannot_redirect_a_recipe(self):
         self.output("save", text="mine")
         (file,) = self.files()
         outside = self.home / "outside"
         outside.mkdir()
-        for path in (file, file.parent, self.app / "data", self.app):
+        for path in (file, file.parent, self.app / "data"):
             with self.subTest(path.name):
                 real = outside / path.name
                 path.rename(real)

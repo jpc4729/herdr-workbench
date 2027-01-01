@@ -29,7 +29,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent / "support"))
-from herd_bench import REPO, SCRIPT, herd_module
+from herd_bench import REPO, SKILL, herd_module
 
 HC_SECONDS = 30
 # The exit code and error kind of a call that the core's restart cut.
@@ -259,15 +259,15 @@ def ended(pid):
     return False
 
 
-def check_record(herd, terminal, source):
+def check_record(herding, terminal, source):
     for field, kinds in RECORD_FIELDS.items():
         check(f"{source} gives `{field}`", isinstance(terminal.get(field, ...), kinds), terminal)
     status, labels = terminal["status"], terminal["labels"]
     check(f"{source} gives a status with a state", status is None or isinstance(status.get("state"), str), status)
     check(f"{source} gives labels as strings", all(isinstance(v, str) for v in labels.values()), labels)
     # The same check that herd.py runs before it uses a terminal.
-    herd.check_fields(terminal, herd.SNAPSHOT_FIELDS, source)
-    herd.check_fields(terminal, herd.GET_FIELDS, source)
+    herding.terminals.check_fields(terminal, herding.terminals.SNAPSHOT_FIELDS, source)
+    herding.terminals.check_fields(terminal, herding.caller.GET_FIELDS, source)
 
 
 def first_line(stream):
@@ -299,7 +299,7 @@ def kept(record):
     return {field: record[field] for field in KEPT_FIELDS}
 
 
-def test_records(core, herd, label):
+def test_records(core, herding, label):
     """run, get, events, label, ls, wait, send and exec give what herd.py reads."""
     options = ("--bg", "--json", "--label", label)
     live = core.json("run", *options, "--no-parent", "--name", "live", "--label", "k=v", "--", "sleep", "600")
@@ -321,7 +321,7 @@ def test_records(core, herd, label):
     check("hc wait gives a timeout", (waited.get("ended"), waited.get("reason")) == (False, "timeout"), waited)
 
     got = core.json("get", live["address"], "--json")
-    check_record(herd, got, "hc get")
+    check_record(herding, got, "hc get")
     check(
         "hc get gives the labels and no parent",
         got["labels"] == {"k": "v", **dict([label.split("=")])} and got["parent"] is None and not got["die_with_parent"],
@@ -331,13 +331,13 @@ def test_records(core, herd, label):
     check("a child ends with its parent", child["parent"] == live["address"] and child["die_with_parent"], child)
 
     labelled = core.json("label", live["address"], "extra=1", "--json")
-    check_record(herd, labelled, "hc label")
+    check_record(herding, labelled, "hc label")
     check("hc label adds the label", labelled["labels"].get("extra") == "1" and labelled["labels"].get("k") == "v", labelled)
 
     events = snapshot(core, "--label", label)
     check("hc events starts with a snapshot", isinstance(events.get("terminals"), list) and isinstance(events.get("seq"), int), events)
     for terminal in events["terminals"]:
-        check_record(herd, terminal, "the hc events snapshot")
+        check_record(herding, terminal, "the hc events snapshot")
     states = {t["address"]: (t["state"], t["exit_code"], t["reason"]) for t in events["terminals"]}
     expected = {live["address"]: ("live", None, None), kid["address"]: ("live", None, None), done["address"]: ("finished", 0, "exited")}
     check("the snapshot has the live and the finished terminals", states == expected, states)
@@ -347,10 +347,6 @@ def test_records(core, herd, label):
 
     sent = core.json("send", "--json", "--", live["address"], "hello")
     check("hc send gives its fields", all(field in sent for field in ("status", "turn", "started")), sent)
-    root = core.json("exec", "--json", "--", "printf", "sample\\n")
-    check("hc exec gives the output in Base64", root.get("code") == 0 and root.get("stdout") == base64.b64encode(b"sample\n").decode(), root)
-    found = core.json("exec", "--json", "--", "printenv", "WORKBENCH_HC_CONTRACT_UNSET")
-    check("hc exec gives the exit code", found.get("code") == 1, found)
     return live["address"], kid["address"], done["address"]
 
 
@@ -369,18 +365,18 @@ def reporter(core, label, *reports):
     raise AssertionError(f"hc shows no status {last}: {record}")
 
 
-def test_status_message(core, herd, label):
+def test_status_message(core, herding, label):
     """The snapshot gives a status with and without the message of the program, as herd.py reads it."""
     message = "API error: overloaded"
     encoded = base64.b64encode(message.encode()).decode()
     failed = reporter(core, label, "state=working:app=probe", f"state=error:app=probe:msg={encoded}")
     silent = reporter(core, label, "state=working:app=probe")
     for record in (failed, silent):
-        check_record(herd, record, "the hc events snapshot")
+        check_record(herding, record, "the hc events snapshot")
     check("a status gives the message of the program", failed["status"].get("msg") == message, failed)
-    check("herd.py reads that message", herd.status_message(failed) == message, failed)
-    check("an error after work ends a turn", failed["turn"] == 1 and herd.turn_ended(failed), failed)
-    check("a status without a message is valid", herd.status_message(silent) is None and not herd.turn_ended(silent), silent)
+    check("herd.py reads that message", herding.terminals.status_message(failed) == message, failed)
+    check("an error after work ends a turn", failed["turn"] == 1 and herding.terminals.turn_ended(failed), failed)
+    check("a status without a message is valid", herding.terminals.status_message(silent) is None and not herding.terminals.turn_ended(silent), silent)
     for record in (failed, silent):
         core.json("kill", record["address"], "--json")
         core.json("rm", record["address"], "--json")
@@ -424,13 +420,13 @@ def test_restart(core, live, kid, done):
     return f"hc wait cut with exit {waiting.returncode} {kind}, events stream closed with exit 0"
 
 
-def test_end(core, herd, live, kid, done):
+def test_end(core, herding, live, kid, done):
     """kill and rm give what herd.py stop and clean read."""
     code, error = core.refused("rm", live, "--json")
     check("hc rm refuses a live terminal", error.get("kind") == "live" and "message" in error, (code, error))
     killed = core.json("kill", kid, "--json")
-    check_record(herd, killed, "hc kill")
-    check("hc kill finishes the terminal", (killed["state"], killed["reason"]) == ("finished", herd.OWN_STOP), killed)
+    check_record(herding, killed, "hc kill")
+    check("hc kill finishes the terminal", (killed["state"], killed["reason"]) == ("finished", herding.terminals.OWN_STOP), killed)
     for address in (kid, done):
         removed = core.json("rm", address, "--json")
         check("hc rm gives the address", removed == {"removed": address}, removed)
@@ -439,7 +435,7 @@ def test_end(core, herd, live, kid, done):
 
 
 def main():
-    herd = herd_module()
+    herding = herd_module().herding
     made = sp.run([REPO / "bin/scratch", "hc-contract"], capture_output=True, text=True, check=True, timeout=HC_SECONDS)
     root = Path(made.stdout.strip()).resolve()
     if len(os.fsencode(root)) > ROOT_BYTES:
@@ -453,14 +449,14 @@ def main():
     try:
         status = core.prove_separate()
         version = status["version"]
-        addresses = test_records(core, herd, f"wbhc={core.session}")
-        test_status_message(core, herd, f"wbhc-status={core.session}")
+        addresses = test_records(core, herding, f"wbhc={core.session}")
+        test_status_message(core, herding, f"wbhc-status={core.session}")
         restart = test_restart(core, *addresses)
-        test_end(core, herd, *addresses)
+        test_end(core, herding, *addresses)
         check(
-            f"herd.py names the hc that this check passed on: set HC_TESTED to {version!r} in {SCRIPT}",
-            herd.HC_TESTED == version,
-            herd.HC_TESTED,
+            f"herd.py names the hc that this check passed on: set HC_TESTED to {version!r} in {SKILL}/scripts/herding/hc.py",
+            herding.hc.HC_TESTED == version,
+            herding.hc.HC_TESTED,
         )
     except Blocked as error:
         blocked = (

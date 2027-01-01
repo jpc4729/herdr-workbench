@@ -1,4 +1,4 @@
-// Draws the rows that the cursor can pick, and the lines between them. main.js has the state and what a row does.
+// Draws the rows that the cursor can pick, and the lines between them. state/steps.js has what a row does.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { nearLimit, percentText } from "../../../shared/sessions/accounts.js";
@@ -8,17 +8,18 @@ import { ICON, chromeIcon, icon } from "../../../shared/ui/icon.js";
 import { CLEAR, DIALOG_ROW, SMALL, faint } from "../../../shared/ui/look.js";
 import { logo, stateIcon } from "../../../shared/ui/icons/status.js";
 import { total } from "../../../shared/words.js";
-import { sessionsAt } from "../worktree/actions.js";
-import { stateHint } from "../worktree/branches.js";
-import { hasActions } from "../model.js";
-import { ACTIONS_KEY } from "./steps.js";
+import { sessionsAt } from "../model/actions.js";
+import { stateHint } from "../model/branches.js";
+import { SECTION_HEIGHT, hasActions, rowKey } from "../model/rows.js";
+import { ACTIONS_KEY } from "../model/steps.js";
 
 /** @import { Color, Context, Element } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { Hints } from "../worktree/branches.js" */
-/** @import { ActionRow, Session } from "../worktree/actions.js" */
-/** @import { KnownAgent, Repo, Row } from "../model.js" */
-/** @import { Profile, Usage } from "../profiles.js" */
+/** @import { Hints } from "../model/branches.js" */
+/** @import { ActionRow, Session } from "../model/actions.js" */
+/** @import { KnownAgent } from "../../../shared/tools.js" */
+/** @import { Repo, Row } from "../model/rows.js" */
+/** @import { Left, Startable } from "../../../shared/sessions/accounts.js" */
 /** @typedef {ReturnType<typeof rowSizes>} Sizes */
 /** `hovered`: it is under the pointer. @typedef {{ selected: boolean, hovered?: boolean, disabled?: boolean }} RowState */
 /**
@@ -33,7 +34,6 @@ import { ACTIONS_KEY } from "./steps.js";
  * @typedef {{ lead: Element, label: string, dim?: boolean, tone?: Color | null, rest?: Element[], hint?: string | null, said?: (string | false | null | undefined)[], tip?: string }} Parts
  */
 
-export const SECTION_HEIGHT = 24;
 const GLYPH = 14, RESETS = 46;
 // The width of a branch row's actions lane and the row's padding after it.
 export const ACTIONS_LANE = 20, ROW_PAD = 8;
@@ -54,15 +54,10 @@ export function rowSizes(width, project = false) {
   };
 }
 
-// The tool's entry among the agents the app knows: claude and codex by key,
-// agy by the command that starts it.
-/** @param {KnownAgent[]} agents @param {string} tool */
-export const agentOf = (agents, tool) => agents.find((a) => a.key === tool || a.run?.[0] === tool);
-
 /** @param {number} width @param {string} text @param {Color} color */
 const cell = (width, text, color) => div().w(width).flex_none().text_right().text_size(SMALL).text_color(color).child(text);
 
-/** @param {Usage} p @param {Sizes} sizes @param {boolean} selected @param {Theme} t */
+/** @param {Left} p @param {Sizes} sizes @param {boolean} selected @param {Theme} t */
 function usageCells(p, sizes, selected, t) {
   /** @param {number | null} used */
   const usage = (used) => cell(sizes.usage, percentText(used), nearLimit(used) ? t.blocked : faint(selected, t));
@@ -78,17 +73,6 @@ export const usageHeader = (id, name, sizes, t) => h_flex().flex_none().pr(ROW_P
   .child(sectionHeader(id, name, t).flex_1().min_w(0))
   .children([cell(sizes.usage, "5h", t.muted), cell(sizes.usage, "week", t.muted), ...sizes.showResets ? [cell(RESETS, "resets", t.muted)] : []].map((el) => el.pt(6)))
   .when(sizes.button > 0, (el) => el.child(div().w(sizes.button).flex_none()));
-
-// A row's identity in a list, by its kind.
-/** @param {Row} r */
-export function rowKey(r) {
-  if (r.checkout) return `w:${r.checkout.path}`;
-  if (r.branch) return `b:${r.branch.branch}`;
-  if (r.remote) return `r:${r.remote.base}`;
-  if (r.session) return `s:${r.session.pane ?? r.session.space}`;
-  if (r.prune) return `p:${r.prune.branch}`;
-  return r.act ? `x:${r.act}:${r.deleteBranch ?? ""}` : `a:${r.action}`;
-}
 
 /** @param {string} path @param {Color} color */
 const mark = (path, color) => icon(path, GLYPH).text_color(color);
@@ -124,24 +108,22 @@ function profileParts({ profile, how }, selected, { sizes, agent }, t) {
   };
 }
 
-/** @param {Row} row @param {RowContext} context @param {Theme} t @returns {Parts} */
-function commandParts({ action, provider, label, name, count }, { agent }, t) {
-  if (provider) return { lead: logo(agent(provider), t.muted, GLYPH), label, hint: provider === "agy" ? "May share the keyring" : null };
-  switch (action) {
-    case "retry": return { lead: mark(ICON.refresh, t.muted), label: "Try again" };
-    case "connect": return { lead: mark(ICON.add, t.muted), label: "Connect account…" };
-    case "terminal": return { lead: mark(ICON.terminal, t.muted), label: "New terminal" };
-    case "resume": return { lead: mark(ICON.history, t.muted), label: "Resume a session…" };
-    case "branch": return { lead: mark(ICON.newWorktree, t.muted), label: "New worktree…" };
-    case "create": return { lead: mark(ICON.newWorktree, t.muted), label: `Create worktree “${name}”…` };
-    case "cleanup": return { lead: mark(ICON.remove, t.blocked), label: `Clean up ${count} merged…` };
-    default: return { lead: mark(ICON.add, t.muted), label: "New empty space" };
-  }
+/** The icon and the words of a command, some from the row. @type {Record<Row["action"], [string, string | ((row: Row) => string)]>} */
+const COMMANDS = {
+  retry: [ICON.refresh, "Try again"], connect: [ICON.add, "Connect account…"], empty: [ICON.add, "New empty space"], terminal: [ICON.terminal, "New terminal"],
+  resume: [ICON.history, "Resume a session…"], branch: [ICON.newWorktree, "New worktree…"], create: [ICON.newWorktree, ({ name }) => `Create worktree “${name}”…`],
+  cleanup: [ICON.remove, ({ count }) => `Clean up ${count} merged…`],
+};
+
+/** @param {Row} row @param {Theme} t @returns {Parts} */
+function commandParts(row, t) {
+  const [file, label] = COMMANDS[row.action];
+  return { lead: mark(file, row.action === "cleanup" ? t.blocked : t.muted), label: typeof label === "string" ? label : label(row) };
 }
 
 /** @param {Row} row @param {boolean} selected @param {RowContext} context @param {Theme} t @returns {Parts} */
 function rowParts(row, selected, context, t) {
-  const { repo, folder, checkout, branch, remote, session, prune, checked, off, meta } = row;
+  const { repo, folder, checkout, branch, remote, session, provider, prune, checked, off, meta } = row;
   if (row.act) return actParts(row, t);
   if (prune) return {
     lead: off ? mark(chromeIcon("minus"), t.dim) : checkBox(checked, t), label: prune.branch, dim: Boolean(off), hint: off ?? meta,
@@ -152,7 +134,8 @@ function rowParts(row, selected, context, t) {
   if (checkout) return { lead: mark(ICON.checkout, t.muted), label: checkout.branch ?? checkout.folder };
   if (branch || remote) return { lead: mark(ICON.checkout, t.muted), label: (branch ?? remote).branch, dim: true };
   if (session) return { lead: h_flex().w(GLYPH).flex_none().justify_center().child(stateIcon(session.status)), label: `Go to “${session.title}”`, hint: session.status };
-  return row.profile ? profileParts(row, selected, context, t) : commandParts(row, context, t);
+  if (provider) return { lead: logo(context.agent(provider), t.muted, GLYPH), label: row.label, hint: provider === "agy" ? "May share the keyring" : null };
+  return row.profile ? profileParts(row, selected, context, t) : commandParts(row, t);
 }
 
 // The lanes after a branch row's label: the sessions there, one state hint,
@@ -202,7 +185,7 @@ export const pinButton = ({ key, pinned }, keeps, t) => keepButton({
   about: pinned ? "Unpin from this list and Spaces (⌃S)" : "Pin to the top and keep in Spaces (⌃S)",
 }, t);
 
-/** Makes an account the one of this project, or clears that. @param {Profile} profile @param {Keeps} keeps @param {Theme} t */
+/** Makes an account the one of this project, or clears that. @param {Startable} profile @param {Keeps} keeps @param {Theme} t */
 export const projectButton = ({ id, label, project }, keeps, t) => keepButton({
   ...keeps, id: `project-${id}`, on: project, rest: chromeIcon("check"), action: project ? ICON.close : chromeIcon("check"),
   about: project ? `Stop using ${label} for this project (⌃S)` : `Use ${label} for this project (⌃S)`,
@@ -236,7 +219,7 @@ export function listRow(id, r, { selected, hovered = false, disabled = false }, 
 }
 
 // A second pool of the profile above, as agy has: a line the cursor skips.
-/** @param {Usage} p @param {Sizes} sizes @param {Theme} t */
+/** @param {Left} p @param {Sizes} sizes @param {Theme} t */
 export function poolRow(p, sizes, t) {
   return h_flex().h(22).flex_none().pl(ROW_PAD + GLYPH + sizes.gap).pr(ROW_PAD).gap(sizes.gap).items_center().text_color(t.muted)
     .child(div().flex_1().min_w(0).truncate().text_size(SMALL).child(p.label))

@@ -7,7 +7,7 @@ import { fakeHerdr } from "../../../support/herdr.mjs";
 const app = {};
 fakeHerdr(app);
 const { currentView, inSessions, listShown, openView, placeAgents, projectList, toggleView } = await import("../../../../../herdr-app/shared/window/layout/views.js");
-const { barWidth, closeRail, toggleSidebar } = await import("../../../../../herdr-app/shared/window/layout/sidebar.js");
+const { barWidth, toggleSidebar } = await import("../../../../../herdr-app/shared/window/layout/sidebar.js");
 
 const VIEW = "workbench-spaces.view";
 let sidebar, stack;
@@ -67,19 +67,6 @@ test("a check of the Agents block changes nothing by itself", () => {
   app.shared[VIEW] = "sessions";
   assert.equal(typeof placeAgents(), "function");
   assert.deepEqual([app.runs, app.shared], [[], { [VIEW]: "sessions" }]);
-});
-
-test("the narrow rail of an older version becomes a closed sidebar with its old width", () => {
-  app.shared = { layout: "workbench", [JSON.stringify(["sidebar.width", "workbench"])]: 340 };
-  sidebar.size.px = 76;
-  closeRail(sidebar);
-  assert.deepEqual(app.runs.splice(0), [["layout.resize", { id: "sidebar", px: 340 }], ["layout.hide", { id: "sidebar" }]]);
-  app.shared = {};
-  sidebar.hidden = true;
-  closeRail(sidebar);
-  assert.deepEqual(app.runs.splice(0), [["layout.resize", { id: "sidebar", px: 268 }]]);
-  for (const node of [{ id: "sidebar", size: { px: 200 } }, { id: "sidebar" }, null]) closeRail(node);
-  assert.deepEqual(app.runs, []);
 });
 
 test("the bar has a width only in a layout that has it, and a wrong value gives no projects", () => {

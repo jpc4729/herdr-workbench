@@ -1,7 +1,7 @@
 // The strip of tabs, which scrolls: how wide each tab is, where it is, and which ones are out of view.
 import { Background, PathBuilder, div } from "gpui-kit";
 import { ScrollHandle } from "gpui-base";
-import { settings } from "herdr";
+import { zoom } from "../../../shared/ui/look.js";
 
 /** @import { Color, Context } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
@@ -54,7 +54,7 @@ export class Strip {
 
   /** @param {string} id @param {number} width in the px of the window @param {Context} cx */
   sized(id, width, cx) {
-    this.widths.set(id, width / (Number(settings().zoom) || 1));
+    this.widths.set(id, width / zoom());
     // A rename or a status on this or an earlier tab can push the shown one out.
     if (this.ids.indexOf(id) <= this.at) {
       this.showTab();

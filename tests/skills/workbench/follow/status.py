@@ -16,7 +16,7 @@ from herd_bench import (
     MINUTE_MS,
     NOW_MS,
     REPO,
-    SCRIPT,
+    SKILL,
     check,
     coordinator,
     herd_options,
@@ -792,7 +792,6 @@ def test_view(bench):
     check("a lost run gives an error only for its workers", [name for name, row in rows.items() if "error" in row] == ["lost", "loop"], rows)
 
 
-SKILL = SCRIPT.parents[1]
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.DOTALL)
 HERD_CALL = re.compile(r"herd\.py[ \t]+([a-z][\w-]*)([^\n]*)")
 OPTION = re.compile(r"(?<![\w-])--[a-z][\w-]*")

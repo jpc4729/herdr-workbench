@@ -1,9 +1,11 @@
 // A new session from a live or saved one, which stays as it is, and the ID of a live one.
 import { exceptionMessage } from "../errors.js";
 import { notify, panes, terminals } from "herdr";
+import { machineOf } from "../paths.js";
 import { copyText } from "../window/copy.js";
 import { TOOL_OF } from "../tools.js";
-import { request } from "./request.js";
+import { sessionLabel } from "./live/session-label.js";
+import { identify } from "./request.js";
 import { ICON, chromeIcon } from "../ui/icon.js";
 
 /** @import { Context } from "gpui-kit" */
@@ -24,41 +26,22 @@ export const sessionChoices = (program, idOnly) => (TOOL_OF[program] ? CHOICES.f
 function probe(address) {
   const terminal = terminals().find((t) => t.address === address), pane = panes().find((p) => p.terminal === address);
   const tool = TOOL_OF[(pane?.program ?? terminal?.program)?.key], folder = pane?.cwd || terminal?.cwd || "";
-  return { terminal: address, tool, pid: terminal?.foreground?.pid ?? 0, cwd: folder };
+  return { terminal: address, tool, pid: terminal?.foreground?.pid ?? 0, cwd: folder, label: sessionLabel(terminal?.labels) };
 }
 
-/** An answer that names a session and its account. @param {{ id?: unknown, profile?: unknown } | undefined} found @returns {{ id: string, profile: string } | null} */
-const proven = (found) => {
-  const { id, profile } = found ?? {};
-  return typeof id === "string" && id && typeof profile === "string" && profile ? { id, profile } : null;
-};
-
-/** The sessions that these terminals of this computer have at this moment, and null for each one that nothing proves. @param {string[]} addresses */
-export async function identifyAll(addresses) {
-  const asked = addresses.map(probe), { live } = await request("", { op: "identify", live: asked });
-  return asked.map(({ terminal, cwd: folder }) => {
-    const found = proven(live?.find((/** @type {{ terminal?: string }} */ x) => x.terminal === terminal));
-    return found && { ...found, folder };
-  });
-}
-
-/** The session that a terminal has at this moment. A title or an old answer cannot prove it. @param {string} address */
-async function identify(address) {
-  const asked = probe(address);
-  const { live } = await request(address.includes("/") ? address.split("/")[0] : "", { op: "identify", live: [asked] });
-  const found = proven(live?.[0]);
-  if (!found) {
-    throw new Error("Workbench cannot tell which session this is. A new one has an ID only after its first message.");
-  }
-  return { ...found, folder: asked.cwd };
+/** The sessions that these terminals of one computer have now, with their folders. @param {string[]} addresses @param {string} [machine] */
+export async function sessionsIn(addresses, machine = "") {
+  const asked = addresses.map(probe), found = await identify(machine, asked);
+  return found.map((one, i) => one && { ...one, folder: asked[i].cwd });
 }
 
 /** Do what the user chose in the menu of a live session. @param {Context} cx @param {string} address @param {string} title @param {Action} action @param {(props: ForkProps) => void} open */
 export function chooseSession(cx, address, title, action, open) {
-  // The menu can be a popup that closes before the answer.
   cx.spawn(async (cx) => {
     try {
-      const { id, profile, folder } = await identify(address);
+      const [found] = await sessionsIn([address], machineOf(address));
+      if (!found) throw new Error("Workbench cannot tell which session this is. A new one has an ID only after its first message.");
+      const { id, profile, folder } = found;
       if (action !== "copy-id") {
         if (!folder) throw new Error("Workbench cannot tell the folder of this session.");
         return open({ step: action, folder, session: { id, profile, title } });
@@ -68,5 +51,5 @@ export function chooseSession(cx, address, title, action, open) {
       const failed = action === "copy-id" ? "Cannot copy the session ID" : "Cannot start from this session";
       notify({ title: failed, body: exceptionMessage(e), level: "error" });
     }
-  }, { owner: null });
+  });
 }

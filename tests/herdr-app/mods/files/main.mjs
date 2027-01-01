@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { keepChanging, onClock, panel, pauses } from "../../support/clock.mjs";
 import { ADDED, app, cx, DELETED, focus, focusFile, git, MODIFIED, open, repository, reset, settle, start, startOnClock, TEXT, write, forget } from "./support/host.mjs";
-import { until } from "../../support/herdr.mjs";
+import { counted, until, untilDraw } from "../../support/herdr.mjs";
 import { scratch as temp } from "../../support/scratch.mjs";
 
 const { gitLetter } = await import("../../../../herdr-app/shared/git/checkout/letters.js");
-const { compareEntries, sortKey, treeState } = await import("../../../../herdr-app/mods/files/tree/status.js");
-const { activeTerminal, location } = await import("../../../../herdr-app/shared/sessions/live/last-terminal.js");
+const { compareEntries, sortKey } = await import("../../../../herdr-app/mods/files/model/folder.js");
+const { treeState } = await import("../../../../herdr-app/mods/files/model/status.js");
+const { activeTerminal, location } = await import("../../../../herdr-app/shared/window/last-terminal.js");
 beforeEach(forget);
 
 test("status letters", () => {
@@ -40,16 +41,16 @@ test("a folder takes the highest state below it, in any order", () => {
 test("the panel can take the keyboard", async () => {
   assert.equal(JSON.parse(readFileSync(new URL("../../../../herdr-app/mods/files/mod.json", import.meta.url), "utf8")).focusable, true);
   const root = repository("d/a", "d/e/b", "z"), ui = await start(root);
-  const ringed = () => ui.items().filter((row) => row.$border_color === "#ring").map((row) => row.$id.replace("file-", ""));
+  const ringed = () => ui.items().filter((row) => row.$border_color === "accent").map((row) => row.$id.replace("file-", ""));
   const press = async (keystroke) => {
     ui.tree().$on_key_down({ keystroke }, cx);
     await settle();
     assert.deepEqual(ui.items().filter((row) => row.$aria_active_descendant).map((row) => row.$id.replace("file-", "")), ringed());
-    assert.equal(app.revealed, ui.items().findIndex((row) => row.$border_color === "#ring"), "the row is in view");
+    assert.equal(app.revealed, ui.items().findIndex((row) => row.$border_color === "accent"), "the row is in view");
     return ringed()[0];
   };
   assert.equal(ui.tree().$tab_index, 0);
-  assert.equal(ui.list().$track_scroll, ui.view.scroll);
+  assert.equal(ui.list().$track_scroll, ui.view.files.scroll);
   assert.deepEqual(ringed(), []);
   await ui.send("focus");
   assert.deepEqual(ringed(), ["project"], "the project of the terminal");
@@ -85,15 +86,16 @@ test("the panel can take the keyboard", async () => {
   assert.equal(app.runs[0][1].props.path, `${root}/z`);
   // The ring goes when the keyboard leaves, and at a click, which gives the keyboard back.
   app.keys = null;
-  await until(() => !ringed().length);
+  await untilDraw(ui.view);
   assert.deepEqual(ringed(), []);
-  ui.tree().$on_key_up({ keystroke: "tab" }, cx);
+  const tree = ui.tree();
   ui.view.focus.focus();
+  tree.$on_key_up({ keystroke: "tab" }, cx);
   assert.deepEqual(ringed(), ["z"], "Tab returns to the row");
   app.runs = [];
   for (const button of ["left", "right"]) {
     app.runs = [];
-    Object.assign(ui.view, { keyboard: true }).focus.focus();
+    await ui.send("focus");
     ui.tree().$on_mouse_down[button]({}, cx);
     assert.deepEqual(ringed(), []);
     await until(() => app.runs.length, "the terminal regained focus");
@@ -102,7 +104,7 @@ test("the panel can take the keyboard", async () => {
   // A folder that closes takes the keyboard from the rows in it.
   await ui.click("d/e/b");
   await ui.click("d");
-  Object.assign(ui.view, { keyboard: true }).focus.focus();
+  await ui.send("focus");
   assert.deepEqual(ringed(), ["d"]);
   await ui.click("d");
   focusFile(`${root}/d/a`);
@@ -266,7 +268,7 @@ test("another machine gets every command, and its files open there", async () =>
   assert.ok(app.calls.every(([, , options]) => options.on === "vps"));
   assert.deepEqual(app.runs[0][1].props, { path: `${root}/a`, on: "vps" });
   focusFile(`${root}/a`, "vps");
-  assert.equal(ui.row("a").$bg, "#chosen");
+  assert.equal(ui.row("a").$bg, "selected");
   focusFile(`${root}/a`);
   assert.equal(ui.row("a").$bg, undefined, "the same path here is another file");
 });
@@ -354,7 +356,7 @@ test("the shown file is marked, also below links, and keeps its git color", asyn
   const before = app.calls.length;
   focusFile(`${root}/real/a`);
   assert.deepEqual(marked(), ["linked/a", "real/a", "to-a"]);
-  assert.deepEqual([ui.row("real/a").$bg, ui.look("real/a")], ["#chosen", `${MODIFIED} M`]);
+  assert.deepEqual([ui.row("real/a").$bg, ui.look("real/a")], ["selected", `${MODIFIED} M`]);
   assert.equal(ui.look("linked/a"), `${MODIFIED} M`);
   focusFile(`${root}/z`);
   assert.deepEqual([marked(), ui.look("z")], [["z"], TEXT]);
@@ -551,13 +553,13 @@ test("messages and limits", async () => {
 test("a folder that always changes refreshes 2 s after the last refresh ended", async () => {
   for (const nested of [false, true]) await onClock(app, cx, async (pass) => {
     const { runs } = await startOnClock(pass, nested);
-    app.reads = 0;
+    const looks = counted("layout");
     const from = Date.now();
     await keepChanging(app, "/w/one/a", 20000, pass);
     assert.equal(runs[0].start, from, "a lone edit does not wait");
     assert.ok(runs.length > 7);
     assert.ok(pauses(runs).every((ms) => ms >= 2000 && ms <= 2100), `${nested}: ${pauses(runs)}`);
-    assert.equal(app.reads, runs.length, "one look at the layout for each refresh");
+    assert.equal(looks(), runs.length, "one look at the layout for each refresh");
   });
 });
 
@@ -630,10 +632,11 @@ test("the end of a load that was drawn midway redraws", () => onClock(app, cx, a
     app.redraws = 0;
     app.change(["/w/a"]);
     await pass(25);
-    assert.match(ui.text(), during);
     assert.equal(app.redraws, 0);
+    cx.notify(); // a draw for another reason
+    assert.match(ui.text(), during);
     await pass(5000);
-    assert.equal(app.redraws, 1);
+    assert.equal(app.redraws, 2);
     assert.match(ui.text(), after);
   };
   let names = [];
@@ -686,10 +689,10 @@ test("a visit and an opened folder with repositories do not wait", () => onClock
 test("a hidden panel waits, and the timer refreshes it when it shows", async () => {
   for (const hidden of [panel(true, "files"), panel(false, "changes")]) await onClock(app, cx, async (pass) => {
     const { runs } = await startOnClock(pass, false);
-    app.reads = 0;
+    const looks = counted("layout");
     app.layout = panel(false, "files");
     await pass(3000);
-    assert.deepEqual([runs.length, app.reads], [0, 0], "nothing is due");
+    assert.deepEqual([runs.length, looks()], [0, 0], "nothing is due");
     app.layout = hidden;
     await keepChanging(app, "/w/a", 30000, pass);
     app.active = false;
@@ -697,7 +700,7 @@ test("a hidden panel waits, and the timer refreshes it when it shows", async () 
     app.active = true;
     await pass(1500);
     assert.equal(runs.length, 0);
-    assert.ok(app.reads > 10 && app.reads <= 17, `${app.reads} looks in 32 s`);
+    assert.ok(looks() > 10 && looks() <= 17, `${looks()} looks in 32 s`);
     app.layout = panel(false, "files");
     await pass(2500);
     assert.equal(runs.length, 1, "without a render or a change");

@@ -16,6 +16,8 @@ export const EDGE_BUTTON = 32, EDGE_ICON = 18, EDGE_GAP = 6;
 export const PANEL_ROW = 22, DIALOG_ROW = 26, BUTTON_ROW = 28, TWO_LINES = 44;
 
 export const font = () => String(settings().font_family ?? "JetBrains Mono");
+/** How many px of the window one px of ours is. What Herdr measures is in px of the window. */
+export const zoom = () => Number(settings().zoom) || 1;
 /** The size of the text of the terminal. */
 export const textSize = () => Number(settings().font_size) || 13;
 /** Between two lines of text of the terminal, in px. */

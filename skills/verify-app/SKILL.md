@@ -9,7 +9,7 @@ Never start a path that deletes anything but your own test data, or that sends, 
 Edit nothing, and leave no new file in the project. Use local or test data, your own port and a scratch folder.
 
 1. Read the diff and the claim. If they differ, that is a finding.
-2. Start the program as the plan or the brief says. Else, from the project's folder, use the recipe of the repo, the `verify` or `run-*` skill of the repo or the changed package, or the docs. `python3 -I <the folder beside this skill's folder>/verify-recipe/scripts/recipe.py show` gives the recipe. Give the full path. Report steps that are out of date. If the program opens a port or uses a database, run it as the `dev-sandbox` skill says.
+2. Start the program as the plan or the brief says. Else, from the project's folder, use the recipe of the repo, the `verify` or `run-*` skill of the repo or the changed package, or the docs. `/usr/bin/python3 -ISB <the folder beside this skill's folder>/verify-recipe/scripts/recipe.py show` gives the recipe. Give the full path. Report steps that are out of date. If the program opens a port or uses a database, run it as the `dev-sandbox` skill says.
 3. Use the changed path where the user meets it, from start to end:
    - Inner function: the caller that the user reaches. Library: the public import.
    - Endpoint: a real request, plus its screen only if the response changed for it.

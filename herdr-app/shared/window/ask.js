@@ -1,5 +1,6 @@
 // The question before something that the user cannot take back at once. workbench-confirm draws it, and its yes runs a command.
 import { openOverlay } from "herdr";
+import { shortName } from "../words.js";
 
 /** A line of the question: an agent or a name, or with `as` a line of code, a commit or a file with its Git letter. @typedef {string | { text: string, as: "code" | "commit" | import("../git/checkout/letters.js").Letter }} Line */
 /** `detail` says in one or two sentences what is lost, and `verb` is the main button, with its object: “End agent”. `destructive` is for a loss that the user cannot undo.
@@ -11,12 +12,8 @@ const FRAME = 100, TITLE_ROW = 20, ROW = 18, LINE_ROW = 24;
 // The letters in a row of each, a few less than fit.
 const TITLE_LETTERS = 42, LETTERS = 58, MAX_TITLE = 3;
 const LINES = 6;
-const NAME = 32; // characters of a name in a question: the dialog cuts its lines, and the state is at the end
 /** @type {Record<string, string>} */
 const STATE = { working: "is working", blocked: "waits for you", done: "has finished", idle: "is idle" };
-
-/** @param {string} name */
-export const shortName = (name) => name.length > NAME ? `${name.slice(0, NAME - 1).trimEnd()}…` : name;
 
 /** A program and what it does, such as “Claude Code, “Fix rounding”, is working”. A title that is only the name of the program says nothing. @param {{ program?: string | null, title?: string, status: string | null }} agent */
 export const agentLine = ({ program, title, status }) => `${program ?? "An agent"}${title && title !== program ? `, “${shortName(title)}”,` : ""} ${STATE[status] ?? "is open"}`;

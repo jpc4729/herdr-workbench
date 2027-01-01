@@ -4,13 +4,14 @@ import { InputState } from "gpui-base";
 import { iconButton } from "../controls/button.js";
 import { textField } from "../controls/field.js";
 import { ICON } from "../icon.js";
+import { followTyping } from "../keyboard.js";
 import { PAD } from "../look.js";
-import { noMatch } from "../layout/state.js";
+import { noMatch } from "../../words.js";
 
 /** @import { Context, KeyEvent } from "gpui-kit" */
 /** @import { Theme } from "../look.js" */
 /** @import { Lines } from "./lines.js" */
-/** `name`: what it filters, such as "sources". `back` gives the keyboard to the panel. @typedef {{ name: string, lines: Pick<Lines, "choose" | "key">, back: (cx: Context) => void, fixed?: boolean }} Options */
+/** `name`: what it filters, such as "sources". `back` gives the keyboard to the panel. @typedef {{ name: string, lines: Pick<Lines, "key"> & { choose: (id: string, cx: Context) => void }, back: (cx: Context) => void, fixed?: boolean }} Options */
 
 /** Whether the texts have each word of the query, in any order. @param {string} query @param {(string | null | undefined)[]} texts */
 export function matches(query, texts) {
@@ -36,18 +37,13 @@ export class Filter {
     this.input = InputState.new({ placeholder: `${fixed ? "Search" : "Filter"} ${name}` });
     this.input.on("change", (_e, cx) => { this.changed(cx); });
     this.input.on("submit", (_e, cx) => { lines.key("enter", true, cx); });
-    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
-    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    followTyping(this.input, (typing) => { this.typing = typing; });
   }
 
   /** Other words choose the first thing found, so that Enter never presses a button that the user chose before. @param {Context} cx */
   changed(cx) {
-    this.lines.choose("");
+    this.lines.choose("", cx);
     cx.notify();
-  }
-
-  release() {
-    this.input.release();
   }
 
   /** The words of the user, or "" with no filter. */

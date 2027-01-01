@@ -4,49 +4,18 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { all, fakeHerdr, find, realExec, text, until } from "../../support/herdr.mjs";
+import { all, fakeHerdr, find, realExec, text, until, untilDraw } from "../../support/herdr.mjs";
 import { scratch } from "../../support/scratch.mjs";
 
 // Find files, tabs and text in a real repository, through a fake Herdr.
 
 const app = {};
 fakeHerdr(app, {
-  theme: () => ({ accent: "#hit", selected: "#sel" }), props: () => ({ overlay: "o1", ...app.props }),
+  props: () => ({ overlay: "o1", ...app.props }),
   run: (...args) => { app.log.push(args); }, closeOverlay: (id) => { app.log.push(["close", id]); },
 });
-const { best, fit, foundLines, parse, placeIn } = await import("../../../../herdr-app/mods/find/model.js");
-const { rootOf } = await import("../../../../herdr-app/mods/find/ripgrep.js");
+const { listFiles, rootOf, savedList } = await import("../../../../herdr-app/mods/find/data/ripgrep.js");
 const { default: Finder } = await import("../../../../herdr-app/mods/find/main.js");
-
-const top = (words, ...paths) => best(paths, words, (path) => path, 10).map(({ item }) => item);
-
-test("the query has a name, a line and a column, or a text after %", () => {
-  assert.deepEqual(parse("main.js"), { mode: "go", words: "main.js" });
-  assert.deepEqual(parse("main.js:12"), { mode: "go", words: "main.js", line: 12 });
-  assert.deepEqual(parse("main.js:12:5"), { mode: "go", words: "main.js", line: 12, column: 5 });
-  assert.deepEqual(parse("main.js:"), { mode: "go", words: "main.js" }, "the person still types the line");
-  assert.deepEqual(parse("% a:12"), { mode: "text", words: "a:12" });
-});
-
-test("a match in the name goes before one in the folders", () => {
-  assert.deepEqual(top("tabs", "tabs/deep/other.js", "src/tabs.js"), ["src/tabs.js", "tabs/deep/other.js"]);
-  assert.deepEqual(top("main", "src/domain.js", "src/main.js"), ["src/main.js", "src/domain.js"]);
-  assert.deepEqual(top("rtm", "src/other.js", "red-tiles/main.js"), ["red-tiles/main.js"]);
-  assert.deepEqual(top("red main", "blue-tiles/main.js", "red-tiles/main.js"), ["red-tiles/main.js"], "each word must fit");
-  assert.deepEqual(top("tiles/main", "red-tiles/main.js", "main/tiles.js"), ["red-tiles/main.js"]);
-  assert.deepEqual(top("zzz", "a.js"), []);
-  assert.deepEqual(fit("main", "src/main.js").hits, [4, 5, 6, 7]);
-  assert.deepEqual(fit("fb", "src/FooBar.js").hits, [4, 7]);
-});
-
-test("rg's lines keep a colon in the name and in the text", () => {
-  assert.deepEqual(foundLines("./a:1.js\u00003:7:x: y\r\n./b.js\u00001:1:z\n./b.js\u000012"), [
-    { path: "a:1.js", line: 3, column: 7, text: "x: y" }, { path: "b.js", line: 1, column: 1, text: "z" },
-  ]);
-  assert.deepEqual(foundLines("./a\nb.js\u00001:1:z\n"), [], "the end of a name is another file");
-  assert.equal(placeIn("The needle", "Needle"), -1);
-  assert.equal(placeIn("The Needle", "needle"), 4);
-});
 
 // A real repository. rg is not on each computer: without it, only the text of the error is tested.
 const repo = join(scratch, "me/repo"), rg = (() => { try { execFileSync("rg", ["--version"]); return true; } catch { return false; } })();
@@ -107,11 +76,18 @@ const editor = (id, index, path, more = {}) => ({ tab: { id, index, name: path.s
 /** One space with these tabs. */
 const inSpace = (...list) => ({ spaces: [{ id: "s", name: "shop", active: true, machine: null, tabs: list.map(({ tab }) => tab) }], panes: list.map(({ pane }) => pane) });
 
+test("the end of the list shows by itself", async () => {
+  const { finder, view } = await open("nowhere", { wait: false });
+  assert.match(view().note, /Loading files…/);
+  await untilDraw(finder); // the last list of this folder comes first
+  view();
+  await settle();
+  assert.doesNotMatch(view().note, /Loading files…/);
+});
+
 test("with no words it lists the open tabs of all spaces, the last used first and the shown one last", async () => {
-  const { said, finder } = await open();
+  const { said } = await open();
   assert.deepEqual(said(), ["Tab Notes main, docs · zsh · ~/me/repo/src", "Tab Fix the login page, repo · Claude Code · ~/me/repo/src"]);
-  finder.close();
-  assert.equal(finder.input.released, true);
   const tabs = inSpace(shell("a", 1, "/a"), shell("b", 2, "/b"), shell("c", 3, "/c", { active: true }), shell("d", 4, "/d"));
   const { view } = await open("", { ...tabs, props: { recent: ["c", "d", "b"] } });
   assert.deepEqual(view().rows.map((row) => row.$id), ["tab-d", "tab-b", "tab-a", "tab-c"]);
@@ -188,6 +164,16 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     await settle();
   });
 
+  test("only the last four folders keep their list", async () => {
+    await open();
+    const places = ["", "src", "src/deep", ".git", ".git/refs"].map((folder) => ({ root: join(repo, folder), on: null }));
+    for (const place of places) await listFiles(place);
+    assert.deepEqual(places.map((place) => Boolean(savedList(place))), [false, true, true, true, true]);
+    await listFiles(places[1]);
+    await listFiles(places[0]);
+    assert.deepEqual(places.map((place) => Boolean(savedList(place))), [true, true, false, true, true], "a new look at a folder keeps it longer");
+  });
+
   test("% finds plain text, as typed, and opens the letter", async () => {
     const { finder, said, view } = await open("% $(x) 'q'");
     assert.deepEqual(said(), ["src/main.js, line 2: é the Needle $(x) 'q'"]);
@@ -196,11 +182,11 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     finder.input.type("%needle", cx);
     await settle();
     assert.equal(said().length, 3, "small letters find each case");
-    const hit = all(view().rows[0]).filter((el) => el.$text_color === "#hit").map((el) => el.kids[0]);
+    const hit = all(view().rows[0]).filter((el) => el.$text_color === "accent").map((el) => el.kids[0]);
     assert.deepEqual(hit.map((s) => s.toLowerCase()), [], "the chosen row has no accent");
     const marks = (row) => all(row).filter((el) => el.$font_semibold || el.$underline).map((el) => el.kids[0].toLowerCase());
     assert.deepEqual(view().rows.map(marks), [["needle"], ["needle"], ["needle"]]);
-    assert.deepEqual(all(view().rows[1]).filter((el) => el.$text_color === "#hit").map((el) => el.kids[0].toLowerCase()), ["needle"]);
+    assert.deepEqual(all(view().rows[1]).filter((el) => el.$text_color === "accent").map((el) => el.kids[0].toLowerCase()), ["needle"]);
     assert.match(text(view().rows.find((row) => /tabs\.js, line 1/.test(row.$accessibility_label))), /^tabs\.js src\/deep 1/, "the first line of a file has its folder");
     finder.input.type("%Needle", cx);
     await settle();
@@ -215,14 +201,56 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     finder.input.type("%one", cx);
     finder.input.type("%needle", cx);
     await settle();
-    assert.equal(finder.text.words, "needle");
+    assert.equal(finder.results.text.words, "needle");
     assert.equal(app.execs.filter((e) => e.at(-1) === "one").length, 0);
+  });
+
+  test("Enter before a new text search ends opens its first hit, not one of the old text", async () => {
+    const { finder, said } = await open("%needle");
+    finder.input.type("%one", cx);
+    assert.equal(said().length, 3, "the old hits stay until the new ones come");
+    finder.input.emit("submit", cx);
+    assert.deepEqual(app.log, []);
+    await settle();
+    assert.deepEqual(opened(), { path: join(repo, "src/main.js"), on: null, line: 1, column: 1, preview: true });
+    const picked = await open("%needle");
+    picked.finder.input.type("%one", cx);
+    picked.key("down");
+    const [, row] = picked.view().rows;
+    picked.finder.input.emit("submit", cx);
+    assert.match(row.$accessibility_label, new RegExp(`line ${opened().line}:`), "a row that the user went to opens at once");
+    await settle();
+    const changed = await open("%needle");
+    changed.finder.input.type("%one", cx);
+    changed.finder.input.emit("submit", cx);
+    changed.finder.input.type("%Needle", cx);
+    await settle();
+    assert.deepEqual(app.log, [], "more typing takes the Enter back");
+  });
+
+  test("a move during a text search keeps its row and takes the Enter back", async () => {
+    const at = (view) => view().rows.findIndex((row) => row.$aria_selected);
+    const { finder, view, key } = await open("%needle");
+    finder.input.type("%needl", cx);
+    key("down");
+    key("down");
+    await settle();
+    assert.equal(at(view), 2);
+    finder.input.type("%needle", cx);
+    finder.input.emit("submit", cx);
+    key("down");
+    await settle();
+    assert.deepEqual([app.log, at(view)], [[], 1]);
+    finder.input.type("%Needle", cx);
+    key("down");
+    await settle();
+    assert.deepEqual([view().rows.length, at(view)], [1, 0], "the row is gone");
   });
 
   test("it says that a file has more lines than show", async () => {
     writeFileSync(join(repo, "many.txt"), "plenty\n".repeat(150));
     const { finder, view } = await open("%plenty");
-    assert.deepEqual([finder.text.found.length, finder.text.more], [100, true]);
+    assert.deepEqual([finder.results.text.found.length, finder.results.text.more], [100, true]);
     assert.match(view().note, /100 lines of a file/);
     rmSync(join(repo, "many.txt"));
   });
@@ -240,7 +268,7 @@ describe("with rg", { skip: !rg && "rg is not installed" }, () => {
     for (const limit of [30, "src/deep/tabs.js".length + 1]) {
       app.limit = limit;
       const { finder, view } = await open("zzz");
-      assert.equal(view().note, `Nothing here has “zzz”. This folder has too many files. The list has only ${finder.files.length} of them. Start with % to look in the text of files.`);
+      assert.equal(view().note, `Nothing here has “zzz”. This folder has too many files. The list has only ${finder.results.files.length} of them. Start with % to look in the text of files.`);
     }
     app.limit = 0;
     assert.equal((await open("zzz")).view().note, "Nothing here has “zzz”. Start with % to look in the text of files.");
@@ -265,7 +293,7 @@ test("the same words do not search a large folder again", async () => {
   const { finder, view, key } = await open("mai");
   let looks = 0;
   const list = (...names) => ({ names: { length: names.length, *[Symbol.iterator]() { looks++; yield* names; } }, cut: false });
-  finder.setFiles?.(list("a/main.js", "b/main.js")) ?? Object.assign(finder, { files: list("a/main.js", "b/main.js").names });
+  finder.results.setFiles(list("a/main.js", "b/main.js"));
   for (const press of ["down", "up", "down"]) { view(); key(press); }
   assert.equal(looks, 1);
   app.spaces[1].tabs[0].name = "Other main";
@@ -274,7 +302,10 @@ test("the same words do not search a large folder again", async () => {
   finder.input.type("main.", cx);
   view();
   assert.equal(looks, 2);
-  finder.setFiles(list("c/main.js"));
+  for (const line of [":", ":1", ":12", ":12:5"]) finder.input.type(`main.${line}`, cx);
+  assert.deepEqual([looks, finder.results.query.line, finder.results.query.column], [2, 12, 5], "nor does a line number");
+  finder.results.setFiles(list("c/main.js"));
+  finder.searched(cx);
   assert.ok(view().rows.some((row) => row.$accessibility_label === "File c/main.js"), "a new list shows");
 });
 

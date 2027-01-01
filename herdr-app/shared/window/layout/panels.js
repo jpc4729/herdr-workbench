@@ -21,7 +21,6 @@ export const PANELS = [
 
 const COLUMN = "panel", STACK = "panel-body";
 const ENABLED = "workspace.panels"; // Herdr's own key, which its tab row reads too
-const STORED = "panels";
 const FRESH = 5000; // an older opening is from before a restart
 
 const OLD = ["notes", "visuals", "files"];
@@ -42,7 +41,7 @@ export function enablePanels(more = []) {
 const parts = (root) => findNode(root, COLUMN)?.children ?? [];
 
 /** All panels that the layout has. @param {unknown} root */
-const placedPanels = (root) => parts(root).flatMap((node) => node.id === STACK ? (node.children ?? []).map((child) => child.id) : [node.id]);
+export const placedPanels = (root) => parts(root).flatMap((node) => node.id === STACK ? (node.children ?? []).map((child) => child.id) : [node.id]);
 
 /** The open panels, in the order of the layout. @param {unknown} [root] */
 export function openPanels(root = layout()) {
@@ -61,8 +60,8 @@ function setShown(node, on) {
   if (Boolean(node.hidden) === on) run(on ? "layout.show" : "layout.hide", { id: node.id });
 }
 
-/** Open exactly these panels. The first one of the stack wins. With none, only the column hides, so what is in it matters only while it shows. @param {unknown} root @param {unknown[]} ids */
-function setPanels(root, ids) {
+/** Open exactly these panels, or none. The first one of the stack wins. With none, only the column hides, so what is in it matters only while it shows. @param {unknown[]} ids @param {unknown} [root] */
+export function showPanels(ids, root = layout()) {
   const column = findNode(root, COLUMN), nodes = parts(root), stack = nodes.find((node) => node.id === STACK);
   const active = ids.find((id) => stack?.children?.some((child) => child.id === id));
   /** @param {LayoutNode} node */
@@ -103,76 +102,12 @@ export class Opening {
 export function openPanel(id) {
   const root = layout();
   setShared(openedKey(id), Date.now());
-  setPanels(root, [id, ...openPanels(root)]);
+  showPanels([id, ...openPanels(root)], root);
 }
-
-/** Open exactly these panels, or none. @param {unknown[]} ids */
-export const showPanels = (ids) => setPanels(layout(), ids);
 
 /** @param {string} id */
 export function togglePanel(id) {
   const root = layout(), open = openPanels(root);
-  if (open.includes(id)) setPanels(root, open.filter((other) => other !== id));
+  if (open.includes(id)) showPanels(open.filter((other) => other !== id), root);
   else openPanel(id);
-}
-
-/** @param {unknown[]} a @param {unknown[]} b */
-const same = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
-
-/** @returns {Record<string, unknown>} */
-function readStored() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORED) ?? "{}");
-    if (stored && typeof stored === "object" && !Array.isArray(stored)) return stored;
-  } catch {}
-  return {};
-}
-
-/** Gives each space back its own open panels. One view per window keeps this, and calls `sync` in each render. */
-export class PanelMemory {
-  /** @type {string | undefined} */
-  space = undefined;
-  /** The panels that this opened and that the layout does not show yet. @type {unknown[] | null} */
-  pending = null;
-
-  /** @param {unknown} root @param {unknown[]} want @param {Context} cx */
-  restore(root, want, cx) {
-    this.pending = want;
-    // The commands and a reset can both land before the next paint.
-    cx.timer.after(1000, (cx) => {
-      if (this.pending !== want) return;
-      this.pending = null;
-      cx.notify();
-    });
-    setPanels(root, want);
-  }
-
-  /**
-   * Only a space switch restores panels. The first space follows the layout,
-   * and each later change of the layout is the user's new choice.
-   * @param {string | undefined} space @param {unknown} root @param {Context} cx
-   */
-  sync(space, root, cx) {
-    if (!space || !findNode(root, COLUMN)) return;
-    const placed = placedPanels(root), enabled = enabledPanels(), now = openPanels(root);
-    const all = readStored(), saved = all[space];
-    // An older version saved one ID, or null for none.
-    const stored = Array.isArray(saved) ? saved : typeof saved === "string" ? [saved] : [];
-    if (space !== this.space) {
-      const switching = this.space !== undefined;
-      this.space = space;
-      this.pending = null;
-      const want = placed.filter((id) => stored.includes(id) && enabled.includes(id));
-      if (switching && !same(want, now)) return this.restore(root, want, cx);
-    }
-    if (this.pending && !same(this.pending, now)) return;
-    this.pending = null;
-    // A saved layout can name a panel that a newer one does not have.
-    const known = now.filter((id) => placed.includes(id));
-    if (known.length < now.length) return this.restore(root, known, cx);
-    // Keep choices for panels available in a different composition.
-    if (!same(stored, now) && (now.length || stored.every((id) => enabled.includes(id)))) {
-      localStorage.setItem(STORED, JSON.stringify({ ...all, [space]: now }));
-    }
-  }
 }

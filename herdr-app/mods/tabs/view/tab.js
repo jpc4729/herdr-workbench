@@ -1,7 +1,7 @@
 // One tab of the row: its icon, its name, what it says about its state, and its ×.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { PREVIEW_WORD, viewIcon } from "../../../shared/sessions/live/label.js";
+import { PREVIEW_WORD, viewIcon } from "../../../shared/window/layout/tab-names.js";
 import { fileGlyph } from "../../../shared/ui/icons/file-icons.js";
 import { RING } from "../../../shared/ui/keyboard.js";
 import { ICON, icon } from "../../../shared/ui/icon.js";
@@ -13,8 +13,8 @@ import { TAB_HEIGHT } from "./sizes.js";
 /** @import { Color } from "gpui-kit" */
 /** @import { RowFocus } from "../../../shared/ui/lists/focus.js" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
-/** @import { Facts } from "../facts.js" */
-/** @import { TabPointer } from "./pointer.js" */
+/** @import { Facts } from "../state/facts.js" */
+/** @import { TabPointer } from "../state/pointer.js" */
 /** @import { RowSizes } from "./sizes.js" */
 /** What the row gives each of its tabs. `sheet` is the color that a program paints below the shown tab. `openMenu` opens the menu of a tab, at the pointer or below the tab.
  * @typedef {{ t: Theme, sizes: RowSizes, sheet: Color | null, pointer: TabPointer, focus: RowFocus, openMenu(id: string, at?: "pointer"): void, select(id: string): void }} Row */
@@ -52,8 +52,8 @@ function closeButton(facts, { t, sheet, pointer }, ink) {
   const about = pin ? "Unpin tab" : "Close tab";
   return div().id(`close-${id}`).flex_none().text_color(dim).hover((s) => s.text_color(ink))
     .accessibility_label(!pin && unsaved ? `${about}, unsaved edits` : about).tooltip(!pin && unsaved ? `${about} (unsaved edits)` : about)
-    .on_hover((over, cx) => { pointer.overClose = over ? id : null; if (unsaved) cx.notify(); })
-    .on_mouse_down("left", (_e, cx) => { pointer.closing = true; cx.stop_propagation(); })
+    .on_hover((over, cx) => { pointer.hoverClose(over ? id : null); if (unsaved) cx.notify(); })
+    .on_mouse_down("left", (_e, cx) => pointer.pressClose(cx))
     .on_click((_e, cx) => pointer.close(facts, cx))
     .child(unsaved && !over ? place().child(dot(facts, ink, t)) : icon(pin ? ICON.pin : ICON.close));
 }

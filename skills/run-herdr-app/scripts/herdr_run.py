@@ -5,7 +5,7 @@
   exec    runs a command against it, such as: exec RUN herdr-app do layout.show --id panel
   stop    stops it and deletes RUN.
 
-RUN/root/herdr-app is its app home. Each RUN is separate, so several can run at once.
+The app home is RUN/.config/herdr-app. Each RUN is separate, so several can run at once.
 """
 
 import argparse
@@ -23,7 +23,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCE = REPO / "herdr-app"
-# The settings of the preview only. The installer leaves those of the user alone.
+# The settings of the preview only.
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 APP = "/Applications/Herdr.app"
 # In a folder of this user, which other users cannot read.
@@ -41,6 +41,10 @@ class Failed(Exception):
     pass
 
 
+def home_of(run):
+    return run / ".config/herdr-app"
+
+
 def environment(run):
     """Only these variables: the caller's HC_ variables would lead to the user's core."""
     kept = ("USER", "LOGNAME", "PATH")
@@ -50,13 +54,12 @@ def environment(run):
         "LANG": "en_US.UTF-8",
         "HC_SESSION": SESSION,
         **{f"XDG_{name}": str(run / folder) for name, folder in (
-            ("STATE_HOME", "state"), ("RUNTIME_DIR", "run"), ("CONFIG_HOME", "config"),
+            ("STATE_HOME", "state"), ("RUNTIME_DIR", "run"), ("CONFIG_HOME", ".config"),
             ("DATA_HOME", "data"), ("CACHE_HOME", "cache"),
         )},
         "HOME": str(run),  # with the app home in it, because `fs/promises` of a mod reads nothing outside it
         "TMPDIR": str(run / "tmp"),
-        "WORKBENCH_ROOT": str(run / "root"),
-        "HERDR_APP_HOME": str(run / "root/herdr-app"),
+        "HERDR_APP_HOME": str(home_of(run)),
         "HERDR_APP_NO_UPDATE": "1",
         "HERDR_APP_NO_SOUND": "1",
         "HERDR_TELEMETRY": "0",
@@ -139,32 +142,11 @@ def remaining(processes):
     return {pid: start for pid, start in processes.items() if now.get(pid) == start}
 
 
-# Use exactly the packaged files, including shared modules and local imports.
-# This stages no existing settings, credentials, history or provider homes.
-STAGE = r"""
-set -euo pipefail
-source ./package.sh
-stage_file() {
-    local src=$1 dest="$WORKBENCH_ROOT/$2"
-    # Bash 3.2 does not stop at a test that fails.
-    [[ -f "$src" && ! -L "$src" ]] || { echo "not a regular file: $src" >&2; exit 1; }
-    mkdir -p "${dest%/*}"
-    if [[ $src == *.js ]]; then package_js "$src" > "$dest"; else cp "$src" "$dest"; fi
-}
-"$1" stage_file
-"""
-
-
-def prepare(run, mods, light, size, no_cli=False):
-    home = Path(environment(run)["HERDR_APP_HOME"])
-    for folder in ("state", "run", "config", "data", "cache", "work", "tmp"):
+def prepare(run, mods, light, size):
+    home = home_of(run)
+    home.mkdir(mode=0o700, parents=True)
+    for folder in ("state", "run", "data", "cache", "work", "tmp"):
         (run / folder).mkdir(mode=0o700)
-    root = home.parent
-    (home / "layouts").mkdir(mode=0o700, parents=True)
-    (root / ".workbench-root").touch(mode=0o600)
-    (root / "bin").mkdir(mode=0o700)
-    for name, binary in () if no_cli else (("workbench-core", "workbench"), ("workbench-search", "workbench-search"), ("workbench-render", "workbench-render")):
-        shutil.copy(REPO / "workbench-cli/target/release" / binary, root / "bin" / name)
     # Resolve overrides before packaging. One changed module can have many consumers.
     with tempfile.TemporaryDirectory(dir=run) as temp:
         source = Path(temp)
@@ -173,11 +155,10 @@ def prepare(run, mods, light, size, no_cli=False):
             target = source / "herdr-app/mods" / mod.name
             shutil.rmtree(target)
             shutil.copytree(mod, target, symlinks=True)
-        shutil.copy(REPO / "LICENSE", source)
-        for name in ("package.sh", "bin", "workbench-cli", "skills", "roles", "rules", "herdr-core"):
-            (source / name).symlink_to(REPO / name)
-        package = "package_app" if no_cli else "package_files"
-        subprocess.run(["bash", "-c", STAGE, "preview", package], cwd=source, env=environment(run), check=True, timeout=120)
+        for name in ("LICENSE", "bin", "skills", "roles", "rules", "themes", "herdr-core"):
+            (shutil.copytree if (REPO / name).is_dir() else shutil.copy2)(REPO / name, source / name)
+        pack = shutil.copytree(REPO / "scripts", source / "scripts") / "pack-layout"
+        subprocess.run([pack, home], env=environment(run), capture_output=True, check=True, timeout=120)
     settings = json.loads((ASSETS / "settings.json").read_text(encoding="utf-8"))
     settings["updates"] = "off"
     settings["appearance"] = "light" if light else "dark"
@@ -200,7 +181,7 @@ def wait_for_app(run, seconds, failure, *args):
         time.sleep(0.25)
 
 
-def start(mods, light, size, no_cli=False):
+def start(mods, light, size):
     for mod in mods:
         if not (SOURCE / "mods" / mod.name).is_dir() or not (mod / "mod.json").is_file():
             raise Failed(f"{mod}: give a mod folder with the name of the mod in {SOURCE / 'mods'} that it replaces")
@@ -208,13 +189,10 @@ def start(mods, light, size, no_cli=False):
     run = Path(tempfile.mkdtemp(dir=RUNS.resolve(), prefix="run-"))
     (run / ".preview").touch(mode=0o600)
     try:
-        prepare(run, mods, light, size, no_cli)
+        prepare(run, mods, light, size)
         # -g keeps the focus where it is.
         call(run, "open", "-n", "-g", "-a", APP)
         wait_for_app(run, START_SECONDS, "the app did not start", "status")
-        layouts = Path(environment(run)["HERDR_APP_HOME"]) / "layouts"
-        built = call(run, "jq", "-se", "-f", SOURCE / "layouts/workbench.jq", layouts / "main.json")
-        (layouts / "workbench.json").write_text(built.stdout, encoding="utf-8")
         wait_for_app(run, LAYOUT_SECONDS, "could not open the Workbench layout", "do", "layout.switch", '{"name":"workbench"}')
         call(run, "herdr-app", "do", "space.new", "--name", "work", "--folder", str(run / "work"))
     except BaseException:
@@ -268,7 +246,6 @@ def main():
     one.add_argument("--mod", type=lambda text: Path(text).resolve(), action="append", default=[], metavar="DIR",
                      help="use this copy in place of the checkout's mod with the same folder name (repeatable). "
                           "shared modules are packaged after the replacement")
-    one.add_argument("--no-cli", action="store_true", help="stage only the layout, themes and mods, without the launcher or Rust programs")
     one.add_argument("--light", action="store_true", help="light appearance (default: dark)")
     one.add_argument("--size", type=window_size, default=[1400.0, 900.0], metavar="WxH", help="default: 1400x900")
     for name in ("shot", "exec", "stop"):
@@ -283,7 +260,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         if args.command == "start":
-            start(args.mod, args.light, args.size, args.no_cli)
+            start(args.mod, args.light, args.size)
         elif args.command == "shot":
             shot(args.run, args.file)
         elif args.command == "stop":

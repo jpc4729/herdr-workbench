@@ -17,7 +17,7 @@ Find the kind of task, where the prompt will run and what is at stake. By defaul
 Keep references that such a session knows, such as "the plan" or "option B", as written, and do not ask about them.
 If you can read the repo, make at most 8 reads for each prompt to get the real paths, the check commands and a pattern to copy. Never invent one: say where to find it instead. Give a suspicion as something to confirm.
 Check in the docs any library, version, flag or model behavior that can have changed.
-Only if the user points at a saved session, follow `references/session.md`. There, `session.py` is `python3 -I <this skill's folder>/scripts/session.py`, with the full path of the folder that has this file.
+Only if the user points at a saved session, follow `references/session.md`. There, `session.py` is `/usr/bin/python3 -ISB <this skill's folder>/scripts/session.py`, with the full path of the folder that has this file.
 Ask only when the answer changes the prompt a lot, at most 3 questions with your pick. Else choose and say so.
 
 # Write

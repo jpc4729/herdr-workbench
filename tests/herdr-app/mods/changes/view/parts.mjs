@@ -7,8 +7,9 @@ import { test } from "node:test";
 import { app, cx, disk, openPanel, repo } from "../../../support/hosts/changes.mjs";
 import { all, text, texts, until } from "../../../support/herdr.mjs";
 
-const { readFile } = await import("../../../../../herdr-app/mods/changes/diff/file.js");
-const { markedLines, stoppedIn } = await import("../../../../../herdr-app/mods/changes/git/commands.js");
+const { stoppedIn } = await import("../../../../../herdr-app/mods/changes/data/status.js");
+const { readFile } = await import("../../../../../herdr-app/mods/changes/diff/data/diff.js");
+const { markedLines } = await import("../../../../../herdr-app/mods/changes/diff/model/marks.js");
 
 /** A merge that stopped at a conflict in `a`, with another file that is staged. */
 function conflicted() {
@@ -32,22 +33,24 @@ const asked = async () => {
 /** The items of the menu “…”. */
 const items = (get) => all(get("changes-actions-popup")).filter((node) => node.$role === "menu_item");
 const label = (item) => item.$accessibility_label.split(", ")[0];
+/** The pointer goes to this row. */
+const point = (view, key) => { view.list.hovered = key; cx.notify(); };
 
 test("a conflict has a group of its own, and no commit runs before it is resolved", async () => {
   const { git, status, at } = conflicted(), { view, get, key, settle, type } = await openPanel(at, disk);
   assert.deepEqual(get("changes-files").$keys, ["#conflicts", "conflicts:a", "#staged", "staged:side"]);
   type("merge side");
   assert.deepEqual([get("commit").$disabled, get("commit").$tooltip, get("changes-finish")], [true, "Resolve the conflicts first.", undefined]);
-  view.form.input.emit("submit", cx, { secondary: true });
-  assert.deepEqual([view.note, git("log", "-1", "--format=%s").trim()], ["Cannot commit changes: Resolve the conflicts first.", "ours"], "the keyboard gets the reason too");
+  view.checkout.draft.input.emit("submit", cx, { secondary: true });
+  assert.deepEqual([view.checkout.writes.note, git("log", "-1", "--format=%s").trim()], ["Cannot commit changes: Resolve the conflicts first.", "ours"], "the keyboard gets the reason too");
   // The lines with the marks do not look like code.
   const look = (sign) => all(get("changes-diff")).find((node) => texts(node)[0]?.startsWith(sign) && node.kids.length === 1)?.$text_color;
   assert.ok(look("<<<<<<<"));
   assert.notEqual(look("<<<<<<<"), look("ours"));
   // No button marks all of them, and the question says that the marks are still there.
-  view.list.hovered = "#conflicts";
+  point(view, "#conflicts");
   assert.equal(get("change-actions"), undefined);
-  view.list.hovered = "conflicts:a";
+  point(view, "conflicts:a");
   assert.deepEqual([get("change-discard"), get("change-stage").$tooltip], [undefined, "Mark as resolved…"]);
   key("home");
   key("space");
@@ -69,7 +72,7 @@ test("a file can be marked as resolved while another change is written, and a li
   assert.deepEqual(markedLines("Title\n=======\n<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n"), { first: 3, last: 7 });
   write("a", "Title\n=======\n");
   let end;
-  view.write(cx, "wait", () => new Promise((resolve) => { end = resolve; }));
+  view.checkout.writes.start(cx, "wait", () => new Promise((resolve) => { end = resolve; }));
   key("home");
   key("space");
   const { detail, command } = await asked();
@@ -78,7 +81,7 @@ test("a file can be marked as resolved while another change is written, and a li
   assert.ok(status().includes("UU a"));
   end();
   await settle();
-  assert.deepEqual([status(), view.note, get("commit").$disabled], [["A  side", "M  a"], null, true]);
+  assert.deepEqual([status(), view.checkout.writes.note, get("commit").$disabled], [["A  side", "M  a"], null, true]);
 });
 
 test("while a merge waits, the row of the branch and the Commit dialog are off, and say why", async () => {
@@ -90,19 +93,19 @@ test("while a merge waits, the row of the branch and the Commit dialog are off, 
   const { view, settle, get } = await openPanel(at, disk);
   for (const id of ["changes-pull", "changes-push"]) assert.deepEqual([get(id).$disabled, get(id).$tooltip], [true, "Merge stopped: 1 file with conflicts"]);
   git("add", "a");
-  view.refresh(cx, true);
+  view.checkout.refresh(cx, true);
   await settle();
   app.layout = null;
   assert.deepEqual([get("changes-pull").$tooltip, get("changes-finish")?.$disabled ?? true], ["Merge not finished, with no conflicts left", true]);
   // A pull that may only fast-forward cannot join two lines of commits.
   git("merge", "--abort");
   git("config", "pull.ff", "only");
-  view.refresh(cx, true);
+  view.checkout.refresh(cx, true);
   await settle();
   assert.deepEqual([get("changes-pull").$disabled, get("changes-pull").$tooltip], [true, "Cannot fast-forward: 1 local commit isn't on origin/side. Change the pull strategy in the Git settings."]);
   for (const [args, off] of [[["pull.rebase", "true"], true], [["--unset", "pull.ff"], false]]) {
     git("config", ...args);
-    view.refresh(cx, true);
+    view.checkout.refresh(cx, true);
     await settle();
     assert.equal(get("changes-pull").$disabled, off, "Git takes pull.ff=only before a rebase");
   }
@@ -120,9 +123,9 @@ test("a merge or a rebase that waits can be aborted in the menu, and only then",
   git("merge", "--abort");
   git("switch", "-q", "side");
   assert.throws(() => git("rebase", "-q", "main"));
-  view.refresh(cx, true);
+  view.checkout.refresh(cx, true);
   await settle();
-  assert.deepEqual([view.stopped, texts(get("changes-branch-name"))], ["rebase", ["No branch"]]);
+  assert.deepEqual([view.checkout.stopped, texts(get("changes-branch-name"))], ["rebase", ["No branch"]]);
   get("changes-actions").$on_click({}, cx);
   assert.equal(label(items(get)[0]), "Abort rebase…");
 });
@@ -157,7 +160,7 @@ test("the menu of the branch has all Git actions, with why one is off, and Pull 
 });
 
 test("a branch without an upstream can be published, but not without a remote or with no clear one", async () => {
-  const { root, git, at } = repo(), { view, get, settle } = await openPanel(at), look = async () => { view.refresh(cx, true); await settle(); };
+  const { root, git, at } = repo(), { view, get, settle } = await openPanel(at), look = async () => { view.checkout.refresh(cx, true); await settle(); };
   assert.equal(get("changes-push"), undefined, "no remote");
   git("remote", "add", "one", `${root} one.git`);
   await look();
@@ -187,7 +190,7 @@ test("new files count from the first look, except what is not text or too large"
   write("large", "line\n".repeat(60_000));
   symlinkSync("two", join(root, "link"));
   const { view, get } = await openPanel(at, disk);
-  assert.deepEqual(view.files.map(({ path, add }) => [path, add]), [["large", 0], ["link", 0], ["picture", 0], ["two", 2]]);
+  assert.deepEqual(view.checkout.files.map(({ path, add }) => [path, add]), [["large", 0], ["link", 0], ["picture", 0], ["two", 2]]);
   assert.deepEqual(texts(get("panel-header")), ["Git", "4 files", "+2"], "no zeros");
 });
 
@@ -205,8 +208,8 @@ test("the counts are of all files, also of those that the list leaves out", asyn
 test("a clean checkout shows no counts, and one without a folder no form", async () => {
   const { at } = repo(), { view, get } = await openPanel(at);
   assert.deepEqual([texts(get("panel-header")), texts(get("changes-list"))], [["Git"], ["No uncommitted changes"]]);
-  view.location = () => ({ cwd: null, on: null });
-  view.refresh(cx);
+  view.checkout.location = () => ({ cwd: null, on: null });
+  cx.notify();
   assert.deepEqual([texts(get("changes-list"))[0], get("commit")], ["No folder", undefined]);
 });
 
@@ -223,7 +226,7 @@ test("a short preview leaves its room to the list, and a long one takes at most 
   assert.ok(heights().preview.$h < 80, "two lines");
   assert.ok(heights().list.$max_h > 600, "all rows, if they fit");
   write("n10", "line\n".repeat(200));
-  view.refresh(cx, true);
+  view.checkout.refresh(cx, true);
   await settle();
   assert.equal(heights().preview.$h, 300);
   // With zoom, the window gives larger px than the panel draws.
@@ -238,14 +241,14 @@ test("a file that opens in the tab is also the chosen one in the panel", async (
   write("a", "changed\n");
   write("dir/b", "changed\n");
   const { view, get, settle } = await openPanel(at);
-  assert.equal(view.open, "changes:a");
-  view.list.hovered = "changes:dir/b";
+  assert.equal(view.checkout.preview.open, "changes:a");
+  point(view, "changes:dir/b");
   get("change-diff").$on_click({}, cx);
   await settle();
-  assert.deepEqual([view.open, app.shared["workbench-changes.diff"].s1.target.file.path], ["changes:dir/b", "dir/b"]);
-  view.list.hovered = "changes:dir/b";
+  assert.deepEqual([view.checkout.preview.open, app.shared["workbench-changes.diff"].s1.target.file.path], ["changes:dir/b", "dir/b"]);
+  point(view, "changes:dir/b");
   get("change-diff").$on_click({}, cx);
-  assert.equal(view.open, "changes:dir/b", "it does not close again");
+  assert.equal(view.checkout.preview.open, "changes:dir/b", "it does not close again");
 });
 
 test("a file without lines says why", async () => {
@@ -272,11 +275,11 @@ test("a history that Git cannot read says so and tries again", async () => {
   const exec = (command, args, options) => broken && args.includes("log") ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: bad object" }) : at.exec(command, args, options);
   const { view, get } = await openPanel({ ...at, exec });
   get("history").kids[0].kids[0].$on_click({}, cx);
-  await until(() => view.history.error, "the failure");
+  await until(() => view.checkout.history.error, "the failure");
   assert.match(text(get("history-list")), /Cannot read the history .*bad object Try again/);
   broken = false;
   app.keyboard = "button";
   get("history-retry").$on_click({}, cx);
-  await until(() => view.history.commits, "the history");
-  assert.deepEqual([view.history.error, get("history-retry"), app.keyboard], ["", undefined, "list"], "the button is gone, and the list has the keyboard");
+  await until(() => view.checkout.history.commits, "the history");
+  assert.deepEqual([view.checkout.history.error, get("history-retry"), app.keyboard], ["", undefined, "list"], "the button is gone, and the list has the keyboard");
 });

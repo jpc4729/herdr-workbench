@@ -2,17 +2,19 @@
 // The sidebar's rows, order, popups and pins.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { accountsScript, startable } from "../../support/accounts.mjs";
+import { checkouts, listsCheckouts } from "../../support/projects.mjs";
 import {
-  home, appDir, src, bin, aspen, main, agent, sidebar, run, app, storage, RepoSpaces, context, withStandIn,
-  panelOf, nodes, getRow, frameContext, setup, images, drawPanel, assertSpacesIcon, aspenPin, withSpaces,
+  home, appDir, aspen, main, agent, sidebar, run, app, storage, context, withStandIn,
+  panelOf, nodes, getRow, frameContext, setup, images, drawPanel, assertSpacesIcon, aspenPin, withSpaces, drawn,
 } from "../../support/hosts/spaces.mjs";
 
-const { StartData } = await import("../../../../herdr-app/mods/spaces/list/start-data.js");
-const { pinnedRepos, moves, sessionsIn, sessionCounts } = await import("../../../../herdr-app/mods/spaces/list/model.js");
-const { orderedRows } = await import("../../../../herdr-app/mods/spaces/list/view/outline.js");
+const { StartData } = await import("../../../../herdr-app/mods/spaces/state/start-data.js");
+const { moves } = await import("../../../../herdr-app/mods/spaces/model/order.js");
+const { sessionsIn, sessionCounts } = await import("../../../../herdr-app/mods/spaces/model/waiting.js");
+const { orderedRows } = await import("../../../../herdr-app/mods/spaces/list/state/rows.js");
 const { kidRow, placeRow, repoRow, sessionRow } = await import("../../../../herdr-app/mods/spaces/list/view/spaces.js");
-const { toggleKept } = await import("../../../../herdr-app/mods/spaces/list/actions.js");
-const { ACCOUNTS } = await import("../../../../herdr-app/mods/spaces/host.js");
+const { accountsPopup } = await import("../../../../herdr-app/shared/window/accounts.js");
 
 await test("a long sidebar draws only the rows near the screen, and keeps the tab stop, label and menu of each other one", async () => {
   const list = Array.from({ length: 200 }, (_, n) => agent(`Task ${n}`, main, { active: n === 150 }));
@@ -26,7 +28,7 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
   panel.scroll = { offset: () => ({ y }), viewport_size: () => ({ height }), scroll_to_item: (i) => requests.push(i) };
   for (const id of [group.id, place.id, ...sessions]) panel.focus.handles.set(id, handle(id));
   globalThis.sidebarWidth = 300;
-  const draw = () => panel.render(cx);
+  const draw = () => drawn(panel, cx);
   const scroller = (tree) => [...nodes(tree)].find((el) => el.scroll === panel.scroll);
   const paint = (tree, id) => images(getRow(tree, id)).length > 0;
   const scrollTo = (row) => { y = row * 22; scroller(draw()).wheel({}, cx); tick(); return draw(); };
@@ -35,6 +37,7 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
     assert.ok(images(tree).length < 160, "the first frame is bounded before anything is measured");
     assert.deepEqual(requests, [152], "the shown session comes into view");
     assert.deepEqual(panel.focus.listed, [group.id, place.id, ...sessions]);
+    tick();
     tree = scrollTo(150);
     assert.deepEqual([0, 70, 150].map((n) => paint(tree, sessions[n])), [false, false, true]);
     assert.ok(images(tree).length < 40);
@@ -45,8 +48,8 @@ await test("a long sidebar draws only the rows near the screen, and keeps the ta
     const more = `button-more-${sessions[70]}`;
     scrollTo(70);
     panel.focus.handles.set(more, handle(more));
-    panel.focus.keyboard = true;
     focused = more;
+    panel.focus.keyMoved({ keystroke: "tab" }, cx);
     draw(); // shows the button
     draw();
     assert.deepEqual([panel.viewport.focusedRow, panel.viewport.lastFocus], [sessions[70], sessions[70]]);
@@ -76,7 +79,7 @@ test("each session state has its own icon, and a folded checkout or repo shows t
   ];
   const folders = (list) => {
     const panel = drawPanel(), [{ group }] = run(list), [place] = group.places;
-    panel.folded = new Set([group.key, place.key]);
+    panel.folds.folded = new Set([group.key, place.key]);
     return { panel, place, rows: [repoRow(panel, group, {}), placeRow(panel, place, 1, group.key, {})] };
   };
   const STATES = new Set(states.map(([, glyph]) => glyph)), shown = (row) => images(row).filter((name) => STATES.has(name));
@@ -103,12 +106,12 @@ test("a row keeps its full title and counts in its tooltip and label, however na
   panel.engine.git.set(main, { branch: "main", upstream: "origin/main", ahead: 3, behind: 2, dirty: true });
   Object.assign(panel.engine, { prOf: () => null, net: new Map(), busy: new Map(), failed: new Map([[main, { op: "fetch", error: "no route" }]]), fetched: new Map(),
     actionsOf: () => assert.fail("an idle checkout does not build menu actions during redraw") });
-  panel.folded.add(place.key);
+  panel.folds.folded.add(place.key);
   panel.focus.handles.set(e.id, { is_focused: () => true });
   panel.focus.keyboard = true;
   for (const width of [200, 400]) {
     globalThis.sidebarWidth = width;
-    panel.render({ timer: { after() {} } });
+    drawn(panel, { timer: { after() {} } });
     const row = placeRow(panel, place, 1, group.key, {});
     assert.ok(images(row).includes("triangle-alert"), "a failed fetch shows");
     assert.ok(row.flat(Infinity).includes("1") && row.tip.includes("100 sessions") && row.label.includes("100 sub-agents"));
@@ -126,7 +129,7 @@ test("a single drag sends one move even in a long list with offline neighbours",
     const ids = Array.from({ length: size }, (_, i) => "space-" + i);
     const panel = panelOf();
     app.runs = [];
-    panel.host.follow(ids, [...ids.slice(1), ids[0]]);
+    panel.host.order.follow(ids, [...ids.slice(1), ids[0]]);
     assert.deepEqual(app.runs, [["space.move", { id: ids[0], index: size }]]);
   }
   const order = ["offline", "A", "B", "C", "D", "other"];
@@ -141,7 +144,7 @@ await test("an offline machine keeps its place in the order while local drag ord
   app.runs = [];
   await withStandIn("home", () => home, () => withStandIn("machines", () => [{ name: "dev", layout: "unavailable" }], () =>
     withStandIn("spaces", () => list.map((x) => x.s), () => withStandIn("panes", () => list.flatMap((x) => x.ps), () => {
-      const tree = panel.render({ timer: { after() {} } });
+      const tree = drawn(panel, { timer: { after() {} } });
       assert.deepEqual(app.runs, [["space.move", { id: "Second", index: 1 }]]);
       assert.equal(getRow(tree, "session-stale-p0"), undefined);
       assert.ok(getRow(tree, "session-Last-p0"));
@@ -158,7 +161,7 @@ await test("the list uses the reports on ready machines and never infers reasons
   const report = { address: raw.address, since: Date.now() - 47 * 60000, status: "blocked" };
   const panel = drawPanel();
   panel.sessions.refresh = () => {};
-  const draw = (w) => { globalThis.sidebarWidth = w; return panel.render({ timer: { after() {} } }); };
+  const draw = (w) => { globalThis.sidebarWidth = w; return drawn(panel, { timer: { after() {} } }); };
   await withStandIn("machines", () => slots, () => withStandIn("agents", () => [report], () =>
     withStandIn("spaces", () => [local.s, remote.s], () => withStandIn("panes", () => [...local.ps, ...remote.ps], () =>
       withStandIn("terminals", () => jobs, () => {
@@ -193,17 +196,17 @@ await test("a click on a computer that is offline opens the computers in Setting
     const panel = drawPanel();
     panel.sessions.refresh = () => {};
     app.runs = [];
-    const row = getRow(panel.render({ timer: { after() {} } }), "machine-dev");
+    const row = getRow(drawn(panel, { timer: { after() {} } }), "machine-dev");
     row.click({}, {});
     panel.focus.handles.set("machine-dev", { is_focused: () => true });
-    getRow(panel.render({ timer: { after() {} } }), "machine-dev").keyDown({ keystroke: "enter" }, { stop_propagation() {} });
+    getRow(drawn(panel, { timer: { after() {} } }), "machine-dev").keyDown({ keystroke: "enter" }, { stop_propagation() {} });
     assert.deepEqual(app.runs, Array(2).fill(["app.settings", { section: "machines" }]));
   })));
 
 await test("an empty Spaces says how to start, and only once this computer is known", () => {
   const slots = [{ name: null, layout: "loading" }];
   return withStandIn("machines", () => slots, () => withSpaces([], [], () => {
-    const panel = drawPanel(), draw = () => getRow(panel.render({ timer: { after() {} } }), "spaces-empty");
+    const panel = drawPanel(), draw = () => getRow(drawn(panel, { timer: { after() {} } }), "list-empty");
     panel.sessions.refresh = () => {};
     app.runs = [];
     assert.equal(draw(), undefined);
@@ -220,7 +223,7 @@ await test("the last row comes into view with the space below it", () => {
     const panel = drawPanel();
     panel.sessions.refresh = () => {};
     panel.scroll.scroll_to_item = (at) => { panel.scroll.at = at; };
-    const rows = getRow(panel.render({ timer: { after() {} } }), "spaces-list").kids;
+    const rows = getRow(drawn(panel, { timer: { after() {} } }), "spaces-list").kids;
     assert.equal(rows.at(-2).id, "session-B-p0");
     assert.equal(panel.scroll.at, rows.length - 1);
   });
@@ -258,9 +261,9 @@ test("four sessions and three sub-agents stay counted at every fold, even with h
     const panel = Object.assign(panelOf(), { agents: [] });
     panel.host.engine = { git: new Map() };
     for (const [folded, hidden, length] of [[[], [], 10], [[], [lead.id], 7], [[primary.key, other.key], [], 3], [[group.key], [], 1]]) {
-      panel.folded = new Set(folded);
-      panel.herds = new Set(hidden);
-      const { out } = orderedRows(items, panel, null);
+      panel.folds.folded = new Set(folded);
+      panel.folds.herds = new Set(hidden);
+      const { out } = orderedRows(items, panel.folds, null);
       assert.equal(out.length, length);
       assert.deepEqual([group.count, group.subagents, group.status], [4, 3, winner]);
       assert.deepEqual(group.places.map((p) => [p.count, p.subagents, p.status]), [[2, 3, winner], [2, 0, "working"]]);
@@ -277,14 +280,14 @@ test("four sessions and three sub-agents stay counted at every fold, even with h
 });
 
 test("a chip counts the sub-agents in the state of its icon and names the others", () => {
-  const chip = (...statuses) => {
+  const chip = (open, ...statuses) => {
     const [place] = run([agent("Lead", main)], statuses.map((status, i) => ({ address: `w${i}`, parent: "Lead-t0", state: "live", status })))[0].group.places;
-    const row = getRow(sessionRow(panelOf(), place.entries[0], place, 0, true, null, {}), "kids-session-Lead-p0");
+    const row = getRow(sessionRow(panelOf(), place.entries[0], place, 0, open, null, {}), "kids-session-Lead-p0");
     assert.equal(row.tip, row.label);
     return [images(row)[0], row.flat(Infinity).filter((x) => typeof x === "string"), row.label];
   };
-  assert.deepEqual(chip("blocked", "working"), ["message-square-warning", ["1"], "Hide 2 sub-agents: 1 needs you, 1 working"]);
-  assert.deepEqual(chip("working", "working", undefined), ["activity", ["2"], "Hide 3 sub-agents: 2 working, 1 unreported"]);
+  assert.deepEqual(chip(true, "blocked", "working"), ["message-square-warning", ["1"], "Hide 2 sub-agents: 1 needs you, 1 working"]);
+  assert.deepEqual(chip(false, "working", "working", undefined), ["activity", ["2"], "Show 3 sub-agents: 2 working, 1 unreported"]);
 });
 
 test("a repo that stays in the list shows one pin, with sessions and without them", () => {
@@ -314,7 +317,7 @@ test("Spaces fits the start picker and dialogs to the zoomed window without stre
   app.overlays = [];
   try {
     panel.openStart({});
-    panel.showOverlay(ACCOUNTS);
+    panel.showOverlay(accountsPopup());
     panel.showOverlay({ mod: "workbench-confirm", kind: "dialog", width: 460, height: 210 });
     assert.deepEqual(app.overlays.map(({ mod, width, height }) => [mod, width, height]), [
       ["workbench-start", 374, 294], ["workbench-accounts", 374, 294], ["workbench-confirm", 374, 210],
@@ -333,7 +336,7 @@ await test("after an overlay closes, the keyboard goes to the row only if a row 
   panel.focus.handles.set("repo-x", { is_focused: () => rowHas, focus() { focusCalls++; } });
   panel.focusCommand();
   assert.equal(focusCalls, 1, "pane navigation");
-  const overlays = [() => panel.openStart({}), () => panel.showOverlay(ACCOUNTS), () => panel.engine.showOverlay({ mod: "workbench-confirm" })];
+  const overlays = [() => panel.openStart({}), () => panel.showOverlay(accountsPopup()), () => panel.engine.showOverlay({ mod: "workbench-confirm" })];
   for (const [i, open] of overlays.entries()) {
     for (const had of [false, true]) {
       rowHas = had;
@@ -367,67 +370,65 @@ await test("every popup the sidebar opens gets the open folders, the sessions, t
   }]);
 });
 
-await test("Start and Spaces use the same pin commands under the private root", async () => {
-  const { default: RepoStart } = await import("../../../../herdr-app/mods/start/main.js");
-  const { togglePin } = await import("../../../../herdr-app/mods/start/marks.js");
+await test("Start and Spaces keep a pin in the same file", async () => {
+  const { Steps } = await import("../../../../herdr-app/mods/start/state/steps.js");
   const previous = { ...app };
   const repo = { key: "kit/aspen", label: "aspen", path: main, pinned: false };
-  const calls = [];
+  let pins = null;
   const exec = async (command, args) => {
-    assert.equal(command, bin);
-    calls.push(args);
-    return { code: 0, stdout: args[0] === "--pin" ? "kit/aspen\n"
-      : calls.length === 2 ? `kit/aspen\taspen\t${main}\t1\n` : "" };
+    assert.ok(listsCheckouts(command, args), command);
+    return checkouts("kit/aspen/main", "kit/setup/main");
   };
-  await withStandIn("exec", exec, async () => {
+  const write = async (_path, text, expected) => {
+    assert.equal(expected, pins);
+    pins = text;
+  };
+  await withStandIn("exec", exec, () => withStandIn("readTextFile", async () => pins, () => withStandIn("writeTextFile", write, async () => {
     Object.assign(app, { home, requests: {}, notes: [] });
-    const cx = context(), panel = new RepoSpaces();
-    panel.host = { startData: new StartData() };
-    const popup = Object.assign(new RepoStart(), {
-      step: "repos", filters: { repos: { focus() {}, value: () => "" } }, pendingPins: new Set(), branchList: {}, failures: {},
-      repoOrder: [repo], lists: { repos: [repo] }, rows: [{ repo }], at: 0,
-    });
-    togglePin(popup, repo, cx);
+    const cx = context(), startData = new StartData();
+    const popup = new Steps({}, { focus() {} });
+    popup.reads.repoOrder = [repo];
+    popup.reads.lists.repos = [repo];
+    popup.updateChoices();
+    popup.marks.togglePin(repo, cx);
     await cx.settle();
     assert.equal(popup.rows[0].repo.pinned, true);
     assert.ok(app.requests["workbench-start.pinsChanged"]);
-    panel.startData.refreshPins(cx);
+    startData.refreshPins(cx);
     await cx.settle();
-    assert.deepEqual(panel.startData.pins, [{ key: repo.key, path: repo.path }]);
-    toggleKept(panel, repo.key, true, cx);
+    assert.deepEqual(startData.pins, [{ ...repo, pinned: true }]);
+    assert.equal(pins, "kit/aspen\n");
+    startData.toggleKept(repo.key, true, cx);
     await cx.settle();
     assert.deepEqual(app.notes, []);
-    assert.deepEqual(panel.startData.pins, []);
-    assert.deepEqual(calls, [["--pin", repo.key], ["--list", "pins"], ["--unpin", repo.key], ["--list", "pins"]]);
-  });
+    assert.deepEqual([startData.pins, pins], [[], ""]);
+  })));
   Object.assign(app, previous);
 });
 
-test("Spaces drops pins that escape the configured projects folder", () => {
-  const invalid = [
-    `kit/here\there\t${home}/outside\t1`,
-    `../bad\tbad\t${src}../bad/main\t1`,
-    `kit/bad\tbad\t${src}kit/bad/..\t1`,
-    `kit/bad\tbad\t${src}kit/bad/main/sub\t1`,
-    `kit/bad\tbad\t${main}\t1`,
-    `kit/setup\tsetup\t${setup}\t0`,
-    `kit/setup\tsetup\t${setup}\t1\textra`,
-  ];
-  assert.deepEqual(pinnedRepos(invalid.join("\n"), appDir), []);
-});
-
-await test("the sidebar retries its first pin read if the helper was not ready", async () => {
-  const { exec } = globalThis.herdrStandIn;
-  app.home = home;
-  try {
-    const data = new StartData(), cx = context();
-    cx.sleep = async () => {};
-    const replies = [{ code: 1 }, { code: 0, stdout: `kit/aspen\taspen\t${main}\t1\n` }];
-    globalThis.herdrStandIn.exec = async () => replies.shift();
-    data.refreshPins(cx);
-    await cx.settle();
-    assert.deepEqual(data.pins, [aspenPin]);
-  } finally {
-    globalThis.herdrStandIn.exec = exec;
-  }
+await test("the sidebar reads the accounts ahead for the popup, and draws again only if there are others", async () => {
+  const startData = new StartData(), cx = context(), calls = [];
+  let redraws = 0, accounts = [startable("claude-1", 10)];
+  cx.notify = () => { redraws++; };
+  await withStandIn("exec", async (command, args) => {
+    calls.push([command, ...args]);
+    return accountsScript(args.slice(2), { accounts });
+  }, async () => {
+    const read = async () => {
+      startData.preloadProfiles(cx);
+      startData.preloadProfiles(cx);
+      await cx.settle();
+      const { freshProfiles } = startData;
+      startData.profilesAt -= 30_000;
+      return [freshProfiles?.rows.map((row) => row.fiveHour), startData.accountIds, startData.freshProfiles, redraws];
+    };
+    assert.deepEqual(await read(), [[10], ["claude-1"], null, 1]);
+    assert.deepEqual(calls, [["/usr/bin/python3", "-ISB", `${appDir}/mods/workbench-accounts/scripts/accounts.py`, "profiles", appDir]], "one read at a time");
+    accounts = [startable("claude-1", 20)];
+    assert.deepEqual(await read(), [[20], ["claude-1"], null, 1], "new usage alone changes no row");
+    accounts = [startable("claude-1"), startable("claude-2")];
+    assert.deepEqual((await read()).slice(1), [["claude-1", "claude-2"], null, 2]);
+    accounts = { code: 1, stdout: "", stderr: "workbench: no" };
+    assert.deepEqual(await read(), [undefined, [], null, 2]);
+  });
 });

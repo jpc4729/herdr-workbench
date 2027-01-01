@@ -10,7 +10,7 @@ While the window is active, open projects and Git refresh when a file or Git ref
 
 When you switch checkouts, the Explorer remembers expanded folders in the last eight checkouts that left the list.
 
-A file tab has no folder of its own. While you are in one, or in an Insights tab, the Explorer, Git, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `<root>/herdr-app/notes` are [notes](notes.md), which save by themselves.
+A file tab has no folder of its own. While you are in one, or in an Insights tab, the Explorer, Git, Checks, Artifacts and Sharpen stay with the last terminal you used in that space. After a restart, they use the terminal whose folder is nearest to the file, until you focus a terminal. The [Artifacts](artifacts.md) pane stands for the terminal beside it. Files in `~/.config/herdr-app/notes` are [notes](notes.md), which save by themselves.
 
 ## Open a file
 
@@ -40,7 +40,7 @@ Drag a file or folder into a terminal to type its path. Start to type, or click 
 
 If two sessions edit the same file, it comes first and says “2 sessions”. Stop one of them, or give it a worktree of its own, before one writes over the work of the other.
 
-The list has the edits that the record of a session names. It does not have a file that only a command changed, such as a formatter. Workbench reads these records every 10 seconds, and only while the Explorer is on screen. It reads them as Checks does and [saves the same](checks.md#saved-data-and-privacy).
+The list has the edits that the record of a session names. It does not have a file that only a command changed, such as a formatter. Claude Code often edits with commands, so many of its edits do not show here. Workbench reads these records every 10 seconds, and only while the Explorer is on screen. It reads them as Checks does and [saves the same](checks.md#saved-data-and-privacy).
 
 ## Edit and save
 
@@ -50,7 +50,7 @@ The switch “Auto save” in the bar below the text saves the edits of all file
 
 `Ctrl G` goes to a line. For Markdown, Preview or `Cmd Shift V` shows the text as it reads. The command palette has “Save”, “Go to line…” and “Preview Markdown” too, for the file that shows. A file that you open again shows the place where you left it.
 
-- Unsaved edits stay when you close the tab or quit Herdr, and return when you open the file again. Choose “Discard my edits” to load the text on disk. Herdr keeps them as plain text in `<root>/herdr-app/data/workbench-editor/` until you save or discard them.
+- Unsaved edits stay when you close the tab or quit Herdr, and return when you open the file again. Choose “Discard my edits” to load the text on disk. Herdr keeps them as plain text in `~/.config/herdr-app/data/workbench-editor/` until you save or discard them.
 - If another program changes the file, a tab without edits loads the new text. A tab with edits offers “Discard my edits”, which loads the text on disk, and “Overwrite…”, which asks first and then replaces it with yours. `Cmd Z` brings back the edits that you discarded.
 - If another program deletes the file, its text stays in the tab. Save creates the file again.
 - A save also replaces a file that is marked read-only. Herdr warns you when you start to edit one.
@@ -64,9 +64,9 @@ The switch “Auto save” in the bar below the text saves the edits of all file
 
 ## The look of VS Code
 
-The window has the shapes, sizes and colors of VS Code, with its themes Dark 2026 and Light 2026. A new install uses them, and the font of the system. In a window that you already have, choose “dark-2026” or “light-2026” in Settings > Look, and add `"ui_font": ".SystemUIFont"` to `<root>/herdr-app/settings.json` for the font. A color that you set yourself, such as the accent, stays. The file icons are the defaults of VS Code.
+The window has the shapes, sizes and colors of VS Code, with its themes Dark 2026 and Light 2026. Choose “dark-2026” or “light-2026” in Settings > Look. For the font of the system, add `"ui_font": ".SystemUIFont"` to `~/.config/herdr-app/settings.json`. A color that you set yourself, such as the accent, stays. The file icons are the defaults of VS Code.
 
-The text of an open file has the size of the terminal, which is 14 px in a new install. For the 12 px that VS Code has on macOS, add `"font": "Menlo", "font_size": 12` to `<root>/herdr-app/settings.json`. This changes the terminals and diffs too. To change only open files, choose “Editor text” in Settings > Look. The zoom of the window applies to it too. Long lines wrap in Markdown and not in other files.
+The text of an open file has the size of the terminal, which Herdr sets in Settings > Look. For the 12 px that VS Code has on macOS, add `"font": "Menlo", "font_size": 12` to `~/.config/herdr-app/settings.json`. This changes the terminals and diffs too. To change only open files, choose “Editor text” in Settings > Look. The zoom of the window applies to it too. Long lines wrap in Markdown and not in other files.
 
 In an open file, as in VS Code, the file's name picks the language, such as TypeScript, Python or Rust. If the name says nothing, the first line can pick it, such as `#!/bin/bash`. The colors are those of VS Code's themes Dark 2026 and Light 2026. Herdr colors fewer kinds of words than VS Code, so you can see these differences.
 

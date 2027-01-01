@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { all, fakeHerdr, find, picture, text, texts } from "../../support/herdr.mjs";
+import { all, fakeHerdr, find, hear, picture, text, texts } from "../../support/herdr.mjs";
 
 // Draw the header of a pane.
 const app = {};
 fakeHerdr(app, { panes: () => [app.pane, ...app.beside ?? []], props: () => ({ pane: "p" }), keys: () => [{ section: "global", action: "pane.split:right", keys: "cmd-d" }], window: () => ({ platform: "macos" }) });
 const { default: Pane } = await import("../../../../herdr-app/mods/pane/main.js");
-const { fileKey } = await import("../../../../herdr-app/shared/window/files/open.js");
+const { fileKey } = await import("../../../../herdr-app/shared/window/files/key.js");
 const { fileIcon } = await import("../../../../herdr-app/shared/ui/icons/file-icons.js");
 
 function draw(pane, hovered = false) {
   app.pane = { pane: "p", tab: "a", focused: true, ...pane };
   const view = new Pane();
   view.init();
-  view.hovered = hovered;
+  if (hovered) view.render().$on_hover(true, hear({ notify() {} }));
   return view.render();
 }
 function header(pane) {
@@ -84,4 +84,24 @@ test("the × closes as the tab bar does, which asks and keeps a pinned tab", () 
   app.overlays = app.runs = undefined;
   find(draw({ terminal: "t1", program: claude, status: "working" }, true), "ph-x-p").$on_click({}, { stop_propagation() {} });
   assert.deepEqual([app.runs.map(([command]) => command), app.overlays], [["workbench-tabs.close-pane:p"], undefined]);
+});
+
+test("a header asks for its own pane once, however many panes there are", () => {
+  let asked = 0;
+  app.beside = Array.from({ length: 100 }, (_, i) => ({ pane: `other${i}`, tab: "a" }));
+  const { props } = globalThis.fakeHerdr;
+  globalThis.fakeHerdr.props = () => { asked++; return { pane: "p" }; };
+  try {
+    app.pane = { pane: "p", tab: "a", terminal: "t1", program: claude };
+    const others = app.beside, { panes } = globalThis.fakeHerdr;
+    globalThis.fakeHerdr.panes = () => [...others, app.pane];
+    const view = new Pane();
+    view.init();
+    assert.equal(find(view.render(), "ph-name-p").$tooltip, "Claude Code");
+    globalThis.fakeHerdr.panes = panes;
+  } finally {
+    globalThis.fakeHerdr.props = props;
+    app.beside = undefined;
+  }
+  assert.equal(asked, 1);
 });

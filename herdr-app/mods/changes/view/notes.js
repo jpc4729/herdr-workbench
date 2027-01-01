@@ -6,20 +6,14 @@ import { ICON } from "../../../shared/ui/icon.js";
 import { PAD, SMALL, TEXT, font } from "../../../shared/ui/look.js";
 import { scrollList } from "../../../shared/ui/layout/menu.js";
 import { stateNote } from "../../../shared/ui/layout/state.js";
-import { agentCount } from "../ask.js";
+import { agentCount, shortNote } from "../model/words.js";
 
 /** @import { Context, Element } from "gpui-kit" */
 /** @import { ScrollHandle } from "gpui-base" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 
-const LINES = 10, LETTERS = 160, LINE = 17, HEIGHT = 96; // the last lines of an output, the characters of each, and px of a line and of all
+const LINE = 17, HEIGHT = 96; // px of a line of an output, and of all
 const REASON = 240; // characters, about 3 lines
-
-/** The first line, and the end of the output, which says what went wrong. @param {string} note */
-function shortNote(note) {
-  const [title, ...lines] = note.split("\n");
-  return { title, output: [...(lines.length > LINES ? ["…"] : []), ...lines.slice(-LINES).map((line) => line.length > LETTERS ? `${line.slice(0, LETTERS)}…` : line)] };
-}
 
 /** The last line of the output. @param {string} note */
 export const lastLine = (note) => Math.max(0, shortNote(note).output.length - 1);

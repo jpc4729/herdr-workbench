@@ -1,6 +1,6 @@
 // Which rows of a long list are on the screen, so that only those are drawn.
-import { checking, settings, window as appWindow } from "herdr";
-import { PANEL_ROW } from "../look.js";
+import { checking, window as appWindow } from "herdr";
+import { PANEL_ROW, zoom } from "../look.js";
 
 /** @import { Context } from "gpui-kit" */
 /** @import { ScrollHandle } from "gpui-base" */
@@ -10,21 +10,13 @@ import { PANEL_ROW } from "../look.js";
 export class RowViewport {
   constructor(rowHeight = PANEL_ROW) {
     this.rowHeight = rowHeight;
-    this.end = checking() ? 0 : Math.ceil(window.viewport_size().height / (Number(settings().zoom) || 1) / rowHeight);
+    this.end = checking() ? 0 : Math.ceil(window.viewport_size().height / zoom() / rowHeight);
   }
 
   first = 0;
   count = 0;
   /** For rows of different heights: where each one starts, and the end of the last. @type {number[] | null} */
   tops = null;
-  /** @type {string} */
-  activeId = null;
-  /** @type {string} */
-  revealed = null;
-  /** @type {string} */
-  focusedRow = null;
-  /** @type {string} */
-  lastFocus = null;
   /** @type {import("gpui-kit").Task} */
   pending = null;
   hovered = false;
@@ -39,6 +31,12 @@ export class RowViewport {
   setHeights(heights) {
     let y = 0;
     this.tops = [0, ...heights.map((height) => y += height)];
+  }
+
+  /** The list has `count` rows now. `moved`: it also scrolls. @param {number} count @param {boolean} moved @param {ScrollHandle} scroll @param {Context} cx */
+  shows(count, moved, scroll, cx) {
+    if (moved || count !== this.count) this.watch(scroll, cx);
+    this.count = count;
   }
 
   pause() {

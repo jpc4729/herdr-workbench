@@ -1,20 +1,15 @@
 // The menu of a row, and of a project with its checkouts. The Explorer runs its
 // commands, because the tasks of a popup stop when it closes.
-import { run, spaces } from "herdr";
+import { home, run, spaces } from "herdr";
 import { ICON } from "../../../shared/ui/icon.js";
-import { onMac, revealLabel } from "../../../shared/window/files/reveal.js";
-import { formatShortcut } from "../../../shared/window/shortcut.js";
+import { onMac, revealLabel } from "../../../shared/window/platform.js";
+import { formatShortcut } from "../../../shared/ui/shortcut.js";
+import { tilde } from "../../../shared/paths.js";
+import { folderOf } from "../model/paths.js";
 
 /** @import { Group, Item } from "../../../shared/ui/layout/menu.js" */
-/**
- * What the menu and its commands know of a row. `path` is full, as the panel shows it, and `place` is the
- * same with a real folder. `relative` starts at the repository, or at the project's folder without one.
- * `root`: it is the project's folder itself, which the Explorer must not move or delete.
- * @typedef {{ path: string, place: string, relative: string, dir: boolean, gone: boolean, root?: boolean, on: string | null, space?: string }} File
- */
-
-/** The folder that a new file or a terminal goes to. @param {File} file */
-export const folderOf = ({ path, dir }) => dir ? path : path.slice(0, path.lastIndexOf("/")) || "/";
+/** @import { File } from "../model/paths.js" */
+/** @import { Checkouts } from "../state/projects.js" */
 
 /** @param {File} file @returns {Group[]} */
 function fileItems(file) {
@@ -48,12 +43,11 @@ function fileItems(file) {
   ].filter((group) => group.length);
 }
 
-/** The checkouts of a project, to choose the one that shows. @typedef {{ project: string, places: { path: string, on: string | null, text: string, shown: boolean }[] }} Checkouts */
 /** What a menu opens with. `caption` names the row for one that the keyboard opens. @typedef {{ menu?: File, checkouts?: Checkouts, caption?: string }} MenuProps */
 
 /** It changes only what the Explorer shows, and no branch in Git. @param {Checkouts} checkouts @returns {Group} */
 const checkoutItems = ({ project, places }) => [{ heading: "Show checkout" }, ...places.map(({ path, on, text, shown }) => ({
-  label: text, icon: ICON.checkout, chosen: shown, run: () => run(`workbench-files.checkout:${JSON.stringify({ project, path, on })}`),
+  id: JSON.stringify([on, path]), label: text, icon: ICON.checkout, hint: places.filter((one) => one.text === text).length > 1 ? tilde(path, home()) : "", chosen: shown, run: () => run(`workbench-files.checkout:${JSON.stringify({ project, path, on })}`),
 }))];
 
 /** @param {MenuProps} props @returns {Group[]} */

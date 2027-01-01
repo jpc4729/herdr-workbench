@@ -4,7 +4,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fixtureCommit } from "../git.mjs";
-import { fakeHerdr, find, inputState, until } from "../herdr.mjs";
+import { fakeHerdr, find, trashRefuses, until } from "../herdr.mjs";
 import { scratch } from "../scratch.mjs";
 
 export const app = {
@@ -12,10 +12,12 @@ export const app = {
   panes: [{ pane: "p1", terminal: "a1", tab: "t1", cwd: "/worktree", focused: true }, { pane: "e1", mod: "workbench-editor", tab: "t2", cwd: null }],
 };
 /** The state between two tests. */
-export const reset = (more = {}) => Object.assign(app, { layout: null, screen: null, scrolled: 0, active: true, props: { bare: true }, read: async () => "", reads: 0, redraws: 0, runs: [], shared: {}, overlays: [], terminals: [], notices: [], deaf: false, taken: null, keyboard: null, handles: 0, ...more });
+export const reset = (more = {}) => Object.assign(app, { layout: null, screen: null, scrolled: 0, active: true, props: { bare: true }, read: async () => "", redraws: 0, runs: [], shared: {}, overlays: [], terminals: [], notices: [], deaf: false, taken: null, keyboard: null, handles: 0, ...more });
 reset();
+/** What moves a file of a repository to the Trash, by the root of it. */
+const trashes = new Map();
 fakeHerdr(app, {
-  layout: () => { app.reads++; return app.layout; },
+  exec: (command, args, options) => command === "/usr/bin/trash" ? trashes.get([...trashes.keys()].find((root) => args[0].startsWith(`${root}/`)))(...args) : app.exec(command, args, options),
   // The sidebar takes a request of the panel at its command, unless it is `deaf`.
   run: (...args) => {
     app.runs.push(args);
@@ -24,16 +26,15 @@ fakeHerdr(app, {
     app.taken = app.shared[key];
     app.shared[key] = null;
   },
-  TextareaState: { new: () => ({ ...inputState(), focus() { app.keyboard = "field"; } }) },
 });
 export const { default: Changes } = await import("../../../../herdr-app/mods/changes/main.js");
-export const { discard, planDiscard } = await import("../../../../herdr-app/mods/changes/git/commands.js");
+export const { discard, planDiscard } = await import("../../../../herdr-app/mods/changes/data/discard.js");
 
 export const cx = {
   notify() { app.redraws++; }, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 5))), timer: { every() {}, after() {} },
   // The first handle of a panel is that of its list.
   focus_handle: () => ({ name: app.handles++ ? `handle ${app.handles}` : "list", focus() { app.keyboard = this.name; }, is_focused() { return app.keyboard === this.name; } }),
-  bind_keys(keys) { app.bound = keys; }, propagate() {}, stop_propagation() {},
+  bind_keys(keys) { app.bound = keys; }, propagate() { app.propagated++; }, stop_propagation() {},
   spawn(fn) {
     let done = false;
     Promise.resolve(fn(cx)).finally(() => { done = true; });
@@ -50,13 +51,13 @@ export async function openPanel(at, more) {
   focus(app.panes[0]);
   const view = new Changes();
   view.init({}, cx);
-  const settle = () => until(() => !view.busy && !view.loading, "the panel ends its work");
+  const settle = () => until(() => !view.checkout.busy && !view.checkout.loading, "the panel ends its work");
   await settle();
   const get = (id) => find(view.render(cx), id);
   return {
     view, settle, get, cursor: () => view.stops()[view.cursorIndex()],
     key: (keystroke, more) => get("changes-body").$on_key_down({ key: keystroke, keystroke, ...more }, cx),
-    type: (text) => view.form.input.type(text, cx),
+    type: (text) => view.checkout.draft.input.type(text, cx),
   };
 }
 
@@ -74,14 +75,12 @@ export function repo({ empty = false, on = null } = {}) {
   const read = (name) => readFileSync(join(root, name), "utf8");
   const status = () => git("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0").filter(Boolean).sort();
   const trashed = [];
+  trashes.set(root, async (file) => {
+    if (at.broken) return trashRefuses("The volume has no Trash.");
+    renameSync(file, join(trash, String(trashed.push(file.slice(root.length + 1)))));
+    return { code: 0, stdout: "", stderr: "" };
+  });
   const at = { root, on, exec: async (command, args, options) => {
-    if (command === "/usr/bin/trash") {
-      const file = args.at(-1);
-      assert.deepEqual([args.slice(0, -1), file.startsWith(`${root}/`), options.on], [["--stopOnError"], true, null]);
-      if (at.broken) return { code: 1, stdout: "", stderr: "no room" };
-      renameSync(file, join(trash, String(trashed.push(file.slice(root.length + 1)))));
-      return { code: 0, stdout: "", stderr: "" };
-    }
     at.before?.(args);
     return new Promise((resolve, reject) => {
       execFile(command, args, { cwd: options.cwd ?? root, env, encoding: "utf8", maxBuffer: 1 << 24 }, (error, stdout, stderr) => {

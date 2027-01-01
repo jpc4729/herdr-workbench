@@ -1,16 +1,12 @@
 // The sets that the skills save for the window: one folder for each, below data/<kind>/ in the app home.
 // A set never changes, so each one is read once. Only a read that failed runs again.
-import { dataHome } from "../paths.js";
 import { exists, readdir } from "fs/promises";
-import { appHome, checking, readTextFile, watchFolder, window } from "herdr";
+import { checking, readTextFile, watchFolder, window } from "herdr";
+import { dataFolder } from "./folder.js";
 
 /** @import { Context, Task } from "gpui-kit" */
 
-/** @typedef {{ tool: string, profile: string, id: string }} Owner */
-/** The same ID in another account is a different session. @param {Owner | null} owner @param {Owner} session */
-export const belongsTo = (owner, session) => !!owner && owner.tool === session.tool && owner.profile === session.profile && owner.id === session.id;
-
-const SET = /^\d{13}-[0-9a-f]{16}$/; // as in workbench-sets.py
+const SET = /^\d{13}-[0-9a-f]{16}$/; // as in saved_sets/common.py of the Artifacts mod
 const PACE = 2000; // between two looks at the folder, and until a hidden panel stops
 const READS = 4; // sets at once, each with its own file and directory listing
 const MOST = 200; // as many as a save keeps
@@ -30,8 +26,8 @@ export function remember(map, key, value) {
 export function savedSets(kind, read) {
   let folder = "";
 
-  /** `sets` are the newest first, and null before the first read. `failed`: the folder is there, but cannot be read. */
-  const store = { version: 0, failed: false, sets: /** @type {S[] | null} */ (null) };
+  /** `sets` are the newest first, and null before the first read. `failed`: the folder is there, but cannot be read. `incomplete`: a set in it cannot, so nobody knows whose it is. */
+  const store = { version: 0, failed: false, incomplete: false, sets: /** @type {S[] | null} */ (null) };
 
   /** One pane watches and loads for all visible copies. A new owner supersedes any late reads. @type {SavedSets | null} */
   let owner = null;
@@ -96,9 +92,9 @@ export function savedSets(kind, read) {
       await Promise.all(needed.slice(i, i + READS).map(id => open(id, pane)));
     }
     if (owner !== pane || !pane.shown()) return;
-    const sets = ids.map(id => known.get(id)).filter(Boolean);
-    if (store.sets && failed === store.failed && sets.length === store.sets.length && sets.every((set, i) => set === store.sets[i])) return;
-    Object.assign(store, { version: store.version + 1, failed, sets });
+    const sets = ids.map(id => known.get(id)).filter(Boolean), incomplete = retries.size > 0;
+    if (store.sets && failed === store.failed && incomplete === store.incomplete && sets.length === store.sets.length && sets.every((set, i) => set === store.sets[i])) return;
+    Object.assign(store, { version: store.version + 1, failed, incomplete, sets });
   }
 
   /** The sets for one copy of the mod, which stay fresh while its panel shows. */
@@ -106,17 +102,16 @@ export function savedSets(kind, read) {
     /** @param {() => boolean} visible whether the user can see this copy */
     constructor(visible) {
       this.visible = visible;
-      this.folder = `${dataHome(appHome())}/data/${kind}`;
+      this.folder = dataFolder(kind);
       if (folder !== this.folder) {
         folder = this.folder;
         owner?.watch?.cancel();
         owner = null;
         known.clear();
         retries.clear();
-        Object.assign(store, { version: 0, failed: false, sets: null });
+        Object.assign(store, { version: 0, failed: false, incomplete: false, sets: null });
       }
       this.pending = false;
-      this.closed = false;
       this.drawn = 0;
       /** @type {Task | null} */
       this.task = null;
@@ -125,14 +120,7 @@ export function savedSets(kind, read) {
     }
 
     shown() {
-      return !this.closed && this.folder === folder && window()?.visible !== false && this.visible();
-    }
-
-    close() {
-      this.closed = true;
-      if (owner === this) owner = null;
-      this.watch?.cancel();
-      this.task?.cancel();
+      return this.folder === folder && window()?.visible !== false && this.visible();
     }
 
     /** Call in `render`, which runs again when the panel or the window shows. @param {Context} cx */
@@ -151,7 +139,7 @@ export function savedSets(kind, read) {
     /** @param {Context} cx */
     async follow(cx) {
       while (this.shown()) {
-        // A task belongs to its own view. If that view closes, its promise may never settle.
+        // A task belongs to its own view. If that view closes, the task is done, but its promise never settles.
         if (owner && owner !== this && !owner.task?.is_done() && owner.shown()) {
           if (this.drawn !== store.version) cx.notify();
           await cx.sleep(PACE);

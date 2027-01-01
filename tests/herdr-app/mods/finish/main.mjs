@@ -8,10 +8,10 @@ const app = {};
 fakeHerdr(app, {
   // This list keeps its function, so that a test can say which rows are in view.
   v_virtual_list: (id, count, sizes, key, draw) => Object.assign(element(id), { count, sizes, key, draw }),
-  theme: () => ({ dim: "dim", foreground: "foreground", muted: "muted", blocked: "blocked" }), checking: () => app.checking ?? !app.viewport, settings: () => ({ zoom: 3 }),
+  checking: () => app.checking ?? !app.viewport, settings: () => ({ zoom: 3 }),
 });
 const { default: Finish } = await import("../../../../herdr-app/mods/finish/main.js");
-const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({}), timer: { after() {} } };
+const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({}), timer: { after(ms, fn) { if (ms > 1000) app.expire = () => fn(cx); } } };
 const command = "workbench-spaces.finish-abcd1-confirmed";
 function dialog(fields = {}) {
   const props = {
@@ -31,9 +31,9 @@ function dialog(fields = {}) {
 }
 
 test("the smallest review still leaves room for a field and the action buttons", () => {
-  const { render } = dialog();
   app.viewport = { width: 780, height: 345 };
   try {
+    const { render } = dialog();
     const root = render();
     assert.ok(find(root, "cancel") && find(root, "confirm"));
     const paths = find(root, "paths");
@@ -60,6 +60,13 @@ test("a short review scrolls the files and fields while keeping the buttons outs
   assert.equal(form.$track_scroll.at, 4);
   inputs()[0].emit("focus", cx);
   assert.equal(form.$track_scroll.at, 3);
+});
+
+test("the keys scroll the files, and leave the other keys to the form", () => {
+  const { control } = dialog({ entries: Array.from({ length: 300 }, (_, i) => ({ path: `src/${i}.ts`, staged: null, changes: "M" })) }), paths = control("paths"), { $track_scroll: scroll } = control("finish-files");
+  const at = ["down", "pagedown", "up", "end", "down", "home"].map((key) => { paths.$on_key_down({ key }, cx); return scroll.at; });
+  assert.deepEqual([at, paths.$tab_index], [[1, 11, 10, 300, 300, 0], 0]);
+  paths.$on_key_down({ key: "escape" }, { stop_propagation: () => assert.fail("Esc closes the dialog") });
 });
 
 test("editing a review reads only the file rows Herdr asks to draw", () => {
@@ -220,12 +227,13 @@ test("a message that waits is in the field, and no action is chosen for the user
 
 test("an expired review offers another one, which keeps the answers and commits nothing", () => {
   const again = { path: "/w/aspen", folder: "/w/aspen/src", branch: "main", active: true };
-  const { render, control, select, inputs, press } = dialog({ expires: Date.now() + 60_000, again }), now = Date.now;
+  const { render, control, select, inputs, press } = dialog({ expires: Date.now() + 60_000, again, draft: {} }), now = Date.now;
   select("pr");
   inputs()[0].type("fix/search", cx);
   inputs()[1].type("fix: search", cx);
   try {
     Date.now = () => now() + 61_000;
+    app.expire();
     assert.match(text(render()), /expired/i);
     assert.deepEqual([text(control("confirm")), control("confirm").$disabled], ["Review again", false]);
     press("confirm");
@@ -246,4 +254,23 @@ test("a long name of a branch does not push the button out of the dialog", () =>
   const branch = `feature/${"long-".repeat(20)}name`, { control, select } = dialog({ branch });
   select("pr");
   assert.ok(text(control("confirm")).length < 64);
+});
+
+test("the dialog takes the keyboard back once after it opens, unless the user moved on", () => {
+  const { after } = cx.timer, timers = [];
+  cx.timer.after = (_ms, then) => { timers.push(then); };
+  try {
+    const open = (leave) => {
+      const { render, inputs } = dialog({ expires: Date.now() + 60_000, draft: { message: "fix: search" } }), [message] = inputs();
+      message.blur();
+      leave(render());
+      for (const then of timers.splice(0)) then(cx);
+      return app.keyboard === message;
+    };
+    assert.ok(open(() => {}), "Herdr can give it to the pane while the dialog opens");
+    assert.ok(!open((root) => { root.$on_key_down({ key: "tab" }, cx); }), "Tab went to a button");
+    assert.ok(!open((root) => { root.$on_mouse_down.left({}, cx); }), "a press went to an action");
+  } finally {
+    cx.timer.after = after;
+  }
 });

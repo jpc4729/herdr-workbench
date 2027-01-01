@@ -1,0 +1,138 @@
+#!/usr/bin/python3 -ISB
+"""Write the Workbench layout and its mods to a new folder, or add or update them in a Herdr app home."""
+
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.append(str(REPO / "scripts"))
+from app_home import contents, mods
+from app_home.merge import add_layout
+from app_home.places import APP, DATA, choose, folder, hold, save
+
+LAYOUT = "layouts/workbench.json"
+OURS = ".workbench-pack"  # in the folder that an update works in
+
+
+def pack(home, share, **folders):
+    os.umask(0o077)
+    # A package for other people must contain no path of this user.
+    user = home.parents[1] if not share and home.parts[-2:] == APP.parts else None
+    if user:
+        folder(user, APP)
+        choose(user, folders)
+    elif any(folders.values()):
+        raise ValueError(f"Only a copy in {APP} can have folders of its own.")
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    hold(home)
+    if user and (user / DATA / ".setup-lock").exists():
+        hold(user / DATA / ".setup-lock")  # No setup is made from the files of two versions.
+    chosen = choose(user, folders) if user else {}
+    for path in (home, home / "layouts", home / "mods", home / "themes"):
+        if path.is_symlink() or path.exists() and not path.is_dir():
+            raise ValueError(f"Expected a folder without a link at {path}")
+    if share and any(home.iterdir()):
+        raise ValueError("Use an empty folder to share a layout.")
+    temp = Path(tempfile.mkdtemp(dir=home, prefix=".pack-"))
+    new, old = temp / "new", temp / "old"
+    try:
+        (temp / OURS).touch()
+        new.mkdir()
+        old.mkdir()
+        contents.write(new, chosen.get("projects", ""))
+        for mod in (new / "mods").iterdir():
+            mods.seal(mod)
+        changed, gone = changes(new, home)
+        add_layout(new / LAYOUT, home / LAYOUT)
+        if user:
+            save(user, folders)  # first, so that an update that stops goes on with the same folders
+        for name in ("layouts", "mods", "themes"):
+            (home / name).mkdir(exist_ok=True)
+        for name in (*changed, *gone):
+            replace(home / name, new / name if name in changed else None, old / Path(name).name)
+        # The last step, because Herdr reads the layout at once and it needs the mods.
+        if (new / LAYOUT).exists():
+            (new / LAYOUT).replace(home / LAYOUT)
+    finally:
+        if old.exists() and any(old.iterdir()):
+            print(f"An old mod could not go back to its place. It is in {old}.", file=sys.stderr)
+        else:
+            clear(temp)
+    for left in home.glob(".pack-????????"):  # of an update that was killed
+        if not left.is_symlink() and (left / OURS).is_file():
+            clear(left)
+    if share:
+        shutil.copyfile(contents.own(REPO / "herdr-app/layouts/RECIPE.md"), home / "RECIPE.md")
+        shutil.copyfile(contents.own(REPO / "docs/images/hero.png"), home / "preview.png")
+    count = sum(name.startswith("mods/") for name in changed)
+    print(f"{count} mods are new or changed in {home}." if count else f"Each mod in {home} was up to date.")
+
+
+def clear(temp):
+    """The mark goes last, so that the next run can finish this."""
+    for part in ("new", "old"):
+        shutil.rmtree(temp / part, ignore_errors=True)
+    shutil.rmtree(temp)
+
+
+def replace(target, staged, aside):
+    """Without the new one, the old one goes back to its place. What the user saved since the check stays."""
+    had = os.path.lexists(target)
+    if had and (target.parent.name == "themes" or target.is_symlink() or mods.is_edited(target)):
+        raise ValueError(f"The update stopped, because {target} changed meanwhile. Run it again.")
+    if had:
+        target.rename(aside)
+    try:
+        if staged:
+            staged.rename(target)
+    except OSError:
+        if had:
+            aside.rename(target)
+        raise
+    if aside.is_dir():
+        shutil.rmtree(aside)
+    elif had:
+        aside.unlink()
+
+
+def changes(new, home):
+    """What to replace and what to remove. Refuse all of it if the user edited a mod."""
+    changed, edited = [], []
+    for mod in sorted((new / "mods").iterdir()):
+        name, target = f"mods/{mod.name}", home / "mods" / mod.name
+        if not os.path.lexists(target):
+            changed.append(name)
+        elif target.is_symlink() or mods.is_edited(target):
+            edited.append(str(target))
+        elif (target / mods.PROOF).read_bytes() != (mod / mods.PROOF).read_bytes():
+            changed.append(name)
+    if edited:
+        raise ValueError("Nothing changed, because these mods have changes of yours. Move them out of the app home and "
+                         f"try again: {', '.join(edited)}")
+    for theme in sorted((new / "themes").iterdir()):
+        target = home / "themes" / theme.name
+        if not os.path.lexists(target):
+            changed.append(f"themes/{theme.name}")
+        elif target.read_bytes() != theme.read_bytes():
+            print(f"Kept your own {target}.")
+    gone = [f"mods/{target.name}" for target in sorted((home / "mods").glob("workbench-*"))
+            if not (new / "mods" / target.name).exists() and not target.is_symlink() and not mods.is_edited(target)]
+    return changed, gone
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--share", action="store_true", help="include RECIPE.md and preview.png in an empty folder")
+    for name in ("projects", "profile"):
+        parser.add_argument(f"--{name}", type=Path, metavar="FOLDER", help=f"your own folder for the {name}, saved for the next times")
+    args = parser.parse_args()
+    chosen = {"projects": args.projects, "profile": args.profile}
+    try:
+        pack(args.folder.absolute(), args.share, **{name: path and path.expanduser().resolve() for name, path in chosen.items()})
+    except (OSError, ValueError, RuntimeError) as error:
+        sys.exit(f"Cannot pack the layout. {error}")

@@ -1,10 +1,18 @@
-// The Insights tab over a fake history index, workbench-insights.py and `workbench --list accounts`, for its tests.
+// The Insights tab over a fake history index, insights.py and the saved limits, for its tests.
 import assert from "node:assert/strict";
-import { all, fakeHerdr, find, focusHandle } from "../../../support/herdr.mjs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { accountsScript } from "../../../support/accounts.mjs";
+import { all, drawsNow, fakeHerdr, find, focusHandle } from "../../../support/herdr.mjs";
+import { scratch } from "../../../support/scratch.mjs";
 
+const install = `${scratch}/fixture`;
+/** The scripts of the Accounts mod. */
+export const scripts = `${install}/herdr-app/mods/workbench-accounts/scripts`;
+mkdirSync(scripts, { recursive: true });
+writeFileSync(`${scripts}/session.py`, "");
 const app = {};
 fakeHerdr(app, {
-  theme: () => ({ accent: "#d2fcff", ...app.colors }), appHome: () => "/fixture/herdr-app", nextCommand: () => new Promise((resolve) => { app.command = resolve; }),
+  theme: () => ({ accent: "#d2fcff", ...app.colors }), appHome: () => `${install}/herdr-app`, nextCommand: () => new Promise((resolve) => { app.command = resolve; }),
   openOverlay: (spec) => { app.actions.push(spec); }, run: (name, args) => { app.actions.push(args ? [name, args] : name); },
 });
 export const { default: PromptInsights } = await import("../../../../../herdr-app/mods/prompt-insights/main.js");
@@ -13,11 +21,17 @@ export const tick = () => new Promise((resolve) => setImmediate(resolve));
 export const OPEN = "workbench-prompt-insights.open";
 export const NONE = { requests: 0, input: 0, cache_read: 0, cache_write: 0, output: 0, calls: 0, failed: 0, sessions: 0, turns: 0,
   interruptions: 0, compactions: 0, corrections: 0, features: 0, fixed: 0 };
-export const noUsage = ([op]) => op === "refresh" ? { through: "2026-12-25", unread: 0 } : { version: 1, refreshed: null, unread: 0, first_day: null,
+export const noUsage = ([op]) => op === "refresh" ? { through: "2026-12-25", unread: 0 } : { refreshed: null, unread: 0, first_day: null,
   period: { from: "2026-11-26", to: "2026-12-25", days: 30 }, previous: { from: "2026-10-27", to: "2026-11-25", days: 30 },
   filter: { project: null, tool: null }, projects: [], folders: {}, total: NONE, previous_total: NONE, days: [],
   by: { tool: [], project: [], model: [], effort: [], role: [] }, sessions: [] };
 export const ready = (name) => ({ name, layout: "ready" });
+/** What a search found: a prompt of this Mac. */
+export const savedHit = () => ({
+  machine: "", sourceKey: "codex:fixture", key: JSON.stringify(["", "codex:fixture"]),
+  id: "fixture", name: "Saved session", tool: "codex", profile: "codex", cwd: "/repo", sessionRevision: "rev",
+  role: "user", at: 0, count: 1, anchor: "a", turn: "u", byte: 500, time: Date.now() - 60000,
+});
 export function sample(input, machine) {
   const { op, view, limit, cursor, at = 0 } = input;
   if (op === "refresh") return { changed: false };
@@ -41,38 +55,46 @@ export function sample(input, machine) {
 }
 
 // `opening` is what openInsights shares. Without a search hit, each test starts in Prompts.
-// `helper` answers workbench-insights.py and `limits` workbench --list accounts.
-export function setup(read = sample, opening = null, machines = [ready(null)], { helper = noUsage, limits = "", start = "prompts" } = {}) {
+// `helper` answers insights.py and `limits` are the accounts with their saved usage.
+export function setup(read = sample, opening = null, machines = [ready(null)], { helper = noUsage, limits = [], start = "prompts", checking = false } = {}) {
   Object.assign(app, {
-    keyboard: null, panes: [], colors: {},
+    keyboard: null, panes: [], colors: {}, checking,
     machines, spaces: [], calls: [], zoom: 1, shared: opening ? { [OPEN]: { ...opening, at: 1 } } : {}, actions: [],
     helper: [], shells: [],
     async exec(cmd, args, { on } = {}) {
-      if (cmd === "python3") {
+      if (args[1]?.endsWith("/insights.py")) {
         app.helper.push(args.slice(2));
-        assert.deepEqual(args.slice(0, 2), ["-I", "/fixture/bin/workbench-insights.py"]);
+        assert.deepEqual([cmd, ...args.slice(0, 2)], ["/usr/bin/python3", "-ISB", `${install}/herdr-app/mods/workbench-prompt-insights/scripts/insights.py`]);
         const reply = await helper(args.slice(2));
         return reply.stderr === undefined ? { code: 0, stdout: JSON.stringify(reply), stderr: "" } : { code: 1, stdout: "", ...reply };
       }
-      if (cmd === "/fixture/bin/workbench") {
-        app.shells.push(args);
-        return { code: limits === null ? 1 : 0, stdout: limits ?? "", stderr: limits === null ? "workbench: the account list is locked\n" : "" };
+      if (args[1]?.endsWith("/accounts.py")) {
+        app.shells.push([cmd, ...args]);
+        return accountsScript(args.slice(2), { accounts: limits });
       }
-      const input = JSON.parse(args[0]);
+      const input = JSON.parse(args.at(-1));
       app.calls.push({ ...input, on });
       return { code: 0, stdout: JSON.stringify(await read(input, on)) };
     },
   });
+  const soon = []; // what a draw leaves for after it
   const cx = {
     notify() {}, stop_propagation() {}, spawn(fn) { void fn(cx); },
     focus_handle: () => focusHandle(app),
-    timer: { after(_delay, fn) { app.timer = () => fn(cx); } },
+    timer: { after(delay, fn) { if (delay) app.timer = () => fn(cx); else soon.push(fn); } },
   };
   const view = new PromptInsights();
   view.init(undefined, cx);
   let root;
+  /** Each frame that the last one asks for, as in Herdr. */
   function draw() {
-    root = view.render(cx);
+    let frames = 0;
+    do {
+      assert.ok(frames++ < 5, "the tab asks for a draw in each frame");
+      for (const fn of soon.splice(0)) fn(cx); // of a draw after a handler
+      root = view.render(cx);
+      for (const fn of soon.splice(0)) fn(cx);
+    } while (drawsNow(view));
     return root;
   }
   function resize(width, height = 640, zoom = 1) {
@@ -110,6 +132,7 @@ export function setup(read = sample, opening = null, machines = [ready(null)], {
     const el = find(root, id);
     assert.ok(el, "no " + id);
     el.$on_click({}, cx);
+    draw(); // as Herdr does before an answer comes
     await tick();
     return draw();
   }

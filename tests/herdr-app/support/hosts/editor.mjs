@@ -1,7 +1,7 @@
 // The editor of a file over a fake Herdr with a disk, tabs and a clock, for its tests. They drive it through its text, keys and buttons.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach } from "node:test";
-import { all, drawsAsHerdr, element, fakeHerdr, fakeStorage, find, focusHandle, inputState, takeKeyboard } from "../herdr.mjs";
+import { all, element, fakeHerdr, fakeStorage, find, focusHandle, hear, inputState, takeKeyboard } from "../herdr.mjs";
 
 export const app = {};
 export const storage = fakeStorage();
@@ -37,22 +37,28 @@ function editorState({ value: first, ...options }) {
     edit(text) { const range = selected_range(); set_value(text); move(range); state.emit("change", app.cx); },
   });
 }
+const filesIn = (folder) => [...app.disk.keys()].filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1));
 fakeHerdr(app, {
   EditorState: { new: editorState }, InputState: { new: (options) => app.jump = inputState(options, app) }, TextView: { markdown: (id, text) => element(id).markdown(text) },
-  theme: () => ({ foreground: "#f", accent: "#a" }), settings: () => ({ font_family: "Mono", font_size: 15, dark: true }), appHome: () => "/private root/herdr-app",
+  settings: () => ({ font_family: "Mono", font_size: 15, dark: true }), appHome: () => "/private root/herdr-app",
   setShared: (key, value) => { app.shared[key] = value; app.shares.push(key); }, run: (...args) => app.run(...args),
   // As in Herdr, each call gives new objects.
   spaces: () => app.spaces.map((s) => ({ ...s, tabs: s.tabs.map((t) => ({ ...t })) })),
-  panes: () => { app.paneReads++; return app.panes.map((pane) => ({ ...pane })); },
+  panes: () => app.panes.map((pane) => ({ ...pane })),
+  exists: (path) => filesIn(path).length > 0, readdir: (path) => filesIn(path),
 });
 const { default: Editor } = await import("../../../../herdr-app/mods/editor/main.js");
-drawsAsHerdr(Editor);
 export const FileEditor = Editor;
-export const { NEW_NOTE, noteTitle, openNote } = await import("../../../../herdr-app/shared/storage/notes.js");
-export const { AUTOSAVE, DIRTY, EDITOR, GOTO, PREVIEW, SAVE_ALL, TROUBLE, fileKey, globalFiles, isKey, isPreview, keepOpen, keptForMove, keyPath, keyPlace, openFile, replaceTab, replacedTabs, saveAll, setGlobal, showFile } = await import("../../../../herdr-app/shared/window/files/open.js");
-export const { readDraft, removeDraft, writeDraft } = await import("../../../../herdr-app/mods/editor/document/draft.js");
+export const { NEW_NOTE, noteTitle } = await import("../../../../herdr-app/shared/notes/model.js");
+export const { openNote } = await import("../../../../herdr-app/mods/notes/state/new-note.js");
+export const { globalFiles, isPreview, keepOpen, replaceTab, replacedTabs, saveAll, setGlobal } = await import("../../../../herdr-app/shared/window/files/editors.js");
+export const { AUTOSAVE, DIRTY, GOTO, PREVIEW, SAVE_ALL, TROUBLE } = await import("../../../../herdr-app/shared/window/files/shared-keys.js");
+export const { EDITOR, fileKey, isKey, keyPath, keyPlace } = await import("../../../../herdr-app/shared/window/files/key.js");
+export const { keptForMove } = await import("../../../../herdr-app/shared/window/files/move.js");
+export const { openFile, showFile } = await import("../../../../herdr-app/shared/window/files/open.js");
+export const { Drafts } = await import("../../../../herdr-app/mods/editor/state/draft.js");
 export const { handleLink } = await import("../../../../herdr-app/mods/editor/link.js");
-export const { indentOf, syntaxOf } = await import("../../../../herdr-app/mods/editor/view/syntax.js");
+export const { indentOf, syntaxOf } = await import("../../../../herdr-app/mods/editor/model/syntax.js");
 
 // Timers and sleeps run in order of their time, only when a test advances it.
 let now = 0, timers = [];
@@ -79,7 +85,7 @@ const after = (ms, fn) => { timers.push({ at: now + ms, fn }); };
 // Lets the tasks run that a draw left for later.
 export const settle = () => advance(1);
 export const makeCx = (life = { alive: true }) => {
-  const cx = {
+  const cx = hear({
     notify() { app.redraws++; }, stop_propagation() {},
     focus_handle: () => focusHandle(app),
     spawn(fn) { const task = fn(cx); task?.catch((e) => { app.crash = e; }); },
@@ -88,7 +94,7 @@ export const makeCx = (life = { alive: true }) => {
       after: (ms, fn) => after(ms, () => { if (life.alive) fn(cx); }),
       every(ms, fn) { const tick = () => { if (!life.alive) return; fn(cx); after(ms, tick); }; after(ms, tick); },
     },
-  };
+  });
   return cx;
 };
 
@@ -127,16 +133,11 @@ beforeEach(() => {
         assert.deepEqual(args, ["-e", args[1], "-a", "!", "-w", args[1]]);
         return { code: disk.has(args[1]) && app.locked ? 0 : 1, stdout: "", stderr: "" };
       }
-      if (command === "ls") {
-        assert.deepEqual(args, ["-A", args[1]]);
-        return { code: 0, stdout: [...disk.keys()].filter((key) => key.startsWith(`${args[1]}/`)).map((key) => `${key.slice(args[1].length + 1)}\n`).join(""), stderr: "" };
-      }
       if (command === "mkdir") {
         assert.deepEqual(args.slice(0, -1), ["-p", "-m", "700"]);
         app.folders.add(args.at(-1));
         return { code: 0, stdout: "", stderr: "" };
       }
-      if (command === "sleep") return app.cx.sleep(Number(path) * 1000).then(() => ({ code: 0 }));
       assert.equal(command, "sh");
       assert.match(args[1], /realpath/);
       app.execOptions = options;
@@ -196,7 +197,7 @@ export async function start({ path = PATH, on = null, tab = true } = {}) {
   const draw = () => view.render(cx);
   return {
     view, draw,
-    text: () => plain(draw()).replace(`${keyPlace(fileKey(path, on))} `, ""),
+    text: () => plain(draw()).replace(`${keyPlace(fileKey(path, on), "/home/me")} `, ""),
     get field() { return all(draw()).find((node) => node.$state?.edit)?.$state; },
     get save() { return find(draw(), "save"); },
     async click(id) { find(draw(), id).$on_click({}, cx); await turn(); },
@@ -218,7 +219,7 @@ export async function start({ path = PATH, on = null, tab = true } = {}) {
     crash() { life.alive = false; },
   };
 }
-export const draft = readDraft;
+export const draft = () => new Drafts().read();
 export const opened = () => app.commands.filter(([name]) => name === "tab.new").length;
 export const names = () => app.panes.map((p) => [p.props.path, p.name]);
 /** The paths of the space's tabs, from left to right. */

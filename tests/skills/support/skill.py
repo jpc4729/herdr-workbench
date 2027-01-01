@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import struct
 import subprocess as sp
@@ -10,12 +11,14 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from typing import ClassVar
 
-sys.path.append(str(Path(__file__).resolve().parents[3] / "workbench-cli/tests/support"))
-from install import CLI, PYTHON, program
+from installed import install
 
-REPO = CLI.parent
+REPO = Path(__file__).resolve().parents[3]
 SUPPORT = Path(__file__).resolve().parent
+# The Python of Xcode has no compiled standard library and cannot save one, so without a cache each start takes 0.1 s more.
+PYTHON = [sys.executable, "-I", "-X", f"pycache_prefix={tempfile.gettempdir()}/herdr-workbench-python"]
 
 SESSION = "01942906-c44c-7501-90cb-a471bc665c89"
 SECRET = "PRIVATETEXT"
@@ -23,8 +26,7 @@ HC = """
 import os, sys
 from pathlib import Path
 home = Path(__file__).resolve().parents[1]
-assert os.environ["XDG_STATE_HOME"] == str(home / "state")
-assert os.environ["XDG_CONFIG_HOME"] == str(home / "config")
+assert os.environ["HC_SOCKET"] == str(home / "run/hc.sock")
 if sys.argv[1:] != ["get", "t7", "--json"] or not (home / "terminal").exists():
     sys.exit(3)
 print((home / "terminal").read_text())
@@ -40,10 +42,20 @@ def png(width, height, color=b"\x80\x80\x80"):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
+def program(path, code):
+    """A fake program in Python, also in a folder with a space."""
+    path.write_text(f"""#!/bin/sh
+'''exec' {shlex.join(PYTHON)} "$0" "$@"
+' '''
+{code}""")
+    path.chmod(0o700)
+
+
 class SkillCase(unittest.TestCase):
     """Copy the same clean Git repository for each test. Only the installation knows the app home."""
 
     checkout = "repo"
+    mods = ("accounts",)
 
     @classmethod
     def setUpClass(cls):
@@ -65,9 +77,8 @@ class SkillCase(unittest.TestCase):
         self.home = Path(folder.name).resolve()
         self.app = self.home / "herdr-app"
         self.app.mkdir()
-        entry = Path("skills") / self.entry
-        self.script = self.home / entry
-        shutil.copytree(REPO / entry.parent, self.script.parent, ignore=shutil.ignore_patterns("__pycache__"))
+        skill, _, script = self.entry.partition("/")
+        self.script = install(self.app, skill, mods=self.mods) / "skills" / skill / script
         self.command = [sys.executable, "-I", self.script]
         self.repo = self.home / (self.checkout or "work")
         if self.checkout:
@@ -91,7 +102,10 @@ class SkillCase(unittest.TestCase):
 
 
 class SessionCase(SkillCase):
-    """Install the set helper, a fake terminal and a fake session reader."""
+    """Install the scripts of the two mods, with a fake terminal and fake readers of the session."""
+
+    mods = ("accounts", "artifacts")
+    readers: ClassVar[dict] = {}
 
     @classmethod
     def setUpClass(cls):
@@ -109,7 +123,10 @@ class SessionCase(SkillCase):
         self.bin.mkdir()
         for name in self.programs:
             os.link(self.fixtures / name, self.bin / name)
-        shutil.copy(REPO / "workbench-cli/helpers/panels/workbench-sets.py", self.bin)
+        self.scripts = self.app / "mods/workbench-accounts/scripts"
+        for name, code in self.readers.items():
+            (self.scripts / name).write_text(code)
+        self.saver = self.app / "mods/workbench-artifacts/scripts/saved_sets"
         self.env.update(PATH=f".:{self.bin}:{os.environ['PATH']}", HC_TERMINAL_ID="t7",
                         XDG_STATE_HOME=str(Path(self.env["HOME"]) / ".local/state"))
         self.show("claude")

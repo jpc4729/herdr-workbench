@@ -9,9 +9,8 @@ import { SMALL, TEXT } from "../../../shared/ui/look.js";
 /** @import { Context } from "gpui-kit" */
 /** @import { Theme } from "../../../shared/ui/look.js" */
 /** @import { MessageField } from "../../../shared/ui/controls/message.js" */
-/** @import { Repo, Session } from "../../../shared/sharpen/model.js" */
-/** @import { Reads } from "../../../shared/sharpen/source.js" */
-/** @import { Fields } from "../fields.js" */
+/** @import { Reads, Repo, Session } from "../../../shared/sharpen/model.js" */
+/** @import { Fields } from "../state/fields.js" */
 /** `label` is for a screen reader, and `about` is the name of the button. @typedef {{ id: string, field: MessageField, label: string, about: string, chosen?: boolean }} Box */
 /** `full` says all that Enter sends. `left` is the session that the user left out, and `leave` does that or takes it back. @typedef {{ full: string, left: Session | null, leave: (alone: boolean, cx: Context) => void }} Use */
 

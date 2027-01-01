@@ -4,8 +4,9 @@ import { beforeEach, test } from "node:test";
 import { agentTree, checkoutsOf, rowText } from "../../../../herdr-app/mods/agents/model.js";
 import { withoutPlace } from "../../../../herdr-app/shared/sessions/live/place.js";
 // Herdr isolates mods. The tests can import them together to compare sidebar behavior.
-import * as spaces from "../../../../herdr-app/mods/spaces/list/model.js";
-import { all, element, fakeHerdr, fakeStorage, find, picture, text as textOf } from "../../support/herdr.mjs";
+import * as spaces from "../../../../herdr-app/mods/spaces/model/sidebar.js";
+import { onClock } from "../../support/clock.mjs";
+import { all, counted, element, fakeHerdr, fakeStorage, find, hear, picture, text as textOf } from "../../support/herdr.mjs";
 
 const home = "/Users/me";
 const root = "/Volumes/Test Disk/Private Workbench";
@@ -142,26 +143,26 @@ const storage = fakeStorage(), { setItem } = localStorage;
 fakeHerdr(app, {
   agents: () => app.sessions.map((s) => s.agent).filter(Boolean), panes: () => app.panes ?? app.sessions.map((s) => s.pane), spaces: () => spacesOf(app.sessions),
   shared: (key) => key === "agents.sort" ? app.sort : app.shared[key], home: () => home, appHome: () => appDir,
-  layoutOptions: () => app.layoutOptions?.() ?? {}, layout: () => { app.reads++; return { children: [{ id: "sidebar", size: { px: app.width } }] }; },
+  layoutOptions: () => app.layoutOptions?.() ?? {}, layout: () => ({ children: [{ id: "sidebar", size: { px: app.width } }] }),
   setAgentOrder: (addresses) => { app.order = addresses; return null; }, exec: async () => app.answer, openOverlay: (spec) => { app.overlay = spec; },
 });
 beforeEach(() => {
   storage.clear();
   Object.assign(localStorage, { setItem });
-  Object.assign(app, { sessions: [], panes: null, terminals: [], machines: [], sort: "grouped", order: null, focused: null, runs: [], shared: {}, props: {}, layoutOptions: null, width: 268, zoom: 3, reads: 0, checking: true, viewport: { width: 600, height: 300 } });
+  Object.assign(app, { sessions: [], panes: null, terminals: [], machines: [], sort: "grouped", order: null, focused: null, runs: [], shared: {}, props: {}, layoutOptions: null, width: 268, zoom: 3, checking: true, viewport: { width: 600, height: 300 } });
 });
 const { ChangeTimes } = await import("../../../../herdr-app/mods/agents/state/changes.js");
 const { sessionMenu } = await import("../../../../herdr-app/shared/sessions/menu.js");
 const { RowFocus } = await import("../../../../herdr-app/shared/ui/lists/focus.js");
-const { default: RepoAgents } = await import("../../../../herdr-app/mods/agents/main.js");
+const { default: Agents } = await import("../../../../herdr-app/mods/agents/main.js");
 
 const handleStandIn = (focused) => ({ focused, moved: 0, release() {}, is_focused() { return this.focused; }, focus() { this.moved++; } });
-const cx = { notify() {}, stop_propagation() {}, spawn() {}, focus_handle: () => handleStandIn(false), timer: { every() {}, after: (ms, fn) => { if (!ms) fn(cx); } } };
+const cx = hear({ stop_propagation() {}, spawn() {}, focus_handle: () => handleStandIn(false), timer: { every() {}, after: (ms, fn) => { if (!ms) fn(cx); } } });
 
 /** The list. Herdr checks a mod in a copy that saves nothing, and `live` is one that shows. */
 function newView(live = false) {
   app.checking = !live;
-  const view = new RepoAgents();
+  const view = new Agents();
   view.init({}, { ...cx, timer: { every() {}, after() {} } });
   return view;
 }
@@ -181,13 +182,13 @@ test("Agents uses the layout on first paint and after zoom, then the measured si
   const cx = { notify() { changes++; } }, measure = () => view.render({}).$on_size_change({ width: 900 }, cx);
   assert.ok(tight(view));
   measure();
-  app.reads = 0;
+  const looks = counted("layout");
   assert.equal(tight(view), false);
   measure();
-  assert.deepEqual([changes, app.reads], [1, 0]);
+  assert.deepEqual([changes, looks()], [1, 0]);
   app.zoom = 2;
   assert.ok(tight(view));
-  assert.equal(app.reads, 1);
+  assert.equal(looks(), 1);
   app.zoom = 3;
   assert.ok(tight(view), "changing zoom back does not revive a stale width");
 });
@@ -399,6 +400,18 @@ test("a row's screen reader label says its name, checkout, state and time in it"
     assert.equal(row.$accessibility_label, row.$tooltip);
   }
 });
+
+test("the time of an agent goes on while nothing else changes", () => onClock(app, cx, async (pass) => {
+  const one = session("one", "main", `${src}/kit/aspen/main`);
+  Object.assign(one.agent, { status: "blocked", since: Date.now() - 5 * 60_000 });
+  Object.assign(app, { sessions: [one], checking: false });
+  const view = new Agents(), said = () => find(view.render(cx), "agent-one-t").$tooltip;
+  view.init({}, cx);
+  view.render(cx); // it shares the order of the agents, which draws it once more
+  assert.match(said(), /Needs you for 5m/);
+  await pass(60_000);
+  assert.match(said(), /Needs you for 6m/);
+}));
 
 test("Spaces and Agents give a session the same name, and Rename… changes the one that shows", () => {
   const path = `${src}/kit/aspen/main`, live = "Fix login";
@@ -628,7 +641,7 @@ test("an unavailable worker in the same tab cannot supply the local agent's titl
 test("pane.go focuses the kept worker's subrow", async () => {
   keptWorker();
   app.checking = false;
-  const view = new RepoAgents(), ui = { notify() {}, spawn(fn) { void fn(ui); }, timer: { every() {}, after(_ms, fn) { fn(ui); } }, focus_handle: () => handleStandIn(false) };
+  const view = new Agents(), ui = { notify() {}, spawn(fn) { void fn(ui); }, timer: { every() {}, after(_ms, fn) { fn(ui); } }, focus_handle: () => handleStandIn(false) };
   view.init({}, ui);
   view.render(ui);
   app.send("focus");
@@ -734,9 +747,11 @@ test("a row has one mark of its state, and its … comes with the pointer or the
     for (const [hover, focused] of [[false, false], [true, false], [false, true]]) {
       agent.$on_hover(hover, cx);
       keys.focused = focused;
+      cx.notify();
       assert.deepEqual(content(rowOf(agent.$id, view)), ["moon", "claude", "Investigate settings", ...(pinned ? ["aspen"] : []), "message-square-warning", "1", "chevron-down", ...(hover || focused ? ["ellipsis"] : [])]);
     }
     keys.focused = false;
+    cx.notify();
   }
   assert.equal(find(view.render(cx), "agent-total").$tooltip, "1 session");
   app.machines[0].layout = "ready";
@@ -792,6 +807,34 @@ test("← and →, the menu and the chip hide the sub-agents, unless one needs y
   assert.equal(kids(), 1);
 });
 
+test("only the rows near the screen are drawn in full, and the others keep their place, their Tab stop and their keys", () => {
+  app.sessions = Array.from({ length: 100 }, (_, i) => session(`s${i}`, "main", `${src}/kit/aspen/main`));
+  app.zoom = 1;
+  const view = newView(true), full = (rows) => rows.filter((row) => row.kids.length).length;
+  const rows = rowsOf(view), last = rows.at(-1);
+  assert.equal(rows.length, 101, "each line has its place, for Tab and for the scroll position");
+  assert.ok(full(rows) < 20, `${full(rows)} rows in 300 px`);
+  assert.deepEqual([last.$tab_index, last.$role, last.$height ?? last.$h, last.$accessibility_label], [0, "button", rows[1].$h, rows[1].$accessibility_label.replaceAll("s0", "s99")]);
+  view.focus.handles.set(last.$id, handleStandIn(true));
+  cx.notify();
+  app.runs = [];
+  rowsOf(view).at(-1).$on_key_down({ keystroke: "enter" }, cx);
+  assert.deepEqual(app.runs, [["pane.focus", { pane: "s99-p" }]]);
+  view.focus.keyboard = true;
+  cx.notify();
+  assert.ok(rowsOf(view).at(-1).kids.length, "the row that gets the keyboard comes into view");
+});
+
+test("a draw sets the order again after another list set its own", () => {
+  app.sessions = [dotfiles(), paper()];
+  const view = newView(true);
+  rowsOf(view);
+  const { order } = app;
+  app.order = ["other"]; // Sessions, while it takes the place of this list
+  rowsOf(view);
+  assert.deepEqual(app.order, order);
+});
+
 test("the list scrolls to the agent that shows when it changes, and to the row that gets the keyboard", () => {
   const path = `${src}/kit/aspen/main`;
   app.sessions = ["a", "b", "c"].map((id) => session(id, "main", path));
@@ -802,6 +845,7 @@ test("the list scrolls to the agent that shows when it changes, and to the row t
   const handle = view.focus.handles.get("agent-b-t");
   assert.equal(handle.moved, 1);
   handle.focused = true;
+  cx.notify();
   assert.deepEqual([draw("c-t"), draw("c-t")], [2, null]);
   handle.focused = false;
   view.focusCommand(cx);
@@ -818,14 +862,15 @@ test("Tab reaches the … of a row, which stays while it has the keyboard, and i
   let keys = null, made = 0;
   const ui = { notify() {}, spawn(fn) { void fn(ui); }, timer: { every() {}, after(ms, fn) { if (!ms) fn(ui); } }, stop_propagation() {},
     focus_handle: () => ({ id: made++, release() {}, focus() { keys = this; }, is_focused() { return keys === this; } }) };
-  const view = new RepoAgents(), { focus } = (view.init({}, ui), view), more = () => find(view.render(ui), "more-agent-b-t");
-  view.render(ui);
+  const view = new Agents(), { focus } = (view.init({}, ui), view), more = () => find(view.render(ui), "more-agent-b-t");
+  const list = view.render(ui);
   assert.equal(more(), undefined);
   focus.handles.get("agent-b-t").focus();
-  view.render(ui).$on_key_up({ keystroke: "tab" }, ui);
+  list.$on_key_up({ keystroke: "tab" }, ui);
   more();
   assert.equal(more().$track_focus, focus.handles.get("button-more-agent-b-t"));
   more().$track_focus.focus();
+  ui.notify(); // as watchDetail of the list does
   view.render(ui);
   more().$on_click({}, ui);
   assert.equal(keys, focus.menuFocus);

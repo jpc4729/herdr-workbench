@@ -1,5 +1,5 @@
 // Checks and Artifacts watch the same saved-set store. Drive their timers without a real delay.
-import { focusHandle } from "../herdr.mjs";
+import { drawsNow, focusHandle } from "../herdr.mjs";
 
 export const settle = () => new Promise(setImmediate);
 
@@ -29,7 +29,7 @@ export function savedSetClock(app, immediateBelowMs = 0) {
       app.sleeps = app.sleeps.filter(({ until }) => until > app.now);
       for (const { resolve } of due) resolve();
       await settle();
-      view?.render(cx);
+      if (view && drawsNow(view)) view.render(cx);
       await settle();
     }
   }

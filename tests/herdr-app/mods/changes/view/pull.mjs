@@ -6,7 +6,7 @@ import { app, Changes, cx, focus, reset } from "../../../support/hosts/changes.m
 import { onClock, panel } from "../../../support/clock.mjs";
 import { find, text } from "../../../support/herdr.mjs";
 
-const { FIELDS, failedPull, openPull } = await import("../../../../../herdr-app/shared/git/pull/model.js");
+const { FIELDS, failedPull, openPull } = await import("../../../../../herdr-app/mods/changes/model/pull.js");
 
 const COMMIT = "1234567".padEnd(40, "0"), OTHER = "89abcde".padEnd(40, "0"), PAGE = "https://github.com/kit/aspen/actions/runs/1";
 const run = (conclusion = "SUCCESS", name = "test", more = {}) => ({ name, workflowName: "CI", status: "COMPLETED", conclusion, detailsUrl: PAGE, ...more });
@@ -67,29 +67,26 @@ test("the pull request shows below the branch, and its button opens the page", o
 
 test("the CI is in words, and each failed check opens its own page", onTime(async (pass) => {
   const { view, get } = await open(pass);
-  globalThis.fakeHerdr.theme = () => ({ blocked: "red", muted: "gray" });
-  try {
-    const ci = async (...statusCheckRollup) => {
-      app.gh = async () => answer(pull({ statusCheckRollup }));
-      await pass(61000);
-      const line = get("changes-pull-ci");
-      return [text(line), line.$text_color];
-    };
-    assert.deepEqual(await ci(), ["No CI checks", "gray"]);
-    assert.deepEqual(await ci(run(), run(undefined, "lint", { status: "IN_PROGRESS", conclusion: "" })), ["CI is running", "gray"]);
-    assert.deepEqual(await ci(run(), { context: "deploy", state: "PENDING" }), ["CI is running", "gray"]);
-    assert.deepEqual(await ci(run("CANCELLED"), run(), run("SKIPPED", "docs")), ["CI passed", "gray"], "a newer run cancels an older one");
-    const site = { context: "ci/site", state: "ERROR", targetUrl: "https://ci.example/7" };
-    assert.deepEqual(await ci(run(), run("FAILURE", "e2e"), site, run("SUCCESS", "lint")), ["CI: 2 of 4 checks failed", "red"]);
-    const row = (at) => get(`changes-pull-check-${at}`);
-    assert.deepEqual([text(row(0)), text(row(1)), row(2), get("changes-pull-more")], ["CI / e2e", "ci/site", undefined, undefined]);
-    row(0).$on_click({}, cx);
-    row(1).$on_click({}, cx);
-    assert.deepEqual(app.urls, [PAGE, "https://ci.example/7"]);
-    assert.deepEqual([view.stops(), row(0).$accessibility_label], [["history"], "Open the page of the failed check CI / e2e"], "the arrow keys stay in the list");
-    await ci(run("FAILURE", "none", { detailsUrl: undefined }), run("FAILURE", "http", { detailsUrl: "http://ci.example" }), run("FAILURE", "script", { detailsUrl: "javascript:alert(1)" }), run("FAILURE", "two lines", { detailsUrl: "https://ci.example/\nx" }));
-    for (const at of [0, 1, 2, 3]) assert.deepEqual([Boolean(row(at)), row(at).$on_click], [true, undefined], "no page to open");
-  } finally { globalThis.fakeHerdr.theme = () => ({}); }
+  const ci = async (...statusCheckRollup) => {
+    app.gh = async () => answer(pull({ statusCheckRollup }));
+    await pass(61000);
+    const line = get("changes-pull-ci");
+    return [text(line), line.$text_color];
+  };
+  assert.deepEqual(await ci(), ["No CI checks", "muted"]);
+  assert.deepEqual(await ci(run(), run(undefined, "lint", { status: "IN_PROGRESS", conclusion: "" })), ["CI is running", "muted"]);
+  assert.deepEqual(await ci(run(), { context: "deploy", state: "PENDING" }), ["CI is running", "muted"]);
+  assert.deepEqual(await ci(run("CANCELLED"), run(), run("SKIPPED", "docs")), ["CI passed", "muted"], "a newer run cancels an older one");
+  const site = { context: "ci/site", state: "ERROR", targetUrl: "https://ci.example/7" };
+  assert.deepEqual(await ci(run(), run("FAILURE", "e2e"), site, run("SUCCESS", "lint")), ["CI: 2 of 4 checks failed", "blocked"]);
+  const row = (at) => get(`changes-pull-check-${at}`);
+  assert.deepEqual([text(row(0)), text(row(1)), row(2), get("changes-pull-more")], ["CI / e2e", "ci/site", undefined, undefined]);
+  row(0).$on_click({}, cx);
+  row(1).$on_click({}, cx);
+  assert.deepEqual(app.urls, [PAGE, "https://ci.example/7"]);
+  assert.deepEqual([view.stops(), row(0).$accessibility_label], [["history"], "Open the page of the failed check CI / e2e"], "the arrow keys stay in the list");
+  await ci(run("FAILURE", "none", { detailsUrl: undefined }), run("FAILURE", "http", { detailsUrl: "http://ci.example" }), run("FAILURE", "script", { detailsUrl: "javascript:alert(1)" }), run("FAILURE", "two lines", { detailsUrl: "https://ci.example/\nx" }));
+  for (const at of [0, 1, 2, 3]) assert.deepEqual([Boolean(row(at)), row(at).$on_click], [true, undefined], "no page to open");
 }));
 
 test("at most five failed checks have a line", onTime(async (pass) => {
@@ -183,6 +180,7 @@ test("two panels share one read a minute, and a hidden one reads nothing", onTim
   for (const hide of [{ visible: false }, { layout: panel(true, "changes") }, { layout: panel(false, "files") }]) {
     const before = app.asked.length;
     Object.assign(app, hide);
+    words(); // Herdr draws it once more
     await pass(150000);
     assert.equal(app.asked.length, before, JSON.stringify(hide));
     // The answer from before is too old to show.

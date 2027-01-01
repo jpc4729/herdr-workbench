@@ -1,42 +1,41 @@
 // The row of tabs above the sheet: every open tab, files and terminals together. From Herdr 0.1.21's sheet-tabs mod, under the
 // Apache License 2.0 in LICENSE. Its SVGs stay in sheet-tabs.
 //
-// facts.js knows what a tab has and says, and view/tab.js draws it. view/strip.js has the row that scrolls and view/hidden.js the tabs that
-// it has no room for. files/global.js keeps the list of the files that show in all spaces. view/pointer.js has the clicks, drags and the wheel, and view/sizes.js the widths. actions.js closes, pins and
-// moves tabs, keys.js sets keys, view/menu.js has the menus and history.js knows which tabs were shown. view/room.js keeps the sheet
-// wide enough. The panel button at the end is of workbench-notes.
+// state/facts.js knows what a tab has and says, and view/tab.js draws it. view/strip.js has the row that scrolls, and view/hidden.js the
+// tabs that it has no room for. The panel button at the end is of workbench-notes.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, layout, openOverlay, panes, props, run, spaces, theme, window as appWindow } from "herdr";
+import { checking, layout, nextCommand, openOverlay, panes, props, run, spaces, theme, window as appWindow } from "herdr";
 import { selectTab } from "../../shared/window/files/global.js";
-import { replacedTabs } from "../../shared/window/files/open.js";
-import { findNode } from "../../shared/window/layout/tree.js";
-import { PanelMemory, enablePanels } from "../../shared/window/layout/panels.js";
-import { SIDEBAR, closeRail, toggleSidebar } from "../../shared/window/layout/sidebar.js";
+import { replacedTabs } from "../../shared/window/files/editors.js";
+import { enablePanels } from "../../shared/window/layout/panels.js";
+import { toggleSidebar } from "../../shared/window/layout/sidebar.js";
 import { iconButton } from "../../shared/ui/controls/button.js";
 import { giveKeyboardBack } from "../../shared/ui/keyboard.js";
 import { RowFocus } from "../../shared/ui/lists/focus.js";
 import { ICON, chromeIcon } from "../../shared/ui/icon.js";
 import { PopupMenu, menuHeight, menuSize } from "../../shared/ui/layout/menu.js";
-import { NEW_MENU_SIZE, popupSize } from "../../shared/ui/layout/popup.js";
+import { popupSize } from "../../shared/ui/layout/popup.js";
 import { BUTTON, captionSizes } from "../../shared/window/layout/tabs.js";
-import { TabActions } from "./actions.js";
-import { openerNames, rowFacts, whatOf } from "./facts.js";
-import { fileCommands } from "./files/commands.js";
-import { GlobalFiles } from "./files/global.js";
+import { byTab } from "./model/panes.js";
+import { TabActions } from "./state/actions.js";
+import { rowFacts } from "./state/facts.js";
+import { FileCommands } from "./state/file-commands.js";
+import { GlobalFiles } from "./state/global-files.js";
 import { HiddenMenu, countButton } from "./view/hidden.js";
-import { TabHistory } from "./history.js";
+import { TabHistory } from "./state/history.js";
 import { openItems, tabItems } from "./view/menu.js";
-import { TabPointer } from "./view/pointer.js";
-import { Room } from "./view/room.js";
-import { COUNT, TAB_HEIGHT, belowRow, rowSizes } from "./view/sizes.js";
+import { PanelMemory } from "./state/panels.js";
+import { TabPointer } from "./state/pointer.js";
+import { Room, closeRail } from "./state/room.js";
+import { COUNT, NEW_MENU, TAB_HEIGHT, belowRow, rowSizes } from "./view/sizes.js";
 import { Strip, fade } from "./view/strip.js";
 import { drawTab, sheetColor } from "./view/tab.js";
 
 /** @import { AsyncContext, Context, Element } from "gpui-kit" */
 /** @import { SpaceInfo } from "herdr" */
 /** @import { Theme } from "../../shared/ui/look.js" */
-/** @import { Facts } from "./facts.js" */
+/** @import { Facts } from "./state/facts.js" */
 /** @import { RowSizes } from "./view/sizes.js" */
 /** @import { End } from "./view/strip.js" */
 
@@ -64,12 +63,18 @@ export default class Tabs extends View {
     this.history = new TabHistory();
     this.globals = new GlobalFiles();
     this.actions = new TabActions(this.history, this.globals, () => this.opening());
+    this.files = new FileCommands();
     this.pointer = new TabPointer(this.actions);
     this.panels = new PanelMemory();
     this.room = new Room();
     if (checking()) return;
     enablePanels();
-    cx.spawn((cx) => fileCommands(cx, (command, cx) => this.command(command) || this.actions.handle(command, cx)));
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (!this.command(command) && !this.actions.handle(command, cx)) this.files.handle(command, cx);
+      }
+    });
   }
 
   /** The tab or the button of the row that has the keyboard. */
@@ -110,7 +115,7 @@ export default class Tabs extends View {
   }
 
   openNew() {
-    this.open({ mod: "workbench-menu", ...NEW_MENU_SIZE }, this.placeOf() + (this.strip.hidden("right").length ? COUNT.width + COUNT.right : 0));
+    this.open({ mod: "workbench-menu", ...NEW_MENU }, this.placeOf() + (this.strip.hidden("right").length ? COUNT.width + COUNT.right : 0));
   }
 
   /** The menu of a tab, or of all marked ones. @param {string} id @param {"pointer"} [at] else it opens below the tab */
@@ -144,17 +149,16 @@ export default class Tabs extends View {
 
   /** What the row does with each change of the tabs and of the layout. @param {SpaceInfo | undefined} space @param {Facts[]} tabs @param {Context} cx */
   follow(space, tabs, cx) {
-    const root = layout(), all = panes(), list = spaces(), ids = tabs.map(({ id }) => id), at = tabs.findIndex(({ tab }) => tab.active);
-    this.history.see(list, all, whatOf, replacedTabs());
+    const root = layout(), panesOf = byTab(panes()), list = spaces(), ids = tabs.map(({ id }) => id), at = tabs.findIndex(({ tab }) => tab.active);
+    this.history.see(list, panesOf, replacedTabs());
     // An empty name gives a tab the name of its terminal back.
-    for (const id of this.history.leftNames(list, all, openerNames)) run("tab.rename", { id, name: "" });
+    for (const id of this.history.leftNames(list, panesOf)) run("tab.rename", { id, name: "" });
     this.actions.offerKeys(ids[at], cx);
-    closeRail(findNode(root, SIDEBAR.id));
+    closeRail(root);
     this.pointer.sync(tabs.filter(({ away }) => !away).map(({ id }) => id), ids[at]);
-    if (this.strip.sync(ids, at, this.width, cx)) this.pointer.overClose = null; // a × that goes away reports no exit
+    if (this.strip.sync(ids, at, this.width, cx)) this.pointer.hoverClose(null); // a × that goes away reports no exit
     // A panel that only has no room is still the choice for its space.
-    this.panels.space ??= space?.id;
-    if (!this.room.holdsPanel(root) || space?.id !== this.panels.space) this.panels.sync(space?.id, root, cx);
+    this.panels.sync(space?.id, root, cx, this.room.holdsPanel(root));
     this.room.watch(space?.id, cx);
   }
 
@@ -216,7 +220,7 @@ export default class Tabs extends View {
         this.width = width;
         cx.notify();
       })
-      .on_window_mouse_move((e) => { if (e.pressed_button !== "left") pointer.pressed = null; })
+      .on_window_mouse_move((e) => { if (e.pressed_button !== "left") pointer.drop(); })
       .on_mouse_up("left", () => pointer.drop())
       .on_key_down((e, cx) => focus.keyMoved(e, cx))
       .on_scroll_wheel((e, cx) => { pointer.wheel(e); strip.measure(cx); })

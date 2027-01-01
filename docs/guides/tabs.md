@@ -76,7 +76,7 @@ The search needs `rg`, on the machine of the terminal. It does not search your h
 
 ## Use the keys of VS Code
 
-Choose “Keys: Use VS Code keys…” in the command palette. Workbench asks, then adds these keys to `<root>/herdr-app/keys.json`. They hold while the layout of Workbench shows.
+Choose “Keys: Use VS Code keys…” in the command palette. Workbench asks, then adds these keys to `~/.config/herdr-app/keys.json`. They hold while the layout of Workbench shows.
 
 | Key                                             | Action                                         |
 | ----------------------------------------------- | ---------------------------------------------- |
@@ -98,10 +98,10 @@ A key that you changed stays as it is, and the question names it. So does a key 
 
 ## Show the text of a terminal after a restart
 
-If a restart of the Mac ends a session, Herdr can show its last screen above the new one. This is off. To turn it on, run
+If a restart of the Mac ends a session, Herdr can show its last screen above the new one. This is off. To turn it on, put this line at the top of `~/.config/herdr-core/config.toml`, above the first `[` line:
 
-```sh
-./install.sh --restore-text
+```toml
+restore_screen = true
 ```
 
-It adds `restore_screen = true` to `<root>/config/herdr-core/config.toml`. Herdr then saves the screens on disk, and a screen can show a password or a key. An agent that reads the terminal also gets this text. Remove the line to turn it off.
+Herdr then saves the screens on disk, and a screen can show a password or a key. An agent that reads the terminal also gets this text. Remove the line to turn it off.

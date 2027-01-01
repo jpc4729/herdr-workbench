@@ -1,11 +1,10 @@
-"""Run the installed Accounts helper with a fake Claude and no launcher on PATH."""
+"""Start and resume sessions with a fake Claude."""
 
 import fcntl
 import json
 import os
 import runpy
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -13,77 +12,24 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[5] / "herdr-app/mods/accounts/scripts/session.py"
-SESSION = "01234567-89ab-cdef-0123-456789abcdef"
-FAKE = """#!/bin/sh
-exec "$PYTHON" -I -c '
-import json, os, sys
-print(json.dumps([os.getpid(), os.getcwd(), sys.argv[1:], dict(os.environ)]))
-' "$@"
-"""
-
-
-class Fixture:
-    def __init__(self, folder, standard):
-        self.home = folder / "home"
-        self.root = self.home / ".local/share/herdr-workbench" if standard else folder / "private root"
-        self.app = self.home / ".config/herdr-app" if standard else self.root / "herdr-app"
-        self.script = self.app / "mods/workbench-accounts/scripts/session.py"
-        self.project = self.home / "test project"
-        tools = folder / "tools"
-        for path in (self.root / "bin", self.script.parent, self.project, tools):
-            path.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SCRIPT, self.script)
-        (self.root / ".workbench-root").touch()
-        (tools / "claude").write_text(FAKE)
-        (tools / "claude").chmod(0o700)
-        self.env = {"PATH": str(tools), "HOME": str(self.home), "PYTHON": sys.executable}
-        self.accounts = self.root / "accounts"
-
-    def add(self, name, linked=None):
-        path = self.accounts / name
-        path.mkdir(parents=True)
-        (path / ".ready").touch()
-        if linked:
-            (path / ".linked").write_text(f"{linked}\n")
-        else:
-            (path / ".claude").mkdir()
-        return path
-
-    def run(self, *args):
-        return subprocess.Popen([sys.executable, "-ISB", self.script, *args], cwd=self.project, env=self.env,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    def call(self, *args, fail=False):
-        with self.run(*args) as child:
-            try:
-                out, err = child.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                raise
-        if fail:
-            assert child.returncode == 1 and not out and err.startswith("workbench: "), (args, child.returncode, out, err)
-            assert "secret" not in err and "Traceback" not in err, err
-            return err
-        assert child.returncode == 0 and not err, (args, child.returncode, err)
-        if args == ("profiles",):
-            return out
-        pid, cwd, argv, env = json.loads(out)
-        assert pid == child.pid and cwd == env["PWD"] == str(self.project), (pid, child.pid, cwd)
-        marker = self.root / f"state/workbench/started/{pid}"
-        assert marker.read_text() == f"{args[1]} main\n" and stat.S_IMODE(marker.stat().st_mode) == 0o600
-        for directory in [marker.parent, marker.parents[1], marker.parents[2]]:
-            assert stat.S_IMODE(directory.stat().st_mode) == 0o700
-        return argv, env
+sys.path.append(str(Path(__file__).parent / "support"))
+from home import FAKE, SESSION, Fixture
 
 
 def rebuild(f, account):
-    # Pause the builder in the gap between folders. The launcher holds the
-    # account lock while waiting, then reads the replacement setup.
+    """A builder has the lock: between its folders, and while a file is half written. A start waits for its end."""
+    for name in ("", "claude.json"):
+        wait_for_builder(f, account, f.root / "setup" / name)
+
+
+def wait_for_builder(f, account, changed):
     old = f.root / "old"
     with (f.root / ".setup-lock").open("rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        (f.root / "setup").rename(old)
+        changed.rename(old)
+        if old.is_file():
+            changed.write_text("{")
+        # session.py holds the account lock while it waits.
         child = f.run("start", account.name)
         fd = os.open(account, os.O_DIRECTORY)
         try:
@@ -96,7 +42,8 @@ def rebuild(f, account):
                     break
                 fcntl.flock(fd, fcntl.LOCK_UN)
                 time.sleep(0.01)
-            old.rename(f.root / "setup")
+            time.sleep(0.2)  # One that does not wait has read it by now.
+            old.replace(changed)
             fcntl.flock(lock, fcntl.LOCK_UN)
             out, err = child.communicate(timeout=10)
             assert child.returncode == 0 and "--plugin-dir" in json.loads(out)[2], err
@@ -134,19 +81,14 @@ def handoffs(f):
         assert (fresh / "handoff.md").exists() and (other / "keep").exists()
         assert (folder / ("3" + SESSION[1:])).is_symlink()
 
-    # Both launchers leave new, unknown and malformed records untouched.
+    # A start leaves new, unknown and malformed records untouched.
     invalid = copy("4" + SESSION[1:])
     (invalid / ".expiring-0").write_text("invalid")
     os.utime(invalid, (old, old))
     (fresh / f".expiring-{int(time.time())}").touch()
 
-    def rust_start():
-        launcher = SCRIPT.parents[4] / "workbench-cli/target/release/workbench"
-        subprocess.run([launcher, "--here", "--start", account.name], cwd=f.project,
-                       env={**f.env, "WORKBENCH_ROOT": str(f.root)}, capture_output=True, check=True, timeout=10)
-
     # A lost process never runs a finally block. Each unlink changes the folder's age.
-    stop = """import os, runpy, sys
+    stop = """import os, sys
 unlink = os.unlink
 def interrupt(name, **kwargs):
     unlink(name, **kwargs)
@@ -158,33 +100,33 @@ def created(name, flags, *args, **kwargs):
     if flags & os.O_EXCL:
         os._exit(42)
     return fd
-sweep = runpy.run_path(sys.argv[1])["sweep_handoffs"]
+sys.path.append(os.path.dirname(sys.argv[1]))
+from workbench.handoff import sweep_handoffs as sweep
 if sys.argv[2] == "marker":
     os.open = created
 os.unlink = interrupt
 sweep()
 """
-    for start in (lambda: f.call("start", account.name), rust_start):
-        for last in ("marker", "transcript.md", "handoff.md", "account"):
-            expired = copy(SESSION)
-            (expired / "transcript.md").touch()
-            os.utime(expired, (old, old))
-            command = [sys.executable, "-I", "-c", stop, f.script, last]
-            assert subprocess.run(command, env=f.env, timeout=10, check=False).returncode == 42
-            assert (expired / "account").exists() == (last != "account")
-            assert (expired / "transcript.md").exists() == (last == "marker")
-            if last == "transcript.md":
-                # A second launch must leave a sweep in progress alone.
-                fd = os.open(expired, os.O_DIRECTORY)
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX)
-                    start()
-                    assert (expired / "handoff.md").exists()
-                finally:
-                    os.close(fd)
-            start()
-            assert not expired.exists(), last
-            assert (fresh / "handoff.md").exists() and (other / "keep").exists() and (invalid / "handoff.md").exists()
+    for last in ("marker", "transcript.md", "handoff.md", "account"):
+        expired = copy(SESSION)
+        (expired / "transcript.md").touch()
+        os.utime(expired, (old, old))
+        command = [sys.executable, "-I", "-c", stop, f.script, last]
+        assert subprocess.run(command, env=f.env, timeout=10, check=False).returncode == 42
+        assert (expired / "account").exists() == (last != "account")
+        assert (expired / "transcript.md").exists() == (last == "marker")
+        if last == "transcript.md":
+            # A second launch must leave a sweep in progress alone.
+            fd = os.open(expired, os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                f.call("start", account.name)
+                assert (expired / "handoff.md").exists()
+            finally:
+                os.close(fd)
+        f.call("start", account.name)
+        assert not expired.exists(), last
+        assert (fresh / "handoff.md").exists() and (other / "keep").exists() and (invalid / "handoff.md").exists()
 
     # Interrupt a large sweep. Account removal must still find the copies,
     # and the next sweep must still recognize this as a handoff.
@@ -193,7 +135,7 @@ sweep()
     for i in range(1, 2049):
         (expired / f"session-{i}.md").touch()
     os.utime(expired, (old, old))
-    sweep = runpy.run_path(str(f.script))["sweep_handoffs"]
+    sweep = f.module("handoff").sweep_handoffs
     unlink = os.unlink
     removed = []
 
@@ -216,10 +158,14 @@ sweep()
 def launches(f):
     root = f.root
     account = f.add("claude-work")
-    (root / "bin/workbench-editor").touch()
-    (root / ".setup-lock").touch()
-    setup = root / "setup"
-    setup.mkdir()
+    editor = f.editor()
+    # An update that was killed can have moved the Sources mod away.
+    left = f.app / ".pack-abcd1234/.workbench-pack"
+    left.parent.mkdir()
+    left.touch()
+    assert "An update of Workbench did not finish" in f.call("start", account.name, fail=True)
+    shutil.rmtree(left.parent)
+    setup = f.sources()
     rules = setup / "rules.md"
     rules.touch()
     args = ["--plugin-dir", str(setup / "claude"), "--agents", '{"worker":{}}']
@@ -241,8 +187,9 @@ def launches(f):
     assert env["XDG_CONFIG_HOME"] == str(f.home / ".config") and env["SSH_AUTH_SOCK"] == "agent"
     assert env["HC_SOCKET"] == f.env["HC_TERMINAL_SOCKET"] and env["HC_TERMINAL_ID"] == "t1"
     assert env["HERDR_APP_HOME"] == str(f.app) and env["WORKBENCH_MAIN_CONFIG"] == str(root / "config")
-    assert env["PATH"] == f"{root}/bin:{f.env['PATH']}" and env["TEST_RULE"] == env["TEST_SETUP"] == "on"
-    assert env["VISUAL"] == (str(root / "bin/workbench-editor") if " " not in str(root) else "workbench-editor")
+    spaced, sources = " " in str(root), f.app / "mods/workbench-sources"
+    assert env["PATH"] == f"{f'{editor.parent}:' if spaced else ''}{sources}/bin:{f.env['PATH']}" and env["TEST_RULE"] == env["TEST_SETUP"] == "on"
+    assert env["VISUAL"] == (editor.name if spaced else str(editor))
     assert env["WORKBENCH_USER_VISUAL"] == "vim -f" and env["EDITOR"] == "vi"
     # The account replaces the defaults. Claude reads only its last --settings.
     options = account / "options.json"
@@ -270,22 +217,26 @@ def launches(f):
         (setup / "claude.json").write_text(bad)
         f.call("start", account.name, fail=True)
     setup.rename(root / "old")
-    (root / "bin/workbench-setup.py").touch()
     f.call("start", account.name, fail=True)
+    # Without the mod that builds the setup, a session has none, also if an old one is there.
+    setup.mkdir()
+    (setup / "claude.json").write_text("secret")
+    (f.app / "mods/workbench-sources/scripts/sources.py").unlink()
+    assert "TEST_SETUP" not in f.call("start", account.name)[1]
 
 
 def provider(f):
     account = f.add("claude-test")
     f.env["HC_TERMINAL_SOCKET"] = "terminal"
-    local = f.root / "bin/claude"
+    local = f.app / "mods/workbench-sources/bin/claude"
+    local.parent.mkdir(parents=True)
     local.write_text(FAKE.replace('exec "$PYTHON"', 'export LOCAL=1\nexec "$PYTHON"'))
     local.chmod(0o700)
     # A standalone account without setup uses the inherited PATH.
     _, env = f.call("start", account.name)
     assert "LOCAL" not in env and env["PATH"] == f.env["PATH"]
     # With setup, check that PATH first, then prepend Workbench's bin for exec.
-    setup = f.root / "setup"
-    setup.mkdir()
+    setup = f.sources()
     override = {"PATH": "/missing", "HC_SOCKET": "wrong"}
     config = {"args": [], "rules": {"args": [], "env": override}, "needs": [], "env": override}
     (setup / "claude.json").write_text(json.dumps(config))
@@ -302,8 +253,7 @@ def provider(f):
 
 def unicode_settings(f):
     account = f.add("claude-test")
-    setup = f.root / "setup"
-    setup.mkdir()
+    setup = f.sources()
     # On macOS the UTF-8 value fits in argv, but escaping each character does
     # not. Linux also limits the size of a single argument.
     settings = {"theme": "ñ" * (209715 if sys.platform == "darwin" else 10000)}
@@ -317,11 +267,10 @@ def unicode_settings(f):
 
 def setup_records(f):
     account = f.add("claude-test")
-    path = f.root / "setup/claude.json"
-    path.parent.mkdir()
+    path = f.sources() / "claude.json"
     rules = {"args": [], "env": {}, "text": ""}
     settings = {"allow": False, "nested": [None, 0, 0.75, "🎨"]}
-    config = {"args": [], "rules": rules, "needs": [], "themes": [], "settings": settings}
+    config = {"args": [], "rules": rules, "needs": [], "settings": settings}
     path.write_text(json.dumps(config))
     args, _ = f.call("start", account.name)
     assert args[0] == "--settings" and json.loads(args[1]) == settings
@@ -332,7 +281,7 @@ def setup_records(f):
     for suffix in ("/", "/."):
         path.write_text(json.dumps({**config, "needs": [str(required) + suffix]}))
         f.call("start", account.name, fail=True)
-    for change in ({"rules": {**rules, "text": False}}, {"themes": False}, {"themes": [False]},
+    for change in ({"rules": {**rules, "text": False}}, {"rules": {**rules, "skills": False}}, {"options": [False]},
                    {"rules": None}, {"env": {"secret": False}}, {"settings": False}):
         path.write_text(json.dumps({**config, **change}))
         f.call("start", account.name, fail=True)
@@ -345,7 +294,6 @@ def setup_records(f):
 
 
 def accounts(f):
-    assert not f.call("profiles") and not f.accounts.exists()
     other = f.home / "other"
     for suffix in ("", "-work"):
         config = other / (".claude" + suffix)
@@ -379,13 +327,7 @@ def accounts(f):
     ready.unlink()
     ready.symlink_to(f.accounts / "claude-default/.ready")
     f.call("start", broken.name, fail=True)
-    # The profile chooser neither runs Claude nor writes to an account.
-    before = set(f.root.rglob("*"))
-    rows = f.call("profiles")
-    assert rows == "".join(f"claude-{suffix}\tclaude-{suffix}\tclaude\t-\t-\t-\t{int(suffix == 'default')}\n"
-                           for suffix in ("default", "2", "10", "01", "work"))
-    assert before == set(f.root.rglob("*"))
-    for bad in ("../claude-default", "claude-Bad", "codex-default", "claude-" + "a" * 33):
+    for bad in ("../claude-default", "claude-Bad", "agy-work", "grok-0", "codex-" + "a" * 33):
         f.call("start", bad, fail=True)
     f.call("start", "claude-2", "--fork-session", fail=True)
     for bad in (SESSION + " ", "--bad", SESSION.replace("-", ""), SESSION.replace("0", "x")):
@@ -395,7 +337,6 @@ def accounts(f):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         f.call("start", home.name, fail=True)
-        assert home.name not in f.call("profiles")
     finally:
         os.close(fd)
     config.chmod(0o777)
@@ -418,13 +359,7 @@ def accounts(f):
         folder.chmod(0o700)
     (f.root / ".workbench-root").unlink()
     f.call("start", home.name, fail=True)
-    receipt = f.root / "bin/.workbench-install"
-    for bad in (b"herdr-workbench v1\r", b"herdr-workbench v1\rsecret", b"herdr-workbench v1\n\xff"):
-        receipt.write_bytes(bad)
-        f.call("start", home.name, fail=True)
-    for end in (b"", b"\n", b"\r\n"):
-        receipt.write_bytes(b"herdr-workbench v1" + end)
-        f.call("start", home.name)
+    (f.root / ".workbench-root").touch(0o600)
     (f.root / "setup.json").symlink_to(f.home / "missing")
     f.call("start", home.name, fail=True)
     (f.root / "setup.json").unlink()
@@ -444,38 +379,6 @@ def linked_paths(f):
         assert env["HOME"] == home and env.get("CLAUDE_CONFIG_DIR") == (config if suffix else None)
 
 
-def profiles(f):
-    linked = f.home / "linked"
-    linked.mkdir()
-    f.add("claude-default", linked)
-    high = f.add("claude-2") / ".claude"
-    low = f.add("claude-10") / ".claude"
-    future = time.strftime("%Y-%m-%dT%H:%M:%S.000+00:00", time.gmtime(time.time() + 7800))
-
-    def save(config, used, week, owner="test"):
-        limits = {"five_hour": {"utilization": used}, "seven_day": {"utilization": week, "resets_at": future}}
-        state = {"oauthAccount": {"accountUuid": "test"},
-                 "cachedUsageUtilization": {"accountUuid": owner, "utilization": limits}}
-        (config / ".claude.json").write_text(json.dumps(state))
-
-    save(linked, 0, 0)
-    save(high, 95, 4)
-    save(low, 5.5, 5)
-    (low / ".claude.json").chmod(0o644)  # written by the provider in a private folder
-    assert f.call("profiles") == (
-        "claude-default\tclaude-default\tclaude\t-\t-\t-\t0\n"
-        "claude-2\tclaude-2\tclaude\t95%\t4%\t-\t0\n"
-        "claude-10\tclaude-10\tclaude\t5%\t5%\t2h\t1\n"
-    )
-    save(high, 0, 0, "previous")
-    future = "2000-01-01T00:00:00Z"
-    save(low, None, 95)
-    rows = f.call("profiles").splitlines()
-    assert rows[1].endswith("\t-\t-\t-\t0") and rows[2].endswith("\t-\t0%\t-\t1")
-    (low / ".claude.json").write_text("{")
-    assert f.call("profiles").splitlines()[0].endswith("\t1")
-
-
 if __name__ == "__main__":
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as tmp:
@@ -485,7 +388,6 @@ if __name__ == "__main__":
         provider(Fixture(base / "provider", True))
         unicode_settings(Fixture(base / "unicode", True))
         linked_paths(Fixture(base / "linked", True))
-        profiles(Fixture(base / "profiles", True))
         setup_records(Fixture(base / "records", True))
         accounts(Fixture(base / "accounts", True))
         kept = runpy.run_path(str(Path(__file__).parent / "support/kept.py"))

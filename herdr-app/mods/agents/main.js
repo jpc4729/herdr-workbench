@@ -8,29 +8,31 @@
 // that of the order are the ones of Spaces and Sessions, in shared/. Rows are tab
 // stops that pane.go reaches, as the mod is "focusable" (focus.js). The sidebar
 // closes and never folds, so there is no narrow form. This file has the state of
-// the list, its commands and its frame. view/outline.js says which rows there are, from
+// the list, its commands and its frame. state/rows.js says which rows there are, from
 // model.js, state/folds.js and state/changes.js, and view/rows.js draws them.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { agents, checking, layout, nextCommand, props, setAgentOrder, settings, theme, window } from "herdr";
+import { agents, checking, nextCommand, props, setAgentOrder, theme, window } from "herdr";
 import { ChangeTimes } from "./state/changes.js";
 import { Folds } from "./state/folds.js";
-import { outline } from "./view/outline.js";
-import { drawLine } from "./view/rows.js";
+import { outline } from "./state/rows.js";
+import { drawLine, lineHeight } from "./view/rows.js";
 import { ORDER_CAPTION, byCheckout, orderMenu } from "../../shared/sessions/live/groups.js";
-import { countWords } from "../../shared/sessions/live/status.js";
+import { countWords } from "../../shared/status.js";
 import { followRuns } from "../../shared/sessions/live/runs.js";
 import { RowFocus } from "../../shared/ui/lists/focus.js";
+import { watched } from "../../shared/ui/lists/lines.js";
+import { RowViewport } from "../../shared/ui/lists/viewport.js";
 import { TEXT } from "../../shared/ui/look.js";
 import { Menu, PopupMenu } from "../../shared/ui/layout/menu.js";
-import { END, SIDE, WORDS_WIDTH, orderButton, dropMenu } from "../../shared/ui/lists/session-row.js";
+import { END, NOTE_WIDTH, SIDE, WORDS_WIDTH, orderButton, dropMenu } from "../../shared/sessions/live/session-row.js";
 import { stateNote } from "../../shared/ui/layout/state.js";
-import { NOTE_WIDTH, number } from "../../shared/ui/icons/status.js";
-import { SidebarWidth } from "../../shared/window/layout/tree.js";
+import { number } from "../../shared/ui/icons/status.js";
+import { SidebarWidth } from "../../shared/window/layout/sidebar.js";
 import { total } from "../../shared/words.js";
 
 /** @import { Context } from "gpui-kit" */
-/** @import { Line } from "./view/outline.js" */
+/** @import { Line } from "./state/rows.js" */
 /** @import { Summary } from "../../shared/sessions/live/agents.js" */
 /** @import { Theme } from "../../shared/ui/look.js" */
 
@@ -38,19 +40,20 @@ import { total } from "../../shared/words.js";
 // 20 px "…" put that 20 px from the right edge, so the 26 px button has 7 px after it.
 const HEADER_RIGHT = 7;
 
-export default class RepoAgents extends View {
+export default class Agents extends View {
   /** @param {unknown} _props @param {Context} cx */
   init(_props, cx) {
     /** The menu of the order, which this and Sessions open as a popup of this mod. */
     this.orderPopup = props()?.orderMenu ? new PopupMenu(cx, orderMenu, ORDER_CAPTION) : null;
     if (this.orderPopup) return;
     const persist = !checking();
-    this.sidebar = new SidebarWidth(layout, settings);
+    this.sidebar = new SidebarWidth();
     this.folds = new Folds(persist);
     this.times = new ChangeTimes(persist, (known) => this.folds.prune(known));
     this.focus = new RowFocus(cx.focus_handle()); // the rows' keyboard focus, with their menu's
     this.rowMenu = new Menu(this.focus.menuFocus, () => [], (cx) => this.closeMenu(cx)); // draws the menu that is open
     this.scroll = ScrollHandle.new();
+    this.viewport = new RowViewport();
     /** The row whose menu is open. @type {{ id: string } | null} */
     this.menu = null;
     /** The ID of the row under the pointer. @type {string | null} */
@@ -67,13 +70,6 @@ export default class RepoAgents extends View {
     cx.spawn(async (cx) => {
       for (;;) if (await nextCommand() === "focus") this.focusCommand(cx);
     });
-  }
-
-  close() {
-    if (this.orderPopup) return;
-    this.scroll.release();
-    this.rowMenu.scroll.release();
-    this.focus.menuFocus.release();
   }
 
   // pane.go moved onto this copy, or its popup closed: the row that had the keyboard may take it, until another agent shows.
@@ -118,8 +114,8 @@ export default class RepoAgents extends View {
     cx.notify();
   }
 
-  /** Brings into view the agent that shows, if it is another one, or the row that has the keyboard since now. @param {Line[]} lines @param {string | null} shown */
-  reveal(lines, shown) {
+  /** Brings into view the agent that shows, if it is another one, or the row that has the keyboard since now. @param {Line[]} lines @param {string | null} shown @param {Context} cx @returns {number} its place, or -1 */
+  reveal(lines, shown, cx) {
     const at = lines.findIndex((line) => line.selected), keys = this.focus.keyboard ? lines.findIndex(({ id }) => this.holdsKeyboard(id)) : -1, keyRow = lines[keys]?.id ?? null;
     let index = -1;
     if (shown !== this.shown) {
@@ -133,6 +129,8 @@ export default class RepoAgents extends View {
     Object.assign(this, { shown, shownRow: lines[at]?.id ?? null, keyRow });
     // With the last line comes the space below it.
     if (index >= 0) this.scroll.scroll_to_item(index === lines.length - 1 ? lines.length : index);
+    this.viewport.shows(lines.length, index >= 0, this.scroll, cx);
+    return index;
   }
 
   // "Agents 12": the window has no status row to count them. By checkout, no
@@ -154,9 +152,12 @@ export default class RepoAgents extends View {
     const t = /** @type {Theme} */ (theme()), width = this.sidebar.read(), { lines, order, summary, shown } = outline(this.times, this.folds);
     this.tight = width < NOTE_WIDTH;
     this.wide = width >= WORDS_WIDTH;
-    setAgentOrder(order);
-    this.reveal(lines, shown);
-    const rows = [...lines.map((line) => drawLine(this, line, t)), div().h(END).flex_none()];
+    setAgentOrder(order); // at each draw, because Sessions sets its own while it hides this list
+    this.viewport.setHeights(lines.map(lineHeight));
+    const revealed = this.reveal(lines, shown, cx);
+    // The check of a new version draws all rows.
+    const near = lines.map(({ id }, i) => checking() || this.viewport.includes(i) || i === revealed || id === this.keyRow || id === this.menu?.id);
+    const rows = [...lines.map((line, i) => drawLine(this, line, near[i], t)), div().h(END).flex_none()];
     this.focus.sync(cx);
     dropMenu(this, (id) => lines.some((line) => line.id === id), cx);
     return v_flex().id("workbench-agents").size_full().min_h(0).text_size(TEXT)
@@ -167,6 +168,7 @@ export default class RepoAgents extends View {
       .child(this.heading(summary, t))
       .when(!summary.count, (el) => el.child(div().id("agents-empty").px(16).tooltip("Older versions and agents inside tmux may not report it.")
         .child(stateNote({ title: "No agents", text: "Agents show up here once they report their status." }, t))))
-      .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(SIDE).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll).children(rows));
+      .on_window_mouse_move((e, cx) => { if (e.pressed_button === "left") this.viewport.watch(this.scroll, cx); }) // the scrollbar
+      .child(watched(v_flex().id("sheet-agents").flex_1().min_h(0).px(SIDE).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll), this.viewport, this.scroll).children(rows));
   }
 }

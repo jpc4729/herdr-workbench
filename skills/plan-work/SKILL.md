@@ -5,7 +5,7 @@ argument-hint: "[request | plan name | plan only]"
 ---
 
 The plan file is the memory of the work. A session that sees nothing else must be able to go on from it.
-`plan.py` is `python3 -I <this skill's folder>/scripts/plan.py`. Give the full path of the folder that has this file. All accounts share the plans. `--help` gives the commands and the body of a plan. Follow the `Next:` line of each result.
+`plan.py` is `/usr/bin/python3 -ISB <this skill's folder>/scripts/plan.py`. Give the full path of the folder that has this file. All accounts share the plans. `--help` gives the commands and the body of a plan. Follow the `Next:` line of each result.
 Work that is too large for one plan is an epic: several results that the user can try one by one, or more than about eight parts. For it, read `references/epic.md` first.
 
 # Plan

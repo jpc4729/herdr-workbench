@@ -1,5 +1,5 @@
 // How long a commit can take, why one failed and whether it was made, for the Git panel and for the Commit dialog.
-import { lastState, withoutCodes } from "../sessions/terminal-text.js";
+import { lastState, withoutCodes } from "../terminal-text.js";
 
 /** @import { ExecResult } from "herdr" */
 

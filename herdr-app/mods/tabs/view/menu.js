@@ -1,13 +1,13 @@
 // The menus of a tab and of a terminal. The tab bar runs their commands, so
 // that a close, a move and a shortcut all go the same way.
 import { panes, props, run, spaces, terminals } from "herdr";
-import { leadOf, showsPreview } from "../../../shared/sessions/live/label.js";
+import { leadOf, showsPreview } from "../../../shared/window/layout/tab-names.js";
 import { ICON } from "../../../shared/ui/icon.js";
-import { revealLabel } from "../../../shared/window/files/reveal.js";
+import { revealLabel } from "../../../shared/window/platform.js";
 import { total } from "../../../shared/words.js";
 import { entryKey, tabOf } from "../../../shared/window/files/global.js";
-import { keyMachine } from "../../../shared/window/files/open.js";
-import { everywhere, fileOf, inTab, keyOf, pinned, savedFiles, stays } from "../facts.js";
+import { keyMachine } from "../../../shared/window/files/key.js";
+import { everywhere, fileOf, inTab, keyOf, pinned, savedFiles, stays } from "../state/facts.js";
 
 /** @import { Item } from "../../../shared/ui/layout/menu.js" */
 

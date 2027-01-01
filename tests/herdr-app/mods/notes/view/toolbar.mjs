@@ -8,12 +8,14 @@ import { EDGE, app, block, cx } from "../support/host.mjs";
 
 const IDS = ["panel-changes"], NAMES = ["Git"];
 const ICONS = 28 + 10; // the button and the end of the bar
-/** The bar as rows of [id, visible name]. */
-const bar = (view) => find(view.render(cx), "toolbar-buttons").kids.map((el) => [el.$id, text(el)]);
+/** The bar in a new draw, which a new size of the window does not ask for. */
+const buttons = (view) => { cx.notify(); return find(view.render(cx), "toolbar-buttons"); };
+/** It as rows of [id, visible name]. */
+const bar = (view) => buttons(view).kids.map((el) => [el.$id, text(el)]);
 
 test("only the measured toolbar width is reserved, even after a zoom change", async () => {
   const tools = block("tools");
-  const measure = (width) => find(tools.render(cx), "toolbar-buttons").$on_size_change({ width }, cx);
+  const measure = (width) => buttons(tools).$on_size_change({ width }, cx);
   measure(162.5);
   assert.deepEqual(app.runs, [["layout.resize", { id: "repo-tools", px: 163 }]]);
   app.tools.size.px = 163;
@@ -27,21 +29,21 @@ test("the top bar has only Git, with its icon, name, tooltip and accessibility l
   assert.deepEqual(bar(tools), [["panel-changes", "Git"]]);
   assert.match(readFileSync(new URL("../../../../../herdr-app/mods/tabs/changes.svg", import.meta.url), "utf8"), /stroke-width="2"/);
   for (app.viewport.width of [1720, 700]) {
-    const [git, more] = find(tools.render(cx), "toolbar-buttons").kids;
+    const [git, more] = buttons(tools).kids;
     assert.deepEqual([git.$tooltip, git.$accessibility_label, git.$selected, more], ["Git", "Git", false, undefined]);
     assert.ok(find(git, "mods/workbench-tabs/changes.svg"));
   }
   app.panel.hidden = false;
-  const [open] = find(tools.render(cx), "toolbar-buttons").kids;
+  const [open] = buttons(tools).kids;
   assert.deepEqual([open.$selected, Boolean(find(open, "mods/workbench-notes/filled/panel-changes.svg"))], [true, true]);
 });
 
 test("all names go at the same width, which leaves the active tab its room", () => {
   const tools = block("tools");
   const names = () => bar(tools).map(([, name]) => name);
-  const room = () => find(tools.render(cx), "toolbar-buttons").$max_w;
+  const room = () => buttons(tools).$max_w;
   for (const [sidebar, zoom] of [[363, 1], [268, 1], [268, 2], [0, 1]]) {
-    app.sidebar = { id: "sidebar", hidden: !sidebar, size: { px: sidebar } };
+    app.sidebar = { id: "sidebar", hidden: !sidebar, size: { px: sidebar || 268 } }; // a closed one keeps its width
     app.zoom = zoom;
     let last = null, changes = 0;
     for (app.viewport.width = 300; app.viewport.width <= 3000; app.viewport.width += 9) {
@@ -80,7 +82,7 @@ test("the names stay only while every open tab fits beside them, and the icons k
   for (let i = 0; i < 30; i++) add(`many${i}`, "a long tab name");
   app.viewport.width = 1720;
   assert.deepEqual([icons(), bar(tools).length], [true, IDS.length]);
-  assert.equal(find(tools.render(cx), "toolbar-buttons").$max_w, 1720 - EDGE - 363 - 39 - 145);
+  assert.equal(buttons(tools).$max_w, 1720 - EDGE - 363 - 39 - 145);
 });
 
 test("Git follows workspace.panels", () => {

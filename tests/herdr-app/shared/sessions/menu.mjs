@@ -6,6 +6,7 @@ import { fakeHerdr } from "../../support/herdr.mjs";
 
 const app = {};
 fakeHerdr(app, { agents: () => app.panes.filter((p) => p.status).map((p) => ({ address: p.terminal, pinned: p.pinned })) });
+const { busyWith } = await import("../../../../herdr-app/shared/sessions/close.js");
 const { closeSpace, renameSpace, sessionMenu } = await import("../../../../herdr-app/shared/sessions/menu.js");
 
 const claude = { name: "Claude Code", key: "claude", agent: true };
@@ -19,6 +20,8 @@ beforeEach(() => {
     runs: [], overlays: [],
   });
 });
+/** What the yes of a question runs. */
+const ends = (command) => JSON.parse(command.name.replace("workbench-tabs.end-now:", ""));
 const labels = (address, list) => sessionMenu(address, list).map((group) => group.map((item) => item.label));
 /** What an item does: the commands and the overlays. */
 function choose(label, address = "lead", list = {}) {
@@ -74,7 +77,7 @@ test("Rename asks with the name in the row, and changes the name that the row sh
 test("the question before a session closes says what stops", () => {
   const resume = " “Resume a session…” can open it again.", detail = () => choose("Close session…")[0].detail;
   const [question] = choose("Close session…");
-  assert.deepEqual([question.mod, question.title, question.verb, question.destructive, question.command], ["workbench-confirm", "Close “Fix login”?", "Close session", true, { name: "pane.close", args: { pane: "p1" } }]);
+  assert.deepEqual([question.mod, question.title, question.verb, question.destructive, ends(question.command)], ["workbench-confirm", "Close “Fix login”?", "Close session", true, { terminal: "lead", named: ["kid:Claude Code"], pane: "p1" }]);
   assert.equal(question.detail, `It is idle. Its 1 sub-agent is busy.${resume}`);
   app.panes[0].status = "working";
   assert.equal(detail(), `It is working. Its 1 sub-agent is busy too.${resume}`);
@@ -90,14 +93,21 @@ test("a program without an agent is named before it stops, and an idle shell clo
   Object.assign(app, { terminals: [{ address: "sh", state: "live" }], panes: [{ pane: "p1", tab: "t1", terminal: "sh", status: null, title: "npm run dev", program: { name: "npm" } }] });
   const [question] = choose("Close session…", "sh");
   assert.deepEqual([question.title, question.detail, question.lines], ["Close “npm run dev”?", "This stops what runs there.", ["npm, “npm run dev”, is running"]]);
-  assert.deepEqual(question.command, { name: "pane.close", args: { pane: "p1" } });
+  assert.deepEqual(ends(question.command), { terminal: "sh", named: ["sh:npm"], pane: "p1" });
   app.panes[0].program = { name: "zsh", shell: true };
   assert.deepEqual(choose("Close session…", "sh"), [["pane.close", { pane: "p1" }]]);
 });
 
+test("a yes for one turn of a sub-agent does not count for its next one", () => {
+  app.terminals[1].turn = 0;
+  const { named } = ends(choose("End agent…", "kid")[0].command);
+  app.terminals[1].turn = 1;
+  assert.deepEqual([named, busyWith("kid")], [["kid:Claude Code:0"], ["kid:Claude Code:1"]]);
+});
+
 test("the question before a sub-agent ends uses its own state and ends only its terminal", () => {
   const [question] = choose("End agent…", "kid");
-  assert.deepEqual([question.title, question.detail, question.verb, question.command], ["End “docs”?", "It is working.", "End agent", { name: "terminal.kill", args: { terminal: "kid" } }]);
+  assert.deepEqual([question.title, question.detail, question.verb, ends(question.command)], ["End “docs”?", "It is working.", "End agent", { terminal: "kid", named: ["kid:Claude Code"] }]);
   app.terminals[1].status = "error";
   assert.equal(choose("End agent…", "kid")[0].detail, "It waits for you.");
 });
@@ -109,7 +119,7 @@ test("the question before a space closes names its tabs and work, and an empty s
   assert.match(question.detail, /^The space “aspen” closes with its only tab\. This stops what runs there\./);
   assert.deepEqual(question.lines, ["Claude Code, “Fix login”, is working", "1 sub-agent of Claude Code is busy"]);
   const [name, args] = [question.command.name.split(":", 1)[0], JSON.parse(question.command.name.slice(question.command.name.indexOf(":") + 1))];
-  assert.deepEqual([name, args], ["workbench-tabs.close-now", { ids: ["t1"], named: ["lead", "kid"], space: "s1" }]);
+  assert.deepEqual([name, args], ["workbench-tabs.close-now", { ids: ["t1"], named: ["lead:Claude Code", "kid:Claude Code"], space: "s1" }]);
   Object.assign(app, { overlays: [], runs: [], spaces: [{ id: "s2", name: "empty", tabs: [] }] });
   closeSpace("s2", "empty", false);
   closeSpace("gone", "gone");

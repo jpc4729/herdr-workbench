@@ -5,6 +5,7 @@ import shutil
 import stat
 import subprocess as sp
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -118,6 +119,7 @@ class Plans(SkillCase):
             ([*one, "  Files: src/a.ts and src/b.ts"], "`Files` is one line"),
             ([*one, "  Files: /x/src/a.ts"], "`Files` is one line"),
             ([*one, "  Files: src/a.ts,", "    src/b.ts"], "`Files` is one line"),
+            ([*one, "  Files: src/../a.ts"], "`Files` is one line"),
             ([*one, "", "## Done when", "x"], "`## Done when` is there twice"),
         ):
             self.assertIn(error, self.output("new", "bad", text=body(*lines), code=1))
@@ -309,6 +311,14 @@ class Plans(SkillCase):
         self.addCleanup(run.stderr.close)
         self.addCleanup(run.stdin.close)
         self.assertEqual(run.wait(timeout=25), 1)
+        # Another session can change the plan while this one writes its reason.
+        run = sp.Popen([*self.command, "close", "fix-a"], stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.PIPE, env=self.env, cwd=self.repo, text=True)
+        time.sleep(1)
+        self.output("note", "fix-a", text="Later.")
+        _, error = run.communicate("The user dropped it.", timeout=25)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("the plan changed", error)
+        self.assertIn("Status: open", (self.plans / "fix-a.md").read_text())
         self.env["LC_ALL"] = "en_US.ISO8859-1"
         self.output("note", "fix-a", text="Café")
         self.assertIn("Café", (self.plans / "fix-a.md").read_text(encoding="utf-8"))
@@ -381,10 +391,6 @@ class Plans(SkillCase):
             link.symlink_to(target)
             self.assertEqual(self.output("show"), NONE)
             link.unlink()
-        shutil.rmtree(self.plans.parents[1])
-        self.app.rmdir()
-        self.assertIn("Workbench installation", self.output("new", "fix-a", text=BODY, code=1))
-        self.assertFalse(self.plans.exists())
 
 
 if __name__ == "__main__":

@@ -9,7 +9,6 @@ fakeHerdr(app, {
   layout: () => ({ id: "root", children: [{ id: "panel", hidden: !app.panel, children: [{ id: "panel-body", active: "sources", children: [{ id: "sources" }] }] }] }),
 });
 fakeStorage();
-const { KIND, banner, count, isLoaded, kindOf, ordered, switchArgs } = await import("../../../../herdr-app/mods/sources/model.js");
 const { default: SourcesPanel } = await import("../../../../herdr-app/mods/sources/main.js");
 
 const item = (kind, name, more = {}) => ({ kind, name, source: `/x/${name}`, note: "", about: "", ...more });
@@ -17,29 +16,9 @@ const group = (id, ...items) => ({ id, name: id, folder: `/${id}`, shown: `~/${i
 const answer = (state, ...groups) => ({ tool: "claude", account: "claude-default", state, stale: false, groups });
 const workbench = group("workbench", item("skill", "demo", { on: true, switch: true }), item("role", "worker", { on: true }), item("skill", "off", { on: false, switch: true }), item("rules", "r", { missing: true }));
 
-test("the banner says what to do about an answer", () => {
-  assert.equal(banner(answer("new")), null);
-  assert.equal(banner(answer("loaded")), null);
-  assert.equal(banner(answer("none")).build, "Build setup");
-  assert.equal(banner({ ...answer("not"), stale: true }).build, "Build again");
-  for (const state of ["not", "old", "worker"]) assert.ok(banner(answer(state)).text && !banner(answer(state)).build, state);
-});
+// ---- The panel, with a fake program --------------------------------------------
 
-test("what is on comes first, and only a loaded group counts it", () => {
-  assert.deepEqual(ordered(workbench).map(({ name }) => name), ["r", "worker", "demo", "off"]);
-  assert.equal(ordered({ ...workbench, items: Object.keys(KIND).map((kind) => ({ ...workbench.items[0], kind })) }).length, Object.keys(KIND).length, "the list shows each kind");
-  assert.equal(count(answer("new"), workbench), "2 of 4");
-  assert.equal(count(answer("not"), workbench), "Not loaded");
-  assert.equal(count(answer("not"), group("tool", item("skill", "a"))), "1");
-  assert.ok(isLoaded(answer("old"), workbench) && !isLoaded(answer("none"), group("profile")) && isLoaded(answer("none"), group("folder")));
-  assert.deepEqual([kindOf(item("options", "Options")), kindOf(item("options", "o"))], ["", "Options"], "a row does not say its name twice");
-  assert.deepEqual(switchArgs(workbench.items[0]), ["--setup", "off", "skill", "demo"]);
-  assert.deepEqual(switchArgs(workbench.items[2]), ["--setup", "on", "skill", "off"]);
-  assert.deepEqual(switchArgs(item("rules", "rules.md", { on: true })), ["--setup", "off", "rules"]);
-  assert.deepEqual(switchArgs(item("flow", "flow.md", { on: false })), ["--setup", "on", "flow"]);
-});
-
-// ---- The panel, with a fake helper ---------------------------------------------
+const PROGRAM = ["/usr/bin/python3", "-ISB", "/root dir/herdr-app/mods/workbench-sources/scripts/sources.py"];
 
 describe("the panel", () => {
   let panel, reply;
@@ -52,8 +31,8 @@ describe("the panel", () => {
   };
   const tick = async () => { app.tick(cx); await settle(); }, draw = () => panel.render(cx), get = (id) => find(draw(), id);
   const press = async (id) => { get(id).$on_click({}, cx); await settle(); }, turn = (id) => get(id).$on_change(true, cx);
-  /** What the helper read last. */
-  const asked = () => { const [helper, args] = [app.calls.at(-1).slice(0, 3), app.calls.at(-1).slice(3)]; assert.deepEqual(helper, ["python3", "-I", "/root dir/bin/workbench-sources.py"]); return args; };
+  /** What the program read last. */
+  const asked = () => { const [program, args] = [app.calls.at(-1).slice(0, 4), app.calls.at(-1).slice(4)]; assert.deepEqual(program, [...PROGRAM, "list"]); return args; };
   beforeEach(async () => {
     reply = answer("loaded", workbench, group("tool", item("plugin", "p"), item("rules", "CLAUDE.md")));
     Object.assign(app, { calls: [], visible: true, panel: true, reply: null, exec: async (command, args) => {
@@ -95,6 +74,9 @@ describe("the panel", () => {
     session("agy", 9);
     await tick();
     assert.deepEqual(asked(), ["agy", "/home/me/repo", "9"]);
+    session("antigravity", 9);
+    await tick();
+    assert.deepEqual(asked(), ["agy", "/home/me/repo", "9"], "Herdr has two names for it");
     session("");
     await tick();
     assert.deepEqual(asked(), ["claude", "/home/me/repo"], "a shell shows a new Claude session");
@@ -106,8 +88,8 @@ describe("the panel", () => {
     turn(id);
     assert.equal(get(id).$disabled, true);
     await settle();
-    assert.deepEqual(app.calls.slice(-2).map((call) => call.slice(0, 5)), [["/root dir/bin/workbench", "--setup", "off", "skill", "demo"], ["python3", "-I", "/root dir/bin/workbench-sources.py", "claude", "/home/me/repo"]]);
-    app.reply = (args) => args[0] === "--setup" ? { code: 1, stdout: "", stderr: "workbench: no skill has the name demo\n" } : undefined;
+    assert.deepEqual(app.calls.slice(-2).map((call) => call.slice(0, 6)), [[...PROGRAM, "off", "skill", "demo"], [...PROGRAM, "list", "claude", "/home/me/repo"]]);
+    app.reply = (args) => args.includes("off") ? { code: 1, stdout: "", stderr: "Traceback\nno skill has the name demo\n" } : undefined;
     turn(id);
     await settle();
     assert.match(text(draw()), /Cannot turn demo off no skill has the name demo/);
@@ -119,7 +101,7 @@ describe("the panel", () => {
     assert.ok(!get(id));
     await press("group-workbench");
     assert.ok(get(id));
-    panel.folds.clear();
+    panel.session.folds.clear();
     reply = answer("not", workbench);
     session("claude", 10);
     await tick();
@@ -133,7 +115,7 @@ describe("the panel", () => {
     assert.ok(!get("item-tool-1-p").$on_click && !get("item-workbench-0-r").$on_click && get("item-tool-0-CLAUDE.md").$on_click);
   });
 
-  test("a helper that fails and a session on another computer show why", async () => {
+  test("a program that fails and a session on another computer show why", async () => {
     app.reply = () => ({ code: 1, stdout: "", stderr: "Traceback\nbroken\n" });
     session("claude", 12);
     await tick();
@@ -154,7 +136,7 @@ describe("the panel", () => {
     reply = answer("not", workbench, group("tool", item("plugin", "p"), item("rules", "CLAUDE.md", { about: "For all projects" })));
     session("claude", 14);
     await tick();
-    panel.folds.set("tool", true);
+    panel.session.folds.set("tool", true);
     assert.ok(!get("filter") && !get("item-tool-0-CLAUDE.md"));
     panel.keyPressed({ key: "space", key_char: " " }, cx);
     assert.ok(!get("filter"), "Space presses the chosen line");

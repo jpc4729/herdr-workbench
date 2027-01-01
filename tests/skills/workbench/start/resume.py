@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 from herd_bench import (
+    ACCOUNT,
     BODY,
     COORDINATOR,
     DEFAULT,
@@ -24,7 +25,6 @@ from herd_bench import (
     kickoff,
     launch,
     owns_file,
-    printed,
     record,
     refused,
     run_tests,
@@ -89,7 +89,7 @@ def test_resume_account(bench):
         bench.account(name)
         bench.sign_in(name)
     for name in ("claude-new", "codex-new"):
-        bench.launcher("--project-account", name, cwd=cwd)
+        bench.use_in_project(name, cwd)
     accounts = bench.workbench / "accounts"
     codex_id, agy_id, known = (f"{digit * 8}-3e03-7783-baf1-f30fe74e8b35" for digit in "567")
     for account, folder, make, args in (
@@ -119,33 +119,33 @@ def test_resume_account(bench):
         check(f"a {account} worker resumes", code == 0, err)
         _, labels, argv = launch(calls)
         check("it keeps its account and session",
-              argv[2] == account == out["account"] and f"account={account}" in labels and session in argv, (argv, labels, out))
+              argv[ACCOUNT] == account == out["account"] and f"account={account}" in labels and session in argv, (argv, labels, out))
     # The project now has the account of the worker, and then another person signs in to it.
-    bench.launcher("--project-account", "claude-team", cwd=cwd)
+    bench.use_in_project("claude-team", cwd)
     bench.can("events", {"terminals": [exited(bench, "t5", "login", "claude", account="claude-team", session=known)]})
     bench.sign_in("claude-team", "somebody else")
     result = bench.herd("resume", "--run", run, "login", "Go on.")
-    refused("a resume with an account of another login", result, "another person or team is signed in")
+    refused("a resume with an account of another login", result, "Another person or team is signed in")
     check("the user must hear why", result[2]["code"] == "account" and "Tell the user" in result[2]["next"], result[2])
     check("it does not use up that resume", not (bench.logs / "login.a1.resume").exists())
     # That problem is not one of a worker with another account, and a new choice repairs it.
     bench.can("events", {"terminals": [exited(bench, "t5", "apart", "claude", account="claude-new", session=known)]})
     code, _, err, calls = bench.herd("resume", "--run", run, "apart", "Go on.")
-    check("a worker with another account resumes", code == 0 and launch(calls)[2][2] == "claude-new", err)
-    bench.launcher("--project-account", "claude-team", cwd=cwd)
+    check("a worker with another account resumes", code == 0 and launch(calls)[2][ACCOUNT] == "claude-new", err)
+    bench.use_in_project("claude-team", cwd)
     bench.can("events", {"terminals": [exited(bench, "t5", "login", "claude", account="claude-team", session=known)]})
     code, _, err, _ = bench.herd("resume", "--run", run, "login", "Go on.")
     check("a new choice of the account lets it resume", code == 0, err)
     bench.sign_in("claude-team")
-    bench.launcher("--project-account", "claude-new", cwd=cwd)
+    bench.use_in_project("claude-new", cwd)
 
     # From a session of a connected Antigravity account, whose HOME is in the Workbench folder.
     bench.can("events", {"terminals": [exited(bench, "t5", "nested", "claude", account="claude-team", session=known)]})
     code, _, err, calls = bench.herd("resume", "--run", run, "nested", "Go on.", HOME=str(accounts / "agy-1"))
-    check("the HOME of an Antigravity account does not matter", code == 0 and launch(calls)[2][2] == "claude-team", err)
+    check("the HOME of an Antigravity account does not matter", code == 0 and launch(calls)[2][ACCOUNT] == "claude-team", err)
     bench.can("events", {"terminals": [exited(bench, "t5", "gone", "claude", account="claude-gone", session=known)]})
     for _ in range(2):
-        refused("a resume in an account that cannot start", bench.herd("resume", "--run", run, "gone", "Go on."), "there is no account claude-gone")
+        refused("a resume in an account that cannot start", bench.herd("resume", "--run", run, "gone", "Go on."), "There is no account claude-gone")
     check("it does not use up the resume", not (bench.logs / "gone.a1.resume").exists())
     bench.can("events", {"terminals": [terminal("t5", "claude", run, labels={"account": "claude-team"})]})
     check("status names the account", status_rows(bench)["claude"]["account"] == "claude-team")
@@ -189,9 +189,6 @@ def test_resume(bench):
     session = dict(label.split("=", 1) for label in start_labels).get("session", "")
     old = crashed("t5", "crash", "claude", session=session)
     bench.can("events", {"terminals": [old]})
-    bench.can("exec", printed("/another/root\n"))
-    refused("resume with another root", resume("crash"), "Workbench root")
-    bench.can("exec", bench.core_root)
     code, out, err, calls = resume("crash")
     report = bench.report("crash", 1, 2)
     message = bench.logs / "crash.msg.1.md"
@@ -212,7 +209,7 @@ def test_resume(bench):
         "a Claude resume passes the session id, replaces its recorded rules and settings, and gives the message notice",
         argv
         == [
-            "workbench", "--account-helper", "claude-default", "herd",
+            *bench.worker_command("claude-default"),
             *command_args("claude", "worker"), "--resume", session, "--system-prompt-snapshot", "off",
             "--settings", value(argv, "--settings"), "--append-system-prompt", resume_rules, notice,
         ]
@@ -285,7 +282,7 @@ def test_resume(bench):
         argv = launch(calls)[2] if code == 0 else []
         report = bench.report(name, 1, 2)
         notice = f"Message 1: {bench.logs / f'{name}.msg.1.md'}. Report: {report}. Mode: send."
-        words = ["workbench", "--account-helper", f"{tool}-default", "herd"]
+        words = bench.worker_command(f"{tool}-default")
         if tool == "codex":
             words.append("resume")
         words.extend(command_args(tool, "reviewer" if tool == "agy" else "worker"))

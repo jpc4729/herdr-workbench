@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // The popup at the repos, the actions and the cleanup: its rows, keys, reads and what each choice starts.
 import assert from "node:assert/strict";
-import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { scratch } from "../../support/scratch.mjs";
-import { app, command, names, open, popupTest } from "./support/host.mjs";
+import { app, names, open, popupTest, root, scriptsIn, session, startsClaude } from "./support/host.mjs";
+import { SIGNED_OUT, until } from "../../support/herdr.mjs";
+import { checkouts } from "../../support/projects.mjs";
 import { repoTest, turn } from "./support/repo.mjs";
 
-const REPOS = "kit/aspen\tAspen\t/org/aspen/main\t1\nacme/api\tBackend\t/org/api/main\t0\n";
+const REPOS = checkouts("kit/aspen/main", "acme/api/main");
 const MERGED = '{"items":[{"branch":"feat/x","display":{"state":"integrated"},"worktree":{"changes":{"modified":true}}}]}';
-const started = (more) => ["space.new", { folder: "/w", machine: "", argv: [command, "--here", ...more] }];
+const started = (more) => ["space.new", { folder: "/w", machine: "", argv: session(...more) }];
 
 await repoTest("the repos say that they load, that none matches, and why a folder cannot open", async ({ cx, launch, replies }) => {
   const list = Promise.withResolvers();
@@ -17,17 +19,18 @@ await repoTest("the repos say that they load, that none matches, and why a folde
   assert.match(ui.text(), /Start in a repo or folder.*Loading the repos….*Esc close/);
   assert.equal(ui.row(), undefined, "no row has the highlight while Enter waits for the list");
   ui.key("enter");
-  assert.deepEqual([ui.view.step, app.runs], ["repos", []], "Enter does not take a row that was there before the list");
+  assert.deepEqual([ui.view.steps.step, app.runs], ["repos", []], "Enter does not take a row that was there before the list");
   list.resolve(REPOS);
   await ui.settle();
-  assert.match(ui.row(), /^Aspen, kit, pinned/);
-  assert.deepEqual(names(ui), ["Aspen", "Backend", "Connect account…", "New empty space"]);
+  assert.match(ui.row(), /^aspen, kit, pinned/);
+  assert.deepEqual(names(ui), ["aspen", "api", "Connect account…", "New empty space"]);
+  assert.doesNotMatch(ui.text(), /No repos yet|Loading/);
   ui.type("zebra");
   assert.match(ui.text(), /Nothing here has “zebra”\..*New empty space.*Esc clear/);
   ui.key("enter");
   assert.deepEqual([ui.row(), app.runs], [undefined, []], "Enter opens no empty space by surprise");
   ui.key("escape");
-  assert.deepEqual([ui.view.query, app.closed], ["", []], "the first Esc clears the text");
+  assert.deepEqual([ui.view.steps.query, app.closed], ["", []], "the first Esc clears the text");
   assert.match(ui.text(), /Esc close/);
   replies.folder = 1;
   ui.type("~/nowhere");
@@ -38,26 +41,26 @@ await repoTest("the repos say that they load, that none matches, and why a folde
   replies.folder = 0;
   ui.key("enter");
   await ui.settle();
-  assert.deepEqual([ui.view.step, ui.view.target.folder], ["profiles", "/home/me/nowhere"]);
+  assert.deepEqual([ui.view.steps.step, ui.view.steps.target.folder], ["profiles", "/home/me/nowhere"]);
   ui.key("escape");
-  assert.equal(ui.view.step, "repos");
-  launch.repos = "";
+  assert.equal(ui.view.steps.step, "repos");
+  launch.repos = checkouts();
   const none = open({}, cx);
   await none.settle();
   assert.match(none.text(), /No repos yet Type a folder path to open it\./);
 });
 
 await repoTest("a list that cannot load says why and loads again from its first row", async ({ cx, launch, at, replies, calls }) => {
-  launch.repos = { code: 1, stdout: "", stderr: "workbench: no projects folder\n" };
+  launch.repos = { code: 1, stdout: "", stderr: "find: .: no projects folder\n" };
   const ui = open({}, cx);
   await ui.settle();
-  assert.match(ui.text(), /Cannot load the repos .*[Nn]o projects folder\..*↵ try again/);
+  assert.match(ui.text(), /Cannot load the repos .*no projects folder.*↵ try again/);
   assert.match(ui.row(), /^Try again/);
   launch.repos = REPOS;
   ui.key("enter");
   assert.match(ui.text(), /Loading the repos…/);
   await ui.settle();
-  assert.match(ui.row(), /^Aspen/);
+  assert.match(ui.row(), /^aspen/);
   assert.equal(ui.rows().includes("Try again"), false);
   replies.worktree = { code: 128, stdout: "", stderr: "fatal: not a git repository\n" };
   const branches = at("org/broken");
@@ -70,30 +73,28 @@ await repoTest("a list that cannot load says why and loads again from its first 
   assert.deepEqual(names(branches).slice(0, 2), ["main", "feat/x"]);
 });
 
-await repoTest("⌃S and the pin of a row pin a repo once, and the cursor stays on it", async ({ cx, launch, launched }) => {
+await repoTest("⌃S and the pin of a row pin a repo once, and the cursor stays on it", async ({ cx, launch, pins }) => {
   launch.repos = REPOS;
   const ui = open({}, cx);
   await ui.settle();
   ui.key("down");
   assert.match(ui.text(), /↵ open ⌃S pin/);
-  launch.write = "kit/aspen\nacme/api\n";
-  launched.length = 0;
   ui.key("ctrl-s", true);
   ui.key("ctrl-s");
   ui.key("ctrl-s");
   await ui.settle();
-  assert.deepEqual(launched.map(([args]) => args), ["--pin acme/api"], "one write at a time, and none for a held key");
-  assert.match(ui.row(), /^Backend, acme, pinned/);
+  assert.deepEqual(pins.writes, ["kit/aspen\nacme/api\n"], "one write at a time, and none for a held key");
+  assert.match(ui.row(), /^api, acme, pinned/);
   assert.equal(app.shared["workbench-start.pinsChanged"], 1, "Spaces reads its pins again");
   const pin = ui.get("pin-acme/api");
   assert.match(pin.$accessibility_label, /^Unpin/);
   assert.equal(pin.$tab_stop, false, "Tab does not stop at each row");
   // A pin that cannot be written changes nothing and says so.
-  launch.write = { code: 1, stdout: "", stderr: "workbench: the disk is full\n" };
+  pins.full = true;
   pin.$on_click({}, cx);
   await ui.settle();
   assert.deepEqual([app.notices[0].title, app.notices[0].body], ["Cannot unpin acme/api", "the disk is full"]);
-  assert.match(ui.row(), /^Backend, acme, pinned/);
+  assert.match(ui.row(), /^api, acme, pinned/);
 });
 
 await repoTest("each step that a menu opens shares its worktrees and Worktrunk's read in the primary checkout", async ({ at, cx, count, calls }) => {
@@ -106,8 +107,9 @@ await repoTest("each step that a menu opens shares its worktrees and Worktrunk's
   assert.match(actions.text(), /merged into main/);
 });
 
-await repoTest("closing the owner of a stalled read cannot leave the next popup checking forever", async ({ at, count, replies, advance }) => {
-  replies.wt = new Promise(() => {});
+await repoTest("a hint that one popup asked for comes to the next one, and a read that failed starts again", async ({ at, count, replies }) => {
+  const wt = Promise.withResolvers();
+  replies.wt = wt.promise;
   const first = at("org/stalled");
   await turn();
   first.key("escape");
@@ -115,7 +117,7 @@ await repoTest("closing the owner of a stalled read cannot leave the next popup 
   await turn();
   assert.match(next.rows()[1], /^Remove and delete branch, checking, unavailable/);
   assert.deepEqual(count("wt"), [1]);
-  advance(60_000);
+  wt.reject(Error("it took too long"));
   await turn();
   assert.match(next.rows()[1], /^Remove and delete unmerged branch…/, "it asks first when Worktrunk gave no answer");
   delete replies.wt;
@@ -228,18 +230,17 @@ await repoTest("closing one popup keeps pending and fresh hints for the next, an
   wt.resolve(MERGED);
   await turn();
   assert.equal(names(next).at(-1), "Clean up 1 merged…");
-  assert.equal(names(first).at(-1), "New worktree…", "a closed popup receives no late updates");
   prs.resolve('[{"number":8,"headRefName":"feat/x","state":"OPEN"}]');
   await next.settle();
   const again = at("org/slow");
   await again.settle();
   assert.deepEqual(count("worktree", "wt", "prs"), [3, 1, 1]);
-  assert.equal(again.view.hints.prs.get("feat/x").number, 8);
+  assert.equal(again.view.steps.reads.hints.prs.get("feat/x").number, 8);
 });
 
 await repoTest("expired or failed hints are read again by source, and an older answer cannot replace a newer one", async ({ cx, at, count, launch, replies, advance }) => {
   const old = Promise.withResolvers(), changed = '{"items":[{"branch":"feat/x","worktree":{"changes":{"modified":true}}}]}';
-  launch.repos = "org/retry\tRetry\t/org/retry/main\t0\n";
+  launch.repos = checkouts("org/retry/main");
   replies.wt = old.promise;
   const ui = open({}, cx);
   await ui.settle();
@@ -259,7 +260,7 @@ await repoTest("expired or failed hints are read again by source, and an older a
   old.resolve(changed);
   await ui.settle();
   assert.equal(names(ui).at(-1), "Clean up 1 merged…");
-  const again = at("org/retry");
+  const again = at("org/retry", "checkouts", { path: `${root}/projects/org/retry/linked` });
   await again.settle();
   assert.equal(names(again).at(-1), "Clean up 1 merged…");
   assert.deepEqual(count("wt", "prs"), [3, 2]);
@@ -294,15 +295,33 @@ await repoTest("the actions of a pull request name the reviewed repository, and 
   none.choose("Create PR");
   none.choose("Create PR");
   await none.settle();
-  assert.deepEqual(browsed(), [["pr", "create", "--web", "--head", "feat/x", "--repo", "github.com/kit/aspen"]]);
+  assert.deepEqual(browsed(), [["pr", "create", "--head", "feat/x", "--web", "--repo", "github.com/kit/aspen"]]);
   replies.head = '[{"number":12,"headRefName":"feat/x","state":"OPEN","isCrossRepository":false}]';
-  replies.browse = { code: 1, stdout: "", stderr: "no browser\n" };
+  replies.browse = { code: 4, stdout: "", stderr: SIGNED_OUT };
   const ui = at("org/pr", "actions");
   await ui.settle();
   ui.choose("Open PR #12 in browser");
-  await ui.settle();
+  await until(() => app.notices.length, "the note comes after the popup closed");
   assert.deepEqual(browsed()[1], ["pr", "view", "12", "--web", "--repo", "github.com/kit/aspen"]);
-  assert.equal(app.notices.at(-1).title, "Cannot open PR #12");
+  assert.deepEqual([app.notices.at(-1).title, app.notices.at(-1).body], ["Cannot open PR #12", SIGNED_OUT.trim()], "the first line of gh says what to do");
+});
+
+await repoTest("a pin and the account of a project are saved when the popup closes at once, and Spaces knows the pin", async ({ cx, launch, accounts, launched, pins }) => {
+  launch.repos = REPOS;
+  const repos = open({}, cx);
+  await repos.settle();
+  repos.key("down");
+  repos.key("ctrl-s");
+  repos.key("escape");
+  await until(() => app.shared["workbench-start.pinsChanged"]);
+  assert.deepEqual([pins.text, app.closed], ["kit/aspen\nacme/api\n", ["o1"]]);
+  const ui = accounts();
+  await ui.settle();
+  launch.write = { code: 1, stdout: "", stderr: "workbench: the disk is full\n" };
+  ui.key("ctrl-s");
+  ui.key("escape");
+  await until(() => app.notices.length);
+  assert.deepEqual([launched.at(-1)[0], app.notices[0].title], ["project /w use claude-low", "Cannot use Claude Code · low for this project"]);
 });
 
 await repoTest("a removal that loses work asks first, starts on going back, and sends what the question said", async ({ at, replies }) => {
@@ -313,7 +332,7 @@ await repoTest("a removal that loses work asks first, starts on going back, and 
   assert.match(ui.text(), /Discard 1 changed file\?.*Worktrunk saves them.*M a\.js.*↵ choose Esc back/);
   assert.equal(ui.row(), "Back, keep everything");
   ui.key("enter");
-  assert.deepEqual([ui.view.step, app.runs], ["actions", []]);
+  assert.deepEqual([ui.view.steps.step, app.runs], ["actions", []]);
   ui.choose("Remove worktree, keep branch…");
   ui.key("down");
   ui.key("enter", true);
@@ -347,18 +366,18 @@ await repoTest("a second Enter or click before the popup closes starts or opens 
   };
   const w = { folder: "/w" }, team = "Claude Code · team";
   assert.deepEqual(await twice(w, "New terminal"), [["space.new", { folder: "/w", machine: "" }]]);
+  assert.deepEqual(await twice({ ...w, space: "s1" }, "New terminal"), [["tab.new", { space: "s1", folder: "/w" }]], "from the + menu of the tabs");
   assert.deepEqual(await twice(w, "Resume a session…"), []);
-  assert.deepEqual(app.overlays.map((o) => o.props), [{ step: "search", recent: true, query: "repo:/w/ ", agents: [{}] }]);
-  assert.deepEqual(await twice(w, team), [], "a stale choice cannot start a missing script");
-  assert.equal(app.notices.at(-1).title, "Cannot start Claude");
-  assert.deepEqual(await twice({ ...w, step: "continue", session: { target: "/saved", title: "Fix", profile: "claude-low" } }, team), [started(["--session", "/saved", "--account", "claude-team"])]);
+  assert.deepEqual(app.overlays.map((o) => o.props), [{ step: "search", recent: true, query: "repo:/w/ " }]);
+  assert.deepEqual(await twice(w, team), [["space.new", { folder: "/w", machine: "", argv: startsClaude("claude-team") }]]);
+  assert.deepEqual(await twice({ ...w, step: "continue", session: { id: "abc", title: "Fix", profile: "claude-low" } }, team), [started(["continue", "abc", "claude-low", "claude-team"])]);
   for (const step of ["fork", "summary"]) {
     const props = { ...w, step, session: { id: "abc", title: "Fix", profile: "codex-team" } };
-    assert.deepEqual(await twice(props, team), [started([`--${step}`, "abc", "--from", "codex-team", "--account", "claude-team"])]);
+    assert.deepEqual(await twice(props, team), [started([step, "abc", "codex-team", "claude-team"])]);
   }
   const from = [{ id: "a1", profile: "claude-low", folder: "/w" }, { id: "b2", profile: "codex-team", folder: "/x" }];
   assert.deepEqual(await twice({ ...w, step: "combine", session: { title: "2 sessions", from } }, team),
-    [started(["--combine", "--account", "claude-team", "a1", "claude-low", "/w", "b2", "codex-team", "/x"])]);
+    [started(["combine", "claude-team", "a1", "claude-low", "/w", "b2", "codex-team", "/x"])]);
   assert.deepEqual(await twice({}, "New empty space"), [["space.new"]]);
   assert.deepEqual(await twice({}, null, (ui) => ui.choose("Codex")), []);
   const [connect] = app.overlays;
@@ -367,139 +386,76 @@ await repoTest("a second Enter or click before the popup closes starts or opens 
 
 await popupTest("Esc closes the providers back to the list that loaded under them", async () => {
   const list = Promise.withResolvers();
-  app.exec = async () => ({ code: 0, stdout: await list.promise, stderr: "" });
+  app.exec = () => list.promise;
   const ui = open();
   ui.choose("Connect account…");
-  assert.deepEqual([ui.view.title(), names(ui)], ["Connect an account", ["Claude Code", "Codex", "Antigravity", "Grok"]]);
+  assert.deepEqual([ui.view.steps.title(), names(ui)], ["Connect an account", ["Claude Code", "Codex", "Antigravity", "Grok"]]);
   assert.match(ui.rows()[2], /May share the keyring/);
   list.resolve(REPOS);
   await ui.settle();
   ui.key("escape");
   assert.match(ui.row(), /^Connect account…/);
-  assert.equal(names(ui)[0], "Aspen");
+  assert.equal(names(ui)[0], "api");
 });
 
-/** Normal Herdr with the Accounts mod in a disposable home. */
+/** A home with an Accounts mod that the test can remove. */
 function accountsHome(name) {
-  const home = scratch + "/" + name, root = home + "/.local/share/herdr-workbench";
-  app.appHome = home + "/.config/herdr-app";
-  const mod = app.appHome + "/mods/workbench-accounts/scripts", script = mod + "/session.py";
-  mkdirSync(root + "/bin", { recursive: true });
-  mkdirSync(mod, { recursive: true });
-  writeFileSync(script, "");
-  return { root, script, foreground: mod + "/foreground.zsh", bin: root + "/bin" };
+  app.appHome = `${scratch}/${name}/.config/herdr-app`;
+  const scripts = scriptsIn(app.appHome);
+  mkdirSync(scripts, { recursive: true });
+  writeFileSync(`${scripts}/session.py`, "");
+  return scripts;
 }
 
-await repoTest("without the launcher a branch cannot start a worktree before its account fails", async ({ at }) => {
-  accountsHome("standalone");
-  const execute = app.exec;
-  app.exec = async (name, args, options) => {
-    if (name === "python3" && args.at(-1) === "profiles") return { code: 0, stdout: "claude-team\tClaude Code\tclaude\t\t\t\t0\n", stderr: "" };
-    if (name.endsWith("/bin/workbench")) throw Error("The launcher is unavailable.");
-    return execute(name, args, options);
-  };
+await repoTest("a new session of Claude Code starts under a shell that waits, and others start directly", async ({ accounts }) => {
+  for (const [name, argv] of [["Claude Code · team", startsClaude("claude-team")], ["Codex · team", session("start", "codex-team")]]) {
+    const ui = accounts();
+    await ui.settle();
+    ui.choose(name);
+    await ui.settle();
+    assert.deepEqual(app.runs.splice(0), [["space.new", { folder: "/w", machine: "", argv }]]);
+  }
+});
+
+/** The popup of a new worktree at its accounts. */
+async function newWorktree(at) {
   const ui = at("org/api", "branch");
   ui.type("feat/new");
   ui.key("enter");
   await ui.settle();
+  return ui;
+}
+
+await repoTest("without the Accounts mod no list loads and no worktree starts", async ({ at, launch }) => {
+  rmSync(accountsHome("none"), { recursive: true });
+  launch.accounts = { code: 2, stdout: "", stderr: "can't open file" };
+  const ui = await newWorktree(at);
   ui.key("enter");
   await ui.settle();
   assert.deepEqual(app.runs, []);
-  assert.match(ui.text(), /launcher/);
+  assert.match(ui.text(), /Install the Workbench Accounts mod\./);
 });
 
-for (const failure of ["disappears", "fails"]) await repoTest("a worktree cannot start if the launcher " + failure + " after the list loads", async ({ at }) => {
-  const { bin } = accountsHome(failure), execute = app.exec;
-  writeFileSync(bin + "/workbench", "");
-  app.exec = (name, args, options) => execute(name.endsWith("/bin/workbench") ? command : name, args, options);
-  const ui = at("org/api", "branch");
-  ui.type("feat/new");
-  ui.key("enter");
-  await ui.settle();
+for (const when of ["the list loads", "check-start", "project"]) await repoTest(`an Accounts mod that goes away after ${when} cannot open a worktree`, async ({ at }) => {
+  const scripts = accountsHome("late-" + when.replace(/ .*/, "")), ui = await newWorktree(at), { exec } = app;
   assert.ok(ui.rows().length);
-  if (failure === "disappears") renameSync(bin + "/workbench", bin + "/gone");
-  else app.exec = async () => ({ code: 1, stdout: "", stderr: "launcher failed" });
-  ui.key("enter");
-  await ui.settle();
-  assert.deepEqual(app.runs, []);
-  assert.match(app.notices[0].body, /launcher/);
-});
-
-await repoTest("Start lists and opens a ready Claude account without the launcher", async ({ accounts }) => {
-  const { root, script, foreground } = accountsHome("ready");
-  writeFileSync(foreground, "");
-  app.exec = async (name, args) => {
-    assert.deepEqual([name, ...args], ["python3", "-ISB", script, "profiles"]);
-    return { code: 0, stdout: "claude-team\tClaude Code\tclaude\t\t\t\t0\n", stderr: "" };
+  if (when === "the list loads") rmSync(scripts, { recursive: true });
+  else app.exec = async (name, args, options) => {
+    const reply = await exec(name, args, options);
+    if (args.includes(when)) rmSync(scripts, { recursive: true });
+    return reply;
   };
-  const ui = accounts();
-  await ui.settle();
-  ui.choose("Claude Code · team");
-  ui.choose("Claude Code · team");
-  await ui.settle();
-  assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "", argv: ["/bin/zsh", "-dfim", foreground, "python3", "start", "claude-team"] }]]);
-
-  symlinkSync(root + "/missing", root + "/project-accounts.json");
-  const invalid = accounts();
-  await invalid.settle();
-  invalid.key("enter");
-  await invalid.settle();
-  assert.equal(app.runs.length, 1, "a broken preference must require an explicit account");
-  assert.equal(invalid.get("rs-project-problem").$role, "alert");
-});
-
-await repoTest("an installed launcher still owns recovery for direct Claude starts", async ({ accounts }) => {
-  const { bin, script, foreground } = accountsHome("launcher"), execute = app.exec;
-  writeFileSync(bin + "/workbench", "");
-  writeFileSync(foreground, "");
-  app.exec = (name, args, options) => execute(name === bin + "/workbench" ? command : name, args, options);
-  const ui = accounts();
-  await ui.settle();
-  ui.choose("Claude Code · team");
-  await ui.settle();
-  assert.deepEqual(app.runs, [["space.new", { folder: "/w", machine: "", argv: ["python3", "-ISB", script, "start", "claude-team"] }]]);
-});
-
-await repoTest("a case variant of a project mapping still requires explicit selection", async ({ accounts }) => {
-  const { root } = accountsHome("case");
-  writeFileSync(root + "/Project-accounts.json", "{}");
-  app.exec = async () => ({ code: 0, stdout: "claude-default\tClaude Code\tclaude\t\t\t\t1\n", stderr: "" });
-  const ui = accounts();
-  await ui.settle();
   ui.key("enter");
   await ui.settle();
   assert.deepEqual(app.runs, []);
-  assert.equal(ui.get("rs-project-problem").$role, "alert");
+  assert.deepEqual(app.notices.map(({ title, body }) => [title, body]), [["Cannot open feat/new", "Install the Workbench Accounts mod."]]);
 });
 
 await repoTest("a listed account with invalid launch options cannot start a worktree", async ({ at, launch }) => {
-  const ui = at("org/test", "branch");
-  ui.type("feat/new");
-  ui.key("enter");
-  await ui.settle();
-  launch.write = { code: 1, stdout: "", stderr: "Invalid options" };
+  const ui = await newWorktree(at);
+  launch.check = { code: 1, stdout: "", stderr: "Invalid options" };
   ui.key("enter");
   await ui.settle();
   assert.deepEqual(app.runs, []);
   assert.match(app.notices[0].body, /Invalid options/);
-});
-
-for (const check of ["check-start", "project-accounts"]) await repoTest("a launcher lost during " + check + " cannot open a worktree", async ({ at }) => {
-  const { bin } = accountsHome("late-" + check), execute = app.exec;
-  writeFileSync(bin + "/workbench", "");
-  let checking = false;
-  app.exec = async (name, args, options) => {
-    const reply = await execute(name.endsWith("/bin/workbench") ? command : name, args, options);
-    if (checking && args.includes(check)) renameSync(bin + "/workbench", bin + "/gone");
-    return reply;
-  };
-  const ui = at("org/api", "branch");
-  ui.type("feat/new");
-  ui.key("enter");
-  await ui.settle();
-  checking = true;
-  ui.key("enter");
-  await ui.settle();
-  assert.deepEqual(app.runs, []);
-  assert.match(app.notices[0].body, /launcher/);
 });

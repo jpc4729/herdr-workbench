@@ -1,4 +1,4 @@
-"""Run checks.py of the report-checks skill in a scratch home and app home, with a fake hc and session reader."""
+"""Run checks.py of the report-checks skill in a scratch home and app home, with a fake hc and fake readers of the session."""
 
 import json
 import os
@@ -14,35 +14,42 @@ from pathlib import Path
 from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
-from skill import HC, SECRET, SESSION, SUPPORT, SessionCase, png
+from skill import HC, REPO, SECRET, SESSION, SUPPORT, SessionCase, png
 
 OTHER = "01942906-c44c-7501-90cb-a471bc665c90"
 DAY = 24 * 60 * 60 * 1000
-STEP = {"id": "call-1", "agent": "", "at": 1000, "end": 2000, "state": "done", "kind": "command",
-        "text": "", "cwd": "/", "folder": "/repo", "exit": 0, "test": True, "masked": False}
+STEP = {"id": "call-1", "agent": "", "at": 1000, "end": 2000, "folder": "/repo", "exit": 0, "masked": False}
 NOTE = {"text": "a", "note": "n"}
 
-# The identify request is an argument. The work request, which can have a command, comes on stdin.
 READER = r'''
 import json, os, signal, sys
 from pathlib import Path
-home, args, stdin = Path(__file__).resolve().parents[1], sys.argv[1:], sys.stdin.read()
+home, args, stdin = Path(__file__).resolve().parents[4], sys.argv[1:], sys.stdin.read()
 with (home / "log").open("a") as log:
-    log.write(json.dumps({"args": args, "stdin": stdin}) + "\n")
+    log.write(json.dumps({"program": Path(__file__).name, "args": args, "stdin": stdin}) + "\n")
 plan = json.loads((home / "plan").read_text())
-if args:
-    request = json.loads(args[0])
-    print(json.dumps({"live": [{**request["live"][0], **plan["identity"]}]}))
-elif plan.get("kill"):
+'''
+SEARCH = READER + r'''
+print(json.dumps({"live": [{**json.loads(args[0])["live"][0], **plan["identity"]}]}))
+'''
+# A request can have a command, so it comes on stdin.
+WORK = READER + r'''
+if plan.get("kill"):
     os.kill(os.getppid(), signal.SIGKILL)
-elif plan.get("old"):
-    print('{"error":"Session history is unavailable."}')
+elif plan.get("unknown"):
+    print('{"status":"unknown","reason":"unreadable"}')
 else:
-    step = plan["steps"].get(json.loads(stdin).get("command"))
-    here = plan.get("here", True) and bool(step and step["folder"])
-    owner = {**plan["identity"], **plan.get("answers", {})}
-    more = {"mixed": False, "later": None, "files": [], "cut": {"agents": 0}, **plan.get("reply", {})}
-    print(json.dumps({"status": "ok", "session": owner, "step": step, "here": here, "agents": plan["agents"], **more}))
+    reply = {"status": "ok", "session": {**plan["identity"], "start": 1, "end": 2, **plan.get("answers", {})}}
+    request = json.loads(stdin)
+    if "command" in request:
+        step = plan["steps"].get(request["command"])
+        reply.update(step=step, here=plan.get("here", True) and bool(step and step["folder"]), mixed=False, later=None)
+    else:
+        agents = plan["agents"]
+        if not request.get("reports"):
+            agents = [{**one, "runs": [{**run, "report": "not asked"} for run in one["runs"]]} for one in agents]
+        reply.update(steps=[], files=[], agents=agents, cut={"agents": 0, "steps": 0})
+    print(json.dumps({**reply, **plan.get("reply", {})}))
 '''
 
 
@@ -77,7 +84,8 @@ def mode(path):
 class Checks(SessionCase):
     entry = "report-checks/scripts/checks.py"
     kind = "checks"
-    programs: ClassVar[dict] = {"hc": HC, "workbench-search": READER}
+    programs: ClassVar[dict] = {"hc": HC}
+    readers: ClassVar[dict] = {"search.py": SEARCH, "work.py": WORK}
     if not Path("/usr/bin/sips").is_file():
         programs["sips"] = SIPS.replace("@SUPPORT@", repr(str(SUPPORT)))
     wide_picture = png(2000, 1000)
@@ -86,7 +94,9 @@ class Checks(SessionCase):
         super().setUp()
         if "sips" in self.programs:
             fake = self.bin / "sips"
-            self.script.write_text(self.script.read_text().replace('"/usr/bin/sips"', repr(str(fake))))
+            pictures = self.script.parent / "checking/pictures.py"
+            self.assertIn('"/usr/bin/sips"', pictures.read_text())
+            pictures.write_text(pictures.read_text().replace('"/usr/bin/sips"', repr(str(fake))))
         self.plan()
         self.wide = self.home / "wide.png"
         self.wide.write_bytes(self.wide_picture)
@@ -150,7 +160,7 @@ class Checks(SessionCase):
             "check 1 must be an object": [SECRET],
             "can have only one of picture, command, review": [self.picture(command=SECRET)],
             "failed must be true or false": [self.picture(failed="yes")],
-            "`failed` is only for a picture or a note. The session record says it for a command": [{"text": "a", "command": SECRET, "failed": False}],
+            "`failed` is only for a picture or a note. The proof says it for a command": [{"text": "a", "command": SECRET, "failed": False}],
         }.items():
             with self.subTest(message):
                 self.refused(message, self.report(*checks))
@@ -378,7 +388,7 @@ class Checks(SessionCase):
 
     def test_a_command_with_no_clear_result_is_no_proof(self):
         for words, step in {"no finished run of exactly this command": None, "can be 0 after a failure": {**STEP, "masked": True},
-                            "was stopped": {**STEP, "exit": None, "state": "stopped"}, "could not start this command": {**STEP, "exit": 127}}.items():
+                            "could not start this command": {**STEP, "exit": 127}}.items():
             self.plan(steps={"test": step} if step else {})
             self.refused(words, self.report(NOTE, {"text": SECRET, "command": "test"}))
         for words, reply in {"a newer run of this command has no result": {"later": "stopped"}, "failed in another one": {"mixed": True}}.items():
@@ -389,12 +399,12 @@ class Checks(SessionCase):
         self.assertEqual([line.partition(":")[0] for line in done.stderr.splitlines()][1:], ["Group 1, check 2", "Group 1, check 3"])
 
     def test_a_reader_that_cannot_answer_is_no_reason_to_drop_the_proof(self):
-        for plan in ({"old": True}, {"answers": {"id": OTHER}, "steps": {"test": STEP}}):
+        for plan in ({"unknown": True}, {"answers": {"id": OTHER}, "steps": {"test": STEP}}):
             self.plan(**plan)
             self.refused("Save again in a moment", self.report({"text": "a", "command": "test"}))
 
     def agent(self, name, *reports, state="done", kind="reviewer"):
-        return {"id": "a1", "type": kind, "name": name, "runs": [
+        return {"type": kind, "name": name, "runs": [
             {"state": state, "start": n * 10, "end": None if state == "running" else n * 10 + 5, "report": said} for n, said in enumerate(reports, 1)]}
 
     def test_the_verdict_of_a_review_comes_from_the_session_record(self):
@@ -432,19 +442,96 @@ class Checks(SessionCase):
         self.plan(reply={"cut": {"agents": 3}})
         self.refused("one of the oldest", content)
 
+    def test_a_workbench_review_needs_the_latest_report_of_this_session(self):
+        run = self.home / "run"
+        logs = run / "logs"
+        logs.mkdir(parents=True)
+        check = {"text": "Review", "review": {"name": "look", "run": str(run)}}
+        report = self.report(check)
+        owner = logs / "look.a1.reviewer.json"
+        session = {"tool": "claude", "profile": "claude-work", "id": SESSION}
+        owner.write_text(json.dumps(session))
+        rounds = logs / "look.rounds.json"
+        rounds.write_text('{"1": 1}')
+        ready = "VERDICT: ready | nothing open"
+        (logs / "look.a1.r1.md").write_text(ready)
+        self.save(check, rate=10)
+        self.assertEqual(json.loads(self.run_skill("show").stdout)["groups"][0]["checks"], [check])
+        self.assertTrue(self.checks()[0]["review"]["ready"])
+        # An agent of the same name in the transcript cannot answer a Workbench message.
+        self.plan(agents=[self.agent("look", ready)])
+        (logs / "look.msg.1.md").write_text("Check the export again.")
+        self.refused("latest report", report)
+        rounds.write_text('{"1": 2}')
+        self.refused("latest report", report)
+        latest = logs / "look.a1.r2.md"
+        latest.write_text("**Waiting:** the tests still run\n" + ready)
+        self.refused("has not finished", report)
+        latest.write_text("P1 rows are lost\nVERDICT: not ready | rows are lost")
+        self.refused("at most 4", self.report(check, rate=10))
+        self.save(check, rate=4)
+        review = self.checks()[0]["review"]
+        self.assertEqual((self.checks()[0]["failed"], review["ready"], review["reason"]), (True, False, "rows are lost"))
+        self.assertEqual(review["start"], rounds.stat().st_mtime_ns // 1_000_000)
+        self.assertEqual(review["at"], latest.stat().st_mtime_ns // 1_000_000)
+        owner.write_text(json.dumps({**session, "profile": "claude-other"}))
+        self.refused("another session", report)
+        owner.write_text(json.dumps(session))
+        latest.unlink()
+        latest.symlink_to(logs / "look.a1.r1.md")
+        self.refused("latest report", report)
+        rounds.write_text('{"1": 2, "10": 1, "2": 1}')
+        self.refused("latest report", report)
+        (logs / "look.a10.reviewer.json").write_text(json.dumps(session))
+        (logs / "look.a10.r1.md").write_text(ready)
+        self.save(check, rate=10)
+        self.assertTrue(self.checks()[0]["review"]["ready"])
+        self.refused("Workbench name", self.report({"text": "a", "review": {"name": "../x", "run": str(run)}}))
+
+    def test_a_commit_does_not_hide_a_change_after_a_proof(self):
+        self.plan(steps={"test": STEP})
+        (self.repo / "order.txt").write_text("1")
+        self.git("add", "order.txt")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "add")
+        done = self.attempt({"text": "a", "command": "test"}, rate=10)
+        self.assertIn("1 file changed after these checks: order.txt.", done.stdout)
+        self.assertFalse(self.checks()[0]["failed"])
+
+    def test_a_failed_git_status_is_not_a_clean_checkout(self):
+        self.plan(steps={"test": STEP})
+        git = self.bin / "git"
+        for command in ("status", "rev-list", "diff"):
+            git.write_text(f'#!/bin/sh\ncase " $* " in *" {command} "*) exit 1;; esac\nexec "{shutil.which("git")}" "$@"\n')
+            git.chmod(0o700)
+            done = self.attempt({"text": "a", "command": "test"})
+            self.assertIn("Cannot read the changes in Git", done.stdout, command)
+            self.assertFalse(self.checks()[0]["failed"])
+
+    def test_a_conversion_that_failed_leaves_no_half_picture(self):
+        """macOS can leave a file that it did not finish."""
+        sips = self.bin / "broken"
+        sips.write_text('#!/bin/sh\nfor last; do :; done\ncase $2 in\n'
+                        'format) printf "x\\n  format: png\\n  pixelWidth: 20\\n  pixelHeight: 10\\n";;\n'
+                        '*) printf 12345678 > "$last"; exit 1;; esac\n')
+        sips.chmod(0o700)
+        pictures = self.script.parent / "checking/pictures.py"
+        pictures.write_text(re.sub(r'common\.program\([^,]+', lambda _: f"common.program({str(sips)!r}", pictures.read_text()))
+        self.refused("macOS could not convert the picture", self.report(self.picture()))
+
     def test_a_proof_from_before_the_last_change_is_named(self):
         self.plan(steps={"test": STEP})
         (self.repo / "one.txt").write_text("1")
         os.utime(self.wide, (time.time() + 60,) * 2)
         done = self.attempt(NOTE, self.picture(), {"text": "a", "command": "test"})
-        self.assertEqual(done.stdout.splitlines()[1:], ['Group 1, check 3: 1 file changed after it, such as "one.txt". If that can change the result, check it again and save again.'])
+        self.assertEqual(done.stdout.splitlines()[1:], ['1 file changed after these checks: one.txt.', 'Group 1, check 3: 1 file changed after it, such as "one.txt". If that can change the result, check it again and save again.'])
         os.utime(self.repo / "one.txt", (0, 0))
         self.assertEqual(len(self.attempt({"text": "a", "command": "test"}).stdout.splitlines()), 1)
         # The session record knows its edits also after a commit, and a review can be old too.
         edited = [{"path": str(self.repo / "two.txt"), "checkout": str(self.repo), "last": 3000}, {"path": "/copy/x", "checkout": "/copy", "last": 9000}]
         self.plan(steps={"test": STEP}, agents=[self.agent("Review it", "VERDICT: ready | fine")], reply={"files": edited})
         lines = self.attempt({"text": "a", "command": "test"}, {"text": "b", "review": "Review it"}).stdout.splitlines()[1:]
-        self.assertEqual([line.partition(". ")[0] for line in lines], [f'Group 1, check {n}: 1 file changed after it, such as "two.txt"' for n in (1, 2)])
+        self.assertEqual(lines[0], "1 file changed after these checks: two.txt.")
+        self.assertEqual([line.partition(". ")[0] for line in lines[1:]], [f'Group 1, check {n}: 1 file changed after it, such as "two.txt"' for n in (1, 2)])
         # An edit during a review, which here runs from 10 to 15, can be one that the reviewer did not see.
         edited[0]["last"] = 12
         self.plan(agents=[self.agent("Review it", "VERDICT: ready | fine")], reply={"files": edited})
@@ -470,9 +557,6 @@ class Checks(SessionCase):
 
         nothing("no Herdr terminal", HC_TERMINAL_ID=None)
         nothing("does not know this terminal", HC_TERMINAL_ID="t8")
-        self.app.rmdir()
-        nothing("no folder here")
-        self.app.mkdir()
         self.show("zsh")
         nothing("no session that the window can read")
         with sp.Popen(["/bin/sleep", "60"]) as other:
@@ -484,10 +568,14 @@ class Checks(SessionCase):
         self.show("claude")
         self.plan(key="")
         nothing("could not identify")
-        (self.bin / "workbench-search").unlink()
+        (self.scripts / "search.py").unlink()
         nothing("could not identify")
-        (self.bin / "workbench-sets.py").unlink()  # a copy of the skill for another tool
+        saver = self.saver.rename(self.saver.with_name("gone"))  # a copy of the skill for another tool
         nothing("Nothing saved: this copy of the skill is not in an installed")
+        saver.rename(self.saver)
+        shutil.rmtree(self.scripts)
+        done = self.run_skill("show")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "The Accounts mod of Workbench is missing. The skills need it to find your session and your data.\n"))
 
     def test_private_text_goes_out_only_on_stdin_and_each_report_names_its_session(self):
         started = time.time_ns() // 1_000_000
@@ -497,9 +585,10 @@ class Checks(SessionCase):
         folder, saved = self.save({"text": SECRET, "command": SECRET}, cwd=tree)
         live = {"tool": "claude", "pid": os.getpid(), "cwd": str(self.repo)}
         identify, work, files = (json.loads(line) for line in (self.home / "log").read_text().splitlines())
-        self.assertEqual((files["args"], json.loads(files["stdin"])), ([], {"op": "work", "live": live}))
+        self.assertEqual([line["program"] for line in (identify, work, files)], ["search.py", "work.py", "work.py"])
+        self.assertEqual((files["args"], json.loads(files["stdin"])), ([], {"live": live, "since": STEP["at"]}))
         self.assertEqual([json.loads(arg) for arg in identify["args"]], [{"op": "identify", "live": [live]}])
-        self.assertEqual((work["args"], json.loads(work["stdin"])), ([], {"op": "work", "live": live, "command": SECRET, "folder": str(tree)}))
+        self.assertEqual((work["args"], json.loads(work["stdin"])), ([], {"live": live, "command": SECRET, "folder": str(tree)}))
         self.assertEqual({key: saved[key] for key in ("schema", "session", "repo", "checkout", "branch", "commit")},
                          {"schema": 1, "session": {"tool": "claude", "profile": "claude-work", "id": SESSION},
                           "repo": str(self.repo / ".git"), "checkout": str(tree), "branch": "feat/x", "commit": self.git("rev-parse", "HEAD")})
@@ -512,6 +601,44 @@ class Checks(SessionCase):
         self.assertEqual([saved[key] for key in ("repo", "checkout", "branch", "commit")], [None] * 4)
         work = json.loads((self.home / "log").read_text().splitlines()[-1])
         self.assertEqual(json.loads(work["stdin"])["folder"], str(self.home))
+
+    def test_the_real_readers_prove_a_command_and_a_review(self):
+        for name in self.readers:
+            shutil.copy(REPO / "herdr-app/mods/accounts/scripts" / name, self.scripts / name)
+        account = self.home / "accounts/claude-work"
+        config = account / ".claude"
+        project = config / "projects/p"
+        agent = project / SESSION / "subagents/agent-a1"
+        agent.parent.mkdir(parents=True)
+        (config / "sessions").mkdir()
+        for path in (account.parent, account, config):
+            path.chmod(0o700)
+        for path in (self.home / ".workbench-root", account / ".ready"):
+            path.touch(0o600)
+        (config / f"sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": SESSION, "cwd": str(self.repo)}))
+
+        def record(second, kind, *content, **more):
+            return json.dumps({"type": kind, "timestamp": f"2026-01-02T03:04:{second:02}.000Z", "cwd": str(self.repo),
+                               "message": {"role": kind, "content": content, **more}}) + "\n"
+
+        def call(second, sid, name, extra=None, **given):
+            result = json.loads(record(second + 1, "user", {"type": "tool_result", "tool_use_id": sid, "content": "fine"}))
+            return record(second, "assistant", {"type": "tool_use", "id": sid, "name": name, "input": given}) + json.dumps(
+                {**result, "toolUseResult": extra or {}}) + "\n"
+
+        (project / f"{SESSION}.jsonl").write_text(
+            call(1, "test", "Bash", command="npm test") + call(3, "hidden", "Bash", command="npm test; true")
+            + call(5, "review", "Agent", {"status": "completed", "agentId": "a1"}, subagent_type="reviewer", description="Review it"))
+        agent.with_suffix(".meta.json").write_text(json.dumps({"agentType": "reviewer", "description": "Review it"}))
+        agent.with_suffix(".jsonl").write_text(
+            record(6, "assistant", {"type": "text", "text": "All good.\n\nVERDICT: ready | nothing open"}, stop_reason="end_turn"))
+        self.save({"text": "a", "command": "npm test"}, {"text": "b", "review": "Review it"})
+        command, review = self.checks()
+        self.assertEqual({name: command["command"][name] for name in ("step", "agent", "folder", "here", "exit")},
+                         {"step": "test", "agent": "", "folder": str(self.repo), "here": True, "exit": 0})
+        self.assertEqual({name: review["review"][name] for name in ("ready", "reason", "report")},
+                         {"ready": True, "reason": "nothing open", "report": "All good."})
+        self.refused("can be 0 after a failure", self.report({"text": "a", "command": "npm test; true"}))
 
     def test_the_example_in_the_help_is_valid(self):
         example = json.loads(re.search(r"^\{.*?^.*\]\}\]\}$", self.run_skill("--help").stdout, re.MULTILINE | re.DOTALL)[0])

@@ -2,12 +2,12 @@
 // popup stop when it closes.
 import { run } from "herdr";
 import { ICON, chromeIcon } from "../../../shared/ui/icon.js";
-import { formatShortcut } from "../../../shared/window/shortcut.js";
-import { onMac } from "../../../shared/window/files/reveal.js";
+import { formatShortcut } from "../../../shared/ui/shortcut.js";
+import { onMac } from "../../../shared/window/platform.js";
 
 /** @import { Item } from "../../../shared/ui/layout/menu.js" */
 /** @import { Letter } from "../../../shared/git/checkout/letters.js" */
-/** @import { Group } from "../../../shared/ui/lists/changed-files.js" */
+/** @import { Group } from "../../../shared/git/checkout/groups.js" */
 /**
  * What the menu and its commands know of a row. `path` is full, and `checkout` and `key` say which row
  * of which list it was.
