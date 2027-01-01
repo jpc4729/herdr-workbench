@@ -411,7 +411,7 @@ def test_history_accounts(bench):
         "saved-bak": lambda home: None,
         "linked-marker": link_marker,
         "soft": lambda home: link_history(home, Path.symlink_to),
-        "hard": lambda home: link_history(home, Path.hardlink_to),
+        "hard": lambda home: link_history(home, lambda new, old: os.link(old, new)),
         "removed": lambda home: (home / ".ready").unlink(),
         "pending": lambda home: (home / ".pending").touch(mode=0o600),
         "filled": lambda home: (home / ".ready").write_text("yes"),
@@ -516,7 +516,7 @@ def test_history_commands(bench):
     check("only clean-history removes the prompts", code == 0 and out["removed"] == 2, err or out)
     check(
         "clean-history changes only the managed accounts",
-        [now == then for now, then in zip(after, before, strict=True)] == [False, True, False, True],
+        [now == then for now, then in zip(after, before)] == [False, True, False, True],
     )
 
 

@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 import stat
-import tempfile
 import time
 from pathlib import Path
 
@@ -37,16 +36,6 @@ def open_cache(path, flags):
         os.close(fd)
         raise OSError("not a regular cache file")
     return fd
-
-
-def save(path, value):
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as out:
-        try:
-            json.dump(value, out)
-            out.close()
-            os.replace(out.name, path)
-        finally:
-            Path(out.name).unlink(missing_ok=True)
 
 
 def clear(tool, env):

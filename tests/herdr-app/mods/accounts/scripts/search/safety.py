@@ -65,7 +65,7 @@ def nothing_in_the_cache_can_be_another_file(home):
             assert "error" in home.ask("query"), path
             path.chmod(0o600)
     assert outside.read_text() == "x"
-    # The old program has its own index, and none of its files are touched.
+    # An earlier version has its own index, and none of its files are touched.
     assert not (home.cache / "index.sqlite3").exists()
 
 

@@ -4,7 +4,7 @@ Start with the [prerequisites](docs/install.md#install-on-macos) and the [checks
 
 ## Where things are
 
-Each folder has one job, and `tests/` has the same folders.
+Each folder has one job.
 
 | Path             | What it has                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------------- |
@@ -15,9 +15,9 @@ Each folder has one job, and `tests/` has the same folders.
 | `rules/`         | The flow, which each main session loads. Test it for all four tools, and keep it short.      |
 | `themes/`        | The colors of VS Code for the tools, which a start gives them                                |
 | `bin/`           | `scratch`, which gives an agent a temporary folder                                           |
-| `scripts/`       | Programs for this checkout: `pack-layout` installs, `copy-herdr-data` brings the data of the old window, `release` prepares a [release](#releases) and `mod-performance` measures two windows. `app_home/` has the modules of the first two, and `workbench_skills/` shows a skill where its Workbench is. |
+| `scripts/`       | Programs for this checkout: `pack-layout` installs, `copy-herdr-data` brings the data of the old window, `release` prepares a [release](#releases) and `mod-performance` measures two windows with the modules of `performance/`. `generate-file-icons.py` makes the file icons of `shared/ui/icons/`. `app_home/` has the modules of the first two, and `workbench_skills/` shows a skill where its Workbench is. |
 | `docs/`          | Window reference pages, `setup/`, task `guides/` and README pictures in `images/`            |
-| `tests/`         | The tests of each folder above, in a folder with the same name                               |
+| `tests/`         | The tests of `bin/`, `herdr-app/`, `scripts/` and `skills/`, in a folder with the same name   |
 
 `scripts/pack-layout` has no list of files. A mod is its whole folder and the files of `shared/` that it imports, so a new file, icon or script is part of it at once. The Sources mod also carries `skills/`, `roles/`, `rules/`, `themes/` and the templates, because a session loads them from there. `scripts/app_home/contents.py` says what goes where.
 
@@ -63,7 +63,7 @@ Use the controls in `shared/ui/` before you draw a new one. Put a control there 
 
 | Path | What it has |
 | --- | --- |
-| `look.js`, `icon.js`, `keyboard.js`, `text-width.js` | Sizes, colors, text and its width, action icons, the spinner, focus rings and focus return |
+| `look.js`, `icon.js`, `keyboard.js`, `shortcut.js`, `text-width.js` | Sizes, colors, text and its width, action icons, the spinner, focus rings, focus return and the key of a command |
 | `controls/` | Buttons, choices, dropdowns, fields, tabs, and the field of a message, which brings back earlier texts |
 | `layout/` | Dialogs, panels, menus, popups, footers and messages for empty, loading or failed views |
 | `lists/` | Filters, lines, focus and visible rows |
@@ -75,7 +75,7 @@ Use “Cannot <verb> <object>” with a reason and “Try again” for a failure
 
 Run `tests/run` with Node.js 24 and Python 3.11 or later. There is nothing to build.
 
-[Tests](#tests) shows how to run only some of them. On macOS, `tests/run` tests the programs of the mods with `/usr/bin/python3`, the oldest Python that the app can start them with. The tests use fake tools, a fake Herdr window and temporary homes. If `herdr-app` is installed, `tests/scripts/layout.py` also loads each mod in it. Install `wt` ([Worktrunk](docs/setup/projects.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them.
+[Tests](#tests) shows how to run only some of them. On macOS, `tests/run` tests the programs of the mods and the skills with `/usr/bin/python3`, the Python that starts them. The tests use fake tools, a fake Herdr window and temporary homes. If `herdr-app` is installed, `tests/scripts/layout.py` also loads each mod in it. Install `wt` ([Worktrunk](docs/setup/projects.md#create-a-worktree)) to run the worktree cases. Without it, the mod tests skip them.
 
 `python3 -I tests/skills/workbench/hc.py` is not part of this. It starts, restarts and stops a temporary Herdr Core.
 

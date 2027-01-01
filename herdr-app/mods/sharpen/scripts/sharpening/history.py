@@ -5,10 +5,9 @@ import json
 import os
 import re
 import stat
-import tempfile
 import time
-from pathlib import Path
 
+from workbench import records
 from workbench.root import state_folder
 
 from .failure import Failure
@@ -31,16 +30,7 @@ def path_of(key):
 
 
 def save(path, entry):
-    fd, temp = tempfile.mkstemp(prefix=".", dir=path.parent)  # mkstemp makes it 0600
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(entry, file, ensure_ascii=False)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temp, path)
-    except BaseException:
-        Path(temp).unlink(missing_ok=True)
-        raise
+    records.save(path, json.dumps(entry, ensure_ascii=False))
 
 
 def read(path):

@@ -4,14 +4,16 @@
 """
 
 import fcntl
+import json
 import os
 import signal
 import subprocess as sp
 import time
 from contextlib import ExitStack, contextmanager
 
+from .records import save
 from .replies import LOGIN_READERS, agy_usage, codex_account, codex_limits, grok_login, grok_usage
-from .saved_usage import PAUSE, cache_path, open_cache, save
+from .saved_usage import PAUSE, cache_path, open_cache
 
 TIMEOUT = {"codex": 5, "agy": 15, "grok": 15}
 # Antigravity can answer with the login of the system, so agy.py checks that one.
@@ -139,6 +141,6 @@ def refresh(tool, env, email=None):
         attempt.truncate(0)
         attempt.write(b"1")
         if any(row[0] is not None or row[2] is not None for row in rows):
-            save(path, rows)
+            save(path, json.dumps(rows))
         if account:
-            save(path.with_suffix(".account"), account)
+            save(path.with_suffix(".account"), json.dumps(account))

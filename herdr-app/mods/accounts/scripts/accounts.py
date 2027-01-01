@@ -11,7 +11,8 @@ python3 -ISB accounts.py list [--refresh]      all accounts. --refresh first ask
                          use SOURCE            an account that uses a folder where it is, as JSON
                          folders               the sources, which are the user's own folders of the tools, as JSON
                          removal ACCOUNT       what a removal would do, with its possible answers, as JSON
-                         remove ACCOUNT ANSWER keep or delete the history, or unlink a folder of the user
+                         remove ACCOUNT ANSWER [SEEN]   keep or delete the history, or unlink a folder of the user.
+                                               SEEN is `seen` of `removal`: another account of that name is refused
                          wait ACCOUNT          until no removal of it runs
                          started PID...        the account and the role of each of these processes that Workbench started
 connect, sign-in and import talk with the user, in a terminal that closes with this program.

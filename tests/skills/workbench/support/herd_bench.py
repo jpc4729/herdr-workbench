@@ -19,8 +19,6 @@ import traceback
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import tomllib
-
 REPO = Path(__file__).resolve().parents[4]
 sys.path.append(str(REPO / "tests/skills/support"))
 from installed import install
@@ -227,7 +225,7 @@ class Bench:
             text = f"---\ndescription: A fake.\ncommand: {command}\n---\n{BODY}\n"
             (templates / f"{name}.md").write_text(text, encoding="utf-8")
         for name in ("hc", *DIRECT_ARGS):
-            (self.bin / name).hardlink_to(tools / name)
+            os.link(tools / name, self.bin / name)
         self.can("events", {"terminals": []})
         # tests/herdr-app/mods/sources/scripts/build.py checks the options that a real setup adds.
         setup = self.workbench / "setup"
@@ -380,10 +378,8 @@ class Bench:
         """Run herd.py. Return (exit code, stdout JSON, stderr JSON, hc calls)."""
         log = self.hc / "log"
         log.unlink(missing_ok=True)
-        # The app can start `view` with the old Python of macOS.
-        old = args[:1] == ("view",) and sys.platform == "darwin"
         done = sp.run(
-            ["/usr/bin/python3" if old else sys.executable, "-I", "-B", str(self.script), *args],
+            [sys.executable, "-I", "-B", str(self.script), *args],
             check=False,
             env=self.env(**env),
             capture_output=True,
@@ -504,7 +500,7 @@ def kickoff(argv):
         return message.partition("\n\n")[2], message
     if tool == "codex":
         (config,) = [arg for arg in argv if arg.startswith("developer_instructions=")]
-        return tomllib.loads(config)["developer_instructions"], message
+        return json.loads(config.partition("=")[2]), message
     return value(argv, RULES_FLAGS[tool]), message
 
 

@@ -6,7 +6,9 @@ import select
 import sys
 import time
 
-from .files import file_of, locked, open_plans, read, sound, write
+from workbench.records import save
+
+from .files import file_of, locked, open_plans, read, sound
 from .parts import names_of, one_line
 from .plan import PART, Plan
 from .repo import checkout, git
@@ -57,7 +59,7 @@ def create(slug, parent):
         plan = Plan(path, text)
         if problems := plan.problems():
             sys.exit("Not saved:\n" + "\n".join(problems))
-        write(path, text)
+        save(path, text)
     print("\n".join([f"Saved {path}", *next_step(plan)]))
 
 
@@ -76,7 +78,7 @@ def finish_part(slug, name):
             end -= 1
         new = [lines[start].replace("- [ ]", "- [x]", 1), *lines[start + 1:end], f"  Result: {indent(proof)}"]
         text = "\n".join([*lines[:start], *new, *lines[end:]])
-        write(path, text)
+        save(path, text)
     print("\n".join([f"{name} is done.", *next_step(Plan(path, text))]))
 
 
@@ -84,7 +86,7 @@ def note(slug):
     path = file_of(slug)
     entry = stdin("the note")
     with locked(path):
-        write(path, append_log(read(path), entry))
+        save(path, append_log(read(path), entry))
     print("Kept.")
 
 
@@ -94,7 +96,7 @@ def move(slug):
         text = read(path).source
         for key, value in (("Checkout", checkout()), ("Branch", git("branch", "--show-current") or "none")):
             text = re.sub(rf"^{key}: .*$", lambda _, line=f"{key}: {value}": line, text, count=1, flags=re.MULTILINE)
-        write(path, text)
+        save(path, text)
     print("\n".join([f"Moved {slug} here.", *state_now(read(path))]))
 
 
@@ -111,6 +113,6 @@ def close(slug):
             sys.exit("Not closed: the plan changed meanwhile. Read it again first.")
         text = re.sub(r"^Status: .*$", "Status: closed", text, count=1, flags=re.MULTILINE)
         entry = f"Closed with {names_of(left)} open: {reason}" if left else "Closed."
-        write(path, append_log(Plan(path, text), entry))
+        save(path, append_log(Plan(path, text), entry))
     epic, part = read(path).parent
     print(f"Closed {slug}." + (f" Next: `done {epic} {part}`, then plan the next milestone with what you learned." if epic else ""))

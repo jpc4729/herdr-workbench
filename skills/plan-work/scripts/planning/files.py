@@ -6,7 +6,6 @@ import functools
 import os
 import re
 import sys
-import tempfile
 
 from .plan import Plan
 from .repo import PLANS, checkout, checkouts, folder, git
@@ -78,13 +77,6 @@ def all_plans():
             if "Checkout" in plan.head:
                 plans.append(plan)
     return plans
-
-
-def write(path, text):
-    # Another session must never read half a plan.
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=".", delete=False) as file:
-        file.write(text)
-    os.replace(file.name, path)
 
 
 @contextlib.contextmanager

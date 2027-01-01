@@ -5,6 +5,7 @@ from functools import cache
 from types import SimpleNamespace
 
 from .root import SCRIPTS
+from .tools import NAMES
 
 # scripts/pack-layout names the folder of a mod workbench-NAME.
 FOLDER = SCRIPTS.parents[1] / SCRIPTS.parent.name.replace("accounts", "sharpen") / SCRIPTS.name
@@ -15,9 +16,9 @@ def sharpen():
     if not FOLDER.is_dir():
         raise ValueError("The Sharpen mod of Workbench is missing. Install Workbench again")
     sys.path.append(str(FOLDER))
-    from sharpening import accounts, call, failure, session, tools, transcripts, turns
+    from sharpening import accounts, call, failure, session, transcripts, turns
 
-    return SimpleNamespace(Failure=failure.Failure, NAMES=tools.NAMES, call=call.call, context=session.context,
+    return SimpleNamespace(Failure=failure.Failure, call=call.call, context=session.context,
                            environment=accounts.environment, objects=transcripts.objects, turns=turns)
 
 
@@ -26,7 +27,7 @@ def reader():
 
 
 def tool_name(account):
-    return sharpen().NAMES[account.partition("-")[0]]
+    return NAMES[account.partition("-")[0]]
 
 
 def masked(text):

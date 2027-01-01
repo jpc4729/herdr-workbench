@@ -69,7 +69,7 @@ export function expandHome(path, homeDir) {
   return path.startsWith("~/") ? homeDir + path.slice(1) : path;
 }
 
-// True when the letters of `term` appear in `text` in order, as in fzf.
+// True when the letters of `term` appear in `text` in order.
 /** @param {string} term @param {string} text */
 function subsequence(term, text) {
   let at = 0;

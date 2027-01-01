@@ -20,7 +20,7 @@ done < <(find tests \( -name '*.sh' -o -name '*.mjs' -o -name '*.py' \) -not -pa
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 failed=0
-# The app starts its scripts with the old Python of macOS, so test them with it there.
+# The app and the skills start their programs with the old Python of macOS, so test them with it there.
 old=python3
 if [[ $(uname) == Darwin && -x /usr/bin/python3 ]]; then old=/usr/bin/python3; fi
 export old
@@ -32,7 +32,7 @@ printf '%s\0' "${files[@]}" | xargs -0 -n1 -P6 bash -c '
     *.sh) run=(bash "$1") ;;
     # Its other tests start a real Herdr Core.
     */hc.py) run=(python3 -I "$1" --self-test) ;;
-    */mods/*/scripts/* | */skills/artifact/* | */skills/report-checks/*) run=("$old" -I "$1") ;;
+    */mods/*/scripts/* | */skills/*) run=("$old" -I "$1") ;;
     *) run=(python3 -I "$1") ;;
   esac
   if "${run[@]}" > "$log" 2>&1 < /dev/null; then

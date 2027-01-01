@@ -1,6 +1,6 @@
 # Workers in Herdr terminals
 
-The optional [Workbench skill](../../skills/workbench/SKILL.md) coordinates workers in Herdr terminals. Use Python 3.11 or later for Codex workers. Workers can edit files and spend provider quota.
+The optional [Workbench skill](../../skills/workbench/SKILL.md) coordinates workers in Herdr terminals. Workers can edit files and spend provider quota.
 
 1. Connect or add an account of each tool that you want as a worker. A worker uses [the account of the project](../accounts.md#choose-the-account-of-a-project) that it works in, else the account of the main session if that runs the same tool, else `<tool>-default`. If the account of the project cannot start, no worker starts. `herd.py start` and `herd.py status` name the account.
 2. Start a session from Workbench and invoke the skill, with `/workbench:workbench` in Claude Code or `$workbench:workbench` in Codex. Agents can only suggest it. Only this main session starts agents. It can run three workers or reviewers at once across all runs. Idle and blocked terminals still count. Give each editing worker one `--owns <path>` for each file or folder that it can change.
