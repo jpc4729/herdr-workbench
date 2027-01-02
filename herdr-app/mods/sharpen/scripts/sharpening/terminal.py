@@ -7,7 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from workbench.root import ROOT
 from workbench.terminal import core_socket
 
 from .failure import Failure
@@ -16,8 +15,6 @@ from .failure import Failure
 # Claude Code has a no-break space after it.
 SHELL_MODE = re.compile(r"(?:.*│)? ?!\s")
 EDITOR = os.path.realpath(Path(__file__).parents[1] / "workbench-editor")
-# A session from before the editor was in this mod has the other path until it ends.
-EDITORS = (EDITOR, os.path.realpath(ROOT / "bin/workbench-editor"))
 OPEN_EDITOR = re.compile(r"\bsh -c .*workbench-draft-editor /", re.DOTALL)  # see workbench-editor
 
 
@@ -55,7 +52,7 @@ def gives_draft(pid, tool):
         paths = re.findall(r"(?:^|[ \0])PATH=([^\0]*?)(?= [A-Za-z_]\w*=|\0|\s*$)", shown)
         editors += [shutil.which(name, path=path) or "" for path in paths]
     # A folder of the root can be a link.
-    return any(os.path.realpath(editor) in EDITORS for editor in editors)
+    return any(os.path.realpath(editor) == EDITOR for editor in editors)
 
 
 def user_edits(pid):

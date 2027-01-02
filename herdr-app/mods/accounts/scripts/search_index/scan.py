@@ -10,7 +10,7 @@ from contextlib import closing
 
 from workbench.account import tool_of
 
-from . import accounts, antigravity, database, exports, grok, logs, old_index, store
+from . import accounts, antigravity, database, exports, grok, logs, store
 
 # How to read each tool, with the functions inventory, update, stale and warning.
 READERS = {"claude": logs, "codex": logs, "agy": antigravity, "grok": grok}
@@ -22,7 +22,6 @@ def refresh(root, cache, ready, stage):
     with closing(database.writer(cache)) as db:
         with database.writing(db):
             new = database.prepare(db)
-            old_index.bring(db, cache, warnings)
             changed = scan(db, root, ready, warnings, only="grok" if stage == "exports" and not new else None)
         waiting = exports.waiting(db, ready, warnings)
         if waiting and stage != "main":

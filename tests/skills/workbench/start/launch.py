@@ -570,6 +570,7 @@ def test_refusals(bench):
         "--run",
         run,
         WORKBENCH_HERD_CONFIG=str(config),
+        WORKBENCH_HERD_STATE=str(bench.workbench / "state"),
         XDG_CONFIG_HOME=str(bench.home / ".config"),
         XDG_STATE_HOME=str(bench.home / ".local/state"),
     )
@@ -854,7 +855,8 @@ def test_worker_account(bench):
         group.wait()
 
     # Workbench started this session, so it must know the account. The user started one without the variable.
-    ours = {"WORKBENCH_MAIN_CONFIG": str(bench.workbench / "config")}
+    ours = {"WORKBENCH_MAIN_CONFIG": str(bench.workbench / "config"),
+            "WORKBENCH_HERD_STATE": str(bench.workbench / "state")}
     session(None)
     result = bench.start("build", "claude-worker", "--cwd", str(plain), **ours)
     refused("a start from a session of Workbench without a record", result, "cannot tell the account of the main session")

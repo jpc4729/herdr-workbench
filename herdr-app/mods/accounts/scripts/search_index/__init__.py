@@ -9,7 +9,6 @@ antigravity  the sessions of Antigravity
 grok         the sessions of Grok
 exports      the replies of Grok, which only `grok export` can give
 database     the tables, and how to open them
-old_index    the replies of Grok that only the index of an earlier version has
 store        write one session to the tables, and index its words
 scan         bring them up to date with the files
 query        find sessions

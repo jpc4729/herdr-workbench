@@ -35,7 +35,7 @@ def hc_env():
     return {
         **os.environ,
         "XDG_CONFIG_HOME": str(config),
-        "XDG_STATE_HOME": os.environ.get("WORKBENCH_HERD_STATE", str(config.parent / "state")),
+        "XDG_STATE_HOME": os.environ["WORKBENCH_HERD_STATE"],
     }
 
 

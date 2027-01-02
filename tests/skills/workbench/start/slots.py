@@ -30,7 +30,7 @@ def test_worker_start(bench):
     for name, labels, env in (
         ("a worker", caller["labels"], {}),
         ("a Claude worker without its labels", {}, {"HERD_WORKER": "1"}),
-        ("a managed worker without its labels", {}, {"WORKBENCH_HERD_CONFIG": config}),
+        ("a managed worker without its labels", {}, {"WORKBENCH_HERD_CONFIG": config, "WORKBENCH_HERD_STATE": str(bench.workbench / "state")}),
     ):
         bench.can("get", {**caller, "labels": labels})
         refused(name, bench.start("sub", "grok-worker", **env), "cannot start workers")

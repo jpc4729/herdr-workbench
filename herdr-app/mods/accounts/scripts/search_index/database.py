@@ -25,8 +25,6 @@ HISTORY = """
     CREATE INDEX IF NOT EXISTS parts_of ON parts(key);
     -- The last replies of Grok, and the state of its files that they are from. `wanted` is the state now.
     CREATE TABLE IF NOT EXISTS exports(key TEXT PRIMARY KEY, wanted BLOB, done BLOB, turns BLOB);
-    -- One row once the index of an earlier version was imported, or refused with these marks of its files.
-    CREATE TABLE IF NOT EXISTS old_index(refused TEXT);
 """
 SCHEMA = """
     -- `revision` is of all that the session says. `parent` is the key of the session that this is a fork of, its own
